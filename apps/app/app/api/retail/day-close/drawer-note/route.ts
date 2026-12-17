@@ -70,8 +70,8 @@ export async function GET(req: Request) {
     return badRequest("counter must be a whole number of 1 or more");
   }
   const requestedCounterNo = counterParam === null ? null : Number(counterParam);
-  if (requestedCounterNo !== null && (requestedCounterNo < 1 || requestedCounterNo > 999)) {
-    return badRequest("counter must be a whole number between 1 and 999");
+  if (requestedCounterNo !== null && (requestedCounterNo < 1 || requestedCounterNo > 99)) {
+    return badRequest("Counter number must be a whole number between 1 and 99 — Counter 1 to 79, Supervisor 80 to 89, Owner 90 to 99.");
   }
   const role = await sessionRole(session);
   const identity = await withTenant(session.tenantId, (client) =>

@@ -21,6 +21,11 @@ import { fileURLToPath } from "node:url";
 
 export const MAIN_SYSTEM = "Main Computer";
 export const DEFAULT_RETENTION_DAYS = 14;
+// Counter seats are 1..79 (Counter 1, 2, 3, ... as many counter
+// systems as the shop adds). 80..89 are Supervisor tills and
+// 90..99 Owner tills, so a counter computer is never named into
+// their numbers (owner Dec 18, 2026).
+export const MAX_COUNTER_NO = 79;
 
 export function sanitizeSystemName(name) {
   const clean = String(name || "")
@@ -89,7 +94,17 @@ export function assignCounter(homeDir, { deviceId, hostname, address, version, o
   if (!entry) {
     const used = new Set(Object.values(registry.counters).map((c) => c.name));
     let n = 1;
-    while (used.has(`Counter ${n}`)) n++;
+    while (n <= MAX_COUNTER_NO && used.has(`Counter ${n}`)) n++;
+    if (n > MAX_COUNTER_NO) {
+      // Every counter seat name is taken. Refuse a Supervisor /
+      // Owner number instead of silently mixing this computer
+      // into their name; the caller logs it and the counter
+      // still connects (its till user decides the hisaab).
+      throw new Error(
+        `All counter numbers from 1 to ${MAX_COUNTER_NO} are already used by other systems. ` +
+          "Remove an old counter system before adding another one.",
+      );
+    }
     entry = { name: `Counter ${n}`, deviceId: key, firstSeenAt: new Date().toISOString() };
     registry.counters[key] = entry;
   }

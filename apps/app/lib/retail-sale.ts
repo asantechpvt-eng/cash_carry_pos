@@ -748,9 +748,9 @@ export function parseRetailSaleBody(
       typeof body.counterNo !== "number" ||
       !Number.isInteger(body.counterNo) ||
       body.counterNo < 1 ||
-      body.counterNo > 999
+      body.counterNo > 99
     ) {
-      return { error: "counterNo must be a whole number between 1 and 999" };
+      return { error: "Counter number must be a whole number between 1 and 99 — Counter 1 to 79, Supervisor 80 to 89, Owner 90 to 99." };
     }
     counterNo = body.counterNo;
   }

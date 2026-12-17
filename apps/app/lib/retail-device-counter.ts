@@ -17,11 +17,83 @@ export const RETAIL_DEVICE_COUNTER_KEY = "asantech.retail.counter-no.v1";
 
 export const DEFAULT_DEVICE_COUNTER_NO = 1;
 
-/** Normalize any raw value to a valid counter number: a positive
- *  integer, else the default 1. */
+/** Counter seats (owner Dec 18, 2026): as many counter systems as
+ *  the shop adds — Counter 1, 2, 3, 4, ... — each with its own
+ *  session, opening, till, sale, expense, drawer and history.
+ *  Counter seats are 1..79. Numbers 80..89 belong to Supervisor
+ *  tills and 90..99 to Owner tills, so a counter can never take
+ *  one of those numbers and mix into their hisaab. */
+export const MAX_COUNTER_NO = 79;
+export const MAX_TILL_COUNTER_NO = 99;
+
+export function isCounterSeatNo(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= MAX_COUNTER_NO
+  );
+}
+
+/** Any real till: a counter seat, a Supervisor till or an Owner
+ *  till. Anything outside 1..99 is not a till in this shop. */
+export function isTillCounterNo(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= MAX_TILL_COUNTER_NO
+  );
+}
+
+/** Plain-English refusal for a counter/till number outside the
+ *  real range, or null when the number is a real till. */
+export function tillCounterNoError(value: unknown): string | null {
+  return isTillCounterNo(value)
+    ? null
+    : "Counter number must be a whole number between 1 and 99 — Counter 1 to 79, Supervisor 80 to 89, Owner 90 to 99.";
+}
+
+/** Normalize any raw value to a valid counter-seat number for
+ *  THIS system: 1..79, else the default 1. A stored 80..99 was
+ *  a Supervisor/Owner number, never a counter seat — the signed
+ *  -in user's till identity still wins on every money surface,
+ *  so resetting the device number to 1 mixes nothing. */
 export function parseDeviceCounterNo(raw: unknown): number {
   const n = typeof raw === "number" ? raw : Number(raw);
-  return Number.isInteger(n) && n >= 1 ? n : DEFAULT_DEVICE_COUNTER_NO;
+  return isCounterSeatNo(n) ? n : DEFAULT_DEVICE_COUNTER_NO;
+}
+
+/** The counter number a name/login asks for ("Counter 3",
+ *  "counter3@..."), or null when it asks for none. Two digits
+ *  only, exactly like till assignment has always read it. */
+export function preferredCounterNo(
+  name: string | null | undefined,
+  email?: string | null | undefined,
+): number | null {
+  const match = `${email ?? ""} ${name ?? ""}`
+    .toLowerCase()
+    .match(/counter[^0-9]*([0-9]{1,2})(?![0-9])/);
+  return match ? Number(match[1]) : null;
+}
+
+/** Warning when a new counter user asked for one number but was
+ *  given another (that seat already belongs to someone, or the
+ *  number is a Supervisor/Owner number). Null when the name and
+ *  the assigned till agree, so the owner is never left guessing
+ *  which Counter a screen means. */
+export function counterNameWarning(input: {
+  name: string | null | undefined;
+  email?: string | null | undefined;
+  assignedCounterNo: number | null | undefined;
+}): string | null {
+  const preferred = preferredCounterNo(input.name, input.email);
+  if (preferred === null || input.assignedCounterNo == null) return null;
+  if (preferred === input.assignedCounterNo) return null;
+  if (preferred > MAX_COUNTER_NO) {
+    return `Counter numbers go up to ${MAX_COUNTER_NO}. Numbers 80 to 89 are Supervisor tills and 90 to 99 are Owner tills, so this user was given ${tillLabel(input.assignedCounterNo)} instead of Counter ${preferred}.`;
+  }
+  return `Counter ${preferred} already belongs to another user, so this user was given ${tillLabel(input.assignedCounterNo)}. Every counter keeps its own separate hisaab — rename this user to ${tillLabel(input.assignedCounterNo)} to avoid confusion.`;
 }
 
 type CounterStorage = Pick<Storage, "getItem" | "setItem">;
@@ -116,9 +188,13 @@ export function pickTillCounterNo(input: {
   if (
     input.manageCounter === true &&
     (role === "owner" || role === "supervisor") &&
-    input.requestedCounterNo != null &&
-    input.requestedCounterNo >= 1
+    input.requestedCounterNo != null
   ) {
+    // Managing another till is explicit, but the target must be
+    // a real till (Counter 1..79, Supervisor 80..89, Owner
+    // 90..99) — never a made-up number with its own drawer.
+    const error = tillCounterNoError(input.requestedCounterNo);
+    if (error) throw new Error(error);
     return input.requestedCounterNo;
   }
   const range = tillRangeForRole(role);
@@ -155,7 +231,10 @@ export function pickTillCounterNo(input: {
   }
   // Non-till role (accountant etc.): no own drawer; the
   // requested counter is the explicit target being managed.
-  return input.requestedCounterNo != null && input.requestedCounterNo >= 1
-    ? input.requestedCounterNo
-    : 1;
+  if (input.requestedCounterNo != null) {
+    const error = tillCounterNoError(input.requestedCounterNo);
+    if (error) throw new Error(error);
+    return input.requestedCounterNo;
+  }
+  return 1;
 }

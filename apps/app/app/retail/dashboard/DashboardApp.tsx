@@ -719,6 +719,7 @@ interface ConnectedSystemRow {
   lastSeenAt: string | null;
   connected: boolean;
   blocked: boolean;
+  duplicateName?: boolean;
 }
 interface ConnectedSystemsState {
   role: string;
@@ -1225,7 +1226,17 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                             const busy = systemsBusyKey === system.key;
                             return (
                               <tr key={system.key} className={trCls}>
-                                <td className={`${sTd} font-extrabold text-ink`}>{system.name}</td>
+                                <td className={`${sTd} font-extrabold text-ink`}>
+                                  {system.name}
+                                  {system.duplicateName && (
+                                    <span
+                                      className="ml-1.5 rounded-full bg-red-500/15 px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wide text-red-600 ring-1 ring-red-500/40"
+                                      title="Another system has the same counter name. Every counter system must have its own name and its own counter user, or the hisaab will look mixed."
+                                    >
+                                      Same name as another system
+                                    </span>
+                                  )}
+                                </td>
                                 <td className={sTd}>{system.hostname || "—"}</td>
                                 <td className={`${sTd} tnum`}>{system.address || "—"}</td>
                                 <td className={`${sTd} tnum`}>{versionLabel(system.version)}</td>

@@ -61,8 +61,9 @@ export function pktDateOnly(value) {
 }
 
 function till(value) {
+  // Real tills only: Counter 1..79, Supervisor 80..89, Owner 90..99.
   const n = value == null ? null : int(value);
-  return n !== null && n >= 1 && n <= 999 ? n : null;
+  return n !== null && n >= 1 && n <= 99 ? n : null;
 }
 
 /** Expense row + joined category/account/bank/Head Office names

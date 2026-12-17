@@ -53,11 +53,11 @@ export async function GET(req: Request) {
   const branchParam = params.get("branch");
   const counterParam = params.get("counter");
   if (counterParam !== null && !/^\d+$/.test(counterParam)) {
-    return badRequest("counter must be a whole number of 1 or more");
+    return badRequest("Counter number must be a whole number between 1 and 99 — Counter 1 to 79, Supervisor 80 to 89, Owner 90 to 99.");
   }
   const requestedCounterNo = counterParam === null ? null : Number(counterParam);
-  if (requestedCounterNo !== null && requestedCounterNo < 1) {
-    return badRequest("counter must be a whole number of 1 or more");
+  if (requestedCounterNo !== null && (requestedCounterNo < 1 || requestedCounterNo > 99)) {
+    return badRequest("Counter number must be a whole number between 1 and 99 — Counter 1 to 79, Supervisor 80 to 89, Owner 90 to 99.");
   }
   const parsedBranch = parseRetailBranchParam(branchParam);
   if ("error" in parsedBranch) return badRequest(parsedBranch.error);

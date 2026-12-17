@@ -45,3 +45,27 @@ test("systems list: connected window, blocked, registry + live merge", () => {
   });
   assert.equal(stale[0].connected, false);
 });
+
+test("systems list: Counter 3, 4 dynamic; duplicate counter name flagged (Dec 18)", () => {
+  const now = Date.parse("2026-12-18T10:00:00Z");
+  const registry = { counters: {
+    "dev-1": { name: "Counter 1", hostname: "SHOP-PC1", address: "192.168.1.9", version: "1.1.87", lastSeenAt: "2026-12-18T09:59:57Z" },
+    "dev-2": { name: "Counter 2", hostname: "SHOP-PC2", address: "192.168.1.10", version: "1.1.87", lastSeenAt: "2026-12-18T09:59:57Z" },
+    "dev-3": { name: "Counter 3", hostname: "SHOP-PC3", address: "192.168.1.11", version: "1.1.87", lastSeenAt: "2026-12-18T09:59:57Z" },
+    "dev-4": { name: "Counter 4", hostname: "SHOP-PC4", address: "192.168.1.12", version: "1.1.87", lastSeenAt: "2026-12-18T09:59:57Z" },
+  } };
+  const systems = buildSystemsList({ registry, seen: new Map(), access: parseAccessStore(null), now });
+  assert.deepEqual(systems.map((s) => s.name), ["Counter 1", "Counter 2", "Counter 3", "Counter 4"]);
+  assert.ok(systems.every((s) => s.connected && !s.blocked && !s.duplicateName));
+  // Cloned identity: two computers both named Counter 3 — both
+  // flagged, Counter 1/2 untouched.
+  const cloned = { counters: {
+    ...registry.counters,
+    "dev-3clone": { name: "Counter 3", hostname: "SHOP-PC3B", address: "192.168.1.13", version: "1.1.87", lastSeenAt: "2026-12-18T09:59:57Z" },
+  } };
+  const flagged = buildSystemsList({ registry: cloned, seen: new Map(), access: parseAccessStore(null), now });
+  const dupes = flagged.filter((s) => s.duplicateName);
+  assert.equal(dupes.length, 2);
+  assert.ok(dupes.every((s) => s.name === "Counter 3"));
+  assert.equal(flagged.find((s) => s.name === "Counter 1").duplicateName, false);
+});

@@ -3,7 +3,14 @@
 // user 1, Counter 2 user 2. Session/float/drawer/sales stay separate;
 // closing one till never stops another. The signed-in user's till
 // identity always wins over a counter saved on the device.
+//
+// Counter seats are 1..79 (Counter 1, 2, 3, ... as many systems
+// as the shop adds), Supervisor tills 80..89, Owner tills
+// 90..99 — a new counter user automatically gets the next free
+// seat, or the seat their name asks for when it is free, with
+// no code change per counter (owner Dec 18, 2026).
 import type { PoolClient } from "pg";
+import { preferredCounterNo } from "./retail-device-counter.ts";
 
 /** Return the user's till counter number, assigning and saving the
  *  first free identity on first use. A name such as Counter 1 is a
@@ -47,7 +54,7 @@ export async function ensureTillCounterNo(
   if (range === null) {
     if (row.till_counter_no !== null) {
       await client.query(
-        `UPDATE users SET till_counter_no = NULL
+        `UPDATE users SET till_counter_no = NULL, updated_at = now()
           WHERE id = $1 AND tenant_id = $2 AND till_counter_no = $3`,
         [userId, tenantId, Number(row.till_counter_no)],
       );
@@ -65,7 +72,7 @@ export async function ensureTillCounterNo(
     // the new role's range. Guarded on the old value so a
     // concurrent reassignment is never clobbered.
     await client.query(
-      `UPDATE users SET till_counter_no = NULL
+      `UPDATE users SET till_counter_no = NULL, updated_at = now()
         WHERE id = $1 AND tenant_id = $2 AND till_counter_no = $3`,
       [userId, tenantId, current],
     );
@@ -79,10 +86,7 @@ export async function ensureTillCounterNo(
   const candidates: number[] = [];
 
   if (range.min === 1) {
-    const match = `${row.email ?? ""} ${row.full_name ?? ""}`
-      .toLowerCase()
-      .match(/counter[^0-9]*([0-9]{1,2})(?![0-9])/);
-    const parsed = match ? Number(match[1]) : null;
+    const parsed = preferredCounterNo(row.full_name, row.email);
     if (parsed !== null && parsed >= 1 && parsed <= 79 && !taken.has(parsed)) {
       candidates.push(parsed);
     }
@@ -103,7 +107,7 @@ export async function ensureTillCounterNo(
     // database guard; this NOT EXISTS check avoids aborting the
     // caller's transaction on the normal race path.
     const updated = await client.query<{ till_counter_no: number }>(
-      `UPDATE users u SET till_counter_no = $3
+      `UPDATE users u SET till_counter_no = $3, updated_at = now()
         WHERE u.id = $1
           AND u.tenant_id = $2
           AND u.till_counter_no IS NULL
@@ -131,7 +135,7 @@ export async function ensureTillCounterNo(
       const n = Number(current);
       if (n >= range.min && n <= range.max) return n;
       await client.query(
-        `UPDATE users SET till_counter_no = NULL
+        `UPDATE users SET till_counter_no = NULL, updated_at = now()
           WHERE id = $1 AND tenant_id = $2 AND till_counter_no = $3`,
         [userId, tenantId, n],
       );

@@ -157,8 +157,8 @@ export function parseCashCountBody(
   let counterNo = 1;
   const rawCounter = body.counterNo ?? body.counter_no;
   if (rawCounter !== undefined && rawCounter !== null) {
-    if (typeof rawCounter !== "number" || !Number.isInteger(rawCounter) || rawCounter < 1 || rawCounter > 999) {
-      return { error: "counterNo must be a whole number between 1 and 999" };
+    if (typeof rawCounter !== "number" || !Number.isInteger(rawCounter) || rawCounter < 1 || rawCounter > 99) {
+      return { error: "Counter number must be a whole number between 1 and 99 — Counter 1 to 79, Supervisor 80 to 89, Owner 90 to 99." };
     }
     counterNo = rawCounter;
   }

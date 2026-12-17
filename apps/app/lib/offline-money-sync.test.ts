@@ -596,3 +596,42 @@ test("journal failure throws park error so the entry rolls back whole", async ()
     (err: unknown) => err instanceof MoneySyncParkError,
   );
 });
+
+test("Counter 3 sync money lands in Counter 3 drawer; made-up counter parks (Dec 18)", async () => {
+  const db = fakeDb({
+    ...baseSeed(),
+    users: [
+      { id: CASHIER, tenant_id: TENANT, till_counter_no: 3 },
+      { id: SYNC_USER, tenant_id: TENANT, till_counter_no: 99 },
+    ],
+  });
+  const { deps } = fakeDeps();
+  // Counter 3 receiving Rs 7,500 Cash+ offline -> live row keeps
+  // counter 3 exact, never Counter 1/2 or Owner 99.
+  const recv = await push(db, deps, "cash_movement", {
+    version: 1, id: uuid(300), branchId: BRANCH, counterNo: 3,
+    businessDate: "2026-12-18", kind: "receiving", amountPaisa: 750000,
+    paymentMethod: "cash", createdBy: CASHIER,
+    createdAt: "2026-12-18T10:00:00.000Z",
+    accountHead: null, hOfficeAccount: null,
+  });
+  assert.equal("duplicate" in recv && recv.duplicate, false);
+  const rows = db.table("retail_cash_movements");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].counter_no, 3);
+  assert.equal(rows[0].amount_paisa, 750000);
+  assert.equal(rows[0].branch_id, BRANCH);
+  // A made-up counter (100, or negative) parks whole — no phantom
+  // drawer, no silent Counter 1 landing.
+  for (const [id, counterNo] of [[301, 100], [302, -3], [303, 2.5]] as const) {
+    const parked = await push(db, deps, "cash_movement", {
+      version: 1, id: uuid(id), branchId: BRANCH, counterNo,
+      businessDate: "2026-12-18", kind: "receiving", amountPaisa: 10000,
+      paymentMethod: "cash", createdBy: CASHIER,
+      createdAt: "2026-12-18T11:00:00.000Z",
+      accountHead: null, hOfficeAccount: null,
+    });
+    assert.equal("error" in parked && parked.status, 422, `counter ${counterNo}`);
+  }
+  assert.equal(db.table("retail_cash_movements").length, 1);
+});

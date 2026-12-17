@@ -21,6 +21,8 @@ import {
 } from "@/lib/retail-roles-core";
 import { getTenantBusinessType } from "@/lib/features";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
+import { tillLabel } from "@/lib/retail-device-counter";
 
 // PUT /api/retail/users/[userId]/role — change a retail user's role.
 // Owner, and (Dec 5, 2026 complete-access order) the manager /
@@ -94,18 +96,36 @@ export async function PUT(
         "UPDATE users SET role_id = $1, till_counter_no = NULL, updated_at = now() WHERE id = $2",
         [roleRes.rows[0].id, userId],
       );
+      // New role, new till at once (owner Dec 18): the old seat
+      // is freed and a seat in the new role's range is assigned
+      // now, so Counter History never loses the card and the
+      // user never punches into the old counter's hisaab.
+      const tillCounterNo = await ensureTillCounterNo(
+        client,
+        session.tenantId,
+        userId,
+      );
       await audit(client, session, "staff.role_change", "user", userId, {
         from,
         to: newRole,
+        till_counter_no: tillCounterNo,
         surface: "retail_users",
       });
-      return { from, to: newRole, changed: true };
+      return { from, to: newRole, changed: true, tillCounterNo };
     });
     if (!result) return notFound("User not found");
     if (result === "owner-target") {
       return forbidden("Managers cannot change the owner account's role");
     }
-    return NextResponse.json({ userId, role: result.to, changed: result.changed });
+    const tillCounterNo =
+      "tillCounterNo" in result ? result.tillCounterNo : null;
+    return NextResponse.json({
+      userId,
+      role: result.to,
+      changed: result.changed,
+      till_counter_no: tillCounterNo,
+      till_label: tillCounterNo === null ? null : tillLabel(tillCounterNo),
+    });
   } catch (err) {
     const mapped = pgErrorResponse(err);
     if (mapped) return mapped;

@@ -150,6 +150,21 @@ function buildSystemsList({ registry, seen, access, now = Date.now() } = {}) {
       blocked,
     });
   }
+  // Duplicate counter identity guard (owner Dec 18): two
+  // different computers must never silently carry the same
+  // counter name — the owner would not know which Counter 3 a
+  // screen, folder or disconnect means. Normal assignment
+  // (assignCounter) never repeats a name; a repeat here means a
+  // cloned/copied system identity, so flag every copy plainly.
+  const nameCounts = new Map();
+  for (const system of systems) {
+    const name = system.name.trim().toLowerCase();
+    nameCounts.set(name, (nameCounts.get(name) || 0) + 1);
+  }
+  for (const system of systems) {
+    system.duplicateName =
+      (nameCounts.get(system.name.trim().toLowerCase()) || 0) > 1;
+  }
   systems.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   return systems;
 }

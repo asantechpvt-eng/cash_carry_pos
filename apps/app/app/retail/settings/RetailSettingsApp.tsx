@@ -65,6 +65,8 @@ import type {
   RetailCounterSettings,
 } from "@/lib/retail-counter-settings";
 import {
+  MAX_COUNTER_NO,
+  parseDeviceCounterNo,
   readDeviceCounterNo,
   writeDeviceCounterNo,
 } from "@/lib/retail-device-counter";
@@ -914,14 +916,17 @@ function CounterBehaviourCard() {
                 ))}
               </select>
             </Field>
-            <Field label="Counter number on this system" hint="This system's own counter number — set 1 on the first system and 2 on the second. The counter header shows it and every sale is stamped with it. Saved on this system only, not for the whole shop.">
+            <Field label="Counter number on this system" hint="This system's own counter number — set 1 on the first system, 2 on the second, 3 on the third, and so on. Every system must have a different number: two systems on the same number are the same counter. Counter numbers go up to 79 (80 to 89 are Supervisor tills and 90 to 99 are Owner tills). Saved on this system only, not for the whole shop.">
               <input
                 type="number"
                 min={1}
+                max={MAX_COUNTER_NO}
                 step={1}
                 value={deviceCounterNo}
                 onChange={(e) => {
-                  const v = Math.max(1, Math.trunc(Number(e.target.value) || 1));
+                  const v = parseDeviceCounterNo(
+                    Math.trunc(Number(e.target.value) || 1),
+                  );
                   setDeviceCounterNo(v);
                   writeDeviceCounterNo(v);
                 }}

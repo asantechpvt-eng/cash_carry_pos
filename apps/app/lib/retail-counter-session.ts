@@ -72,7 +72,10 @@ type ScopeResult = { scope: ReportScope } | { error: string };
 function parseCounterNo(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
   const n = typeof value === "number" ? value : Number(value);
-  if (!Number.isInteger(n) || n < 1) return null;
+  // Real tills only (owner Dec 18): Counter 1..79, Supervisor
+  // 80..89, Owner 90..99. A made-up number is an error, never a
+  // silent default and never its own drawer.
+  if (!Number.isInteger(n) || n < 1 || n > 99) return null;
   return n;
 }
 

@@ -428,7 +428,8 @@ test("body parsing: bad items, payment and amounts are clear errors", () => {
     /givenPaisa/,
   );
   assert.match(err(okBody({ discountPaisa: -5 })), /discountPaisa/);
-  assert.match(err(okBody({ counterNo: 0 })), /counterNo/);
+  assert.match(err(okBody({ counterNo: 0 })), /Counter number must be a whole number between 1 and 99/);
+  assert.match(err(okBody({ counterNo: 100 })), /Counter 1 to 79, Supervisor 80 to 89, Owner 90 to 99/);
   assert.match(err(okBody({ rateType: "trade" })), /rateType/);
   // Client totals are simply not part of the contract: a stray total
   // field is ignored, never trusted.

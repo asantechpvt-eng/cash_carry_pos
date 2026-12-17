@@ -71,3 +71,26 @@ test("empty partial backup file is redone, never counted as done", async () => {
   assert.equal(dumps, 1, "empty partial must trigger a fresh dump");
   assert.equal(readFileSync(dest, "utf8"), "real-shop-data");
 });
+
+test("Counter 3, 4, 5 computers get their own names; cap 79 refuses Supervisor/Owner numbers (Dec 18)", () => {
+  const home = mkdtempSync(join(tmpdir(), "offline-backup-counters-"));
+  assert.equal(assignCounter(home, { deviceId: "pc-a", hostname: "SHOP1" }), "Counter 1");
+  assert.equal(assignCounter(home, { deviceId: "pc-b", hostname: "SHOP2" }), "Counter 2");
+  assert.equal(assignCounter(home, { deviceId: "pc-c", hostname: "SHOP3" }), "Counter 3");
+  assert.equal(assignCounter(home, { deviceId: "pc-d", hostname: "SHOP4" }), "Counter 4");
+  assert.equal(assignCounter(home, { deviceId: "pc-e", hostname: "SHOP5" }), "Counter 5");
+  assert.deepEqual(listSystems(home), [
+    "Main Computer", "Counter 1", "Counter 2", "Counter 3", "Counter 4", "Counter 5",
+  ]);
+  // Every seat 1..79 taken: the next computer is refused plainly,
+  // never named Counter 80/89/99 into Supervisor/Owner numbers.
+  const full = mkdtempSync(join(tmpdir(), "offline-backup-full-"));
+  mkdirSync(join(full, "Counters"), { recursive: true });
+  const counters = {};
+  for (let n = 1; n <= 79; n++) counters[`pc-${n}`] = { name: `Counter ${n}` };
+  writeFileSync(join(full, "Counters", "registry.json"), JSON.stringify({ counters }));
+  assert.throws(
+    () => assignCounter(full, { deviceId: "pc-new", hostname: "SHOPX" }),
+    /All counter numbers from 1 to 79 are already used/,
+  );
+});

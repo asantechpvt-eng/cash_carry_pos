@@ -94,8 +94,8 @@ export async function GET(req: Request) {
   let counterNo: number | null = null;
   if (counterRaw !== null) {
     counterNo = Number(counterRaw);
-    if (!Number.isInteger(counterNo) || counterNo < 1) {
-      return badRequest("counterNo must be a positive whole number");
+    if (!Number.isInteger(counterNo) || counterNo < 1 || counterNo > 99) {
+      return badRequest("Counter number must be a whole number between 1 and 99 — Counter 1 to 79, Supervisor 80 to 89, Owner 90 to 99.");
     }
   }
   const limitRaw = params.get("limit");
@@ -349,7 +349,7 @@ export async function POST(req: Request) {
           stampedCounterNo === null ||
           !Number.isInteger(stampedCounterNo) ||
           stampedCounterNo < 1 ||
-          stampedCounterNo > 999 ||
+          stampedCounterNo > 99 ||
           stampedSaleDate === null
         ) {
           return {

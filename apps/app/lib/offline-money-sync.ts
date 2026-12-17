@@ -188,6 +188,17 @@ function intOrNull(v: unknown): number | null {
   return v === null || v === undefined ? null : Math.trunc(num(v));
 }
 
+/** Counter number on a synced money row (owner Dec 18): a real
+ *  till only — Counter 1..79, Supervisor 80..89, Owner 90..99 —
+ *  so Counter 3 money lands in Counter 3's own drawer and a
+ *  made-up number parks instead of opening a phantom drawer.
+ *  Absent keeps the old default 1; present-but-invalid is null. */
+function syncCounterNo(v: unknown): number | null {
+  if (v === null || v === undefined) return 1;
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= 99 ? n : null;
+}
+
 interface Ctx {
   tenantId: string;
   /** Pinned sync user — fallback actor only. */
@@ -215,7 +226,7 @@ async function resolveActor(
     if (byId.rows[0]) return byId.rows[0].id as string;
   }
   const till = intOrNull(tillCounterNo);
-  if (till !== null && till >= 1 && till <= 999) {
+  if (till !== null && till >= 1 && till <= 99) {
     const tillUser = await client.query(
       `SELECT id FROM users WHERE tenant_id = $1 AND till_counter_no = $2 LIMIT 1`,
       [ctx.tenantId, till],
@@ -812,8 +823,8 @@ async function receiveCashMovement(
     : null;
   const date = typeof p.businessDate === "string" ? p.businessDate : "";
   const branchId = uuid(p.branchId);
-  const counterNo = Math.trunc(num(p.counterNo)) || 1;
-  if (!id || amount <= 0 || !kind || !DATE_RE.test(date)) {
+  const counterNo = syncCounterNo(p.counterNo);
+  if (!id || amount <= 0 || !kind || !DATE_RE.test(date) || counterNo === null) {
     return { error: "This offline cash movement is incomplete — parked for checking", status: 422 };
   }
   if (!(await branchOk(client, branchId))) {
@@ -1182,10 +1193,10 @@ async function receiveSessionClose(
 ): Promise<MoneySyncOutcome> {
   const id = uuid(p.id);
   const branchId = uuid(p.branchId);
-  const counterNo = Math.trunc(num(p.counterNo)) || 1;
+  const counterNo = syncCounterNo(p.counterNo);
   const date = typeof p.businessDate === "string" ? p.businessDate : "";
   const counted = intOrNull(p.countedCashPaisa);
-  if (!id || !DATE_RE.test(date) || counted === null || counted < 0) {
+  if (!id || !DATE_RE.test(date) || counted === null || counted < 0 || counterNo === null) {
     return { error: "This offline session close is incomplete — parked for checking", status: 422 };
   }
   if (!(await branchOk(client, branchId))) {

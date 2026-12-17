@@ -41,6 +41,8 @@ import {
   punchApprovalsCover,
 } from "@/lib/retail-negative-stock-popup";
 import {
+  MAX_COUNTER_NO,
+  parseDeviceCounterNo,
   readDeviceCounterNo,
   tillLabel,
   writeDeviceCounterNo,
@@ -8631,17 +8633,20 @@ export default function CounterApp() {
             style={{ marginTop: 0, width: 64, height: 32, minHeight: 32, fontSize: 12, padding: "0 8px" }}
             type="number"
             min={1}
+            max={MAX_COUNTER_NO}
             aria-label="Counter No."
             title={
               myRole === "owner" || myRole === "supervisor"
-                ? "Counter No. — this system's own till"
+                ? "Counter No. — this system's own counter (1 to 79; every system a different number)"
                 : "Counter No. — set by the owner in Settings"
             }
             readOnly={myRole !== null && myRole !== "owner" && myRole !== "supervisor"}
             value={counterNo}
             onChange={(e) => {
               if (myRole !== null && myRole !== "owner" && myRole !== "supervisor") return;
-              const v = Math.max(1, Math.trunc(Number(e.target.value) || 1));
+              const v = parseDeviceCounterNo(
+                Math.trunc(Number(e.target.value) || 1),
+              );
               setCounterNo(v);
               writeDeviceCounterNo(v);
             }}

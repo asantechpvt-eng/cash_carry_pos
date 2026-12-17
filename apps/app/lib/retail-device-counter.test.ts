@@ -172,7 +172,10 @@ test("till identity migration safe: long counter name cast nahi, duplicate ident
     assert.ok(!sql.includes("NULLIF(substring"), rel);
   }
   const store = read("./retail-till-identity-store.ts");
-  assert.ok(store.includes("counter[^0-9]*([0-9]{1,2})(?![0-9])"));
+  // Name preference parsing lives in retail-device-counter.ts
+  // (preferredCounterNo, Dec 18) — same two-digit rule.
+  assert.ok(store.includes("preferredCounterNo(row.full_name, row.email)"));
+  assert.ok(read("./retail-device-counter.ts").includes("counter[^0-9]*([0-9]{1,2})(?![0-9])"));
   assert.ok(store.includes("NOT EXISTS"));
   assert.ok(store.includes("!taken.has(parsed)"));
 });

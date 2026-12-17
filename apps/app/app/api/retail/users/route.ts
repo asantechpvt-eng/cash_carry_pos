@@ -42,6 +42,11 @@ import {
   branchLockRefused,
   fetchActorBranchLock,
 } from "@/lib/branch-stock";
+import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
+import {
+  counterNameWarning,
+  tillLabel,
+} from "@/lib/retail-device-counter";
 
 // /api/retail/users — owner user management for retail tenants
 // (owner order, Dec 3 2026: "user add krny ka option b ho khud owner
@@ -88,7 +93,7 @@ export async function GET() {
   const data = await withTenant(session.tenantId, async (client) => {
     const res = await client.query(
       `SELECT u.id AS user_id, u.full_name, u.email, u.phone,
-              u.staff_code, u.is_active, u.branch_id,
+              u.staff_code, u.is_active, u.branch_id, u.till_counter_no,
               r.name AS role_name, b.name AS branch_name,
               (c.pin_hash IS NOT NULL) AS has_pin,
               (s.user_id IS NOT NULL
@@ -360,12 +365,29 @@ export async function POST(req: Request) {
       if (ticks !== null) {
         await storeUserPermissions(client, session.tenantId, userId, ticks);
       }
+      // Till identity at once (owner Dec 18): a new Counter 3, 4,
+      // ... user gets their own seat now — not at first login —
+      // so Counter History shows their card and the owner can
+      // see exactly which counter this user is. A name asking
+      // for a seat someone already holds gets the next free
+      // seat plus a plain warning, never a shared drawer.
+      const tillCounterNo = await ensureTillCounterNo(
+        client,
+        session.tenantId,
+        userId,
+      );
+      const tillWarning = counterNameWarning({
+        name: parsed.name,
+        email: parsed.email,
+        assignedCounterNo: tillCounterNo,
+      });
       await audit(client, session, "staff.create", "users", userId, {
         name: parsed.name,
         email: parsed.email,
         role: parsed.role,
         pin_set: parsed.pin !== null,
         created_by_role: session.role,
+        till_counter_no: tillCounterNo,
         ...(ticks !== null ? { permissions: ticks } : {}),
         surface: "retail_users",
       });
@@ -378,6 +400,10 @@ export async function POST(req: Request) {
           role_name: parsed.role,
           staff_code: userRes.rows[0].staff_code,
           pin_set: parsed.pin !== null,
+          till_counter_no: tillCounterNo,
+          till_label:
+            tillCounterNo === null ? null : tillLabel(tillCounterNo),
+          till_warning: tillWarning,
         },
       };
     });

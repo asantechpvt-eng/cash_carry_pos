@@ -145,6 +145,9 @@ export async function GET(req: Request) {
     counterParam !== null && /^\d+$/.test(counterParam)
       ? Number(counterParam)
       : 1;
+  if (counterNo < 1 || counterNo > 99) {
+    return badRequest("Counter number must be a whole number between 1 and 99 — Counter 1 to 79, Supervisor 80 to 89, Owner 90 to 99.");
+  }
   const resolved = await resolveScope(session, params.get("branch"), counterNo);
   if ("error" in resolved) {
     return resolved.status === 403
@@ -217,8 +220,8 @@ export async function POST(req: Request) {
     typeof body.counterNo === "number" && Number.isInteger(body.counterNo)
       ? body.counterNo
       : 1;
-  if (counterNo < 1 || counterNo > 999) {
-    return badRequest("counterNo must be a whole number between 1 and 999");
+  if (counterNo < 1 || counterNo > 99) {
+    return badRequest("Counter number must be a whole number between 1 and 99 — Counter 1 to 79, Supervisor 80 to 89, Owner 90 to 99.");
   }
   const branchRaw =
     typeof body.branchId === "string" && body.branchId !== ""

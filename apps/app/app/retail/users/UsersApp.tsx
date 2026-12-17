@@ -22,6 +22,7 @@ import {
   retailMatrixRolesForBusinessType,
 } from "@/lib/retail-roles-core";
 import RolesApp from "../roles/RolesApp";
+import { tillLabel } from "@/lib/retail-device-counter";
 import {
   PERMISSION_GROUPS,
   PERMISSION_TABS,
@@ -64,6 +65,7 @@ interface RetailUserRow {
   branch_id: string | null;
   role_name: string | null;
   branch_name: string | null;
+  till_counter_no?: number | null;
   has_pin: boolean;
   logged_in?: boolean;
   session_source?: string | null;
@@ -311,13 +313,16 @@ export default function UsersApp() {
     setNewPassword("");
   }
 
-  async function run(fn: () => Promise<void>, okMessage: string) {
+  async function run(
+    fn: () => Promise<void>,
+    okMessage: string | (() => string),
+  ) {
     setError(null);
     setNotice(null);
     setBusy(true);
     try {
       await fn();
-      setNotice(okMessage);
+      setNotice(typeof okMessage === "function" ? okMessage() : okMessage);
       setActionUserId(null);
       setAction(null);
       await load();
@@ -330,8 +335,15 @@ export default function UsersApp() {
 
   async function onAdd(e: FormEvent) {
     e.preventDefault();
+    let message =
+      "User added — they can log in with their username and password.";
     await run(async () => {
-      await api("/api/retail/users", {
+      const created = await api<{
+        user?: {
+          till_label?: string | null;
+          till_warning?: string | null;
+        };
+      }>("/api/retail/users", {
         method: "POST",
         body: JSON.stringify({
           name,
@@ -344,12 +356,21 @@ export default function UsersApp() {
           ...(businessType === "bakery" ? {} : { permissions: addTicks }),
         }),
       });
+      // Say exactly which counter this user is (Counter 3, 4,
+      // ...), and warn plainly when the name asked for a seat
+      // another user already holds — never a silent mix.
+      if (created.user?.till_label) {
+        message = `User added as ${created.user.till_label} — their session, drawer and hisaab are separate from every other counter. They can log in with their username and password.`;
+      }
+      if (created.user?.till_warning) {
+        message = `${message} ${created.user.till_warning}`;
+      }
       setName("");
       setEmail("");
       setPhone("");
       setPassword("");
       setPin("");
-    }, "User added — they can log in with their username and password.");
+    }, () => message);
   }
 
   async function onEditSave(u: RetailUserRow) {
@@ -506,7 +527,7 @@ export default function UsersApp() {
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
         title="Users"
-        subtitle="One place for users and security: add a new user, reset username / password / PIN, see who is logged in, and tick each person's access in the matrix below — Counter 1, Counter 2, everyone."
+        subtitle="One place for users and security: add a new user, reset username / password / PIN, see who is logged in, and tick each person's access in the matrix below — Counter 1, Counter 2, Counter 3, everyone. Each counter user gets their own separate till and hisaab."
         back="sidebar"
       />
       <div className="retail-scroll space-y-4">
@@ -636,6 +657,7 @@ export default function UsersApp() {
                     <th className={thCls}>Name</th>
                     <th className={thCls}>Username</th>
                     <th className={thCls}>Role</th>
+                    <th className={thCls}>Till</th>
                     <th className={thCls}>Branch</th>
                     <th className={thCls}>PIN</th>
                     <th className={thCls}>Permissions</th>
@@ -664,6 +686,15 @@ export default function UsersApp() {
                           </td>
                           <td className={tdCls}>{u.email}</td>
                           <td className={tdCls}>{roleLabel(u.role_name)}</td>
+                          <td className={tdCls}>
+                            {u.till_counter_no != null ? (
+                              <span className="inline-flex rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-extrabold text-amber-600 ring-1 ring-amber-500/30">
+                                {tillLabel(u.till_counter_no)}
+                              </span>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
                           <td className={tdCls}>{u.branch_name ?? "—"}</td>
                           <td className={tdCls}>{u.has_pin ? "Set" : "Not set"}</td>
                           <td className={tdCls}>
@@ -774,7 +805,7 @@ export default function UsersApp() {
                         </tr>
                         {open && action === "edit" && (
                           <tr key={`${u.user_id}-edit`} className={trCls}>
-                            <td className={tdCls} colSpan={8}>
+                            <td className={tdCls} colSpan={9}>
                               <div className="flex flex-wrap items-end gap-3">
                                 <Field label="Full name">
                                   <input
@@ -811,7 +842,7 @@ export default function UsersApp() {
                         )}
                         {open && action === "role" && (
                           <tr key={`${u.user_id}-role`} className={trCls}>
-                            <td className={tdCls} colSpan={8}>
+                            <td className={tdCls} colSpan={9}>
                               <div className="flex flex-wrap items-end gap-3">
                                 <Field label="New role">
                                   <select
@@ -842,7 +873,7 @@ export default function UsersApp() {
                         )}
                         {open && action === "branch" && (
                           <tr key={`${u.user_id}-branch`} className={trCls}>
-                            <td className={tdCls} colSpan={8}>
+                            <td className={tdCls} colSpan={9}>
                               <div className="flex flex-wrap items-end gap-3">
                                 <Field label="Branch" hint="Staff work in their own branch only. Only the owner can change it.">
                                   <select
@@ -871,7 +902,7 @@ export default function UsersApp() {
                         )}
                         {open && action === "permissions" && (
                           <tr key={`${u.user_id}-permissions`} className={trCls}>
-                            <td className={tdCls} colSpan={8}>
+                            <td className={tdCls} colSpan={9}>
                               <p className="mb-3 text-xs text-muted">
                                 {u.permissions_custom
                                   ? "Custom ticks are saved for this user."
@@ -900,7 +931,7 @@ export default function UsersApp() {
                         )}
                         {open && action === "pin" && (
                           <tr key={`${u.user_id}-pin`} className={trCls}>
-                            <td className={tdCls} colSpan={8}>
+                            <td className={tdCls} colSpan={9}>
                               <div className="flex flex-wrap items-end gap-3">
                                 <Field label="New PIN" hint="4–6 digits.">
                                   <input
@@ -926,7 +957,7 @@ export default function UsersApp() {
                         )}
                         {open && action === "password" && (
                           <tr key={`${u.user_id}-password`} className={trCls}>
-                            <td className={tdCls} colSpan={8}>
+                            <td className={tdCls} colSpan={9}>
                               <div className="flex flex-wrap items-end gap-3">
                                 <Field label="New password" hint="At least 4 characters.">
                                   <input
