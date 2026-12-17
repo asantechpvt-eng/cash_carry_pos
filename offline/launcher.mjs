@@ -621,7 +621,9 @@ export async function setupDatabase() {
         // sit on RAM the till needs (owner Dec 15: system slow).
         "-o", IS_WINDOWS
           ? `-p ${PG_PORT} -c listen_addresses=127.0.0.1 ${PG_LIMITS}`
-          : `-p ${PG_PORT} -k ${DATA} -c listen_addresses=127.0.0.1 ${PG_LIMITS}`,
+          // Quote the socket dir: postgres splits -o on spaces, so a
+          // home path with a space broke database start (CI smoke).
+          : `-p ${PG_PORT} -k '${DATA.replace(/'/g, "'\\''")}' -c listen_addresses=127.0.0.1 ${PG_LIMITS}`,
         "start",
       ], { stdio: "ignore", timeout: 30_000, allowFail: true });
       await waitForDatabase();
