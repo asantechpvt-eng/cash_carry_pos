@@ -27,8 +27,13 @@ import {
 export {
   SINGLE_LOGIN_MESSAGE,
   STALE_AFTER_MINUTES,
+  decideClaim,
+  isHolderStale,
   newSessionId,
+  sessionStillHeld,
+  type ActiveSessionHolder,
   type ActiveSessionSource,
+  type ClaimDecision,
 } from "./active-session-core";
 
 /**

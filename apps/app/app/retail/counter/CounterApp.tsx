@@ -22,6 +22,12 @@ import {
   RETAIL_BRANCH_CHANGED_EVENT,
   readStoredRetailBranch,
 } from "@/lib/retail-branch-selection";
+import {
+  COUNTER_LOAD_RETRY_DELAY_MS,
+  counterLoadFatalMessage,
+  counterLoadPrimaryAction,
+  shouldRetryCounterLoad,
+} from "@/lib/counter-load-recovery";
 import { useUnsavedWorkProbe } from "@/lib/unsaved-work";
 import {
   computeLineTotalPaisa,
@@ -1796,19 +1802,22 @@ export default function CounterApp() {
       res = await fetch(`/api/retail/counter${query ? `?${query}` : ""}`);
     } catch {
       // Main computer momentarily unreachable (restart/update):
-      // khud retry, dead screen nahi (owner Dec 18 counter band).
-      if (attempt < 3) {
-        await new Promise((r) => setTimeout(r, 1500));
+      // retry by itself, never a dead screen (owner Dec 18-19).
+      // Decision pinned in lib/counter-load-recovery.ts + tests.
+      if (shouldRetryCounterLoad({ status: null, attempt })) {
+        await new Promise((r) => setTimeout(r, COUNTER_LOAD_RETRY_DELAY_MS));
         return load(branchIdArg, counterNoArg, attempt + 1);
       }
-      setFatal("The main computer could not be reached. Check it is on, then retry.");
+      setFatal(counterLoadFatalMessage({ status: null }));
       setLoading(false);
       return;
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      if (res.status >= 500 && attempt < 3) {
-        await new Promise((r) => setTimeout(r, 1500));
+      // 5xx retries like a network blip; 401 "Not signed in" does
+      // NOT retry — only Sign in again fixes a dead session.
+      if (shouldRetryCounterLoad({ status: res.status, attempt })) {
+        await new Promise((r) => setTimeout(r, COUNTER_LOAD_RETRY_DELAY_MS));
         return load(branchIdArg, counterNoArg, attempt + 1);
       }
       // Branch guard (owner Dec 16): a stale branch id must never
@@ -1820,7 +1829,9 @@ export default function CounterApp() {
         void load(undefined, counterNoArg);
         return;
       }
-      setFatal(data.error ?? "The retail counter could not be loaded.");
+      setFatal(
+        counterLoadFatalMessage({ status: res.status, serverError: data.error }),
+      );
       setLoading(false);
       return;
     }
@@ -8642,7 +8653,7 @@ export default function CounterApp() {
         <p className="mt-2 text-sm font-medium text-[#5c4633]">{fatal}</p>
         <p className="mt-1 text-sm font-medium text-[#5c4633]">Your shop data is safe.</p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
-          {/not signed in|session/i.test(fatal) ? (
+          {counterLoadPrimaryAction(fatal) === "sign-in-again" ? (
             <button type="button" className="rounded-xl bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-4 py-2.5 text-sm font-black text-white ring-1 ring-[#d4a017]/70" onClick={() => window.location.assign("/login")}>
               Sign in again
             </button>

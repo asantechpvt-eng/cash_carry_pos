@@ -720,6 +720,11 @@ interface ConnectedSystemRow {
   connected: boolean;
   blocked: boolean;
   duplicateName?: boolean;
+  // Account signed in on that counter (owner Dec 19). null =
+  // unknown (older counter app). "Connected" alone only means
+  // the computer is on the network; this is the login state.
+  accountName?: string | null;
+  accountSignedIn?: boolean | null;
 }
 interface ConnectedSystemsState {
   role: string;
@@ -1194,6 +1199,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                           <th className={sTh}>IP Address</th>
                           <th className={sTh}>Version</th>
                           <th className={sTh}>Status</th>
+                          <th className={sTh}>Account</th>
                           <th className={sTh}>Last Seen</th>
                           <th className={`${sTh} text-right`}>Action</th>
                         </tr>
@@ -1212,12 +1218,17 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                           <td className={sTd}>
                             {statusCell("green", connectedState?.main?.ownerReady ? "Connected · Owner signed in" : "Connected · Owner not signed in")}
                           </td>
+                          <td className={sTd}>
+                            {connectedState?.main?.ownerReady
+                              ? statusCell("green", "Owner signed in")
+                              : statusCell("red", "Owner not signed in")}
+                          </td>
                           <td className={sTd}>Now</td>
                           <td className={`${sTd} text-right font-semibold text-muted`}>This computer</td>
                         </tr>
                         {systemRows.length === 0 ? (
                           <tr className={trCls}>
-                            <td className={`${sTd} text-muted`} colSpan={7}>
+                            <td className={`${sTd} text-muted`} colSpan={8}>
                               No counter systems have connected yet. A counter appears here after it connects to this main computer.
                             </td>
                           </tr>
@@ -1246,6 +1257,15 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                                     : system.connected
                                       ? statusCell("green", "Connected")
                                       : statusCell("grey", "Not connected")}
+                                </td>
+                                <td className={sTd}>
+                                  {!system.connected || system.blocked
+                                    ? statusCell("grey", "—")
+                                    : system.accountSignedIn === true
+                                      ? statusCell("green", system.accountName ? `${system.accountName} signed in` : "Signed in")
+                                      : system.accountSignedIn === false
+                                        ? statusCell("red", "Not signed in")
+                                        : statusCell("grey", "—")}
                                 </td>
                                 <td className={sTd}>{system.connected && !system.blocked ? "Now" : formatLastSeen(system.lastSeenAt)}</td>
                                 <td className={`${sTd} text-right`}>

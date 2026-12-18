@@ -1080,6 +1080,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       clearBootIdentity(bootStorage);
       clearLocalUnlock(pinStorage);
     }
+    // Deliberate sign-out: counter auto sign-in (lib/counter-
+    // auto-signin.ts) must not sign this device straight back in
+    // on the login page — Logout stays logged out so another
+    // account can sign in here. Cleared by a successful login.
+    try {
+      window.sessionStorage.setItem("asantech.autoSignIn.signedOut", "1");
+    } catch {
+      /* best-effort */
+    }
     window.location.assign("/login");
   }, [loggingOut]);
   // "/feedback" itself is the ADMIN page (shell, role-gated); only

@@ -13,21 +13,21 @@ import {
 test("retail tenants see store wording", () => {
   assert.deepEqual(getLoginCopy("retail"), {
     subtitle: "Sign in to your store",
-    emailPlaceholder: "you@store.com",
+    emailPlaceholder: "Username",
   });
   assert.equal(LOGIN_COPY_RETAIL.subtitle, "Sign in to your store");
-  assert.equal(LOGIN_COPY_RETAIL.emailPlaceholder, "you@store.com");
+  assert.equal(LOGIN_COPY_RETAIL.emailPlaceholder, "Username");
 });
 
 test("restaurant tenants see the unchanged restaurant wording", () => {
   assert.deepEqual(getLoginCopy("restaurant"), {
     subtitle: "Sign in to your restaurant",
-    emailPlaceholder: "you@restaurant.com",
+    emailPlaceholder: "Username",
   });
   assert.equal(LOGIN_COPY_RESTAURANT.subtitle, "Sign in to your restaurant");
   assert.equal(
     LOGIN_COPY_RESTAURANT.emailPlaceholder,
-    "you@restaurant.com",
+    "Username",
   );
 });
 
@@ -50,5 +50,5 @@ test("unknown / missing business types get the neutral shop wording (audit fix D
     assert.deepEqual(getLoginCopy(value), LOGIN_COPY_NEUTRAL, String(value));
   }
   assert.equal(LOGIN_COPY_NEUTRAL.subtitle, "Sign in to your shop");
-  assert.equal(LOGIN_COPY_NEUTRAL.emailPlaceholder, "you@shop.com");
+  assert.equal(LOGIN_COPY_NEUTRAL.emailPlaceholder, "Username");
 });

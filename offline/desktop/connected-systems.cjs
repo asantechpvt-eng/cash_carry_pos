@@ -148,6 +148,16 @@ function buildSystemsList({ registry, seen, access, now = Date.now() } = {}) {
       connected: !blocked && Number.isFinite(lastSeenMs) &&
         now - lastSeenMs <= CONNECTED_WINDOW_MS,
       blocked,
+      // Account signed in on that counter (owner Dec 19), from
+      // its discovery heartbeat. null = unknown (older counter
+      // app, or not seen live yet). "Connected" above is only
+      // the computer on the network — this is the login state,
+      // shown separately so a signed-out counter screen is
+      // visible from the main computer at a glance.
+      accountName: typeof live.account?.name === "string" ? live.account.name : null,
+      accountSignedIn: typeof live.account?.signedIn === "boolean"
+        ? live.account.signedIn
+        : null,
     });
   }
   // Duplicate counter identity guard (owner Dec 18): two

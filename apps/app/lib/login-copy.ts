@@ -15,11 +15,11 @@
 // and keeps the current restaurant wording.
 //
 // Copy rule:
-//   * retail family   → "Sign in to your store" / you@store.com
+//   * retail family   → "Sign in to your store" / Username
 //     (retail / bakery / department_store — the retail-engine
 //     tenants, 154; owner Dec 5, 2026: no restaurant mention in
 //     the Cash & Carry POS)
-//   * restaurant      → "Sign in to your restaurant" / you@restaurant.com
+//   * restaurant      → "Sign in to your restaurant" / Username
 //   * desi_restaurant → restaurant wording (a desi tenant IS a
 //                       restaurant at its core — unchanged behaviour)
 //   * unknown / null  → NEUTRAL shop wording (audit fix, Dec 6,
@@ -36,7 +36,7 @@ import { isRetailFamilyBusinessType } from "./business-type.ts";
 export interface LoginCopy {
   /** Subtitle under "Welcome back". */
   subtitle: string;
-  /** Email input placeholder. */
+  /** Username input placeholder (plain username, owner Dec 15). */
   emailPlaceholder: string;
 }
 

@@ -28,17 +28,36 @@ function encodeMainReply({ host, port, ownerReady, counterName, version, updateP
 // permanent device id + hostname so the main computer can give it
 // its own clear folder name (Counter 1, Counter 2, ...) and keep
 // its status/backup records separate from every other system.
-function encodeDiscoverRequest({ deviceId, hostname, version } = {}) {
+// It also carries the account signed in on that counter (owner
+// Dec 19): "connected" on the main computer only proved the
+// counter PC was on the network, while its screen could be stuck
+// signed out. account is { name, signedIn } or null when unknown
+// (older counter app / not probed yet) — never a password or token.
+function cleanAccount(account) {
+  if (!account || typeof account !== "object") return null;
+  if (typeof account.signedIn !== "boolean") return null;
+  return {
+    name: typeof account.name === "string" && account.name.trim()
+      ? account.name.trim().slice(0, 80)
+      : null,
+    signedIn: account.signedIn,
+  };
+}
+
+function encodeDiscoverRequest({ deviceId, hostname, version, account } = {}) {
   return Buffer.from(JSON.stringify({
     app: APP_ID, role: "counter", message: DISCOVER_MESSAGE,
     deviceId: deviceId || null, hostname: hostname || null,
     version: version || null,
+    account: cleanAccount(account),
   }));
 }
 
 function decodeDiscoverRequest(buf) {
   const text = String(buf).trim();
-  if (text === DISCOVER_MESSAGE) return { deviceId: null, hostname: null, version: null };
+  if (text === DISCOVER_MESSAGE) {
+    return { deviceId: null, hostname: null, version: null, account: null };
+  }
   try {
     const msg = JSON.parse(text);
     if (msg.app !== APP_ID || msg.role !== "counter" || msg.message !== DISCOVER_MESSAGE) return null;
@@ -46,6 +65,7 @@ function decodeDiscoverRequest(buf) {
       deviceId: typeof msg.deviceId === "string" ? msg.deviceId.slice(0, 100) : null,
       hostname: typeof msg.hostname === "string" ? msg.hostname.slice(0, 100) : null,
       version: typeof msg.version === "string" ? msg.version.slice(0, 30) : null,
+      account: cleanAccount(msg.account),
     };
   } catch {
     return null;
@@ -209,6 +229,7 @@ module.exports = {
   decodeMainReply,
   encodeDiscoverRequest,
   decodeDiscoverRequest,
+  cleanAccount,
   broadcastAddress,
   broadcastTargets,
   unicastTargets,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { AsanLogo } from "../components/icons";
 import { cacheCurrentDocument } from "@/lib/page-cache";
@@ -15,6 +15,12 @@ import {
   saveMeAsBootIdentity,
 } from "@/lib/boot-identity";
 import { getLoginCopy } from "@/lib/login-copy";
+import {
+  AUTO_SIGN_IN_SIGNED_OUT_KEY,
+  autoSignInFailedKey,
+  decideCounterAutoSignIn,
+  type SessionProbe,
+} from "@/lib/counter-auto-signin";
 import { isRetailFamilyBusinessType } from "@/lib/business-type";
 import { RETAIL_BRAND_FULL_NAME } from "@/lib/brand-copy";
 import {
@@ -96,6 +102,8 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Counter auto sign-in fires at most once per page load.
+  const autoSignInAttemptedRef = useRef(false);
   // Premium branded login (6 Dec 2026): Remember me persists the
   // USERNAME on this device and keeps the account signed in for
   // 30 days (owner Dec 15, 2026). On the web the password is
@@ -145,7 +153,11 @@ export default function LoginPage() {
     const bridge = (
       window as unknown as {
         offlineSavedLogin?: {
-          get: () => Promise<{ username: string; password: string } | null>;
+          get: () => Promise<{
+            username: string;
+            password: string;
+            role?: string | null;
+          } | null>;
         };
       }
     ).offlineSavedLogin;
@@ -153,15 +165,80 @@ export default function LoginPage() {
       setHasSavedLoginBridge(true);
       bridge
         .get()
-        .then((saved) => {
-          if (saved?.username) {
-            setEmail(saved.username);
-            setPassword(saved.password);
-            setRemember(true);
+        .then(async (saved) => {
+          if (!saved?.username) return;
+          setEmail(saved.username);
+          setPassword(saved.password);
+          setRemember(true);
+          // Counter auto sign-in (owner Dec 19): the main
+          // computer's IP changed, so this is a new origin and
+          // the host-only session cookie did not travel — sign
+          // this counter back in by itself, exactly once, under
+          // every guard in lib/counter-auto-signin.ts (counter
+          // role only, LAN origin only, session probe signed
+          // out, no loop on wrong password / 409, deliberate
+          // Logout respected). Any doubt: prefilled form, as
+          // before. The normal login runs, so the single-login
+          // claim and the PIN step are unchanged.
+          let probe: SessionProbe = "unknown";
+          try {
+            const r = await fetch("/api/me", {
+              signal: AbortSignal.timeout(2500),
+            });
+            probe = r.ok
+              ? "signed-in"
+              : r.status === 401
+                ? "signed-out"
+                : "unreachable";
+          } catch {
+            probe = "unreachable";
+          }
+          let failedBefore = false;
+          let deliberateSignOut = false;
+          try {
+            failedBefore = Boolean(
+              window.sessionStorage.getItem(
+                autoSignInFailedKey(saved.username),
+              ),
+            );
+            deliberateSignOut = Boolean(
+              window.sessionStorage.getItem(AUTO_SIGN_IN_SIGNED_OUT_KEY),
+            );
+          } catch {
+            /* storage unavailable — the attempt guard still holds */
+          }
+          const decision = decideCounterAutoSignIn({
+            hasBridge: true,
+            role: saved.role,
+            hostname: window.location.hostname,
+            savedUsername: saved.username,
+            savedPassword: saved.password,
+            sessionProbe: probe,
+            alreadyAttempted: autoSignInAttemptedRef.current,
+            failedBefore,
+            deliberateSignOut,
+          });
+          if (!decision.ok) return;
+          autoSignInAttemptedRef.current = true;
+          const ok = await performLogin(saved.username, saved.password, true);
+          if (!ok) {
+            // Wrong saved password or 409 already-logged-in: the
+            // plain message is on screen; never loop on reload.
+            try {
+              window.sessionStorage.setItem(
+                autoSignInFailedKey(saved.username),
+                "1",
+              );
+            } catch {
+              /* best-effort */
+            }
           }
         })
         .catch(() => {});
     }
+    // performLogin is a hoisted function declaration below; this
+    // effect runs once on mount by design.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Per-tenant branding (lib/tenant-branding.ts; owner order
@@ -178,6 +255,17 @@ export default function LoginPage() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    await performLogin(email, password, remember);
+  }
+
+  // The one login path — manual form and counter auto sign-in
+  // both run exactly this (single-login claim, PIN step, saved
+  // login refresh). Returns true when sign-in succeeded.
+  async function performLogin(
+    loginEmail: string,
+    loginPassword: string,
+    loginRemember: boolean,
+  ): Promise<boolean> {
     // A fresh sign-in is a server round-trip: say so plainly and
     // immediately when the device is offline, instead of letting
     // the fetch fail into a bare "could not reach the server".
@@ -189,7 +277,7 @@ export default function LoginPage() {
       setError(
         "You're offline — sign-in needs an internet connection. Connect, then try again.",
       );
-      return;
+      return false;
     }
     setBusy(true);
     setError(null);
@@ -197,19 +285,32 @@ export default function LoginPage() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, password, remember }),
+        body: JSON.stringify({
+          email: loginEmail,
+          password: loginPassword,
+          remember: loginRemember,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Login failed");
-        return;
+        return false;
+      }
+      // A proven login clears the auto sign-in guards: the saved
+      // password is now the right one, and a deliberate sign-out
+      // earlier in this app session no longer blocks recovery.
+      try {
+        window.sessionStorage.removeItem(autoSignInFailedKey(loginEmail));
+        window.sessionStorage.removeItem(AUTO_SIGN_IN_SIGNED_OUT_KEY);
+      } catch {
+        /* best-effort */
       }
       // Remember me: keep the username on this device for the
       // next sign-in. Web never stores the password; the offline
       // desktop app stores it in Windows secure storage only.
       try {
-        if (remember) {
-          window.localStorage.setItem("asantech.login.email", email);
+        if (loginRemember) {
+          window.localStorage.setItem("asantech.login.email", loginEmail);
         } else {
           window.localStorage.removeItem("asantech.login.email");
         }
@@ -226,7 +327,7 @@ export default function LoginPage() {
           }
         ).offlineSavedLogin;
         if (bridge) {
-          if (remember) await bridge.save(email, password);
+          if (loginRemember) await bridge.save(loginEmail, loginPassword);
           else await bridge.clear();
         }
       } catch {
@@ -267,14 +368,16 @@ export default function LoginPage() {
       if (data.pinRequired && pinBranding) {
         if (meIds) setPinMeIds(meIds);
         setPinStep(true);
-        return;
+        return true;
       }
       router.push(data.pinRequired ? "/pin" : "/");
       router.refresh();
+      return true;
     } catch {
       setError(
         "Could not reach the server — check the internet connection and try again.",
       );
+      return false;
     } finally {
       setBusy(false);
     }

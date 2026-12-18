@@ -165,6 +165,12 @@ function stopCounterLoop() {
 }
 let counterConnectedHost = null;
 let counterSavedMainIp = null;
+// Account signed in on THIS counter (owner Dec 19), probed from
+// the counter window's own /api/me and carried in the discovery
+// heartbeat so Connected Systems on the main computer shows the
+// login state, not only "computer on network". null = unknown.
+let counterAccountState = null;
+let counterAccountProbedAt = 0;
 let bootingMain = false; // startup watchdog owns launcher exits
 let healingStartup = false;
 let tray = null;
@@ -786,7 +792,11 @@ ipcMain.handle("offline:saved-login-get", (event) => {
     const plain = safeStorage.decryptString(readFileSync(SAVED_LOGIN_FILE()));
     const saved = JSON.parse(plain);
     if (typeof saved.username === "string" && typeof saved.password === "string") {
-      return { username: saved.username, password: saved.password };
+      // Role rides along so the login page can auto sign-in ONLY
+      // a counter computer whose session was lost (main IP
+      // changed); the main/owner computer always signs in by
+      // hand. Older login pages ignore the extra field.
+      return { username: saved.username, password: saved.password, role: currentRole };
     }
   } catch { /* nothing saved yet */ }
   return null;
@@ -1703,6 +1713,7 @@ function startDiscoveryResponder() {
     seenCounters.set(seenKey, {
       hostname: request.hostname, address: rinfo.address,
       version: request.version, lastSeenAt: Date.now(),
+      account: request.account || null,
     });
     let accessStore = readCounterAccess();
     const disconnected = isBlocked(accessStore, seenKey);
@@ -1800,6 +1811,7 @@ function discoverMain(cfg = {}, timeoutMs = 6000, sweep = true, exactHost = null
       try { sock.setBroadcast(true); } catch { /* best effort */ }
       const packet = encodeDiscoverRequest({
         deviceId: cfg.deviceId, hostname: os.hostname(), version: VERSION,
+        account: counterAccountState,
       });
       const send = (target) => {
         if (!done) sock.send(packet, DISCOVERY_PORT, target, () => {});
@@ -2047,9 +2059,39 @@ async function bootCounter(cfg) {
       await loadUrlTimeout(mainWindow, mainServerOffHtml(cfg.mainHost || ""), 5_000).catch(() => {});
     }
   };
+  // Account state for Connected Systems (owner Dec 19): ask this
+  // counter window who is signed in, at most every 20 seconds so
+  // punching is never slowed. Only on a real POS page (http) —
+  // the waiting/disconnected screens report unknown, and a 401
+  // reports signed out, which is exactly the stuck-screen state
+  // the owner needs to see on the main computer.
+  const refreshCounterAccount = async () => {
+    if (Date.now() - counterAccountProbedAt < 20_000) return;
+    counterAccountProbedAt = Date.now();
+    try {
+      const url = mainWindow.webContents.getURL();
+      if (!/^https?:\/\//.test(url)) { counterAccountState = null; return; }
+      const account = await Promise.race([
+        mainWindow.webContents.executeJavaScript(
+          "fetch('/api/me').then(async r=>{if(!r.ok)return{signedIn:false,name:null};" +
+          "const j=await r.json().catch(()=>null);" +
+          "const u=j&&j.user?j.user:{};" +
+          "const name=u.full_name||(u.email?String(u.email).split('@')[0]:null);" +
+          "return{signedIn:true,name:name||null}}).catch(()=>null)",
+          true,
+        ),
+        new Promise((resolve) => setTimeout(() => resolve(null), 2_000)),
+      ]).catch(() => null);
+      counterAccountState =
+        account && typeof account.signedIn === "boolean" ? account : null;
+    } catch {
+      counterAccountState = null;
+    }
+  };
   const checkOnce = async (generation) => {
     try {
       if (loopStale()) return;
+      await refreshCounterAccount();
       // Auto-detect every time: the main computer may get a new IP
       // from the router, and the counter must follow it by itself.
       // Unicast sweep flood throttle (audit Dec 18): waiting mein

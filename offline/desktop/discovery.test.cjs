@@ -38,9 +38,9 @@ test("reply without host falls back to the sender address", () => {
 
 test("counter discovery request carries device identity for its own folder", () => {
   const buf = encodeDiscoverRequest({ deviceId: "pc-a", hostname: "SHOP1", version: "1.0.0" });
-  assert.deepEqual(decodeDiscoverRequest(buf), { deviceId: "pc-a", hostname: "SHOP1", version: "1.0.0" });
+  assert.deepEqual(decodeDiscoverRequest(buf), { deviceId: "pc-a", hostname: "SHOP1", version: "1.0.0", account: null });
   assert.deepEqual(decodeDiscoverRequest(Buffer.from("CASHCARRY_MAIN_DISCOVER_V1")), {
-    deviceId: null, hostname: null, version: null,
+    deviceId: null, hostname: null, version: null, account: null,
   });
   assert.equal(decodeDiscoverRequest(Buffer.from("hello")), null);
 });
@@ -90,4 +90,33 @@ test("owner disconnect reply: disconnected true, ownerReady false (Dec 17)", () 
   assert.equal(found.disconnected, true);
   assert.equal(found.ownerReady, false);
   assert.equal(found.counterName, "Counter 1");
+});
+
+test("discovery request carries counter account state, sanitized (Dec 19)", () => {
+  const signedIn = encodeDiscoverRequest({
+    deviceId: "pc-b", hostname: "SHOP2", version: "1.1.102",
+    account: { name: "Counter 2", signedIn: true },
+  });
+  assert.deepEqual(decodeDiscoverRequest(signedIn).account, {
+    name: "Counter 2", signedIn: true,
+  });
+  const signedOut = encodeDiscoverRequest({
+    deviceId: "pc-b", account: { name: null, signedIn: false },
+  });
+  assert.deepEqual(decodeDiscoverRequest(signedOut).account, {
+    name: null, signedIn: false,
+  });
+  // Garbage account shapes never reach the main computer list.
+  for (const account of ["x", 42, { signedIn: "yes" }, { name: "A" }, null]) {
+    const buf = encodeDiscoverRequest({ deviceId: "pc-b", account });
+    assert.equal(decodeDiscoverRequest(buf).account, null, String(account));
+  }
+  // Long names are capped; no extra fields ride along.
+  const long = encodeDiscoverRequest({
+    deviceId: "pc-b",
+    account: { name: "N".repeat(200), signedIn: true, password: "secret" },
+  });
+  const decoded = decodeDiscoverRequest(long).account;
+  assert.equal(decoded.name.length, 80);
+  assert.deepEqual(Object.keys(decoded).sort(), ["name", "signedIn"]);
 });
