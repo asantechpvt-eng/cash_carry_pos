@@ -2213,8 +2213,12 @@ async function boot() {
           req.on("error", () => resolveVersion(null));
           req.on("timeout", () => { req.destroy(); resolveVersion(null); });
         });
-        if (runningVersion && runningVersion !== VERSION) {
-          log(`Old POS v${runningVersion} still running after update to v${VERSION}; healing before opening.`);
+        if (runningVersion !== VERSION) {
+          // Null version counts too (Dec 18, 2026): a pre-1.1.68 /
+          // manual process with no OFFLINE_VERSION was reused
+          // forever, serving the old Counter History 500 code
+          // while the new desktop churned on Starting database.
+          log(`Old POS v${runningVersion || "unknown"} still running after update to v${VERSION}; healing before opening.`);
           alreadyRunning = false;
           await healStartupProcesses({ attempt, label: plan.label, message: "old POS version still running", lastStatus: 200 });
         }
