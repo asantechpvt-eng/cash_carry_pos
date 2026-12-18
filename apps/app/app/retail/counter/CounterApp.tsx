@@ -7220,9 +7220,8 @@ export default function CounterApp() {
     setPrintStickers(false);
     setModalError(null);
     setCheckoutOpen(false);
-    setNotice(
-      `Saved offline — will sync when the connection returns. Total ${formatPaisa(netPayable)}. The receipt is marked as offline-queued.`,
-    );
+    // No "Saved offline" line (owner Dec 18, 2026): End prints
+    // the slip only, sync stays in the background.
     // The queued bill owns this idempotency key — next bill mints
     // a fresh one (audit Dec 15 duplicate guard).
     pendingClientRef.current = null;
