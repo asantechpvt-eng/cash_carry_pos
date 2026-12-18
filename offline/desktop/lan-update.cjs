@@ -146,14 +146,19 @@ function servablePackage(dir, version, platform = "win32") {
 // size + SHA-256. Written via temp + rename so a counter never
 // downloads a half-copied package. Older packages are pruned,
 // keeping the newest two.
-async function storeUpdatePackage({ sourceFile, version, dir, platform = "win32", signature = null }) {
+async function storeUpdatePackage({ sourceFile, version, dir, platform = "win32", signature = null, moveSource = false }) {
   mkdirSync(dir, { recursive: true });
   const file = packageFileName(version, platform);
   const dest = join(dir, file);
   const existing = servablePackage(dir, version, platform);
   if (!existing || existing.file !== file) {
     const tmp = `${dest}.part-${process.pid}`;
-    copyFileSync(sourceFile, tmp);
+    // Feed download pehle hi isi folder mein stream hota hai:
+    // rename se doosri 137-189 MB copy nahi hoti (owner Dec 19:
+    // lambe process khatam). Updater cache se copy hi rahegi,
+    // cache file updater ki hai, move nahi karni.
+    if (moveSource) renameSync(sourceFile, tmp);
+    else copyFileSync(sourceFile, tmp);
     renameSync(tmp, dest);
   }
   const manifest = {
@@ -365,6 +370,45 @@ function httpsGetBuffer(url, timeoutMs = 30_000) {
   });
 }
 
+// Package download stream mein seedha file par (owner Dec 19:
+// lambe process khatam): pehle poora 137-189 MB package memory
+// buffer mein aata tha, phir disk par likha jata tha, phir copy
+// hota tha — selling ke doran main computer par RAM/CPU bojh.
+// Ab ek hi pass: stream -> file, sha512 saath saath. Aadhi file
+// kabhi servable nahi banti (caller size+hash verify ke baad hi
+// store karta hai, fail par tmp delete).
+function httpsGetToFile(url, destFile, timeoutMs = 10 * 60_000) {
+  return new Promise((resolve, reject) => {
+    const hash = createHash("sha512");
+    let size = 0;
+    let settled = false;
+    const fail = (e) => {
+      if (settled) return;
+      settled = true;
+      try { rmSync(destFile, { force: true }); } catch { /* best effort */ }
+      reject(e);
+    };
+    const req = https.get(url, { timeout: timeoutMs }, (res) => {
+      if (res.statusCode !== 200) {
+        res.resume();
+        return fail(new Error(`Update feed replied ${res.statusCode}.`));
+      }
+      const out = createWriteStream(destFile);
+      res.on("data", (d) => { hash.update(d); size += d.length; });
+      res.on("error", fail);
+      out.on("error", fail);
+      out.on("finish", () => {
+        if (settled) return;
+        settled = true;
+        resolve({ size, sha512: hash.digest("base64") });
+      });
+      res.pipe(out);
+    });
+    req.on("timeout", () => { req.destroy(); fail(new Error("Update feed timed out.")); });
+    req.on("error", fail);
+  });
+}
+
 // Main computer: make sure the running version's package is stored
 // locally so counters can take it over the LAN. Sources, in order:
 // already stored -> electron-updater's download cache -> the public
@@ -394,10 +438,11 @@ async function ensureMainUpdatePackage({
     const yml = (await httpsGetBuffer(`${feedUrl}${feedFileName(platform)}`)).toString("utf8");
     const feed = parseLatestYml(yml);
     if (!feed || feed.version !== version) return null;
-    const bytes = await httpsGetBuffer(`${feedUrl}${feed.file}`, 10 * 60_000);
-    if (bytes.length !== feed.size) throw new Error("feed package size mismatch");
-    const sha512 = createHash("sha512").update(bytes).digest("base64");
-    if (sha512 !== feed.sha512) throw new Error("feed package hash mismatch");
+    mkdirSync(dir, { recursive: true });
+    const tmp = join(dir, `${feed.file}.feed-part`);
+    const got = await httpsGetToFile(`${feedUrl}${feed.file}`, tmp, 10 * 60_000);
+    if (got.size !== feed.size) { rmSync(tmp, { force: true }); throw new Error("feed package size mismatch"); }
+    if (got.sha512 !== feed.sha512) { rmSync(tmp, { force: true }); throw new Error("feed package hash mismatch"); }
     // Signed feed release: <file>.sig carries the base64url
     // Ed25519 signature over the package identity. Present but
     // invalid = refuse the package whole; absent = unsigned
@@ -407,11 +452,8 @@ async function ensureMainUpdatePackage({
       signature = (await httpsGetBuffer(`${feedUrl}${feed.file}.sig`))
         .toString("utf8").trim() || null;
     } catch { signature = null; }
-    mkdirSync(dir, { recursive: true });
-    const tmp = join(dir, `${feed.file}.feed-part`);
-    writeFileSync(tmp, bytes);
     const manifest = await storeUpdatePackage({
-      sourceFile: tmp, version, dir, platform, signature,
+      sourceFile: tmp, version, dir, platform, signature, moveSource: true,
     });
     rmSync(tmp, { force: true });
     log(`Update package v${version} downloaded once on the main computer for counters.`);
@@ -472,27 +514,39 @@ function buildUpdateHelperCmd({ pid, installer, exePath }) {
     'echo %DATE% %TIME% app closed, running installer >> "%LOG%"',
     'start /wait "" %INSTALLER% /S --updated --force-run',
     'echo %DATE% %TIME% installer launcher returned, waiting install finish >> "%LOG%"',
+    // Owner Dec 19 (Update foran khule, lambe process khatam):
+    // pehle har check se pehle 2s sleep tha aur size-stable ke
+    // liye do cycle lazmi thay — installer khatam honay ke baad
+    // bhi kam az kam 4s khali wait. Ab pehla check foran, phir
+    // 1s poll; size ek second stable ho to reopen. Cap wahi
+    // 180s (180 x 1s), safety check koi kam nahi hua.
     "set /a ITRIES=0",
     "set LASTSIZE=0",
     ":waitinstall",
-    "timeout /t 2 /nobreak >nul",
     "set /a ITRIES+=1",
-    "if %ITRIES% GEQ 90 goto reopen",
+    "if %ITRIES% GEQ 180 goto reopen",
     'tasklist /FI "IMAGENAME eq %SETUPNAME%" /NH 2>nul | findstr /I /C:"%SETUPNAME%" >nul',
-    "if not errorlevel 1 goto waitinstall",
+    "if not errorlevel 1 goto waitinstallsleep",
     'tasklist /FI "IMAGENAME eq Uninstall Cash & Carry Offline POS.exe" /NH 2>nul | findstr /I /C:"Uninstall Cash" >nul',
-    "if not errorlevel 1 goto waitinstall",
-    "if not exist %EXE% goto waitinstall",
+    "if not errorlevel 1 goto waitinstallsleep",
+    "if not exist %EXE% goto waitinstallsleep",
     "for %%A in (%EXE%) do set SIZE=%%~zA",
-    'if not "%SIZE%"=="%LASTSIZE%" (set LASTSIZE=%SIZE%& goto waitinstall)',
+    'if not "%SIZE%"=="%LASTSIZE%" (set LASTSIZE=%SIZE%& goto waitinstallsleep)',
     'echo %DATE% %TIME% install finished, exe size stable %SIZE% >> "%LOG%"',
+    "goto reopen",
+    ":waitinstallsleep",
+    "timeout /t 1 /nobreak >nul",
+    "goto waitinstall",
     ":reopen",
     "set /a ATTEMPT=0",
     ":tryopen",
     "set /a ATTEMPT+=1",
     'echo %DATE% %TIME% opening app attempt %ATTEMPT% >> "%LOG%"',
     'if exist %EXE% start "" %EXE%',
-    "timeout /t 6 /nobreak >nul",
+    // 3s mein process nazar na aaye to retry foran (pehle 6s
+    // khali wait tha; window start ho chuki hoti hai, ye sirf
+    // tasdeeq/retry ka waqt hai).
+    "timeout /t 3 /nobreak >nul",
     'tasklist /FI "IMAGENAME eq %EXENAME%" /NH 2>nul | findstr /I /C:"%EXENAME%" >nul',
     "if not errorlevel 1 goto opened",
     "if %ATTEMPT% LSS 3 goto tryopen",

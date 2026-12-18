@@ -136,7 +136,13 @@ test("update helper waits app exit, silent force-run, relaunches exe (owner Dec 
   assert.match(cmd, /IMAGENAME eq %SETUPNAME%/);
   assert.match(cmd, /Uninstall Cash & Carry Offline POS\.exe/);
   assert.match(cmd, /%%~zA/);
-  assert.match(cmd, /if %ITRIES% GEQ 90 goto reopen/);
+  assert.match(cmd, /if %ITRIES% GEQ 180 goto reopen/);
+  // Owner Dec 19: installer khatam honay ke baad khali wait nahi —
+  // pehla check foran (sleep se pehle), 1s poll, reopen verify 3s.
+  assert.match(cmd, /:waitinstall\r\nset \/a ITRIES\+=1/);
+  assert.match(cmd, /:waitinstallsleep\r\ntimeout \/t 1 \/nobreak >nul\r\ngoto waitinstall/);
+  assert.match(cmd, /timeout \/t 3 \/nobreak >nul/);
+  assert.doesNotMatch(cmd, /timeout \/t 6 \/nobreak/);
   assert.match(cmd, /set "EXENAME=Cash & Carry Offline POS\.exe"/);
   assert.match(cmd, /if %ATTEMPT% LSS 3 goto tryopen/);
   assert.match(cmd, /update-helper\.log/);
@@ -314,4 +320,21 @@ test("linux package is separate: linux counter never gets the .exe", async () =>
   assert.match(sh, /chmod \+x '\/home\/owner\/POS\.AppImage\.new'/);
   assert.match(sh, /mv '\/home\/owner\/POS\.AppImage\.new' '\/home\/owner\/POS\.AppImage'/);
   assert.match(sh, /nohup '\/home\/owner\/POS\.AppImage'/);
+});
+
+test("feed package store moves streamed file, no second copy (owner Dec 19)", async () => {
+  const dir = tempDir();
+  const bytes = randomBytes(80_000);
+  const tmp = join(dir, "CashCarry-Offline-POS-Setup-1.1.102.exe.feed-part");
+  writeFileSync(tmp, bytes);
+  const manifest = await storeUpdatePackage({
+    sourceFile: tmp, version: "1.1.102", dir, moveSource: true,
+  });
+  assert.equal(existsSync(tmp), false, "streamed tmp moved, not copied");
+  assert.equal(manifest.size, bytes.length);
+  assert.deepEqual(readFileSync(join(dir, manifest.file)), bytes);
+  assert.equal(
+    manifest.sha256,
+    createHash("sha256").update(bytes).digest("hex"),
+  );
 });
