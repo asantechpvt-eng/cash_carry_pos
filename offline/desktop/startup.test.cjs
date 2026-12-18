@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { STARTUP_ARG, loginItemSettings, ensureAutoLaunch, ensureWindowsShortcuts } = require("./startup.cjs");
-const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup } = require("./startup-heal.cjs");
+const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup, healPlan } = require("./startup-heal.cjs");
 
 test("Windows packaged app registers visible startup auto-launch", () => {
   assert.deepEqual(loginItemSettings({
@@ -90,7 +90,10 @@ test("installer writes Run entry and actual uninstall removes it", () => {
 
 test("startup watchdog heals and relaunches instead of hanging on splash", () => {
   assert.equal(STARTUP_ATTEMPTS.length, 3);
-  assert.ok(STARTUP_ATTEMPTS.every((a) => a.waitMs <= 75_000));
+  // Pehli boot (update ke baad) 120s: 75s par heal healthy
+  // database band karke loop banata tha (owner Dec 18 74s).
+  assert.equal(STARTUP_ATTEMPTS[0].waitMs, 120_000);
+  assert.ok(STARTUP_ATTEMPTS.slice(1).every((a) => a.waitMs <= 75_000));
   assert.equal(shouldHeal(0), true);
   assert.equal(shouldHeal(1), true);
   assert.equal(shouldHeal(2), false);
@@ -153,8 +156,10 @@ test("session close clears Session ON and opening float button stays same screen
 test("progressing launcher is never killed mid-migration (5-minute loop)", () => {
   // 80s elapsed, 75s budget, status 5s fresh: extend, do not heal.
   assert.equal(shouldExtendStartup({ elapsedMs: 80_000, timeoutMs: 75_000, launcherAlive: true, statusAgeMs: 5_000 }), true);
-  // Stale status = truly stuck: heal.
-  assert.equal(shouldExtendStartup({ elapsedMs: 80_000, timeoutMs: 75_000, launcherAlive: true, statusAgeMs: 60_000 }), false);
+  // spawnSync kaam heartbeat rokta hai: 60s purana status bhi
+  // progress hai, heal nahi. 120s se purana = asal atakna.
+  assert.equal(shouldExtendStartup({ elapsedMs: 80_000, timeoutMs: 75_000, launcherAlive: true, statusAgeMs: 60_000 }), true);
+  assert.equal(shouldExtendStartup({ elapsedMs: 200_000, timeoutMs: 120_000, launcherAlive: true, statusAgeMs: 130_000 }), false);
   // Launcher dead: heal immediately.
   assert.equal(shouldExtendStartup({ elapsedMs: 80_000, timeoutMs: 75_000, launcherAlive: false, statusAgeMs: 1_000 }), false);
   // Hard cap 5 minutes even with progress.
@@ -242,4 +247,20 @@ test("windows shortcut blank icon self-heal har boot (owner Dec 18)", () => {
   // Linux/dev par kuch nahi hota.
   assert.equal(ensureWindowsShortcuts({ platform: "linux", isPackaged: true, execPath, shell }).skipped, true);
   assert.equal(ensureWindowsShortcuts({ platform: "win32", isPackaged: false, execPath, shell }).skipped, true);
+});
+
+test("heal healthy database band nahi karta, sirf POS restart (74s loop)", () => {
+  assert.deepEqual(healPlan({ dbAnswering: true }), { stopDatabase: false, restartLauncher: true });
+  assert.deepEqual(healPlan({ dbAnswering: false }), { stopDatabase: true, restartLauncher: true });
+  const main = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  assert.match(main, /pg_isready/);
+  assert.match(main, /Database is healthy; heal keeps it running/);
+  assert.match(main, /if \(plan\.stopDatabase && pgCtl/);
+  // Window pehle: auto-launch/shortcut heal timer mein, splash
+  // se pehle synchronous nahi.
+  assert.match(main, /setTimeout\(\(\) => \{\s+ensureAutoLaunch\(app, \{/);
+  const launcher = readFileSync(join(__dirname, "..", "launcher.mjs"), "utf8");
+  // ANALYZE boot ke raste mein nahi, background mein.
+  assert.doesNotMatch(launcher, /await client\.query\("ANALYZE"\)/);
+  assert.match(launcher, /Database statistics refreshed in the background/);
 });

@@ -33,7 +33,7 @@ const {
   FEED_UPDATE_RECHECK_MS, createLoopGeneration,
   isLanUpdateSafeMoment, sweepDue,
 } = require("./counter-loop.cjs");
-const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup } = require("./startup-heal.cjs");
+const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup, healPlan } = require("./startup-heal.cjs");
 const { randomUUID } = require("node:crypto");
 const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./license.cjs");
 const {
@@ -562,11 +562,26 @@ async function healStartupProcesses(reason) {
     const tail = readFileSync(LOG_FILE, "utf8").split(/\r?\n/).filter(Boolean).slice(-8).join(" | ");
     if (tail) log(`Startup heal log tail: ${tail.slice(-1800)}`);
   } catch { /* no log yet */ }
-  // Database saaf band (fast), phir sirf recorded launcher tree.
-  // pgdata/data kabhi delete nahi — heal sirf process/port ka hai.
+  // Healthy database heal mein band nahi hogi (owner Dec 18
+  // 74s loop): pg_isready jawab de to database chalti rehti
+  // hai, sirf launcher/Next restart — WAL recovery dobara
+  // nahi, relaunch fast. Jawab na de tabhi saaf stop.
+  // pgdata/data kabhi delete nahi — heal sirf process/port hai.
   const pgCtl = pgCtlPath();
   const pgData = join(DATA_DIR, "data", "pgdata");
-  if (pgCtl && existsSync(join(pgData, "PG_VERSION"))) {
+  let dbAnswering = false;
+  if (pgCtl && dbPortOpen) {
+    const pgIsReady = join(pgCtl, "..", IS_WINDOWS ? "pg_isready.exe" : "pg_isready");
+    if (existsSync(pgIsReady)) {
+      dbAnswering = await runCommand(pgIsReady,
+        ["-h", "127.0.0.1", "-p", String(activePgPort()), "-t", "5"], 8_000);
+    }
+  }
+  const plan = healPlan({ dbAnswering });
+  log(dbAnswering
+    ? "Database is healthy; heal keeps it running and restarts only the POS app."
+    : "Database is not answering; heal restarts it cleanly. Shop data is safe.");
+  if (plan.stopDatabase && pgCtl && existsSync(join(pgData, "PG_VERSION"))) {
     await runCommand(pgCtl, ["-D", pgData, "-m", "fast", "-w", "-t", "20", "stop"], 25_000);
     if (await portOpen(activePgPort())) {
       log("Database still answering after fast stop; using immediate stop. Shop data is safe.");
@@ -579,7 +594,9 @@ async function healStartupProcesses(reason) {
   }
   killStaleLauncher();
   for (let i = 0; i < 30; i++) {
-    if (!(await portOpen(INTERNAL_APP_PORT)) && !(await portOpen(activePgPort()))) break;
+    const appBusy = await portOpen(INTERNAL_APP_PORT);
+    const dbBusy = plan.stopDatabase ? await portOpen(activePgPort()) : false;
+    if (!appBusy && !dbBusy) break;
     await new Promise((r) => setTimeout(r, 500));
   }
   healingStartup = false;
@@ -2306,18 +2323,25 @@ async function bootInner() {
   // nahi, aur Run entry OFF/delete/purani path par reh jaye to
   // system on par app khulti hi nahi thi. ensureAutoLaunch entry
   // sahi ho to write nahi karta, is liye boot slow nahi hota.
-  ensureAutoLaunch(app, { log, execPath: APPIMAGE_PATH || process.execPath });
-  // Update ke baad blank shortcut icon khud theek ho (owner
-  // Dec 18): desktop + Start Menu shortcut har boot sahi
-  // target/icon se likha jata hai.
-  ensureWindowsShortcuts({
-    isPackaged: app.isPackaged,
-    execPath: process.execPath,
-    desktopDir: app.getPath("desktop"),
-    appDataDir: app.getPath("appData"),
-    shell,
-    log,
-  });
+  // Window pehle, ye self-heal baad mein background mein
+  // (owner Dec 18: click par window foran aaye): registry +
+  // shortcut writes synchronous hain aur slow PC par splash
+  // ko rok dete thay. Timer splash/setup window banne aur
+  // launcher start honay ke baad chalta hai, har boot par.
+  setTimeout(() => {
+    ensureAutoLaunch(app, { log, execPath: APPIMAGE_PATH || process.execPath });
+    // Update ke baad blank shortcut icon khud theek ho (owner
+    // Dec 18): desktop + Start Menu shortcut har boot sahi
+    // target/icon se likha jata hai.
+    ensureWindowsShortcuts({
+      isPackaged: app.isPackaged,
+      execPath: process.execPath,
+      desktopDir: app.getPath("desktop"),
+      appDataDir: app.getPath("appData"),
+      shell,
+      log,
+    });
+  }, 1_500).unref?.();
   const roleCfg = readRoleConfig();
   // Purani install (identity file se pehle ki) ka deviceId har
   // boot par identity file mein backfill karo, taake uninstall

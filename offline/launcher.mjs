@@ -170,7 +170,8 @@ function ensurePgBinDir(binDir, { probeInitdb = true } = {}) {
   if (existsSync(join(runtimeBin, "initdb.exe")) && existsSync(marker)) {
     return runtimeBin;
   }
-  log("First run: preparing database programs in the app data folder...");
+  log("Preparing database programs in the app data folder (first run only)...");
+  writeStartupStatus();
   const srcRoot = dirname(binDir);
   const tmpRoot = `${runtimeRoot}.tmp-${process.pid}`;
   rmSync(tmpRoot, { recursive: true, force: true });
@@ -520,10 +521,19 @@ async function applyMigrations(env, attempt = 0) {
     }
     if (count) {
       log(`Applied ${count} database files (schema up to date).`);
-      // Naye indexes/columns ke baad planner stats fresh karo,
-      // warna pehli dashboard/counter queries purane stats par
-      // slow plan chun leti hain aur autovacuum boot se ladta hai.
-      await client.query("ANALYZE").catch(() => {});
+      // Planner stats fresh karna zaroori hai lekin POS khulne
+      // ke raste mein nahi (owner Dec 18 74s): bari shop par
+      // ANALYZE boot ko minute tak rok sakta tha. Background
+      // mein alag connection par, 2 minute baad jab POS khul
+      // chuka ho; fail ho to autovacuum khud sambhal lega.
+      setTimeout(() => {
+        pgClient(DB_NAME, { retryUntilReadyMs: 60_000 })
+          .then(async (bg) => {
+            try { await bg.query("ANALYZE"); log("Database statistics refreshed in the background."); }
+            finally { await bg.end().catch(() => {}); }
+          })
+          .catch(() => {});
+      }, 120_000).unref?.();
     }
     // Keep the app role password in step with this PC's settings
     // file: if .env.local was ever regenerated (or the role came
@@ -596,7 +606,9 @@ export async function setupDatabase() {
       log(`Incomplete first-setup database folder moved aside as ${aside} (nothing deleted).`);
     }
     log("First run: creating the local database folder...");
+    writeStartupStatus();
     runPg(binDir, "initdb", initdbArgs(PGDATA));
+    writeStartupStatus();
   }
   // Password-auth heal (v1.1.25): loopback trust, data safe.
   let hbaChanged = false;

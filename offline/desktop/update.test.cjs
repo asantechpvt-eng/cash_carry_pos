@@ -132,3 +132,11 @@ test("update screen phanse to counter wapas khulta hai (owner Dec 16)", () => {
   assert.match(main, /reopening the counter screen/);
   assert.match(main, /await mainWindow\.loadURL\(backUrl\)/);
 });
+
+test("differential update blockmap feed mein jata hai (poori exe nahi)", () => {
+  assert.equal(pkg.build.nsis.differentialPackage, true);
+  const workflow = readFileSync(join(__dirname, "..", "..", ".github", "workflows", "offline-exe.yml"), "utf8");
+  assert.match(workflow, /blockMapSize/);
+  assert.match(workflow, /offline\/desktop\/dist\/\*\.exe\.blockmap/);
+  assert.match(workflow, /blockmap = \$\(if \(\$blockmap\)/);
+});

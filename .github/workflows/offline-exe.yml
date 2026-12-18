@@ -334,16 +334,25 @@ jobs:
           $version = (Get-Content "offline/desktop/package.json" -Raw | ConvertFrom-Json).version
           $sha512 = [Convert]::ToBase64String([Security.Cryptography.SHA512]::Create().ComputeHash([IO.File]::ReadAllBytes($exe.FullName)))
           $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
+          # Differential update (owner Dec 18: update slow):
+          # blockmap feed mein ho to electron-updater sirf
+          # changed hissa download karta hai, poori ~136 MB exe
+          # nahi. Blockmap na mile to purana full download.
+          $blockmap = Get-Item "$($exe.FullName).blockmap" -ErrorAction SilentlyContinue
           $yml = @(
             "version: $version",
             "files:",
             "  - url: $($exe.Name)",
             "    sha512: $sha512",
-            "    size: $($exe.Length)",
+            "    size: $($exe.Length)"
+          )
+          if ($blockmap) { $yml += "    blockMapSize: $($blockmap.Length)" }
+          $yml += @(
             "path: $($exe.Name)",
             "sha512: $sha512",
             "releaseDate: '$date'"
           )
+          Write-Host "blockmap: $(if ($blockmap) { "$($blockmap.Name) $($blockmap.Length) bytes" } else { 'missing, full download' })"
           $yml | Set-Content "offline/desktop/dist/latest.yml" -Encoding ascii
           Get-Content "offline/desktop/dist/latest.yml"
           "version=$version" >> $env:GITHUB_OUTPUT
@@ -355,6 +364,7 @@ jobs:
           name: CashCarry-Offline-POS-Setup
           path: |
             offline/desktop/dist/*.exe
+            offline/desktop/dist/*.exe.blockmap
             offline/desktop/dist/latest.yml
           if-no-files-found: warn
           retention-days: 30
@@ -377,6 +387,8 @@ jobs:
           "@
           $assets = @("${{ steps.facts.outputs.exe_path }}")
           if (Test-Path "offline/desktop/dist/latest.yml") { $assets += "offline/desktop/dist/latest.yml" }
+          $blockmapAsset = "$($assets[0]).blockmap"
+          if (Test-Path $blockmapAsset) { $assets += $blockmapAsset }
           gh release create $tag $assets --title "Cash & Carry Offline POS $tag" --notes $notes
           Write-Host "Release: $tag"
 
@@ -396,6 +408,8 @@ jobs:
           $dir = "$env:RUNNER_TEMP\feed-branch"
           New-Item -ItemType Directory -Force $dir | Out-Null
           Copy-Item "offline/desktop/dist/latest.yml" "$dir\latest.yml"
+          $blockmap = Get-Item "$($exe.FullName).blockmap" -ErrorAction SilentlyContinue
+          if ($blockmap) { Copy-Item $blockmap.FullName "$dir\$($blockmap.Name)" }
           $chunkSize = 45MB
           $stream = [IO.File]::OpenRead($exe.FullName)
           $chunks = @()
@@ -418,6 +432,8 @@ jobs:
             run = ${{ github.run_number }}
             commit = "${{ github.sha }}"
             chunks = $chunks
+            blockmap = $(if ($blockmap) { $blockmap.Name } else { $null })
+            blockmapSize = $(if ($blockmap) { $blockmap.Length } else { 0 })
           }
           $manifest | ConvertTo-Json | Set-Content "$dir\manifest.json" -Encoding ascii
           Set-Location $dir

@@ -25,6 +25,7 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "deleteAppDataOnUninstall": false,
+      "differentialPackage": true,
       "include": "build/installer.nsh",
       "installerHeaderIcon": "build/icon.ico",
       "installerIcon": "build/icon.ico",
@@ -132,7 +133,7 @@
     "dist": "electron-builder --win nsis --x64",
     "dist:linux": "electron-builder --linux AppImage deb --x64"
   },
-  "version": "1.1.99",
+  "version": "1.1.100",
   "dependencies": {
     "electron-updater": "6.3.9"
   },

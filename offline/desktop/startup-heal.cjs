@@ -5,10 +5,16 @@
 // band kar ke relaunch, phir bhi na khule to Retry screen.
 // Shop data kabhi delete nahi hota — heal sirf process/port hai.
 
+// Pehla wait lamba (owner Dec 18 video: 74s par heal, phir 2s
+// par atka): update ke baad pehli boot par antivirus scan +
+// seed heal + Next cold start slow PC par 75s se zyada le sakta
+// hai. 75s par heal healthy database band kar deta tha, WAL
+// recovery se agli start aur slow — loop amplifier. Ab pehli
+// boot ko poora mauqa, heal sirf asal atakne par.
 const STARTUP_ATTEMPTS = [
-  { waitMs: 75_000, label: "first start" },
-  { waitMs: 60_000, label: "heal relaunch 1" },
-  { waitMs: 60_000, label: "heal relaunch 2" },
+  { waitMs: 120_000, label: "first start" },
+  { waitMs: 75_000, label: "heal relaunch 1" },
+  { waitMs: 75_000, label: "heal relaunch 2" },
 ];
 
 function shouldHeal(attemptIndex) {
@@ -36,7 +42,22 @@ function shouldExtendStartup({ elapsedMs, timeoutMs, launcherAlive, statusAgeMs 
   if (!launcherAlive) return false;
   if (elapsedMs <= timeoutMs) return false;
   if (elapsedMs >= 300_000) return false;
-  return Number.isFinite(statusAgeMs) && statusAgeMs < 45_000;
+  // Status 45s se purana honay ka matlab stuck nahi: launcher
+  // ke spawnSync kaam (pg_ctl, initdb, runtime copy) heartbeat
+  // timer ko rok dete hain, status wahi purana reh jata hai jab
+  // ke kaam asal mein chal raha hota hai. 120s tak launcher
+  // zinda ho to progress mana jayega; us se zyada purana status
+  // asal atakna hai, tab heal.
+  return Number.isFinite(statusAgeMs) && statusAgeMs < 120_000;
 }
 
-module.exports = { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup };
+// Heal mein healthy database kabhi band nahi (owner Dec 18
+// 74s loop): database jawab de rahi ho to sirf launcher/Next
+// restart hota hai, database chalti rehti hai — WAL recovery
+// dobara nahi, agli start fast. Database jawab na de (wedged /
+// recovery atki) tabhi saaf stop + fresh start.
+function healPlan({ dbAnswering }) {
+  return { stopDatabase: !dbAnswering, restartLauncher: true };
+}
+
+module.exports = { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup, healPlan };
