@@ -151,6 +151,16 @@ test("one screen complete record: no scroll, pagination, li-di labels, till iden
   assert.ok(attr.includes("entry.till_counter_no"));
 });
 
+test("Counter History card label box ke andar: EasyPaisa/Bank word bahar nahi (owner Dec 19)", () => {
+  const ui = readFileSync(new URL("../app/retail/dashboard/DashboardApp.tsx", import.meta.url), "utf8");
+  // Ek hi lambi bina-space wali label card se bahar nikalti thi.
+  assert.ok(!ui.includes('stat("EasyPaisa/Bank/COD"'), "bina-space lambi label band");
+  assert.ok(ui.includes('stat("EasyPaisa\\nBank/COD"'), "do line label, matlab wohi");
+  // Stat label apne box mein wrap ho aur card grid se chaura na ho.
+  assert.ok(ui.includes("whitespace-pre-line break-words"), "label wrap");
+  assert.ok(ui.includes('className="min-w-0 overflow-hidden rounded-2xl border border-line bg-panel p-2 shadow-sm"'), "card overflow guard");
+});
+
 test("Session ON sirf aaj khuli session: close ke baad purani open row ON nahi (Dec 17)", () => {
   const summary = summarizeCounterHistory(
     [

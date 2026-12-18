@@ -1153,8 +1153,11 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
         const pageCounters = visibleCounters.slice(cardPage * CARD_PAGE, cardPage * CARD_PAGE + CARD_PAGE);
         const stat = (label: string, value: string, tone = "text-ink") => (
           <div key={label} className="min-w-0">
-            <p className="text-[9px] font-semibold uppercase leading-tight tracking-wide text-faint">{label}</p>
-            <p className={`truncate text-xs font-extrabold tnum ${tone}`}>{value}</p>
+            {/* Owner Dec 19: "EasyPaisa/Bank/COD" box se bahar nikal
+                raha tha — label hamesha apne box ke andar wrap ho,
+                lamba word card ko chaura na kare. */}
+            <p className="whitespace-pre-line break-words text-[9px] font-semibold uppercase leading-tight text-faint" title={label.replace("\n", " ")}>{label}</p>
+            <p className={`truncate text-xs font-extrabold tnum ${tone}`} title={value}>{value}</p>
           </div>
         );
         const minus = (v: number) => (v > 0 ? `−${formatPaisa(v)}` : formatPaisa(0));
@@ -1480,7 +1483,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                   (x) => x.branch_id === c.branch_id && x.counter_no === c.counter_no,
                 );
                 return (
-                  <section key={`${c.branch_id ?? ""}::${c.counter_no}`} className="rounded-2xl border border-line bg-panel p-2 shadow-sm">
+                  <section key={`${c.branch_id ?? ""}::${c.counter_no}`} className="min-w-0 overflow-hidden rounded-2xl border border-line bg-panel p-2 shadow-sm">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <h2 className="shrink-0 text-base font-black text-ink">{tillLabel(c.counter_no)}</h2>
                       <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-extrabold ${c.open_sessions > 0 ? "bg-emerald-500/15 text-emerald-600" : "bg-slate-500/15 text-slate-600"}`}>
@@ -1509,7 +1512,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                           {stat("Card", formatPaisa(latest.card_sales_paisa))}
                           {stat("Credit", formatPaisa(latest.credit_sales_paisa))}
                           {stat("JazzCash", formatPaisa(latest.jazzcash_sales_paisa))}
-                          {stat("EasyPaisa/Bank/COD", formatPaisa(latest.easypaisa_sales_paisa + latest.bank_transfer_sales_paisa + latest.cash_on_delivery_sales_paisa))}
+                          {stat("EasyPaisa\nBank/COD", formatPaisa(latest.easypaisa_sales_paisa + latest.bank_transfer_sales_paisa + latest.cash_on_delivery_sales_paisa))}
                           {stat("Expense -", minus(latest.expenses_paisa), "text-red-600")}
                           {stat("Supplier -", minus(latest.supplier_payments_paisa), "text-red-600")}
                           {stat("Customer +", formatPaisa(latest.customer_receipts_paisa), "text-emerald-600")}
