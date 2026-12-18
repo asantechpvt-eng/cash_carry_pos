@@ -24,6 +24,17 @@ import {
   type UserPermissionRow,
 } from "@/lib/retail-permissions-core";
 
+function forbiddenTick(key: string): NextResponse {
+  return NextResponse.json(
+    {
+      error: `You do not have permission: ${permissionLabel(key)}. Ask the owner to tick it for you in Users.`,
+      code: "PERMISSION_DENIED",
+      permission: key,
+    },
+    { status: 403 },
+  );
+}
+
 export async function fetchUserPermissionRows(
   client: PoolClient,
   userId: string,
@@ -36,15 +47,16 @@ export async function fetchUserPermissionRows(
   return res.rows as UserPermissionRow[];
 }
 
-/** The caller's effective ticks (owner = all; non-matrix role =
- *  all, ticks do not apply to them). */
+/** The caller's effective ticks (owner = all). Fail closed
+ *  (owner Dec 19, 2026): an unknown / non-matrix role gets NO
+ *  ticks, never all — a Counter login must not inherit admin
+ *  access from a missing role row. */
 export async function fetchMyPermissions(
   session: SessionClaims,
 ): Promise<string[]> {
   const role = normalizeRetailRole(await sessionRole(session));
-  if (!role || role === "owner" || !isRetailMatrixRole(role)) {
-    return [...RETAIL_PERMISSION_KEYS];
-  }
+  if (role === "owner") return [...RETAIL_PERMISSION_KEYS];
+  if (!role || !isRetailMatrixRole(role)) return [];
   return withTenant(session.tenantId, async (client) => {
     const rows = await fetchUserPermissionRows(client, session.userId);
     return effectivePermissions(role, rows);
@@ -56,7 +68,8 @@ export async function requirePermission(
   key: string,
 ): Promise<NextResponse | null> {
   const role = normalizeRetailRole(await sessionRole(session));
-  if (!role || role === "owner" || !isRetailMatrixRole(role)) return null;
+  if (!role) return forbiddenTick(key);
+  if (role === "owner" || !isRetailMatrixRole(role)) return null;
   const mine = await fetchMyPermissions(session);
   if (mine.includes(key)) return null;
   return NextResponse.json(
@@ -83,7 +96,8 @@ export async function requirePermissions(
   keys: readonly string[],
 ): Promise<NextResponse | null> {
   const role = normalizeRetailRole(await sessionRole(session));
-  if (!role || role === "owner" || !isRetailMatrixRole(role)) return null;
+  if (!role) return forbiddenTick(keys[0] ?? "sell");
+  if (role === "owner" || !isRetailMatrixRole(role)) return null;
   const mine = new Set(await fetchMyPermissions(session));
   for (const key of keys) {
     if (!mine.has(key)) {
@@ -107,7 +121,8 @@ export async function requireAnyPermission(
   keys: readonly string[],
 ): Promise<NextResponse | null> {
   const role = normalizeRetailRole(await sessionRole(session));
-  if (!role || role === "owner" || !isRetailMatrixRole(role)) return null;
+  if (!role) return forbiddenTick(keys[0] ?? "sell");
+  if (role === "owner" || !isRetailMatrixRole(role)) return null;
   const mine = new Set(await fetchMyPermissions(session));
   if (keys.some((k) => mine.has(k))) return null;
   return NextResponse.json(

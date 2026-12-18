@@ -1152,12 +1152,13 @@ export default function CounterApp() {
   const [receiptCopies, setReceiptCopies] = useState(1);
   const [printStickers, setPrintStickers] = useState(false);
   const [canViewMargin, setCanViewMargin] = useState(false);
-  // Per-user permission ticks (Dec 9): null until the counter load
-  // answers (everything allowed, as before); then unticked work
-  // hides/disables here and 403s at the API regardless.
+  // Per-user permission ticks (Dec 9): fail closed until the
+  // counter load answers (owner Dec 19, 2026: money/admin till
+  // buttons must not flash for a counter before ticks arrive);
+  // unticked work hides here and 403s at the API regardless.
   const [myPermissions, setMyPermissions] = useState<string[] | null>(null);
   const canDo = (key: string) =>
-    myPermissions === null || myPermissions.includes(key);
+    myPermissions !== null && myPermissions.includes(key);
   // Branch lock: only the owner can switch branch at the counter.
   const [canSwitchBranch, setCanSwitchBranch] = useState(false);
   const [checkoutNote, setCheckoutNote] = useState("");

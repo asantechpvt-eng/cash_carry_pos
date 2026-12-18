@@ -73,3 +73,14 @@ test("owner tick opens exactly that screen", () => {
   ]);
   assert.ok(!ticked.includes("profit_view"));
 });
+
+test("fail-closed pins: stale role claim, null ticks, till canDo", async () => {
+  const { readFileSync } = await import("node:fs");
+  const api = readFileSync(new URL("./api.ts", import.meta.url), "utf8");
+  assert.ok(api.includes("return await resolveUserRole(session.tenantId, session.userId)"));
+  assert.ok(!api.includes("if (session.role) return session.role;"));
+  const perms = readFileSync(new URL("./retail-permissions.ts", import.meta.url), "utf8");
+  assert.ok(perms.includes("if (!role || !isRetailMatrixRole(role)) return [];"));
+  const counter = readFileSync(new URL("../app/retail/counter/CounterApp.tsx", import.meta.url), "utf8");
+  assert.ok(counter.includes("myPermissions !== null && myPermissions.includes(key)"));
+});

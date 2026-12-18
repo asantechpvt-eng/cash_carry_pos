@@ -57,16 +57,21 @@ export async function requireSession(): Promise<SessionClaims | null> {
 }
 
 /**
- * The caller's role for this request. New tokens carry the claim; a
- * pre-role token (role=null) falls back to one indexed DB lookup under
- * RLS — the backward-compatibility path, so an old cookie is gated by
- * the user's real role instead of being locked out entirely.
+ * The caller's role for this request, read from the DB every
+ * time. The token claim is frozen at login (12h / 30d remember),
+ * so trusting it let a demoted supervisor keep admin access
+ * under a Counter name (owner Dec 19, 2026). One indexed lookup
+ * under RLS; the claim is only a fallback if the lookup itself
+ * fails, never an override of the stored role.
  */
 export async function sessionRole(
   session: SessionClaims,
 ): Promise<string | null> {
-  if (session.role) return session.role;
-  return resolveUserRole(session.tenantId, session.userId);
+  try {
+    return await resolveUserRole(session.tenantId, session.userId);
+  } catch {
+    return session.role;
+  }
 }
 
 /**
