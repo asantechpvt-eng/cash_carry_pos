@@ -508,8 +508,12 @@ function waitForApp(timeoutMs = 75_000, onProgress = null) {
         }
         return fail(`POS app did not open within ${Math.round(timeoutMs / 1000)} seconds.`);
       }
+      // Owner Dec 19 (foran khule): health jawab aate hi window
+      // khule — lamba request timeout + 500ms poll ready POS ko
+      // bhi seconds late dikhata tha. 1.5s timeout, 250ms poll;
+      // server compile ho raha ho to agli poll pakar leti hai.
       const req = http.get(
-        { host: "127.0.0.1", port: INTERNAL_APP_PORT, path: "/api/health", timeout: 3000 },
+        { host: "127.0.0.1", port: INTERNAL_APP_PORT, path: "/api/health", timeout: 1500 },
         (res) => {
           lastStatus = res.statusCode;
           res.resume();
@@ -529,11 +533,11 @@ function waitForApp(timeoutMs = 75_000, onProgress = null) {
               return resolve();
             }
           }
-          setTimeout(tryOnce, 500);
+          setTimeout(tryOnce, 250);
         },
       );
       req.on("error", () => setTimeout(tryOnce, 250));
-      req.on("timeout", () => { req.destroy(); setTimeout(tryOnce, 500); });
+      req.on("timeout", () => { req.destroy(); setTimeout(tryOnce, 250); });
     };
     tryOnce();
   });
