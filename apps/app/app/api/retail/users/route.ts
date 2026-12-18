@@ -112,6 +112,13 @@ export async function GET() {
         -- are payroll records, not login accounts — they never appear
         -- on the Users screen; they live under Payroll & HR.
         WHERE NOT (u.email IS NULL AND u.role_id IS NULL)
+          -- Deleted user list/matrix se gayab (owner Dec 19:
+          -- deleted Counter/Owner Inactive ban kar reh jata tha,
+          -- delete nahi lagta tha). Soft-delete marker email
+          -- 'deleted-<stamp>-...' hai; history row DB mein rehti
+          -- hai, sirf Users screen par nahi dikhti. Deactivate
+          -- kiya hua (Inactive) user dikhta rahega, Reactivate ke saath.
+          AND NOT (u.email LIKE 'deleted-%')
         ORDER BY u.is_active DESC, u.full_name`,
     );
     const branches = await client.query(

@@ -123,13 +123,18 @@ export async function DELETE(
   }
   try {
     const done = await withTenant(session.tenantId, async (client) => {
-      const target = await client.query<{ role_name: string | null; full_name: string; email: string | null }>(
-        `SELECT r.name AS role_name, u.full_name, u.email FROM users u
+      const target = await client.query<{ role_name: string | null; full_name: string; email: string | null; is_active: boolean }>(
+        `SELECT r.name AS role_name, u.full_name, u.email, u.is_active FROM users u
            LEFT JOIN roles r ON r.id = u.role_id WHERE u.id = $1`,
         [userId],
       );
       if (target.rowCount === 0) return "missing" as const;
-      if (target.rows[0].role_name === "owner") {
+      // Pehle se deleted hai to dobara delete bhi OK — list se
+      // gayab hi rahega, error nahi (owner Dec 19).
+      if (target.rows[0].email?.startsWith("deleted-")) return "ok" as const;
+      // Last-owner block sirf ACTIVE owner par: inactive Owner
+      // delete ho sakta hai, woh akhri active owner nahi hai.
+      if (target.rows[0].role_name === "owner" && target.rows[0].is_active) {
         const owners = await client.query<{ n: number }>(
           `SELECT count(*)::int AS n FROM users u
              JOIN roles r ON r.id = u.role_id

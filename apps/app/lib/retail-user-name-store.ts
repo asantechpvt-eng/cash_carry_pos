@@ -5,10 +5,11 @@
 // checks here inside its transaction. The advisory lock is
 // keyed by tenant + normalized name, so two simultaneous
 // creates of "Counter 1" / "counter1" cannot both pass.
-// Any existing row counts — active, inactive or deleted
-// (history naam preserve rehta hai, naya same-name user us
-// history ke saath mix nahi hoga). Branch se farq nahi:
-// poori shop mein ek naam ek hi user.
+// Active + inactive (deactivated) row counts — branch se
+// farq nahi, poori shop mein ek naam ek hi user. Soft-deleted
+// row (email 'deleted-...', Users list se gayab) naam nahi
+// rokta: delete ke baad wohi naam dobara ban sakta hai, purani
+// history apni user_id/counter par alag rehti hai.
 
 import { normalizeRetailUserName } from "@/lib/retail-users";
 
@@ -33,6 +34,7 @@ export async function retailUserNameTaken(
   const res = await client.query(
     `SELECT id, full_name FROM users
       WHERE tenant_id = $1
+        AND NOT (email LIKE 'deleted-%')
         AND ($2::uuid IS NULL OR id <> $2::uuid)`,
     [tenantId, excludeUserId],
   );

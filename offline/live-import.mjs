@@ -246,6 +246,9 @@ export function dedupeTillCounterNos(rows) {
 export function dedupeUserNames(rows) {
   const seen = new Set();
   return rows.map((row) => {
+    // Soft-deleted row naam claim nahi karta — delete ke baad
+    // wohi naam ka naya user active aa sakta hai.
+    if (String(row.email ?? "").startsWith("deleted-")) return row;
     const key = normalizeUserName(row.full_name);
     if (!key) return row;
     if (seen.has(key)) {
@@ -270,6 +273,7 @@ async function retireLocalUserNameConflicts(client, tenantId, prepared, columns)
   ).catch(() => ({ rows: [] }));
   if (!local.rows.length) return;
   for (const row of prepared) {
+    if (String(row.email ?? "").startsWith("deleted-")) continue;
     const key = normalizeUserName(row.full_name);
     if (!key) continue;
     for (const other of local.rows) {

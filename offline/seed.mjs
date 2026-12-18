@@ -166,11 +166,12 @@ export async function seedShop(adminUrl, offlineDir) {
       // Same name wala user pehle se ho (live import / owner ka
       // banaya) to seed doosra Counter 2 kabhi nahi banayega.
       const counter2Name = await client.query(
-        "SELECT full_name FROM users WHERE tenant_id = $1",
+        "SELECT full_name, email FROM users WHERE tenant_id = $1",
         [tenantId],
       ).catch(() => ({ rows: [] }));
       const counter2NameTaken = counter2Name.rows.some(
-        (r) => normalizeUserName(r.full_name) === "counter 2",
+        (r) => !String(r.email ?? "").startsWith("deleted-")
+          && normalizeUserName(r.full_name) === "counter 2",
       );
       if (counter2.rowCount === 0 && !counter2NameTaken) {
         let role = await client.query(

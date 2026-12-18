@@ -77,3 +77,17 @@ test("offline: import/seed/heal duplicate active user nahi banate, hisaab move n
     assert.match(read(stage), /"user-name\.mjs"/, stage);
   }
 });
+
+test("deleted Counter/Owner list se gayab, inactive owner delete ho sakta hai (owner Dec 19)", () => {
+  const usersRoute = read("apps/app/app/api/retail/users/route.ts");
+  // GET soft-deleted rows nahi bhejta — list + matrix dono saaf.
+  assert.match(usersRoute, /NOT \(u\.email LIKE 'deleted-%'\)/);
+  const deleteRoute = read("apps/app/app/api/retail/users/[userId]/route.ts");
+  // Inactive owner last-owner block mein nahi phansta.
+  assert.match(deleteRoute, /role_name === "owner" && target\.rows\[0\]\.is_active/);
+  // Dobara delete idempotent OK.
+  assert.match(deleteRoute, /email\?\.startsWith\("deleted-"\)/);
+  // Deleted naam dobara ban sakta hai, active duplicate kabhi nahi.
+  const store = read("apps/app/lib/retail-user-name-store.ts");
+  assert.match(store, /NOT \(email LIKE 'deleted-%'\)/);
+});

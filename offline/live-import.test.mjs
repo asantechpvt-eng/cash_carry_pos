@@ -238,6 +238,14 @@ test("same name user kabhi doosra active nahi: batch duplicate + local retire, h
     ]).map((r) => [r.id, r.is_active, r.till_counter_no]),
     [["a", true, 1], ["b", false, null], ["c", true, 2]],
   );
+  // Deleted Counter 1 naam claim nahi karta — naya Counter 1 active.
+  assert.deepEqual(
+    dedupeUserNames([
+      { id: "old", full_name: "Counter 1", email: "deleted-123-counter1@shop.local", is_active: false, till_counter_no: null },
+      { id: "new", full_name: "Counter 1", email: "counter1@shop.local", is_active: true, till_counter_no: 1 },
+    ]).map((r) => [r.id, r.is_active]),
+    [["old", false], ["new", true]],
+  );
   // Local offline Counter 1 maujood ho aur live Counter 1 aaye:
   // local duplicate login retire (inactive, seat free, email
   // archive), naam/hisaab history nahi chheri jati.
