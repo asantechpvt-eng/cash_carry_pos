@@ -497,3 +497,12 @@ test("Session ON popup gaib: card ON kahe to gate band, poll refresh (owner Dec 
   assert.ok(counter.includes('state: "open", floatPaisa'));
   assert.ok(counter.includes("loadSessionRef.current()"));
 });
+
+test("Close ke baad Dashboard could not load nahi: Counter2 Shift Close par, permission card saaf (owner Dec 19)", () => {
+  const counter = read("../app/retail/counter/CounterApp.tsx");
+  assert.ok(counter.includes('myRole === "counter"'));
+  assert.ok(counter.includes('"/retail/day-close"'));
+  const dash = read("../app/retail/dashboard/DashboardApp.tsx");
+  assert.ok(dash.includes("Dashboard is not allowed for this account"));
+  assert.ok(dash.includes("Go to Sale"));
+});

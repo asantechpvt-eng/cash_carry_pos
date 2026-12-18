@@ -2675,8 +2675,15 @@ export default function CounterApp() {
   // session — Back/Close/Esc go to the Dashboard. Punching stays
   // blocked until a session is open (gate returns on Sale).
   const leaveSessionGate = useCallback(() => {
-    window.location.href = "/retail/dashboard";
-  }, []);
+    // Close -> Dashboard could not load (owner Dec 19 Counter2):
+    // counter ko Dashboard/See reports allowed nahi, Back usay
+    // band screen par bhej raha tha. Counter apni Shift Close /
+    // My Today screen par jaye; owner/supervisor Dashboard par.
+    window.location.href =
+      myRole === "counter" || myRole === "cashier"
+        ? "/retail/day-close"
+        : "/retail/dashboard";
+  }, [myRole]);
   useEffect(() => {
     if (!sessionBlocking) return;
     // Session doosri jagah (main Counter History) se ON ho jaye
@@ -10995,7 +11002,7 @@ export default function CounterApp() {
                   type="button"
                   onClick={leaveSessionGate}
                   className="rounded-xl border border-line bg-raised px-4 py-2 text-sm font-bold text-ink transition hover:bg-panel"
-                  aria-label="Back to Dashboard"
+                  aria-label="Back"
                 >
                   ← Back
                 </button>
@@ -11034,7 +11041,7 @@ export default function CounterApp() {
               />
               <p className="mt-3 text-center text-sm font-semibold text-muted">
                 Punching starts after the session is open. Back / Esc
-                returns to the Dashboard without opening a session.
+                leaves this popup without opening a session.
               </p>
             </div>
           </div>

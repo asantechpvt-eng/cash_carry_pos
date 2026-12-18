@@ -1082,20 +1082,36 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
       />
 
       <ErrorBox error={error} onDismiss={() => setError(null)} />
-      {error && !data && !loading && (
+      {error && !data && !loading && (() => {
+        const permissionDenied = /permission|See reports|not allowed/i.test(error);
+        return (
         <div className="mx-auto mt-8 max-w-md rounded-3xl border border-[#d4a017]/50 bg-[#fffaf0] p-6 text-center shadow-xl">
-          <p className="text-base font-black text-[#641414]">Dashboard could not load</p>
-          <p className="mt-2 text-sm font-medium text-[#5c4633]">Your shop data is safe.</p>
+          <p className="text-base font-black text-[#641414]">{permissionDenied ? "Dashboard is not allowed for this account" : "Dashboard could not load"}</p>
+          <p className="mt-2 text-sm font-medium text-[#5c4633]">{permissionDenied ? "Ask the owner to tick Dashboard / See reports for you in Users. Your shop data is safe." : "Your shop data is safe."}</p>
           <div className="mt-5 flex flex-wrap justify-center gap-2">
-            <button type="button" className="rounded-xl bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-4 py-2.5 text-sm font-black text-white ring-1 ring-[#d4a017]/70" onClick={() => { setBranch("all"); setReloadKey((k) => k + 1); }}>
-              Open Branch 1 / All
-            </button>
-            <button type="button" className="rounded-xl border border-[#d9c48f] bg-white px-4 py-2.5 text-sm font-extrabold text-[#641414]" onClick={() => window.history.back()}>
-              Back
-            </button>
+            {permissionDenied ? (
+              <>
+                <button type="button" className="rounded-xl bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-4 py-2.5 text-sm font-black text-white ring-1 ring-[#d4a017]/70" onClick={() => { window.location.href = "/retail/counter"; }}>
+                  Go to Sale
+                </button>
+                <button type="button" className="rounded-xl border border-[#d9c48f] bg-white px-4 py-2.5 text-sm font-extrabold text-[#641414]" onClick={() => { window.location.href = "/retail/day-close"; }}>
+                  Shift Close
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="rounded-xl bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-4 py-2.5 text-sm font-black text-white ring-1 ring-[#d4a017]/70" onClick={() => { setBranch("all"); setReloadKey((k) => k + 1); }}>
+                  Open Branch 1 / All
+                </button>
+                <button type="button" className="rounded-xl border border-[#d9c48f] bg-white px-4 py-2.5 text-sm font-extrabold text-[#641414]" onClick={() => window.history.back()}>
+                  Back
+                </button>
+              </>
+            )}
           </div>
         </div>
-      )}
+        );
+      })()}
       {data && dashboardTab !== "counter_history" && data.scope.cashier_scoped && (
         <p className="mt-4 rounded-xl border border-line bg-panel px-4 py-3 text-sm text-muted">
           Showing only your own sales at your branch — other branches and cashiers are hidden from this view. Stock value and credit outstanding below are your branch&apos;s.
