@@ -11,6 +11,7 @@
       "discovery.cjs",
       "connected-systems.cjs",
       "counter-gate.cjs",
+      "counter-loop.cjs",
       "role-config.cjs",
       "firewall.cjs",
       "license.cjs",

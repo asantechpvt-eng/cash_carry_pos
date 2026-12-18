@@ -72,6 +72,12 @@
 ; chhedna — main computer ka data bilkul safe rahega, Main choose
 ; karte hi wahi data khulega. Update (--updated) par role setting
 ; bhi nahi urti, warna har update par dobara poochta.
+;
+; Audit Dec 18: device-identity.json (counter deviceId) yahan
+; KABHI delete nahi karna. Role file saaf honay se fresh install
+; Main/Counter poochta hai, lekin pehchan wahi rehti hai — warna
+; owner ka disconnect uninstall+reinstall se bypass ho jata tha
+; aur computer naye counter ke tor par register ho jata tha.
 !macro customUnInstall
   ${ifNot} ${isUpdated}
     SetShellVarContext current

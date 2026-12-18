@@ -26,8 +26,13 @@ const {
 } = require("./connected-systems.cjs");
 const { createCounterGate, INTERNAL_APP_PORT } = require("./counter-gate.cjs");
 const {
-  parseRoleConfig, roleConfigFor, resetRoleConfig,
+  roleConfigFor, resetRoleConfig,
+  DEVICE_IDENTITY_FILE_NAME, deviceIdentityFor, mergeDeviceIdentity,
 } = require("./role-config.cjs");
+const {
+  FEED_UPDATE_RECHECK_MS, createLoopGeneration,
+  isLanUpdateSafeMoment, sweepDue,
+} = require("./counter-loop.cjs");
 const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup } = require("./startup-heal.cjs");
 const { randomUUID } = require("node:crypto");
 const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./license.cjs");
@@ -131,7 +136,10 @@ const LOG_FILE = join(DATA_DIR, "offline-pos.log");
 let launcher = null;
 let mainWindow = null;
 let quitting = false;
-let currentRole = "main";
+// No role until one is read/chosen: setup state must never look
+// like "main" to sync/menu/connected-systems logic (audit
+// Dec 18 — stale currentRole after a role reset).
+let currentRole = null;
 // True once the owner account is logged in on this (main) computer.
 // Counters stay on the "Main server is off" screen until then.
 let ownerReady = false;
@@ -140,6 +148,21 @@ let transitioning = false; // window closing for retry/role change, not quit
 let syncRunning = false;
 let counterRetryNow = null; // set while the counter screen is up
 let counterSetManualMain = null;
+// Counter check loop ownership (audit Dec 18): exactly one loop
+// may live. Role reset / re-boot cancels the old timer and bumps
+// the generation, so a stale loop can never act on the new
+// setup/main window and loops never accumulate.
+let counterLoopTimer = null;
+const counterLoopGeneration = createLoopGeneration();
+function stopCounterLoop() {
+  counterLoopGeneration.cancel();
+  if (counterLoopTimer) {
+    clearInterval(counterLoopTimer);
+    counterLoopTimer = null;
+  }
+  counterRetryNow = null;
+  counterSetManualMain = null;
+}
 let counterConnectedHost = null;
 let counterSavedMainIp = null;
 let bootingMain = false; // startup watchdog owns launcher exits
@@ -244,6 +267,14 @@ function showMainWindow() {
   mainWindow.focus();
   return true;
 }
+// Tray / shortcut reopen (audit Dec 18): window destroyed ho to
+// tray click dead tha — app tray mein hai lekin khulti nahi.
+// Shortcut ki tarah: window na mile to boot karo, app kabhi
+// gaib nahi hogi.
+function openPosWindow() {
+  if (quitting) return;
+  if (!showMainWindow()) boot().catch((e) => log(`Reopen: ${e.message}`));
+}
 function installTray() {
   if (tray) return true;
   try {
@@ -251,11 +282,11 @@ function installTray() {
     tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon.resize({ width: 16, height: 16 }));
     tray.setToolTip("Cash & Carry Offline POS — running. Click to open.");
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: "Open POS", click: () => showMainWindow() },
+      { label: "Open POS", click: () => openPosWindow() },
       { type: "separator" },
       { label: "Exit", click: () => { quitting = true; app.quit(); } },
     ]));
-    tray.on("click", () => showMainWindow());
+    tray.on("click", () => openPosWindow());
     return true;
   } catch (e) {
     // Linux GNOME par tray na ho to window hide karna POS ko gaib
@@ -635,6 +666,7 @@ function startLauncher() {
 
 function stopAll() {
   quitting = true;
+  stopCounterLoop();
   // Stop the database cleanly first, then the launcher tree.
   // Database tools may run from the app-data runtime copy (install
   // path contains "&", which breaks initdb shell commands).
@@ -1066,6 +1098,22 @@ function checkForUpdates(manual) {
     });
 }
 
+// Feed update recheck (audit Dec 18): pehle sirf boot par ek
+// check tha — dinon chalne wala main computer naya version
+// kabhi nahi dekhta tha. Ab har 6 ghante background check;
+// install phir bhi sirf manual Update click (arm) se hoga,
+// background check app kabhi khud restart nahi karega.
+let feedUpdateTimer = null;
+function scheduleFeedUpdateRecheck() {
+  if (feedUpdateTimer) return;
+  feedUpdateTimer = setInterval(() => {
+    if (quitting || lanUpdating) return;
+    if (["checking", "downloading", "installing", "ready"].includes(updateState.status)) return;
+    checkForUpdates(false);
+  }, FEED_UPDATE_RECHECK_MS);
+  if (feedUpdateTimer.unref) feedUpdateTimer.unref();
+}
+
 // Main computer: serve this version's installer package to
 // counters on the shop network, and make sure the package is
 // stored locally (updater cache, or one feed download on the main
@@ -1432,27 +1480,53 @@ function installMenu() {
 // there, counters show the professional "Main server is off" screen
 // and reconnect automatically the moment it is ready.
 const ROLE_FILE = () => join(DATA_DIR, "offline-role.json");
+// Device identity (audit Dec 18): deviceId ki alag choti file
+// jo uninstall kabhi delete nahi karta (installer.nsh sirf role
+// file saaf karta hai). Uninstall + reinstall par bhi yehi
+// computer rehta hai — owner disconnect bypass nahi hoga.
+const DEVICE_IDENTITY_FILE = () => join(DATA_DIR, DEVICE_IDENTITY_FILE_NAME);
 
 function readRawRoleConfig() {
   try { return readFileSync(ROLE_FILE(), "utf8"); } catch { return null; }
 }
+function readRawDeviceIdentity() {
+  try { return readFileSync(DEVICE_IDENTITY_FILE(), "utf8"); } catch { return null; }
+}
+function writeDeviceIdentity(deviceId) {
+  const identity = deviceIdentityFor(deviceId);
+  if (!identity) return;
+  try {
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(DEVICE_IDENTITY_FILE(), JSON.stringify(identity, null, 2), { mode: 0o600 });
+  } catch { /* best effort; role file still carries the id */ }
+}
+// Existing config for role choice/reset: role file, with the
+// identity file as deviceId fallback (role file deleted by an
+// uninstall still yields the same deviceId, never a role).
+function existingConfigRaw() {
+  const merged = mergeDeviceIdentity(readRawRoleConfig(), readRawDeviceIdentity());
+  return merged ? JSON.stringify(merged) : null;
+}
 
 function readRoleConfig() {
-  const cfg = parseRoleConfig(readRawRoleConfig());
+  const cfg = mergeDeviceIdentity(readRawRoleConfig(), readRawDeviceIdentity());
   return cfg && (cfg.role === "main" || cfg.role === "counter") ? cfg : null;
 }
 
 function saveRoleConfig(cfg) {
   mkdirSync(DATA_DIR, { recursive: true });
   writeFileSync(ROLE_FILE(), JSON.stringify(cfg, null, 2));
+  // Identity file hamesha role file ke saath sync rakho.
+  if (cfg?.deviceId) writeDeviceIdentity(cfg.deviceId);
 }
 
 function changeRole(role) {
   if (role === currentRole) return;
   // C8: deviceId survives every role switch — a fresh id would
   // walk past an owner disconnect on the main computer.
-  saveRoleConfig(roleConfigFor(role, readRawRoleConfig(), randomUUID));
+  saveRoleConfig(roleConfigFor(role, existingConfigRaw(), randomUUID));
   log(`Computer role changed to ${role}; restarting.`);
+  stopCounterLoop();
   stopAll();
   app.relaunch();
   app.exit(0);
@@ -1462,9 +1536,10 @@ ipcMain.handle("offline:choose-role", (_event, role) => {
   if (role !== "main" && role !== "counter") return false;
   // Keep the counter device id across role resets so this computer
   // keeps its own Counter folder/name on the main computer (C8).
-  saveRoleConfig(roleConfigFor(role, readRawRoleConfig(), randomUUID));
+  saveRoleConfig(roleConfigFor(role, existingConfigRaw(), randomUUID));
   currentRole = role;
   log(`First run: this computer is the ${role}.`);
+  stopCounterLoop();
   transitioning = true;
   if (mainWindow) { mainWindow.close(); mainWindow = null; }
   transitioning = false;
@@ -1477,8 +1552,11 @@ ipcMain.handle("offline:choose-role", (_event, role) => {
 // waiting screen the user can always go back to the Main/Counter
 // choice; shop data is never touched.
 ipcMain.handle("offline:reset-role", async () => {
-  saveRoleConfig(resetRoleConfig(readRawRoleConfig()));
-  counterRetryNow = null;
+  saveRoleConfig(resetRoleConfig(existingConfigRaw()));
+  // Purana counter loop yahin khatam: setup screen par stale
+  // loop kabhi hijack nahi karega (audit Dec 18).
+  stopCounterLoop();
+  currentRole = null;
   log("Computer role reset from the waiting screen; showing Main/Counter choice.");
   transitioning = true;
   if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.close(); mainWindow = null; }
@@ -1572,6 +1650,8 @@ function setupHtml() {
 }
 
 async function bootSetup() {
+  stopCounterLoop();
+  currentRole = null;
   mainWindow = new BrowserWindow({
     width: 860, height: 620, resizable: false, autoHideMenuBar: true,
     title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON, backgroundColor: "#2b0a0a", show: false,
@@ -1581,6 +1661,11 @@ async function bootSetup() {
     },
   });
   installMenu();
+  // Setup window band karne par app windowless tray mein gaib
+  // nahi hogi (audit Dec 18): tray mein warm rahegi (tray na ho
+  // to minimize), shortcut/tray click se wapas khulegi.
+  keepWarmOnClose(mainWindow);
+  installTray();
   installRendererRecovery(mainWindow, "Setup", async () => {
     await loadUrlTimeout(mainWindow, setupHtml(), 5_000).catch(() => {});
   });
@@ -1873,6 +1958,11 @@ function loadUrlTimeout(win, url, timeoutMs = 12_000) {
 }
 
 async function bootCounter(cfg) {
+  // Ek hi counter loop zinda rahega: purana cancel, naya
+  // generation token is loop ki pehchan hai (audit Dec 18).
+  stopCounterLoop();
+  const loopGeneration = counterLoopGeneration.next();
+  const loopStale = () => !counterLoopGeneration.isCurrent(loopGeneration);
   if (!cfg.deviceId) {
     cfg = { ...cfg, deviceId: randomUUID() };
     saveRoleConfig(cfg);
@@ -1903,6 +1993,7 @@ async function bootCounter(cfg) {
   let pendingLanUpdate = false;
   let checking = false;
   let checkGeneration = 0;
+  let lastSweepAt = 0;
   let disconnectedByOwner = false;
   let lastWaitLog = 0;
   const waitLog = (msg) => {
@@ -1941,9 +2032,17 @@ async function bootCounter(cfg) {
   };
   const checkOnce = async (generation) => {
     try {
+      if (loopStale()) return;
       // Auto-detect every time: the main computer may get a new IP
       // from the router, and the counter must follow it by itself.
-      const found = await discoverMain(cfg, 6000, connectedHost === null);
+      // Unicast sweep flood throttle (audit Dec 18): waiting mein
+      // har cycle ~2500 packet ja rahe the. Broadcast + saved
+      // main host har cycle, poora sweep zyada se zyada 30s mein
+      // ek dafa.
+      const sweep = connectedHost === null && sweepDue(lastSweepAt, Date.now());
+      if (sweep) lastSweepAt = Date.now();
+      const found = await discoverMain(cfg, 6000, sweep);
+      if (loopStale()) return;
       // No saved-address fallback (Dec 15 retest): a counter may
       // connect only when the main computer answers discovery NOW
       // and says the owner account is logged in. The saved host
@@ -1954,7 +2053,7 @@ async function bootCounter(cfg) {
       if (found) lastFoundMain = found;
       if (found && found.disconnected) {
         wasReachable = false;
-        if (generation === checkGeneration) await showDisconnected(found.counterName);
+        if (generation === checkGeneration && !loopStale()) await showDisconnected(found.counterName);
         return;
       }
       if (disconnectedByOwner && found && !found.disconnected) {
@@ -1963,25 +2062,25 @@ async function bootCounter(cfg) {
       }
       const reachable = !!host && found.ownerReady === true && (await probeMain(host, port));
       // LAN auto-update (owner Dec 16: main update counter auto
-      // nahi): trigger moments are boot, RECONNECT (main wapas
-      // reachable hua — update ke liye restart hua tha) aur login
-      // screen. Package ready na ho to lanUpdateFromMain false
-      // deta hai aur har agla check dobara koshish karta hai, is
-      // liye package ready hote hi counter khud update ho jata
-      // hai. Mid-bill (till screen, connection chal raha) kabhi
-      // nahi — draft/bill safe.
+      // nahi): trigger moments are boot / not-yet-connected,
+      // waiting screen aur login screen. RECONNECT akela trigger
+      // NAHI hai (audit Dec 18): signal wapas aate hi bill screen
+      // khuli ho sakti hai, mid-bill update install draft/bill
+      // ko khatre mein dalta tha. Reconnect par pending yaad
+      // rakho; agle safe moment (login screen) par update khud
+      // shuru hoga. Package ready na ho to lanUpdateFromMain
+      // false deta hai aur har agla safe check dobara koshish
+      // karta hai.
       const reconnected = reachable && !wasReachable && everConnected;
       if (reconnected && found && compareVersions(found.version, VERSION) > 0) {
-        // Package abhi ready na ho to ye trigger yaad rakho: ready
-        // hote hi agle check par update khud shuru hoga.
         pendingLanUpdate = true;
       }
       if (found && compareVersions(found.version, VERSION) > 0) {
         const url = mainWindow.webContents.getURL();
-        const safeMoment = connectedHost === null || reconnected ||
-          url.startsWith("data:") || url.includes("/login");
-        if (generation !== checkGeneration) return;
+        const safeMoment = isLanUpdateSafeMoment({ connectedHost, everConnected, url });
+        if (generation !== checkGeneration || loopStale()) return;
         if (safeMoment && (await lanUpdateFromMain(found))) return;
+        if (loopStale()) return;
       } else if (found) {
         pendingLanUpdate = false;
       }
@@ -1994,7 +2093,7 @@ async function bootCounter(cfg) {
       if (found && found.ownerReady === true && !reachable) {
         waitLog(`Counter waiting: main computer ${host}:${port} answered discovery but the POS page did not open (firewall?).`);
       }
-      if (generation !== checkGeneration) return;
+      if (generation !== checkGeneration || loopStale()) return;
       const ready = reachable;
       if (ready) {
         everConnected = true;
@@ -2019,10 +2118,11 @@ async function bootCounter(cfg) {
       }
     } catch (e) {
       log(`Counter main check: ${e.message}`);
-      if (generation === checkGeneration) await showOff();
+      if (generation === checkGeneration && !loopStale()) await showOff();
     }
   };
   const check = async (force = false) => {
+    if (loopStale()) return;
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (checking && !force) return;
     if (force && checking) {
@@ -2043,7 +2143,7 @@ async function bootCounter(cfg) {
       ]);
     } catch (e) {
       log(`Counter reconnect watchdog: ${e.message}`);
-      if (generation === checkGeneration) {
+      if (generation === checkGeneration && !loopStale()) {
         connectedHost = null;
         counterConnectedHost = null;
         await showOff();
@@ -2078,13 +2178,16 @@ async function bootCounter(cfg) {
       : { ok: false, status: `Main computer found (${ip}), but connection did not complete. Automatic checking is still ON.` };
   };
   await loadUrlTimeout(mainWindow, mainServerLoadingHtml(), 5_000).catch(() => {});
+  if (loopStale()) return;
   checkForUpdates(false);
+  scheduleFeedUpdateRecheck();
   // Independent tick: ek check hang ho jaye to loop bhi nahi
   // rukta; watchdog stale check saaf kar ke khud reconnect/update
-  // karta hai, Retry dabane ki zaroorat nahi.
+  // karta hai, Retry dabane ki zaroorat nahi. Timer module-level
+  // hai taake role reset / re-boot isay cancel kar sake.
   void check();
-  const loopTimer = setInterval(() => { void check(); }, 3_000);
-  if (loopTimer.unref) loopTimer.unref();
+  counterLoopTimer = setInterval(() => { void check(); }, 3_000);
+  if (counterLoopTimer.unref) counterLoopTimer.unref();
 }
 
 // Main computer only: counters cannot reach this computer until
@@ -2205,6 +2308,10 @@ async function bootInner() {
   // sahi ho to write nahi karta, is liye boot slow nahi hota.
   ensureAutoLaunch(app, { log, execPath: APPIMAGE_PATH || process.execPath });
   const roleCfg = readRoleConfig();
+  // Purani install (identity file se pehle ki) ka deviceId har
+  // boot par identity file mein backfill karo, taake uninstall
+  // ke baad bhi wahi pehchan rahe (audit Dec 18).
+  if (roleCfg?.deviceId) writeDeviceIdentity(roleCfg.deviceId);
   if (!roleCfg) {
     // Fresh install (or role reset): pehli screen hamesha
     // Main/Counter choice (owner Dec 16 — uninstall/reinstall par
@@ -2214,6 +2321,7 @@ async function bootInner() {
   }
   currentRole = roleCfg.role;
   if (roleCfg.role === "counter") return bootCounter(roleCfg);
+  stopCounterLoop();
   startCounterGate();
   startDiscoveryResponder();
   startLanUpdateServer();
@@ -2387,6 +2495,7 @@ async function bootInner() {
     await loadUrlTimeout(mainWindow, `http://127.0.0.1:${APP_PORT}/`, 20_000).catch(() => {});
   }
   setTimeout(() => checkForUpdates(false), 180_000).unref?.();
+  scheduleFeedUpdateRecheck();
   setTimeout(() => syncNow(false), 120_000).unref?.();
   scheduleSync();
   installTray();
@@ -2404,8 +2513,7 @@ if (!app.requestSingleInstanceLock()) {
     // raha ho — har haal mein wahi window samne aayegi. Boot sirf
     // tab jab window hi nahi (Exit ke baad ka pehla click asal
     // naya process hota hai, ye handler warm process ka hai).
-    if (quitting) return;
-    if (!showMainWindow()) boot().catch((e) => log(`Reopen: ${e.message}`));
+    openPosWindow();
   };
   app.on("second-instance", reopenFromShortcut);
   // Linux dock / macOS icon click bhi wahi reopen hai.
