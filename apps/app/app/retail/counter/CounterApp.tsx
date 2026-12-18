@@ -8668,6 +8668,15 @@ export default function CounterApp() {
           <button type="button" className="rounded-xl border border-[#d9c48f] bg-white px-4 py-2.5 text-sm font-extrabold text-[#641414]" onClick={() => { try { window.localStorage.removeItem("asantech.retail.branch.v1"); } catch { /* ignore */ } window.location.reload(); }}>
             Retry on Branch 1
           </button>
+          {/* Logout always visible here (owner Dec 19): when the
+              session is dead the header user block (and its Logout)
+              is gone, so this card was a dead end for switching
+              account. Same sign-out as the header: clear the server
+              cookie best-effort and mark deliberate sign-out so
+              counter auto sign-in does not bounce straight back. */}
+          <button type="button" className="rounded-xl border border-[#d9c48f] bg-white px-4 py-2.5 text-sm font-extrabold text-[#641414]" onClick={() => { void (async () => { try { await fetch("/api/auth/logout", { method: "POST" }); } catch { /* offline: local sign-out still applies */ } try { window.sessionStorage.setItem("asantech.autoSignIn.signedOut", "1"); } catch { /* best-effort */ } window.location.assign("/login"); })(); }}>
+            Logout
+          </button>
         </div>
       </div>
     );

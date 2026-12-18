@@ -6,6 +6,7 @@
 // Run: node --test --import ./test-loader.mjs lib/counter-load-recovery.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   COUNTER_LOAD_MAX_RETRIES,
   COUNTER_MAIN_UNREACHABLE_MESSAGE,
@@ -77,4 +78,19 @@ test("server plain message wins; empty message falls back safely", () => {
   );
   assert.equal(counterLoadPrimaryAction(null), "go-to-dashboard");
   assert.equal(counterLoadPrimaryAction(undefined), "go-to-dashboard");
+});
+
+test("fatal card always shows Logout (owner Dec 19: no logout button on stuck counter)", () => {
+  // When the session is dead the header user block — and its Logout
+  // button — does not render, so the fatal card itself must carry
+  // Logout or the cashier cannot switch account. It must also mark
+  // deliberate sign-out so counter auto sign-in stays out.
+  const src = readFileSync(
+    new URL("../app/retail/counter/CounterApp.tsx", import.meta.url),
+    "utf8",
+  );
+  const fatalBlock = src.slice(src.indexOf("Counter could not load"));
+  assert.match(fatalBlock.slice(0, 4000), />\s*Logout\s*</);
+  assert.match(fatalBlock.slice(0, 4000), /\/api\/auth\/logout/);
+  assert.match(fatalBlock.slice(0, 4000), /asantech\.autoSignIn\.signedOut/);
 });
