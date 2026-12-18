@@ -474,3 +474,16 @@ test("Counter History card par naam + username ID likha aata hai: Owner 3 (owner
   assert.ok(dash.includes("userIdentityLabel(system.accountName, system.accountUsername)"));
   assert.ok(dash.includes("accountUsername"));
 });
+
+test("Connected Systems poori list: Main Computer badge + Counter2 bina login Connected (owner Dec 19)", () => {
+  const dash = read("../app/retail/dashboard/DashboardApp.tsx");
+  assert.ok(dash.includes("Main Computer") || dash.includes("Main computer"));
+  assert.ok(dash.includes("Main server"));
+  // Connected status heartbeat par hai, login par nahi: bina
+  // login Counter 2 Connected + Account Not signed in alag.
+  assert.ok(dash.includes('statusCell("green", "Connected")'));
+  assert.ok(dash.includes('statusCell("red", "Not signed in")'));
+  const mig = read("../../../infra/db/init/251_plain_username_same_tenant.sql");
+  assert.ok(mig.includes("count(DISTINCT tenant_id)"));
+  assert.ok(mig.includes("@offline.local"));
+});

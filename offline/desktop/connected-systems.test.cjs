@@ -95,3 +95,29 @@ test("systems list: account state separate from connected (Dec 19)", () => {
   assert.equal(systems[2].connected, true);
   assert.equal(systems[2].accountSignedIn, null);
 });
+
+test("poori list: Counter2 bina login Connected, Counter1 not connected, reinstall duplicate nahi (Dec 19)", () => {
+  const now = Date.parse("2026-12-19T02:00:00Z");
+  const registry = { counters: {
+    "dev-old": { name: "Counter 1", hostname: "SHOP-PC1", address: "192.168.1.9", version: "1.1.101", lastSeenAt: "2026-12-19T01:00:00Z" },
+    "dev-2": { name: "Counter 2", hostname: "SHOP-PC2", address: "192.168.1.10", version: "1.1.102", lastSeenAt: "2026-12-19T01:59:57Z" },
+  } };
+  const seen = new Map([
+    // Counter 2 computer connected hai, account login nahi.
+    ["dev-2", { hostname: "SHOP-PC2", address: "192.168.1.10", version: "1.1.102", lastSeenAt: now - 3_000, account: { name: null, username: null, signedIn: false } }],
+  ]);
+  const systems = buildSystemsList({ registry, seen, access: parseAccessStore(null), now });
+  assert.deepEqual(systems.map((s) => s.name), ["Counter 1", "Counter 2"]);
+  assert.equal(systems[0].connected, false);
+  assert.equal(systems[1].connected, true);
+  assert.equal(systems[1].accountSignedIn, false);
+  // Reinstall: nayi deviceId, wohi hostname -> wohi Counter 1 row
+  // connected, extra Counter 3 row nahi banti.
+  const seen2 = new Map([
+    ["dev-new", { hostname: "shop-pc1", address: "192.168.1.44", version: "1.1.102", lastSeenAt: now - 2_000, account: { name: "Counter 1", username: "counter1", signedIn: true } }],
+  ]);
+  const systems2 = buildSystemsList({ registry, seen: seen2, access: parseAccessStore(null), now });
+  assert.deepEqual(systems2.map((s) => s.name), ["Counter 1", "Counter 2"]);
+  assert.equal(systems2[0].connected, true);
+  assert.equal(systems2[0].accountUsername, "counter1");
+});

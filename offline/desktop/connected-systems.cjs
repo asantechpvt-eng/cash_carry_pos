@@ -127,7 +127,29 @@ function isAddressBlocked(store, registry, address) {
 // {hostname,address,version,lastSeenAt(ms)} from live discovery.
 function buildSystemsList({ registry, seen, access, now = Date.now() } = {}) {
   const counters = registry?.counters || {};
-  const seenMap = seen instanceof Map ? seen : new Map(Object.entries(seen || {}));
+  const rawSeen = seen instanceof Map ? seen : new Map(Object.entries(seen || {}));
+  // Reinstall / deviceId badal jaye to wohi computer nayi key se
+  // aata hai: purani Counter 1 row "Not connected" aur nayi
+  // Counter 2 row alag dikhti thi (owner Dec 19). Hostname ya
+  // address registry wali row se mile to live sighting usi row
+  // par lagao — poori list ek computer = ek row, bina login bhi
+  // Connected (account state alag column hai).
+  const seenMap = new Map();
+  for (const [key, live] of rawSeen) {
+    let targetKey = key;
+    if (!counters[key]) {
+      const host = typeof live?.hostname === "string" ? live.hostname.trim().toLowerCase() : "";
+      const addr = normalizeAddress(live?.address);
+      const match = Object.entries(counters).find(([, entry]) =>
+        (host && typeof entry.hostname === "string" && entry.hostname.trim().toLowerCase() === host) ||
+        (addr && normalizeAddress(entry.address) === addr));
+      if (match) targetKey = match[0];
+    }
+    const prev = seenMap.get(targetKey);
+    if (!prev || Number(live?.lastSeenAt) >= Number(prev?.lastSeenAt)) {
+      seenMap.set(targetKey, live);
+    }
+  }
   const keys = new Set([...Object.keys(counters), ...seenMap.keys()]);
   const systems = [];
   for (const key of keys) {

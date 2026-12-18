@@ -156,13 +156,49 @@ export async function healLocalLogins(client, tenantId, loginFileText = null) {
     // uski sales/session history bilkul nahi chheri jati; sirf
     // duplicate login band rehta hai.
     const others = await client.query(
-      `SELECT id, full_name FROM users
+      `SELECT id, full_name, email FROM users
         WHERE tenant_id = $1 AND id <> $2 AND is_active = true`,
       [tenantId, user.id],
     ).catch(() => ({ rows: [] }));
-    if (others.rows.some(
+    const sameNameLive = others.rows.find(
       (o) => normalizeUserName(o.full_name) === normalizeUserName(login.name),
-    )) {
+    );
+    if (sameNameLive) {
+      // Counter2 login nahi (owner Dec 19): local Counter 2
+      // retire ho gaya lekin uska password live Counter 2 par
+      // copy nahi hua tha (seat match na ho to merge wala rasta
+      // nahi chalta) — plain counter2 do active rows ki wajah
+      // se ambiguous bhi tha. Local password/PIN live same-name
+      // account par copy karo taake counter2 login chale; hisaab
+      // dono ka alag, history nahi chherni.
+      const localCred = await client.query(
+        "SELECT password_hash, pin_hash FROM user_credentials WHERE user_id = $1",
+        [user.id],
+      ).catch(() => ({ rowCount: 0, rows: [] }));
+      if (localCred.rowCount) {
+        const fileCred = fromFile.get(login.email);
+        let copy = user.is_active === true || !fileCred;
+        if (!copy) {
+          const liveCred = await client.query(
+            "SELECT password_hash FROM user_credentials WHERE user_id = $1",
+            [sameNameLive.id],
+          ).catch(() => ({ rowCount: 0, rows: [] }));
+          copy = !(liveCred.rowCount && await bcrypt
+            .compare(fileCred.password, liveCred.rows[0].password_hash)
+            .catch(() => false));
+        }
+        if (copy) {
+          await client.query(
+            `INSERT INTO user_credentials (user_id, tenant_id, password_hash, pin_hash)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (user_id) DO UPDATE
+               SET password_hash = EXCLUDED.password_hash,
+                   pin_hash = EXCLUDED.pin_hash,
+                   failed_login_count = 0, locked_until = NULL`,
+            [sameNameLive.id, tenantId, localCred.rows[0].password_hash, localCred.rows[0].pin_hash],
+          ).catch(() => {});
+        }
+      }
       if (user.is_active === true) {
         await client.query(
           `UPDATE users

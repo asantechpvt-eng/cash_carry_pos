@@ -59,6 +59,10 @@ function fakeDb({ users, roles, credentials }) {
         user.role_id = params[3]; user.is_active = true;
         return { rows: [], rowCount: 1 };
       }
+      if (/SELECT id, full_name, email FROM users/.test(sql)) {
+        const rows = users.filter((u) => u.id !== params[1] && u.is_active);
+        return { rows, rowCount: rows.length };
+      }
       if (/SELECT password_hash(, pin_hash)? FROM user_credentials/.test(sql)) {
         const cred = credentials.get(params[0]);
         return { rows: cred ? [cred] : [], rowCount: cred ? 1 : 0 };
@@ -180,4 +184,26 @@ test("duplicate Counter 1 retires, hisaab alag move nahi hota (owner Dec 19)", a
   await healLocalLogins(db, "tenant-1", LOGIN_TXT);
   assert.equal(db.users.find((u) => u.id === "u-local-c1").is_active, false);
   assert.equal(await canLogin(db, "counter1@alkareemcashandcarry.local", "CounterPass7!"), true);
+});
+
+test("Counter2 login: live Counter 2 seat match na ho tab bhi local password live par, duplicate band (owner Dec 19)", async () => {
+  const db = fakeDb({
+    users: [
+      { id: "u-local-c2", email: "counter2@offline.local", full_name: "Counter 2", role_id: "r-counter", is_active: true, till_counter_no: 5 },
+      { id: "u-live-c2", email: "counter2@alkareemcashandcarry.local", full_name: "Counter 2", role_id: "r-counter", is_active: true, till_counter_no: null },
+    ],
+    roles: [{ id: "r-counter", name: "counter" }],
+    credentials: new Map([
+      ["u-local-c2", { password_hash: bcrypt.hashSync("Counter2Pass7!", 4), pin_hash: "pin-c2-local" }],
+      ["u-live-c2", { password_hash: bcrypt.hashSync("UnknownLivePass7!", 4), pin_hash: "pin-c2-live" }],
+    ]),
+  });
+  await healLocalLogins(db, "tenant-1", LOGIN_TXT);
+  const local = db.users.find((u) => u.id === "u-local-c2");
+  assert.equal(local.is_active, false);
+  assert.equal(local.till_counter_no, null);
+  // Plain counter2 ab ek active account, shop password chalta hai.
+  assert.equal(await canLogin(db, "counter2@alkareemcashandcarry.local", "Counter2Pass7!"), true);
+  assert.equal(db.credentials.get("u-live-c2").pin_hash, "pin-c2-local");
+  assert.deepEqual(db.moves ?? [], []);
 });
