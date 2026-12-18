@@ -146,12 +146,11 @@ async function lowStockAlerts(client: PoolClient): Promise<SmartAlert[]> {
 // same two rules — no PIN gate, no manager-only split.
 // ---------------------------------------------------------------------
 
-async function retailLowStockAlerts(
-  client: PoolClient,
-  tenantId: string,
-): Promise<SmartAlert[]> {
-  const threshold = await fetchLowStockThreshold(client, tenantId);
-  const { low_stock } = await fetchStockAlerts(client, undefined, threshold);
+type RetailStockAlerts = Awaited<ReturnType<typeof fetchStockAlerts>>;
+
+function retailLowStockAlerts(
+  low_stock: RetailStockAlerts["low_stock"],
+): SmartAlert[] {
   if (low_stock.length === 0) return [];
   const names = low_stock.slice(0, 5).map((r) => r.name as string);
   return [
@@ -173,12 +172,9 @@ async function retailLowStockAlerts(
   ];
 }
 
-async function retailExpiringSoonAlerts(
-  client: PoolClient,
-  tenantId: string,
-): Promise<SmartAlert[]> {
-  const threshold = await fetchLowStockThreshold(client, tenantId);
-  const { expiring_soon } = await fetchStockAlerts(client, undefined, threshold);
+function retailExpiringSoonAlerts(
+  expiring_soon: RetailStockAlerts["expiring_soon"],
+): SmartAlert[] {
   if (expiring_soon.length === 0) return [];
   const names = expiring_soon
     .slice(0, 3)
@@ -200,6 +196,40 @@ async function retailExpiringSoonAlerts(
       href: "/retail/stock",
     },
   ];
+}
+
+// (speed Dec 18) One fetchStockAlerts call serves BOTH retail
+// rules (each rule used to run its own full-catalog aggregate),
+// and the result is cached per tenant for 5 minutes per server
+// process — the same module-level throttle pattern as
+// lib/notification-sweeps. Every counter's Asan widget polls this;
+// without the cache each poll re-aggregated the whole catalog.
+// The alerts are the same for every retail role (no money
+// figures, no PIN split), so a per-tenant cache is exact. Stock
+// or threshold changes show within 5 minutes.
+const RETAIL_ALERTS_CACHE_MS = 5 * 60 * 1000;
+const retailAlertsCache = new Map<
+  string,
+  { at: number; alerts: SmartAlert[] }
+>();
+
+async function retailSmartAlerts(
+  client: PoolClient,
+  tenantId: string,
+): Promise<SmartAlert[]> {
+  const cached = retailAlertsCache.get(tenantId);
+  if (cached && Date.now() - cached.at < RETAIL_ALERTS_CACHE_MS) {
+    // Copy so a caller's sort/mutation can never touch the cache.
+    return cached.alerts.map((a) => ({ ...a, figures: [...a.figures] }));
+  }
+  const threshold = await fetchLowStockThreshold(client, tenantId);
+  const stock = await fetchStockAlerts(client, undefined, threshold);
+  const alerts = [
+    ...retailLowStockAlerts(stock.low_stock),
+    ...retailExpiringSoonAlerts(stock.expiring_soon),
+  ];
+  retailAlertsCache.set(tenantId, { at: Date.now(), alerts });
+  return alerts.map((a) => ({ ...a, figures: [...a.figures] }));
 }
 
 async function kdsWaitingAlerts(
@@ -421,9 +451,7 @@ export async function computeSmartAlerts(
   // every staff role (no money figures, so no PIN gate).
   const businessType = await fetchBusinessType(client, tenantId);
   if (isRetailTenant(businessType)) {
-    const alerts: SmartAlert[] = [];
-    alerts.push(...(await retailLowStockAlerts(client, tenantId)));
-    alerts.push(...(await retailExpiringSoonAlerts(client, tenantId)));
+    const alerts = await retailSmartAlerts(client, tenantId);
     const order: Record<AlertSeverity, number> = {
       critical: 0,
       warning: 1,

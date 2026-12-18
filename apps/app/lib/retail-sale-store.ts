@@ -8,6 +8,7 @@
 // computes every total itself, checks stock, and only then deducts —
 // all inside the one transaction the caller opened. Batches are read
 // FOR UPDATE in FEFO order so two counters cannot sell the same stock.
+import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { nestedDisplayName } from "./retail-barcodes.ts";
 import { belowCostViolation } from "./retail-below-cost.ts";
@@ -26,11 +27,13 @@ import {
 import {
   canRoleBackdate,
   canRoleEditPrice,
+  resolveRetailCounterSettings,
   type NegativeStockMode,
+  type RetailCounterSettingsRow,
 } from "@/lib/retail-counter-settings";
+import { COUNTER_SETTINGS_COLS } from "@/lib/retail-counter-settings-store";
 import { computeCouponDiscountPaisa } from "@/lib/retail-coupons";
 import { fetchCouponByCode, redeemCoupon } from "@/lib/retail-coupons-store";
-import { fetchRetailCounterSettings } from "@/lib/retail-counter-settings-store";
 import { computeCheckoutLinePaisa } from "@/lib/retail-checkout";
 import { MAX_CASH_OVER_PAISA } from "@/lib/retail-cash-short";
 import {
@@ -44,11 +47,7 @@ import {
   isWholesaleCustomerType,
 } from "@/lib/retail-credit";
 import { resolveTierAwarePrice, type PriceTier } from "@/lib/retail-tiers";
-import {
-  fetchAllTiersByProduct,
-  fetchProductTiers,
-  fetchTierPricingEnabled,
-} from "@/lib/retail-tiers-store";
+import { fetchAllTiersByProduct } from "@/lib/retail-tiers-store";
 import {
   alignLineSchemeDiscounts,
   evaluateSchemes,
@@ -64,14 +63,20 @@ import {
   insertLoyaltyTx,
 } from "@/lib/retail-loyalty-store";
 import {
-  fetchRetailWave2Settings,
-} from "@/lib/retail-wave2-settings-store";
+  resolveRetailWave2Settings,
+  type RetailWave2SettingsRow,
+} from "@/lib/retail-wave2-settings";
+import { WAVE2_SETTINGS_COLS } from "@/lib/retail-wave2-settings-store";
 import {
-  fetchRetailWave3Settings,
-} from "@/lib/retail-wave3-settings-store";
+  resolveRetailWave3Settings,
+  type RetailWave3SettingsRow,
+} from "@/lib/retail-wave3-settings";
+import { WAVE3_SETTINGS_COLS } from "@/lib/retail-wave3-settings-store";
 import {
-  fetchRetailPaymentSettings,
-} from "@/lib/retail-payment-settings-store";
+  resolveRetailPaymentSettings,
+  type RetailPaymentSettingsRow,
+} from "@/lib/retail-payment-settings";
+import { PAYMENT_SETTINGS_COLS } from "@/lib/retail-payment-settings-store";
 import {
   buildCustomerPriceMap,
   lookupCustomerPrice,
@@ -90,7 +95,7 @@ import {
   branchBatchWhereClause,
   crossBranchSaleRefused,
   fetchMainBranchId,
-  fetchBranchFefoBatches,
+  fetchBranchFefoBatchesForProducts,
   resolveBranchStockScope,
   type BranchStockScope,
 } from "@/lib/branch-stock";
@@ -111,6 +116,7 @@ import {
   type RetailTaxSettingsRow,
 } from "@/lib/retail-tax-settings";
 import { enqueueRetailFbrInvoice } from "@/lib/retail-fbr-store";
+import { FBR_TRANSMISSION_ACTIVE } from "@/lib/retail-fbr";
 import { verifySupervisorPin } from "@/lib/pin";
 import { currentShiftDate, shiftDateSql } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
@@ -327,6 +333,11 @@ export async function fetchCounterCatalog(
  * batches included) for the warning / audit figures. Null when a
  * branch-scoped sale's branch has no store location at all — its
  * pool is empty by definition, so it cannot oversell.
+ * (speed slice 4, Dec 18) `rows` is the product's group from the
+ * one locked FEFO query (fetchBranchFefoBatchesForProducts,
+ * qty <= 0 rows included) — the same rows, in the same FEFO
+ * order, the old per-product re-query returned, so the carrier
+ * and the available figure are identical and the re-query is gone.
  */
 async function resolveOversellCarrierBatch(
   client: PoolClient,
@@ -334,19 +345,8 @@ async function resolveOversellCarrierBatch(
   productId: string,
   scope: BranchStockScope,
   costPaisa: number,
+  rows: { id: string; qty_on_hand: number }[],
 ): Promise<{ id: string; available: number } | null> {
-  const clause = branchBatchWhereClause(scope, 2);
-  const res = await client.query(
-    `SELECT id, qty_on_hand FROM stock_batches
-      WHERE product_id = $1${clause.sql}
-      ORDER BY expiry_date NULLS LAST, received_at, id
-      FOR UPDATE`,
-    [productId, ...clause.params],
-  );
-  const rows = res.rows.map((b) => ({
-    id: b.id as string,
-    qty_on_hand: num(b.qty_on_hand),
-  }));
   const available = totalBatchQty(rows);
   const last = rows[rows.length - 1];
   if (last) return { id: last.id, available };
@@ -497,7 +497,49 @@ export async function createRetailSale(
   // the cashier price-edit right (D5) gates the line loop below;
   // the negative-stock mode (O5) gates the FEFO allocation; the
   // back-date right (190, Candela O3) gates right here.
-  const counterSettings = await fetchRetailCounterSettings(client);
+  // (speed slice 4, Dec 18) tenant_settings is read ONCE here:
+  // every strict settings resolver this sale needs (counter,
+  // payment tenders, tier switch, wave2 schemes/loyalty, wave3
+  // GST, the tax rate pair) resolves from this one row, instead
+  // of up to six SELECTs of the same row spread through the
+  // transaction. Each resolver is the same pure function its
+  // fetch* store wrapper ran, fed the same columns (the COLS
+  // constants are imported, never re-typed), so every resolved
+  // value is identical. The two fail-safe reads stay separate
+  // on purpose: Phase 4 (fetchRetailPhase4SettingsSafe) and
+  // shift settings swallow a missing-column error and default
+  // OFF — folding them in would let a not-yet-migrated column
+  // break selling, which their safe variants exist to prevent.
+  // Nothing is ACTED on earlier than before: each setting is
+  // still consulted at exactly its old point below, so refusal
+  // precedence is unchanged.
+  const settingsRowRes = await client.query(
+    `SELECT ${COUNTER_SETTINGS_COLS}, ${PAYMENT_SETTINGS_COLS},
+            retail_tier_pricing_enabled, ${WAVE2_SETTINGS_COLS},
+            ${WAVE3_SETTINGS_COLS},
+            retail_tax_inclusive, retail_gst_rate
+       FROM tenant_settings LIMIT 1`,
+  );
+  const settingsRow = (settingsRowRes.rows[0] ?? null) as Record<
+    string,
+    unknown
+  > | null;
+  const counterSettings = resolveRetailCounterSettings(
+    settingsRow as RetailCounterSettingsRow | null,
+  );
+  const paymentSettings = resolveRetailPaymentSettings(
+    settingsRow as RetailPaymentSettingsRow | null,
+  );
+  // fetchTierPricingEnabled's exact rule: no row = enabled.
+  const tierPricingEnabled =
+    settingsRow === null ||
+    settingsRow.retail_tier_pricing_enabled !== false;
+  const wave2 = resolveRetailWave2Settings(
+    settingsRow as RetailWave2SettingsRow | null,
+  );
+  const wave3 = resolveRetailWave3Settings(
+    settingsRow as RetailWave3SettingsRow | null,
+  );
 
   // Back-date rights gate (190, Candela O3 "Allow Back Date
   // Sales"): a sale dated before today (Karachi) needs the
@@ -529,7 +571,6 @@ export async function createRetailSale(
       input.paymentMethod === "jazzcash" ||
       input.paymentMethod === "easypaisa")
   ) {
-    const paymentSettings = await fetchRetailPaymentSettings(client);
     if (
       !isCounterTenderEnabled(input.paymentMethod, paymentSettings)
     ) {
@@ -554,7 +595,15 @@ export async function createRetailSale(
   // (218, owner Dec 9) Card money posts to the shop's separate
   // Card Bank — server-side, whatever the counter sent — so card
   // never merges into the bank-transfer bank in any ledger/report.
-  const cardBank = replay ? null : await fetchCardBank(client);
+  // (speed slice 4, Dec 18) The Card Bank is only consulted when
+  // card money is actually on the bill (the method itself or a
+  // split leg) — a cash/credit/wallet bill never read it for any
+  // figure, so the query is skipped outright there.
+  const hasCardMoney =
+    input.paymentMethod === "card" ||
+    (input.splitLegs ?? []).some((l) => l.method === "card");
+  const cardBank =
+    replay || !hasCardMoney ? null : await fetchCardBank(client);
   if (cardBank) {
     if (input.paymentMethod === "card") input.paymentBankId = cardBank.id;
     for (const leg of input.splitLegs ?? []) {
@@ -819,19 +868,55 @@ export async function createRetailSale(
     }
   }
 
-  // Tier pricing (056, Wave 1 b3): the tenant switch is read once;
-  // tiers are fetched per product (cached) and applied on top of the
-  // catalog price resolution below — the server is the source of
-  // truth and the client's previewed price is never read.
-  const tierPricingEnabled = await fetchTierPricingEnabled(client);
-  const tiersByProduct = new Map<string, PriceTier[]>();
-  const tiersFor = async (productId: string): Promise<PriceTier[]> => {
-    const cached = tiersByProduct.get(productId);
-    if (cached) return cached;
-    const tiers = await fetchProductTiers(client, productId);
-    tiersByProduct.set(productId, tiers);
-    return tiers;
-  };
+  // (speed slice 4, Dec 18) Line reads are batched: products,
+  // units and price tiers for the WHOLE bill are fetched in one
+  // =ANY query each (distinct ids) before the line loop, instead
+  // of up to three queries per line. The loop below still walks
+  // the items in input order and applies every check at exactly
+  // its old point, so the first refusal on a bill — and every
+  // resolved price — is identical; only the round trips change.
+  // Tier pricing (056, Wave 1 b3): the tenant switch rode the
+  // single tenant_settings read above; with it OFF the tiers
+  // query is skipped entirely (resolveTierAwarePrice ignores
+  // tiers when disabled, so the figures cannot move). With it
+  // ON, fetchAllTiersByProduct returns each product's tiers in
+  // the same min_qty order fetchProductTiers did.
+  const billProductIds = [...new Set(input.items.map((i) => i.productId))];
+  const billUnitIds = [
+    ...new Set(
+      input.items
+        .map((i) => i.unitId)
+        .filter((id): id is string => id !== null),
+    ),
+  ];
+  const productById = new Map<string, Record<string, unknown>>();
+  if (billProductIds.length > 0) {
+    const productRes = await client.query(
+      `SELECT id, name, category, department_id, retail_price_paisa, wholesale_price_paisa,
+              cost_paisa, not_for_discount, allow_price_change, allow_below_cost_sale,
+              floating_price, user_price, sales_tax_mode, sales_tax_percent, sales_tax_value_paisa
+         FROM products WHERE id = ANY($1) ${replay ? "" : "AND is_active = true AND is_sellable = true"}`,
+      [billProductIds],
+    );
+    for (const row of productRes.rows) {
+      productById.set(row.id as string, row as Record<string, unknown>);
+    }
+  }
+  const unitById = new Map<string, Record<string, unknown>>();
+  if (billUnitIds.length > 0) {
+    const unitRes = await client.query(
+      `SELECT id, product_id, unit_name, factor_to_base, retail_price_paisa, wholesale_price_paisa
+         FROM product_units WHERE id = ANY($1)`,
+      [billUnitIds],
+    );
+    for (const row of unitRes.rows) {
+      unitById.set(row.id as string, row as Record<string, unknown>);
+    }
+  }
+  const tiersByProduct: Map<string, PriceTier[]> =
+    tierPricingEnabled && billProductIds.length > 0
+      ? await fetchAllTiersByProduct(client, billProductIds)
+      : new Map();
 
   // Resolve every line from the catalog — never from the client.
   interface Line {
@@ -872,21 +957,15 @@ export async function createRetailSale(
   const lines: Line[] = [];
   for (const [itemIndex, item] of input.items.entries()) {
     const snapLine = replay?.lines[itemIndex] ?? null;
-    const product = await client.query(
-      `SELECT id, name, category, department_id, retail_price_paisa, wholesale_price_paisa,
-              cost_paisa, not_for_discount, allow_price_change, allow_below_cost_sale,
-              floating_price, user_price, sales_tax_mode, sales_tax_percent, sales_tax_value_paisa
-         FROM products WHERE id = $1 ${replay ? "" : "AND is_active = true AND is_sellable = true"}`,
-      [item.productId],
-    );
-    if (product.rowCount === 0 && !replay) {
+    const productRow = productById.get(item.productId) ?? null;
+    if (productRow === null && !replay) {
       return { error: "A product on this bill was not found or is inactive", status: 400 };
     }
     // Replay of a bill whose product was deleted on live since
     // punching: the line lands with its name/price snapshot and
     // no product link (stock cannot move for a gone product),
     // instead of stranding the whole bill in the queue.
-    const productMissing = product.rowCount === 0;
+    const productMissing = productRow === null;
     const p = priceRow(
       productMissing
         ? {
@@ -906,7 +985,7 @@ export async function createRetailSale(
             sales_tax_percent: null,
             sales_tax_value_paisa: null,
           }
-        : product.rows[0],
+        : productRow,
     );
     // (170, Candela C2) Flag enforcement — the server is the source
     // of truth; the counter preview applies the same rules, but a
@@ -969,19 +1048,22 @@ export async function createRetailSale(
     }
     let unit: Record<string, unknown> | null = null;
     if (item.unitId) {
-      const unitRes = await client.query(
-        `SELECT id, unit_name, factor_to_base, retail_price_paisa, wholesale_price_paisa
-           FROM product_units WHERE id = $1 AND product_id = $2`,
-        [item.unitId, item.productId],
-      );
-      if (unitRes.rowCount === 0 && !replay) {
+      // The batched unit read is by id alone; belonging is
+      // checked here — the exact row the old
+      // `WHERE id = $1 AND product_id = $2` returned, or none.
+      const fetchedUnit = unitById.get(item.unitId) ?? null;
+      const ownedUnit =
+        fetchedUnit && fetchedUnit.product_id === item.productId
+          ? fetchedUnit
+          : null;
+      if (ownedUnit === null && !replay) {
         return {
           error: `The selected unit does not belong to "${p.name as string}"`,
           status: 400,
         };
       }
-      if (unitRes.rowCount && unitRes.rowCount > 0) {
-        const unitRow = priceRow(unitRes.rows[0]) as Record<string, unknown>;
+      if (ownedUnit !== null) {
+        const unitRow = priceRow({ ...ownedUnit }) as Record<string, unknown>;
         unitRow.factor_to_base = num(unitRow.factor_to_base);
         unit = unitRow;
       }
@@ -1039,7 +1121,7 @@ export async function createRetailSale(
     const tiered = resolveTierAwarePrice({
       fallbackPaisa: basePrice,
       fallbackWholesalePaisa: wholesalePrice,
-      tiers: await tiersFor(item.productId),
+      tiers: tiersByProduct.get(item.productId) ?? [],
       unitId: item.unitId,
       qty: item.qty,
       rateType: lineRateType,
@@ -1167,9 +1249,9 @@ export async function createRetailSale(
   // still clamps to the discountable gross, exactly as before.
 
   // Wave 2 settings (061/063): schemes and loyalty ride the same
-  // tenant_settings row; both features are enforced HERE, in the
-  // sale transaction — the counter preview is never trusted.
-  const wave2 = await fetchRetailWave2Settings(client);
+  // tenant_settings row (resolved from the single settings read
+  // at the top of this sale); both features are enforced HERE,
+  // in the sale transaction — the counter preview is never trusted.
 
   // Schemes (061, b4): evaluate the tenant's active schemes against
   // the resolved bill. The scheme discount joins the sale's
@@ -1507,7 +1589,6 @@ export async function createRetailSale(
   // pair comes from the existing retail tax settings (040, with the
   // default tax profile fallback). Per-line tax is stored with each
   // line (retail_sale_items.tax_paisa) and sums to the header's.
-  const wave3 = await fetchRetailWave3Settings(client);
   let taxPaisa = 0;
   let taxRatePercent = 0;
   let taxInclusive = false;
@@ -1518,14 +1599,12 @@ export async function createRetailSale(
     taxInclusive = replay.taxInclusive;
     lineTaxPaisa = replay.lines.map((l) => l.taxPaisa);
   } else if (wave3.retail_gst_on_bills_enabled) {
-    const taxRowRes = await client.query(
-      `SELECT retail_tax_inclusive, retail_gst_rate FROM tenant_settings LIMIT 1`,
-    );
+    // The tax rate pair rode the single tenant_settings read.
     const profileRes = await client.query(
       "SELECT rate_percent FROM tax_profiles WHERE is_default = true AND is_active = true LIMIT 1",
     );
     const taxSettings = resolveRetailTaxSettings(
-      (taxRowRes.rows[0] ?? null) as RetailTaxSettingsRow | null,
+      settingsRow as RetailTaxSettingsRow | null,
       (profileRes.rows[0]?.rate_percent as string | undefined) ?? null,
     );
     taxRatePercent = taxSettings.retail_gst_rate;
@@ -1874,15 +1953,38 @@ export async function createRetailSale(
   // master name (the authoritative snapshot on the sale); an
   // unknown or deactivated id is a 400. A bare name from an older
   // client passes through unchanged.
-  let resolvedSalespersonName = input.salespersonName;
-  if (input.salespersonId) {
+  // (speed slice 4, Dec 18) Bill-level and per-line salesperson
+  // ids resolve in ONE =ANY read (distinct ids) instead of one
+  // query per id. Resolution below still runs bill-level first,
+  // then lines in bill order, so the first refusal is unchanged.
+  const salespersonIds = [
+    ...new Set(
+      [input.salespersonId, ...lines.map((l) => l.salespersonId)].filter(
+        (id): id is string => id !== null,
+      ),
+    ),
+  ];
+  const salespersonById = new Map<
+    string,
+    { name: string; code: string | null }
+  >();
+  if (salespersonIds.length > 0) {
     const spRes = await client.query(
       replay
-        ? `SELECT name FROM retail_salespersons WHERE id = $1`
-        : `SELECT name FROM retail_salespersons WHERE id = $1 AND is_active = true`,
-      [input.salespersonId],
+        ? `SELECT id, name, code FROM retail_salespersons WHERE id = ANY($1)`
+        : `SELECT id, name, code FROM retail_salespersons WHERE id = ANY($1) AND is_active = true`,
+      [salespersonIds],
     );
-    const spRow = spRes.rows[0];
+    for (const row of spRes.rows) {
+      salespersonById.set(row.id as string, {
+        name: row.name as string,
+        code: (row.code as string | null) ?? null,
+      });
+    }
+  }
+  let resolvedSalespersonName = input.salespersonName;
+  if (input.salespersonId) {
+    const spRow = salespersonById.get(input.salespersonId) ?? null;
     if (!spRow && !replay) {
       return { error: "Salesperson not found", status: 400 };
     }
@@ -1905,13 +2007,7 @@ export async function createRetailSale(
   const lineSalespersonById = new Map<string, { name: string; code: string | null }>();
   for (const line of lines) {
     if (line.salespersonId && !lineSalespersonById.has(line.salespersonId)) {
-      const spRes = await client.query(
-        replay
-          ? `SELECT name, code FROM retail_salespersons WHERE id = $1`
-          : `SELECT name, code FROM retail_salespersons WHERE id = $1 AND is_active = true`,
-        [line.salespersonId],
-      );
-      const spRow = spRes.rows[0];
+      const spRow = salespersonById.get(line.salespersonId) ?? null;
       if (!spRow && !replay) {
         return { error: "Salesperson not found", status: 400 };
       }
@@ -1919,10 +2015,7 @@ export async function createRetailSale(
         line.salespersonId = null;
         continue;
       }
-      lineSalespersonById.set(line.salespersonId, {
-        name: spRow.name as string,
-        code: (spRow.code as string | null) ?? null,
-      });
+      lineSalespersonById.set(line.salespersonId, spRow);
     }
   }
 
@@ -1961,8 +2054,23 @@ export async function createRetailSale(
     ? "allow"
     : counterSettings.retail_negative_stock_mode;
   const negativeStockShortfalls: NegativeStockRecord["shortfalls"] = [];
+  // (speed slice 4, Dec 18) ONE locked query for every product's
+  // batch pool (qty <= 0 rows included, grouped in JS) instead
+  // of a locked query per product plus an oversell re-query.
+  // The allocation loop still walks requiredByProduct in bill
+  // order, so the first short product refuses exactly as before;
+  // lock acquisition order is now deterministic (product_id,
+  // then FEFO) and qty <= 0 rows are locked too — lock semantics
+  // identical or stronger, allocation figures identical.
+  const batchGroups = await fetchBranchFefoBatchesForProducts(
+    client,
+    [...requiredByProduct.keys()],
+    stockScope,
+  );
   for (const [productId, required] of requiredByProduct) {
-    const batchRows = await fetchBranchFefoBatches(client, productId, stockScope);
+    const allBatchRows = batchGroups.get(productId) ?? [];
+    // The exact pool the old per-product query returned.
+    const batchRows = allBatchRows.filter((b) => b.qty_on_hand > 0);
     const { allocations, shortfall } = allocateFefoWithShortfall(batchRows, required);
     if (shortfall > 0) {
       const line = lines.find((l) => l.productId === productId);
@@ -1979,6 +2087,7 @@ export async function createRetailSale(
         productId,
         stockScope,
         line?.costPaisa ?? 0,
+        allBatchRows,
       );
       if (!carrier) {
         return {
@@ -2241,19 +2350,53 @@ export async function createRetailSale(
 
   // Allocations are consumed line by line, in bill order, so each
   // line's FEFO record is exact even when lines share a batch pool.
+  // (speed slice 4, Dec 18) The writes are batched: ONE multi-row
+  // INSERT for retail_sale_items, ONE for retail_sale_batches and
+  // ONE aggregated UPDATE for stock_batches, instead of three
+  // queries per line/allocation. Item and batch ids are supplied
+  // from Node (randomUUID) so each RETURNING row maps back to its
+  // exact line/allocation regardless of RETURNING order — the
+  // stored rows and the returned items are identical, in bill
+  // order. The pool consumption below is the old milli-exact
+  // arithmetic, run in JS before any write; the stock deduction
+  // is pre-aggregated per batch in milli units, so the single
+  // UPDATE subtracts exactly the sum the per-allocation UPDATEs
+  // subtracted (qty_on_hand is numeric(14,3)).
   const pools = new Map(
     [...allocationsByProduct].map(([k, v]) => [k, v.map((a) => ({ ...a }))]),
   );
-  const itemsOut: Record<string, unknown>[] = [];
+  const itemIds = lines.map(() => randomUUID());
+  const batchPlanByLine: { id: string; batch_id: string; qty: number }[][] =
+    lines.map(() => []);
+  const deductionMilliByBatch = new Map<string, number>();
   for (const [lineIndex, line] of lines.entries()) {
-    const itemRes = await client.query(
-      `INSERT INTO retail_sale_items
-         (tenant_id, sale_id, product_id, unit_id, product_name, unit_name,
-          qty, factor_to_base, base_qty, unit_price_paisa, line_total_paisa,
-          tax_paisa, department_id, discount_paisa, price_override_paisa,
-          not_for_discount, salesperson_id, scheme_discount_paisa, scheme_name)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
-      [
+    const pool = line.productId ? (pools.get(line.productId) ?? []) : [];
+    let remainingMilli = Math.round(line.baseQty * 1000);
+    for (const alloc of pool) {
+      if (remainingMilli <= 0) break;
+      const availableMilli = Math.round(alloc.qty * 1000);
+      if (availableMilli <= 0) continue;
+      const takeMilli = Math.min(availableMilli, remainingMilli);
+      alloc.qty = (availableMilli - takeMilli) / 1000;
+      remainingMilli -= takeMilli;
+      batchPlanByLine[lineIndex].push({
+        id: randomUUID(),
+        batch_id: alloc.batch_id,
+        qty: takeMilli / 1000,
+      });
+      deductionMilliByBatch.set(
+        alloc.batch_id,
+        (deductionMilliByBatch.get(alloc.batch_id) ?? 0) + takeMilli,
+      );
+    }
+  }
+  const itemRowById = new Map<string, Record<string, unknown>>();
+  if (lines.length > 0) {
+    const itemValues: unknown[] = [];
+    const itemTuples = lines.map((line, lineIndex) => {
+      const base = itemValues.length;
+      itemValues.push(
+        itemIds[lineIndex],
         tenantId,
         sale.id,
         line.productId,
@@ -2287,55 +2430,87 @@ export async function createRetailSale(
         // (Dec 9, migration 214) The scheme behind this line's
         // saving — or, on a free line, the scheme that granted it.
         line.freeSchemeName ?? lineSchemeNames[lineIndex] ?? null,
-      ],
+      );
+      return `(${Array.from({ length: 20 }, (_, i) => `$${base + i + 1}`).join(",")})`;
+    });
+    const itemRes = await client.query(
+      `INSERT INTO retail_sale_items
+         (id, tenant_id, sale_id, product_id, unit_id, product_name, unit_name,
+          qty, factor_to_base, base_qty, unit_price_paisa, line_total_paisa,
+          tax_paisa, department_id, discount_paisa, price_override_paisa,
+          not_for_discount, salesperson_id, scheme_discount_paisa, scheme_name)
+       VALUES ${itemTuples.join(",")} RETURNING *`,
+      itemValues,
     );
-    const itemRow = priceRow(itemRes.rows[0]);
-    itemRow.qty = num(itemRow.qty);
-    itemRow.base_qty = num(itemRow.base_qty);
-    itemRow.factor_to_base = num(itemRow.factor_to_base);
-
-    const pool = line.productId ? (pools.get(line.productId) ?? []) : [];
-    let remainingMilli = Math.round(line.baseQty * 1000);
-    const batchRowsOut: Record<string, unknown>[] = [];
-    for (const alloc of pool) {
-      if (remainingMilli <= 0) break;
-      const availableMilli = Math.round(alloc.qty * 1000);
-      if (availableMilli <= 0) continue;
-      const takeMilli = Math.min(availableMilli, remainingMilli);
-      alloc.qty = (availableMilli - takeMilli) / 1000;
-      remainingMilli -= takeMilli;
-      const take = takeMilli / 1000;
-      const batchRes = await client.query(
-        `INSERT INTO retail_sale_batches (tenant_id, sale_item_id, batch_id, qty)
-         VALUES ($1,$2,$3,$4) RETURNING *`,
-        [tenantId, itemRow.id, alloc.batch_id, take],
-      );
-      const batchRow = batchRes.rows[0];
-      batchRow.qty = num(batchRow.qty);
-      batchRowsOut.push(batchRow);
-      await client.query(
-        `UPDATE stock_batches
-            SET qty_on_hand = qty_on_hand - $2, updated_at = now()
-          WHERE id = $1`,
-        [alloc.batch_id, take],
-      );
+    for (const row of itemRes.rows) {
+      const itemRow = priceRow(row) as Record<string, unknown>;
+      itemRow.qty = num(itemRow.qty);
+      itemRow.base_qty = num(itemRow.base_qty);
+      itemRow.factor_to_base = num(itemRow.factor_to_base);
+      itemRowById.set(itemRow.id as string, itemRow);
     }
+  }
+  const batchRowById = new Map<string, Record<string, unknown>>();
+  const batchPlan = batchPlanByLine.flatMap((plan, lineIndex) =>
+    plan.map((b) => ({ ...b, sale_item_id: itemIds[lineIndex] })),
+  );
+  if (batchPlan.length > 0) {
+    const batchValues: unknown[] = [];
+    const batchTuples = batchPlan.map((b) => {
+      const base = batchValues.length;
+      batchValues.push(b.id, tenantId, b.sale_item_id, b.batch_id, b.qty);
+      return `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5})`;
+    });
+    const batchRes = await client.query(
+      `INSERT INTO retail_sale_batches (id, tenant_id, sale_item_id, batch_id, qty)
+       VALUES ${batchTuples.join(",")} RETURNING *`,
+      batchValues,
+    );
+    for (const row of batchRes.rows) {
+      const batchRow = row as Record<string, unknown>;
+      batchRow.qty = num(batchRow.qty);
+      batchRowById.set(batchRow.id as string, batchRow);
+    }
+  }
+  if (deductionMilliByBatch.size > 0) {
+    const deductionValues: unknown[] = [];
+    const deductionTuples = [...deductionMilliByBatch].map(
+      ([batchId, milli]) => {
+        const base = deductionValues.length;
+        deductionValues.push(batchId, milli / 1000);
+        return `($${base + 1}::uuid,$${base + 2}::numeric)`;
+      },
+    );
+    await client.query(
+      `UPDATE stock_batches
+          SET qty_on_hand = qty_on_hand - v.qty, updated_at = now()
+         FROM (VALUES ${deductionTuples.join(",")}) AS v(id, qty)
+        WHERE stock_batches.id = v.id`,
+      deductionValues,
+    );
+  }
+  const itemsOut: Record<string, unknown>[] = lines.map((line, lineIndex) => {
     // (188) The line's own salesperson snapshot (name + code) for
     // the receipt; null when the line follows the bill-level SP.
     const lineSp = line.salespersonId ? lineSalespersonById.get(line.salespersonId) : undefined;
-    itemsOut.push({
-      ...itemRow,
+    return {
+      ...itemRowById.get(itemIds[lineIndex]),
       is_tier_price: line.isTierPrice,
       salesperson_name: lineSp?.name ?? null,
       salesperson_code: lineSp?.code ?? null,
-      batches: batchRowsOut,
-    });
-  }
+      batches: batchPlanByLine[lineIndex].map((b) => batchRowById.get(b.id)),
+    };
+  });
 
   // FBR store-and-forward (067, Wave 3 i2) — BUILT BUT INACTIVE:
   // enqueueRetailFbrInvoice is gated on the hard-off activation
   // constant in lib/retail-fbr.ts and creates no row in this build;
   // the call site is real so activation is a future one-line change.
+  // (speed slice 4, Dec 18) While FBR_TRANSMISSION_ACTIVE is
+  // false the enqueue is a guaranteed no-op, so its settings read
+  // (and the call) are skipped outright — flipping the constant
+  // restores both, unchanged.
+  if (FBR_TRANSMISSION_ACTIVE) {
   const fbrRowRes = await client.query(
     `SELECT fbr_enabled, fbr_invoice_prefix FROM tenant_settings LIMIT 1`,
   );
@@ -2370,6 +2545,7 @@ export async function createRetailSale(
       fbr_invoice_prefix: (fbrRowRes.rows[0]?.fbr_invoice_prefix as string | null) ?? null,
     },
   );
+  }
 
   return {
     sale: {

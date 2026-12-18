@@ -196,14 +196,15 @@ const retailExport = read("../lib/retail-export.ts");
 const customerLedger = read("../app/retail/ledgers/customers/CustomerLedgerApp.tsx");
 const supplierLedger = read("../app/retail/ledgers/suppliers/SupplierLedgerApp.tsx");
 
-test("payable counter: the counter load carries the A-05 total (same gate as the rest of the load)", () => {
+test("payable counter: the counter load does NOT scan all-time payable (speed Dec 18)", () => {
+  // Owner Dec 18 speed audit: payable_paisa ran an all-time
+  // supplier-ledger scan on every counter load and no consumer
+  // read it (header shows Prev. Bal only, Dec 2). Removed from
+  // the counter payload; dashboard / day-close / A-05 keep the
+  // shared helper and the exact figure (pinned above).
   assert.ok(
-    counterRoute.includes("payable_paisa: await fetchTotalPayablePaisa(client)"),
-    "GET /api/retail/counter must return payable_paisa from the shared helper",
-  );
-  assert.ok(
-    counterRoute.includes('import { fetchTotalPayablePaisa } from "@/lib/retail-supplier-ledger-store"'),
-    "counter route must import the helper",
+    !counterRoute.includes("fetchTotalPayablePaisa(client)"),
+    "GET /api/retail/counter must not run the all-time payable scan",
   );
 });
 

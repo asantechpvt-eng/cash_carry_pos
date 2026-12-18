@@ -343,7 +343,11 @@ export default function CreditApp({
       .catch(() => {});
     // (Dec 3, owner order) Printer + receipt settings for the
     // ledger prints — the counter bootstrap carries both.
-    fetch("/api/retail/counter")
+    // (speed Dec 18) limit=1: only receipt/printer are read here;
+    // without it this downloaded the whole catalog. The limit
+    // slice still carries receipt + printer (verified in the
+    // counter route: only q/barcode slices return lean).
+    fetch("/api/retail/counter?limit=1")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.receipt) setReceiptSettings(d.receipt);

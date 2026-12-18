@@ -3,7 +3,7 @@
 // showed a false "No items match" and the item loaded late.
 // Root cause: flat 250 ms debounce + substring ILIKE search +
 // no loading state. Pins for the fix:
-//  - digits-only code: no debounce, exact `barcode=` lookup first
+//  - digits-only code: 35 ms debounce (speed Dec 18), exact `barcode=` lookup first
 //  - exact code already cached: shown in the same keystroke
 //  - "Searching…" while loading, never a false no-match
 //  - server substring search sorts exact code/SKU first
@@ -28,7 +28,7 @@ const store = readFileSync(new URL("./retail-sale-store.ts", import.meta.url), "
 test("counter search: digits-only code fires at once via exact barcode lookup", () => {
   assert.ok(counter.includes('const digitsOnly = /^\\d+$/.test(q);'));
   assert.ok(counter.includes('digitsOnly ? await fetchSlice("barcode") : null'));
-  assert.ok(counter.includes("digitsOnly ? 0 : 120"));
+  assert.ok(counter.includes("digitsOnly ? 35 : 120"));
   const effect = counter.slice(
     counter.indexOf("const searchSeqRef"),
     counter.indexOf("const loadRecent"),
@@ -50,7 +50,7 @@ test("classic dropdown: Searching while loading, no-match only after settle", ()
 });
 
 test("product list popup: code fires at once, Searching while loading", () => {
-  assert.ok(popup.includes('/^\\d+$/.test(q) ? 0 : 120'));
+  assert.ok(popup.includes('/^\\d+$/.test(q) ? 35 : 120'));
   assert.ok(popup.includes("remotePending && query.trim()"));
   assert.ok(!popup.includes("}, 250);"), "flat 250ms debounce is gone");
 });
@@ -86,4 +86,42 @@ test("cards grid + classic name lookup include nested child name/barcode", () =>
   assert.ok(counter.includes("p.units.flatMap((u) => [u.unit_name"));
   const entry = readFileSync(new URL("./retail-classic-entry.ts", import.meta.url), "utf8");
   assert.ok(entry.includes("(u.unit_name ?? \"\").toLowerCase().includes(q)"));
+});
+
+test("speed Dec 18: shared in-flight slice, pending-code guard, name search from 2 chars", () => {
+  // One in-flight fetch per branch|counter|param|value shared by
+  // search, Enter-add, lookup and the popups.
+  assert.ok(counter.includes("const fetchCounterSlice = useCallback("));
+  assert.ok(counter.includes("`${branchId}|${counterNo}|${param}|${value}|${opts?.rates ? \"rates\" : \"\"}`"));
+  assert.ok(counter.includes("sliceInFlightRef"));
+  // Double Enter joins the first add instead of adding twice.
+  assert.ok(counter.includes("addByCodeInFlightRef"));
+  assert.ok(counter.includes("const pending = addByCodeInFlightRef.current.get(pendingKey);"));
+  // Name substring search only from 2 characters, digits exact
+  // at any length, in both the counter search and the popup.
+  assert.ok(counter.includes("if (!digitsOnly && q.length < 2 && !cachedExact)"));
+  assert.ok(counter.includes("if (!q || (!digitsOnly && q.length < 2)) return [];"));
+  assert.ok(popup.includes("!/^\\d+$/.test(q) && q.length < 2"));
+});
+
+test("speed Dec 18: afterSale never refetches the counter, recent prepends locally", () => {
+  const afterSale = counter.slice(
+    counter.indexOf("const afterSale"),
+    counter.indexOf("const queueOfflineSale"),
+  );
+  assert.ok(!afterSale.includes("void load("), "no per-sale catalog refetch");
+  assert.ok(!afterSale.includes("loadRecent()"), "no per-sale recent refetch");
+  assert.ok(afterSale.includes("completedSale"));
+  assert.ok(afterSale.includes("applyLocalStockDelta(deltas)"));
+});
+
+test("speed Dec 18: manual-return remote search asks for last-sale rates, plain search does not", () => {
+  assert.ok(counter.includes('if (opts?.rates) params.set("rates", "1");'));
+  assert.ok(counter.includes("searchCounterProducts(q, { rates: true })"));
+  assert.ok(counter.includes("fetchRemoteProducts={searchCounterProductsWithRates}"));
+  // Product List paths stay plain (no rates cost per keystroke).
+  assert.ok(counter.includes("onSearchProducts={searchCounterProducts}"));
+  assert.ok(counter.includes("fetchRemoteProducts={searchCounterProducts}"));
+  // The return default rate still reads last_sale_rates first.
+  assert.ok(counter.includes('product.last_sale_rates?.[unit?.id ?? ""]'));
 });

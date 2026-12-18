@@ -114,31 +114,60 @@ async function defaultPrinterRaw(env = process.env) {
 // Resolve once, cache 5 min, refresh both in parallel, warm at
 // startup; a print failure invalidates so a changed printer is
 // re-found on the next slip.
-const PRINTER_CACHE_TTL_MS = 5 * 60_000;
+const PRINTER_CACHE_TTL_MS =
+  Number(process.env.OFFLINE_PRINTER_CACHE_TTL_MS) || 5 * 60_000;
 let printerCache = { at: 0, key: "", known: null, def: null, inflight: null };
+// Generation guard: a background refresh that started before a
+// failure invalidation must not resurrect the pre-failure list
+// when it lands — the next slip has to re-resolve for real.
+let printerCacheGen = 0;
 function printerCacheKey(env) { return env.OFFLINE_LPSTAT || process.platform; }
 async function refreshPrinters(env) {
   const key = printerCacheKey(env);
   if (printerCache.inflight && printerCache.key === key) return printerCache.inflight;
+  const gen = printerCacheGen;
   const job = (async () => {
     const [known, def] = await Promise.all([listPrintersRaw(env), defaultPrinterRaw(env)]);
+    if (gen !== printerCacheGen) return printerCache;
     printerCache = { at: Date.now(), key, known, def, inflight: null };
     return printerCache;
   })();
   printerCache = { ...printerCache, key, inflight: job };
   return job;
 }
+// (speed Dec 18) Stale-while-revalidate: once a real printer
+// list is known, a slip NEVER waits for discovery again — the
+// stale list prints now and discovery refreshes in the
+// background for the next slip. Blocking refresh happens only
+// when nothing was ever resolved, the known list is empty (a
+// printer may have just been plugged in), the cache was
+// invalidated after a print failure, or force is asked.
+function staleKnownPrinters(env) {
+  if (!printerCache.known || printerCache.known.length === 0) return null;
+  if (printerCache.key !== printerCacheKey(env)) return null;
+  return printerCache;
+}
 export async function listPrinters(env = process.env, force = false) {
   const fresh = printerCache.known && printerCache.key === printerCacheKey(env) && Date.now() - printerCache.at < PRINTER_CACHE_TTL_MS;
   if (!force && fresh) return printerCache.known;
-  return (await refreshPrinters(env)).known;
+  const stale = !force && staleKnownPrinters(env);
+  if (stale) {
+    void refreshPrinters(env).catch(() => {});
+    return stale.known;
+  }
+  return (await refreshPrinters(env)).known ?? [];
 }
 export async function defaultPrinter(env = process.env) {
   const fresh = printerCache.known && printerCache.key === printerCacheKey(env) && Date.now() - printerCache.at < PRINTER_CACHE_TTL_MS;
   if (fresh) return printerCache.def;
+  const stale = staleKnownPrinters(env);
+  if (stale) {
+    void refreshPrinters(env).catch(() => {});
+    return stale.def;
+  }
   return (await refreshPrinters(env)).def;
 }
-export function invalidatePrinterCache() { printerCache = { at: 0, key: "", known: null, def: null, inflight: null }; }
+export function invalidatePrinterCache() { printerCacheGen++; printerCache = { at: 0, key: "", known: null, def: null, inflight: null }; }
 export function warmPrinter(env = process.env) {
   void refreshPrinters(env).catch(() => {});
   if (IS_WINDOWS && !env.OFFLINE_LP && !env.OFFLINE_PRINT_NO_WORKER) ensureRawWorker();
@@ -280,8 +309,31 @@ while ($true) {
 }
 `;
 let rawWorker = null;
+// (speed Dec 18) A dead worker used to stay dead until the next
+// slip, which then paid the cold PowerShell + Add-Type compile.
+// Respawn/warm immediately on death, bounded to 3 background
+// respawns a minute so a crash-looping worker cannot spin the
+// CPU; a real print always spawns on demand regardless.
+let workerRespawnTimes = [];
+let workerRespawnTimer = null;
+function scheduleRawWorkerRespawn() {
+  if (!IS_WINDOWS || workerRespawnTimer) return;
+  const now = Date.now();
+  workerRespawnTimes = workerRespawnTimes.filter((t) => now - t < 60_000);
+  if (workerRespawnTimes.length >= 3) return;
+  workerRespawnTimes.push(now);
+  workerRespawnTimer = setTimeout(() => {
+    workerRespawnTimer = null;
+    if (!rawWorker) ensureRawWorker();
+  }, 250);
+  workerRespawnTimer.unref?.();
+}
 function ensureRawWorker() {
   if (rawWorker) return rawWorker;
+  if (workerRespawnTimer) {
+    clearTimeout(workerRespawnTimer);
+    workerRespawnTimer = null;
+  }
   const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", RAW_WORKER_PS], { stdio: ["pipe", "pipe", "pipe"] });
   const w = { child, buf: "", pending: new Map(), seq: 0 };
   child.stdout.on("data", (d) => {
@@ -296,17 +348,25 @@ function ensureRawWorker() {
     }
   });
   const dead = () => {
+    if (w.dead) return;
+    w.dead = true;
     if (rawWorker === w) rawWorker = null;
     for (const p of w.pending.values()) { clearTimeout(p.timer); p.resolve({ ok: false, error: "printer-worker-stopped" }); }
     w.pending.clear();
+    if (!w.suppressRespawn) scheduleRawWorkerRespawn();
   };
   child.on("error", dead); child.on("close", dead);
   rawWorker = w;
   return w;
 }
-export function stopPrinterWorker() {
-  if (!rawWorker) return;
-  try { rawWorker.child.stdin.end(); rawWorker.child.kill(); } catch { /* gone */ }
+export function stopPrinterWorker(respawn = false) {
+  if (!rawWorker) {
+    if (respawn) scheduleRawWorkerRespawn();
+    return;
+  }
+  const w = rawWorker;
+  w.suppressRespawn = !respawn;
+  try { w.child.stdin.end(); w.child.kill(); } catch { /* gone */ }
   rawWorker = null;
 }
 
@@ -327,7 +387,7 @@ function printRawWindows(printer, job, env = process.env) {
     const timer = setTimeout(() => {
       // Spool state unknown — never auto-retry (duplicate slip);
       // kill the stuck worker so the next slip starts clean.
-      w.pending.delete(id); stopPrinterWorker();
+      w.pending.delete(id); stopPrinterWorker(true);
       resolve(done({ ok: false, error: "print-timeout-unknown" }));
     }, 10_000);
     w.pending.set(id, { resolve: (r) => resolve(done(r)), timer });

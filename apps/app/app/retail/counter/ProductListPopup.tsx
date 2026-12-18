@@ -102,19 +102,37 @@ export default function ProductListPopup(props: {
   const [remoteResults, setRemoteResults] = useState<ProductRow[] | null>(null);
   const [remotePending, setRemotePending] = useState(false);
   const remoteSeqRef = useRef(0);
+  // (speed Dec 18) The last query+fetcher actually fetched — a
+  // re-render with the same pair never refetches.
+  const remoteFetchedRef = useRef<{
+    q: string;
+    fn: NonNullable<typeof fetchRemoteProducts>;
+  } | null>(null);
   useEffect(() => {
     if (!fetchRemoteProducts) return;
     const q = query.trim();
-    if (!q) {
+    if (!q || (!/^\d+$/.test(q) && q.length < 2)) {
+      // (speed Dec 18) A 1-character name filters the products
+      // prop locally; the server name search starts at 2
+      // characters (a digits code is exact at any length).
       remoteSeqRef.current += 1;
+      remoteFetchedRef.current = null;
       setRemotePending(false);
       setRemoteResults(null);
       return;
     }
+    if (
+      remoteFetchedRef.current?.q === q &&
+      remoteFetchedRef.current?.fn === fetchRemoteProducts
+    ) {
+      return;
+    }
+    remoteFetchedRef.current = { q, fn: fetchRemoteProducts };
     const seq = ++remoteSeqRef.current;
     setRemotePending(true);
     // (Dec 14, owner: code search late) Digits-only code fires
-    // at once (exact lookup server-side); name text debounces
+    // near-at-once (exact lookup server-side; 35 ms coalesces a
+    // scanner burst — speed Dec 18); name text debounces
     // 120 ms. Was a flat 250 ms for everything.
     const t = setTimeout(
       () => {
@@ -125,7 +143,7 @@ export default function ProductListPopup(props: {
           }
         });
       },
-      /^\d+$/.test(q) ? 0 : 120,
+      /^\d+$/.test(q) ? 35 : 120,
     );
     return () => clearTimeout(t);
   }, [query, fetchRemoteProducts]);

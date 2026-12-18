@@ -175,3 +175,33 @@ test("failed job_id retry prints; successful job_id stays exact-once", { skip: p
   assert.equal(readFileSync(join(dir, "jobs"), "utf8").trim().split("\n").length, 1, "printed exactly once");
   invalidatePrinterCache();
 });
+
+// Speed Dec 18: stale-while-revalidate — once a printer list is
+// known, an expired cache must NOT block a slip on discovery;
+// the stale list answers at once and refresh runs in background.
+test("stale printer list answers at once while discovery refreshes", { skip: process.platform === "win32" ? "mock CUPS shell scripts are POSIX-only" : false }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "offline-printer-swr-"));
+  const lpstat = join(dir, "lpstat");
+  writeFileSync(lpstat, `#!/bin/sh\nif [ -f ${dir}/slow ]; then sleep 1; fi\nif [ "$1" = "-p" ]; then echo "printer POS-80 is idle."; else echo "system default destination: POS-80"; fi\n`);
+  chmodSync(lpstat, 0o755);
+  const env = { ...process.env, OFFLINE_LPSTAT: lpstat };
+  process.env.OFFLINE_PRINTER_CACHE_TTL_MS = "50";
+  try {
+    // Fresh module instance so the short TTL applies.
+    const { listPrinters, defaultPrinter, invalidatePrinterCache } =
+      await import("./printer.mjs?swr-test=1");
+    invalidatePrinterCache();
+    assert.deepEqual(await listPrinters(env), ["POS-80"]);
+    // Discovery turns slow and the cache expires: both reads
+    // must still answer from the stale list immediately.
+    writeFileSync(join(dir, "slow"), "1");
+    await new Promise((r) => setTimeout(r, 80));
+    const t0 = Date.now();
+    assert.deepEqual(await listPrinters(env), ["POS-80"]);
+    assert.equal(await defaultPrinter(env), "POS-80");
+    assert.ok(Date.now() - t0 < 500, `stale reads blocked ${Date.now() - t0}ms`);
+    invalidatePrinterCache();
+  } finally {
+    delete process.env.OFFLINE_PRINTER_CACHE_TTL_MS;
+  }
+});

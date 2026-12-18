@@ -7,6 +7,27 @@
 import { useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 
+/** (speed Dec 18) The offline POS has NO realtime server: the
+ *  socket used to retry forever against localhost:4000 / a LAN
+ *  address on every screen, burning CPU and console errors on
+ *  the counter PCs. The bell's poll is the arrival path offline,
+ *  exactly as it already is the safety net live. An explicitly
+ *  configured NEXT_PUBLIC_REALTIME_URL is still honoured on a
+ *  LAN/localhost host (someone set it on purpose), but the
+ *  offline build flag always wins. */
+export function realtimeDisabled(): boolean {
+  if (process.env.NEXT_PUBLIC_OFFLINE_POS === "1") return true;
+  if (typeof window === "undefined") return false;
+  if (process.env.NEXT_PUBLIC_REALTIME_URL) return false;
+  const hostname = window.location.hostname;
+  return (
+    hostname === "localhost" ||
+    hostname.endsWith(".local") ||
+    /^\d+\.\d+\.\d+\.\d+$/.test(hostname) ||
+    hostname.includes(":") // IPv6 literal
+  );
+}
+
 export function realtimeUrl(): string {
   const fromEnv = process.env.NEXT_PUBLIC_REALTIME_URL;
   if (fromEnv) return fromEnv;
@@ -29,12 +50,18 @@ export function useTenantSocket(
   handler.current = onEvent;
 
   useEffect(() => {
-    if (!tenantId) return;
+    if (!tenantId || realtimeDisabled()) return;
     const socket: Socket = io(realtimeUrl(), {
       query: { tenantId },
+      // WebSocket first; polling stays only as the fallback for a
+      // network that blocks WebSocket outright (it costs nothing
+      // while the socket connects, and the poll safety net covers
+      // the rest either way).
       transports: ["websocket", "polling"],
       reconnectionDelay: 1000,
-      reconnectionDelayMax: 5000,
+      // (speed Dec 18) 5s -> 30s cap: a realtime restart used to
+      // make every open screen reconnect-storm the server.
+      reconnectionDelayMax: 30_000,
     });
     socket.on("connect", () => setConnected(true));
     socket.on("disconnect", () => setConnected(false));

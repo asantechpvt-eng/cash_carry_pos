@@ -767,8 +767,20 @@ export default function CounterApp() {
   // `catalogSeq` re-runs the search effect after a reload (a
   // post-sale load must not leave a stale search's grid empty).
   const [productCache, setProductCache] = useState<Map<string, ProductRow>>(new Map());
+  const productCacheRef = useRef(productCache);
+  productCacheRef.current = productCache;
   const browseRef = useRef<ProductRow[]>([]);
   const [catalogSeq, setCatalogSeq] = useState(0);
+  // (speed Dec 18) Scope of the last catalog load actually
+  // requested, "<branchId>|<counterNo>" ("*" = the server resolved
+  // the branch, first open). The branch/counter effect compares
+  // against it so one open loads once and only a genuine
+  // branch/counter switch reloads — the old mount effect depended
+  // on loadRecent, whose identity changed when the branch
+  // resolved, so opening the till fired the whole load storm
+  // again (catalog with NO branch args, recent, salespersons,
+  // banks, focus steal).
+  const loadedScopeRef = useRef<string | null>(null);
   // (Dec 14, owner: code search late load hota hai) Exact-code
   // mirror of the cache for the search effect: a code fetched
   // before resolves from here in the same keystroke, before any
@@ -801,6 +813,40 @@ export default function CounterApp() {
       return next;
     });
   }, []);
+  // (speed Dec 18) Local stock preview after a completed sale:
+  // decrement the cached stock_qty for the sold lines instead of
+  // refetching the whole counter after every bill. Preview only —
+  // the sale transaction re-reads stock server-side, and the next
+  // search/scan slice for a product carries its fresh figure.
+  // Deltas are in base units (qty x factor_to_base); a negative
+  // typed return line therefore puts stock back.
+  const applyLocalStockDelta = useCallback((deltas: Map<string, number>) => {
+    if (deltas.size === 0) return;
+    const updated = new Map<string, ProductRow>();
+    for (const [id, delta] of deltas) {
+      const p = productCacheRef.current.get(id);
+      if (p && delta !== 0) {
+        updated.set(id, { ...p, stock_qty: p.stock_qty - delta });
+      }
+    }
+    if (updated.size === 0) return;
+    setProductCache((prev) => {
+      const next = new Map(prev);
+      for (const [id, p] of updated) if (next.has(id)) next.set(id, p);
+      return next;
+    });
+    setProducts((prev) => prev.map((p) => updated.get(p.id) ?? p));
+    browseRef.current = browseRef.current.map((p) => updated.get(p.id) ?? p);
+    for (const map of [
+      exactCodeCacheRef.current.byBarcode,
+      exactCodeCacheRef.current.bySku,
+    ]) {
+      for (const [code, p] of map) {
+        const u = updated.get(p.id);
+        if (u) map.set(code, u);
+      }
+    }
+  }, []);
   const cachedProducts = useMemo(
     () => [...productCache.values()],
     [productCache],
@@ -826,6 +872,16 @@ export default function CounterApp() {
   const [myTillCounterNo, setMyTillCounterNo] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
+  // (speed Dec 18) Mirrors for async completions: a catalog load
+  // landing mid-typing must not overwrite the search grid with
+  // the browse shelf, and the search effect's cleanup uses the
+  // scope to tell a catalogSeq-only re-run (same query/branch/
+  // counter — keep the pending search alive) from a real query
+  // change (abort the stale one).
+  const searchValueRef = useRef("");
+  searchValueRef.current = search;
+  const searchScopeRef = useRef("");
+  searchScopeRef.current = `${branchId}|${counterNo}|${search.trim()}`;
   // Cards key parity (Dec 1, design train): the Cards rail fields
   // the F4 / Slash / Minus cycles move focus between — the
   // customer search input (F4's first landing), the attached-
@@ -1300,6 +1356,101 @@ export default function CounterApp() {
     },
     [],
   );
+  // (speed Dec 18) One in-flight counter slice per
+  // branch|counter|param|value, shared by the search effect,
+  // addByCodeRemote, lookupByCodeRemote and searchCounterProducts:
+  // pressing Enter on a code whose search fetch is already flying
+  // joins that promise instead of firing a second identical
+  // request. Accumulate/merge runs once, inside the shared
+  // promise. The AbortController is waiter-counted — a caller
+  // that no longer needs the slice releases it, and the fetch is
+  // aborted (on a microtask, so an immediate re-acquire of the
+  // same key cancels the abort) only when the last waiter leaves.
+  type CounterSlice = {
+    list: ProductRow[];
+    schemes?: RetailScheme[];
+    branchPriceOverrides?: Parameters<typeof mergeBranchPriceOverrides>[0];
+  };
+  const sliceInFlightRef = useRef(
+    new Map<
+      string,
+      {
+        promise: Promise<CounterSlice>;
+        controller: AbortController;
+        waiters: number;
+        settled: boolean;
+      }
+    >(),
+  );
+  const fetchCounterSlice = useCallback(
+    (param: "barcode" | "q", value: string, opts?: { rates?: boolean }) => {
+      // (speed Dec 18) A rates slice carries last_sale_rates
+      // (manual-return default rate); it must never join a
+      // plain in-flight slice for the same code, which lacks
+      // them — the rates flag is part of the sharing key.
+      const key = `${branchId}|${counterNo}|${param}|${value}|${opts?.rates ? "rates" : ""}`;
+      let entry = sliceInFlightRef.current.get(key);
+      if (!entry) {
+        const controller = new AbortController();
+        const promise = (async (): Promise<CounterSlice> => {
+          const params = new URLSearchParams();
+          if (branchId) params.set("branchId", branchId);
+          params.set("counterNo", String(counterNo));
+          params.set(param, value);
+          if (opts?.rates) params.set("rates", "1");
+          const res = await fetch(`/api/retail/counter?${params.toString()}`, {
+            signal: controller.signal,
+          });
+          const data = await res.json().catch(() => ({}));
+          const list = (data.products ?? []) as ProductRow[];
+          accumulateProducts(list);
+          mergeSchemes(data.schemes);
+          mergeBranchPriceOverrides(data.branchPriceOverrides);
+          return {
+            list,
+            schemes: data.schemes,
+            branchPriceOverrides: data.branchPriceOverrides,
+          };
+        })();
+        entry = { promise, controller, waiters: 0, settled: false };
+        sliceInFlightRef.current.set(key, entry);
+        const done = () => {
+          entry!.settled = true;
+          if (sliceInFlightRef.current.get(key) === entry) {
+            sliceInFlightRef.current.delete(key);
+          }
+        };
+        void promise.then(done, done);
+      }
+      entry.waiters += 1;
+      let released = false;
+      return {
+        promise: entry.promise,
+        release: (abortIfLast: boolean) => {
+          if (released) return;
+          released = true;
+          entry!.waiters -= 1;
+          if (abortIfLast && entry!.waiters <= 0 && !entry!.settled) {
+            queueMicrotask(() => {
+              if (entry!.waiters <= 0 && !entry!.settled) {
+                entry!.controller.abort();
+                if (sliceInFlightRef.current.get(key) === entry) {
+                  sliceInFlightRef.current.delete(key);
+                }
+              }
+            });
+          }
+        },
+      };
+    },
+    [branchId, counterNo, accumulateProducts, mergeSchemes, mergeBranchPriceOverrides],
+  );
+  // (speed Dec 18) Pending add-by-code guard: a double Enter (or
+  // Enter + scan of the same code) while the remote lookup is in
+  // flight joins the first add instead of adding the item twice.
+  // Cleared on settle, so a deliberate second scan afterwards
+  // still adds again.
+  const addByCodeInFlightRef = useRef(new Map<string, Promise<boolean>>());
   const [loyaltySettings, setLoyaltySettings] = useState<{
     enabled: boolean;
     pointsPer100Rs: number;
@@ -1630,6 +1781,7 @@ export default function CounterApp() {
   const [confirmed, setConfirmed] = useState<ConfirmedRetailSale[]>([]);
 
   const load = useCallback(async (branchIdArg?: string, counterNoArg?: number) => {
+    loadedScopeRef.current = `${branchIdArg ?? "*"}|${counterNoArg ?? ""}`;
     const params = new URLSearchParams();
     if (branchIdArg) params.set("branchId", branchIdArg);
     if (counterNoArg !== undefined) params.set("counterNo", String(counterNoArg));
@@ -1656,7 +1808,11 @@ export default function CounterApp() {
       return;
     }
     const list = (data.products ?? []) as ProductRow[];
-    setProducts(list);
+    // (speed Dec 18) A load landing while the cashier is typing
+    // must not overwrite the search grid with the browse shelf;
+    // the shelf/cache still refresh, and the search effect's
+    // same-query guard keeps the live search as it is.
+    if (!searchValueRef.current.trim()) setProducts(list);
     accumulateProducts(list);
     browseRef.current = list;
     setCatalogSeq((s) => s + 1);
@@ -1666,6 +1822,10 @@ export default function CounterApp() {
     if (typeof data.tillCounterNo === "number") {
       setMyTillCounterNo(data.tillCounterNo);
       setCounterNo(data.tillCounterNo);
+      // The server-assigned till identity is part of the loaded
+      // scope — adopting it on open is not a counter switch and
+      // must not reload the catalog a second time.
+      loadedScopeRef.current = `${branchIdArg ?? "*"}|${data.tillCounterNo}`;
     }
     if (Array.isArray(data.permissions)) setMyPermissions(data.permissions);
     setCanSwitchBranch(data.canSwitchBranch === true);
@@ -1752,11 +1912,22 @@ export default function CounterApp() {
   // already in the cache shows in the same keystroke; a
   // digits-only code goes straight to the exact `barcode=`
   // equality lookup (unique-indexed, incl. nested unit and
-  // alternate barcodes) with no debounce; other text debounces
-  // 120 ms. `searchPending` drives "Searching…" so a loading
+  // alternate barcodes) with a 35 ms debounce (speed Dec 18 —
+  // coalesces a scanner's burst / fast typing into one lookup
+  // instead of one per digit, still feels instant); other text
+  // debounces 120 ms and only searches the server from 2
+  // characters (a 1-character name filters the browse shelf
+  // locally). `searchPending` drives "Searching…" so a loading
   // search never reads as no-match. Stale responses are aborted
-  // and seq-dropped.
+  // and seq-dropped; an in-flight slice is shared with Enter
+  // (fetchCounterSlice), so Enter never double-fetches.
   const searchSeqRef = useRef(0);
+  // (speed Dec 18) The branch|counter|query scope the search
+  // effect last ran for. A catalogSeq bump (catalog reload) with
+  // the same scope must not re-run the search or overwrite the
+  // grid mid-typing; a genuine query/branch/counter change has a
+  // different scope and runs as before.
+  const lastSearchScopeRef = useRef<string | null>(null);
   const [searchPending, setSearchPending] = useState(false);
   // The last query whose results are actually on screen. Until
   // the current query settles, the UI must read "Searching…" —
@@ -1770,12 +1941,22 @@ export default function CounterApp() {
   useEffect(() => {
     const q = search.trim();
     if (!q) {
+      lastSearchScopeRef.current = null;
       searchSeqRef.current += 1;
       setSearchPending(false);
       setSettledSearch("");
       setProducts(browseRef.current);
       return;
     }
+    const scope = `${branchId}|${counterNo}|${q}`;
+    if (lastSearchScopeRef.current === scope) {
+      // Catalog reload with the same query/branch/counter: the
+      // pending or settled search for this scope stays exactly
+      // as it is (the previous run's cleanup saw the unchanged
+      // scope and left its timer/fetch alive).
+      return;
+    }
+    lastSearchScopeRef.current = scope;
     const seq = ++searchSeqRef.current;
     const cachedExact =
       exactCodeCacheRef.current.byBarcode.get(q) ??
@@ -1791,36 +1972,39 @@ export default function CounterApp() {
       setSearchPending(true);
     }
     const digitsOnly = /^\d+$/.test(q);
-    const controller = new AbortController();
+    if (!digitsOnly && q.length < 2 && !cachedExact) {
+      // (speed Dec 18) A 1-character name never hits the server
+      // substring search — the browse shelf filters locally
+      // (visibleProducts) until the second character lands.
+      setProducts(browseRef.current);
+      setSearchPending(false);
+      setSettledSearch(q);
+      return;
+    }
+    const releases: Array<(abortIfLast: boolean) => void> = [];
     const fetchSlice = async (param: "barcode" | "q") => {
-      const params = new URLSearchParams();
-      if (branchId) params.set("branchId", branchId);
-      if (counterNo !== undefined) params.set("counterNo", String(counterNo));
-      params.set(param, q);
-      const res = await fetch(`/api/retail/counter?${params.toString()}`, {
-        signal: controller.signal,
-      });
-      const data = await res.json().catch(() => ({}));
-      mergeBranchPriceOverrides(data.branchPriceOverrides);
-      return {
-        list: (data.products ?? []) as ProductRow[],
-        schemes: data.schemes,
-      };
+      const slice = fetchCounterSlice(param, q);
+      releases.push(slice.release);
+      try {
+        return await slice.promise;
+      } finally {
+        slice.release(false);
+      }
     };
     const run = async () => {
       try {
         // Exact code first for digits: one indexed equality read.
         // A miss (partial code typed by hand) falls through to
-        // the substring search so partial codes still narrow.
+        // the substring search so partial codes still narrow —
+        // from 2 characters; a single digit is exact-only.
         let result = digitsOnly ? await fetchSlice("barcode") : null;
-        if (!result || result.list.length === 0) {
+        if ((!result || result.list.length === 0) && q.length >= 2) {
           if (seq !== searchSeqRef.current) return;
           result = await fetchSlice("q");
         }
         if (seq !== searchSeqRef.current) return;
-        accumulateProducts(result.list);
-        mergeSchemes(result.schemes);
-        setProducts(result.list);
+        // accumulate/merge already ran inside fetchCounterSlice.
+        setProducts(result?.list ?? []);
         setSearchPending(false);
         setSettledSearch(q);
       } catch {
@@ -1830,12 +2014,17 @@ export default function CounterApp() {
         }
       }
     };
-    const t = setTimeout(() => void run(), digitsOnly ? 0 : 120);
+    const t = setTimeout(() => void run(), digitsOnly ? 35 : 120);
     return () => {
+      // Same scope as the live search = a catalogSeq-only re-run:
+      // leave this run's timer/fetch alive; the re-run's guard
+      // returns without touching it. A real query/branch/counter
+      // change aborts the stale slice (unless Enter joined it).
+      if (searchScopeRef.current === scope) return;
       clearTimeout(t);
-      controller.abort();
+      for (const release of releases) release(true);
     };
-  }, [search, branchId, counterNo, catalogSeq, accumulateProducts, mergeSchemes, mergeBranchPriceOverrides]);
+  }, [search, branchId, counterNo, catalogSeq, fetchCounterSlice]);
 
   const loadRecent = useCallback(async () => {
     const query = branchId
@@ -2045,17 +2234,29 @@ export default function CounterApp() {
     // A newer sync started while this one was in flight — its
     // merge is fresher; this stale snapshot must not overwrite it.
     if (seq !== syncHoldsSeqRef.current) return;
-    setHeld(
-      mergeHeldEntries(
-        server,
-        stillLocal.map((b) => normalizeHeldBill(b)),
-        knownServer,
-      ).map((e) => ({
-        ...e.bill,
-        serverId: e.serverId,
-        pendingSync: e.pendingSync,
-      })),
-    );
+    const mergedHeld = mergeHeldEntries(
+      server,
+      stillLocal.map((b) => normalizeHeldBill(b)),
+      knownServer,
+    ).map((e) => ({
+      ...e.bill,
+      serverId: e.serverId,
+      pendingSync: e.pendingSync,
+    }));
+    // (speed Dec 18) The 15 s poll re-renders the whole till when
+    // setHeld lands a fresh array for the same holds — skip the
+    // state write when the merged strip is identical (id +
+    // savedAt + server/pending flags) to what is already shown.
+    const heldSignature = (list: HeldBill[]) =>
+      list
+        .map(
+          (b) =>
+            `${b.id}|${b.savedAt}|${b.serverId ?? ""}|${b.pendingSync ? 1 : 0}`,
+        )
+        .join(";");
+    if (heldSignature(mergedHeld) !== heldSignature(heldRef.current)) {
+      setHeld(mergedHeld);
+    }
     if (serverFullNotice && stillLocal.length > 0) {
       setNotice(
         "The server already holds 5 bills — this bill stays on this device until one is resumed or discarded.",
@@ -2079,7 +2280,11 @@ export default function CounterApp() {
     // fires against invisible bills. 15s poll + window focus.
     const onFocus = () => void syncHoldsRef.current();
     window.addEventListener("focus", onFocus);
-    const t = setInterval(() => void syncHoldsRef.current(), 15_000);
+    // (speed Dec 18) A hidden tab does not poll — the focus sync
+    // above catches the strip up the moment it is visible again.
+    const t = setInterval(() => {
+      if (!document.hidden) void syncHoldsRef.current();
+    }, 15_000);
     return () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("focus", onFocus);
@@ -2122,14 +2327,27 @@ export default function CounterApp() {
   // / localStorage) and are not part of this probe.
   useUnsavedWorkProbe(() => lines.length > 0 || returnLines.length > 0);
 
+  // (speed Dec 18) Mount loads ONCE: every dep is a stable
+  // callback. loadRecent is deliberately not here — its identity
+  // follows branchId, which used to re-fire this whole effect
+  // (a second branch-less catalog load, salespersons, banks and
+  // a focus steal) the moment the branch resolved. Recent bills
+  // load from the branch effect below, once per branch.
   useEffect(() => {
     // The counter number is this device's (localStorage) — restore
     // it BEFORE the first catalog load, so the load already follows
-    // this counter (a department till filters the catalog).
+    // this counter (a department till filters the catalog). The
+    // stored/URL branch rides the first load too, so its preview
+    // (branch stock/prices) is already the selling branch's and
+    // the branch effect has nothing to redo when it resolves.
     const savedCounter = readDeviceCounterNo();
     setCounterNo(savedCounter);
-    void load(undefined, savedCounter);
-    void loadRecent();
+    const urlBranch = new URLSearchParams(window.location.search).get("branch");
+    const storedBranch = urlBranch ?? readStoredRetailBranch();
+    void load(
+      storedBranch && storedBranch !== "all" ? storedBranch : undefined,
+      savedCounter,
+    );
     void loadSalespersons();
     void loadBanks();
     setHeld(readHeld());
@@ -2144,22 +2362,42 @@ export default function CounterApp() {
       /* ignore — default "retail" */
     }
     searchRef.current?.focus();
-  }, [load, loadRecent, loadSalespersons]);
+  }, [load, loadSalespersons, loadBanks]);
 
   // Phase 4 (168): when the cashier switches branch or counter, the
   // catalog reloads so the preview follows — branch prices for the
-  // new branch, department filter for the new counter. The first run
-  // is skipped (the mount effect above already loaded with the
-  // restored counter number).
-  const catalogReloadedRef = useRef(false);
+  // new branch, department filter for the new counter.
+  // (speed Dec 18) Deduped by loadedScopeRef: the branch resolving
+  // on open (or the server till identity landing) is the scope
+  // already loaded, never a second load; only a genuine switch
+  // reloads. A counter-only change debounces 350 ms so typing the
+  // Counter No. loads once, for the settled number. Recent bills
+  // reload once per branch (first resolution included).
+  const recentLoadedForRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!catalogReloadedRef.current) {
-      catalogReloadedRef.current = true;
+    if (!branchId) return;
+    if (recentLoadedForRef.current !== branchId) {
+      recentLoadedForRef.current = branchId;
+      void loadRecent();
+    }
+    const scope = `${branchId}|${counterNo}`;
+    if (loadedScopeRef.current === scope) return;
+    if (loadedScopeRef.current === `*|${counterNo}`) {
+      // First open: the server resolved this branch for the
+      // branch-less load — adopt it as the loaded scope.
+      loadedScopeRef.current = scope;
       return;
     }
-    if (!branchId) return;
+    if (loadedScopeRef.current?.startsWith(`${branchId}|`)) {
+      const t = window.setTimeout(() => {
+        loadedScopeRef.current = scope;
+        void load(branchId, counterNo);
+      }, 350);
+      return () => window.clearTimeout(t);
+    }
+    loadedScopeRef.current = scope;
     void load(branchId, counterNo);
-  }, [branchId, counterNo, load]);
+  }, [branchId, counterNo, load, loadRecent]);
 
   useEffect(() => {
     fetch("/api/me")
@@ -3774,58 +4012,69 @@ export default function CounterApp() {
   // barcodes, alternate barcodes). A scale barcode looks its item
   // code up the same way. Returns true when a line was added.
   const addByCodeRemote = useCallback(
-    async (
+    (
       codeRaw: string,
       qty: number,
       priceOverridePaisa: number | null = null,
     ): Promise<boolean> => {
       const code = codeRaw.trim();
-      if (!code) return false;
-      const scaleParsed = parseScaleBarcode(code, scaleBarcode);
-      const lookup = scaleParsed ? scaleParsed.itemCode : code;
-      try {
-        const params = new URLSearchParams();
-        if (branchId) params.set("branchId", branchId);
-        if (counterNo !== undefined) params.set("counterNo", String(counterNo));
-        params.set("barcode", lookup);
-        const res = await fetch(`/api/retail/counter?${params.toString()}`);
-        const data = await res.json().catch(() => ({}));
-        const list = (data.products ?? []) as ProductRow[];
-        if (list.length === 0) return false;
-        const product = list[0];
-        accumulateProducts(list);
-        mergeSchemes(data.schemes);
-        mergeBranchPriceOverrides(data.branchPriceOverrides);
-        if (scaleParsed) {
-          addLine(product, null, scaleParsed.weightKg, true);
-          setNotice(
-            `Scale barcode: ${product.name} — ${formatBillQty(scaleParsed.weightKg)} kg added.`,
-          );
-          return true;
+      if (!code) return Promise.resolve(false);
+      // (speed Dec 18) Pending-code guard: a double Enter while
+      // this lookup is in flight joins the first add — the item
+      // can never land twice from one press pair. The slice fetch
+      // itself is shared with the search effect, so Enter on a
+      // code already being searched does not double-fetch either.
+      const pendingKey = `${branchId}|${counterNo}|${code}`;
+      const pending = addByCodeInFlightRef.current.get(pendingKey);
+      if (pending) return pending;
+      const promise = (async (): Promise<boolean> => {
+        const scaleParsed = parseScaleBarcode(code, scaleBarcode);
+        const lookup = scaleParsed ? scaleParsed.itemCode : code;
+        const slice = fetchCounterSlice("barcode", lookup);
+        try {
+          const { list } = await slice.promise;
+          if (list.length === 0) return false;
+          const product = list[0];
+          if (scaleParsed) {
+            addLine(product, null, scaleParsed.weightKg, true);
+            setNotice(
+              `Scale barcode: ${product.name} — ${formatBillQty(scaleParsed.weightKg)} kg added.`,
+            );
+            return true;
+          }
+          if (product.barcode === code) {
+            addLine(product, null, qty, false, priceOverridePaisa);
+            return true;
+          }
+          const unit = product.units.find((u) => u.barcode === code) ?? null;
+          if (unit) {
+            addLine(product, unit, qty, false, priceOverridePaisa);
+            return true;
+          }
+          if ((product.altBarcodes ?? []).includes(code)) {
+            addLine(product, null, qty, false, priceOverridePaisa);
+            return true;
+          }
+          if (product.sku === code) {
+            addLine(product, null, qty, false, priceOverridePaisa);
+            return true;
+          }
+          return false;
+        } catch {
+          return false;
+        } finally {
+          slice.release(false);
         }
-        if (product.barcode === code) {
-          addLine(product, null, qty, false, priceOverridePaisa);
-          return true;
+      })();
+      addByCodeInFlightRef.current.set(pendingKey, promise);
+      void promise.finally(() => {
+        if (addByCodeInFlightRef.current.get(pendingKey) === promise) {
+          addByCodeInFlightRef.current.delete(pendingKey);
         }
-        const unit = product.units.find((u) => u.barcode === code) ?? null;
-        if (unit) {
-          addLine(product, unit, qty, false, priceOverridePaisa);
-          return true;
-        }
-        if ((product.altBarcodes ?? []).includes(code)) {
-          addLine(product, null, qty, false, priceOverridePaisa);
-          return true;
-        }
-        if (product.sku === code) {
-          addLine(product, null, qty, false, priceOverridePaisa);
-          return true;
-        }
-        return false;
-      } catch {
-        return false;
-      }
+      });
+      return promise;
     },
-    [branchId, counterNo, scaleBarcode, accumulateProducts, mergeSchemes, mergeBranchPriceOverrides, addLine],
+    [branchId, counterNo, scaleBarcode, fetchCounterSlice, addLine],
   );
 
   // (speed-46810) Shared server search for the popups (Product
@@ -3834,37 +4083,49 @@ export default function CounterApp() {
   // grid. Results accumulate into the cache, so a picked product
   // is resolvable everywhere afterwards.
   const searchCounterProducts = useCallback(
-    async (qRaw: string): Promise<ProductRow[]> => {
+    async (
+      qRaw: string,
+      opts?: { rates?: boolean },
+    ): Promise<ProductRow[]> => {
       const q = qRaw.trim();
+      const digitsOnly = /^\d+$/.test(q);
+      // (speed Dec 18) Name search starts at 2 characters; a
+      // digits code is exact at any length.
+      if (!q || (!digitsOnly && q.length < 2)) return [];
+      const releases: Array<(abortIfLast: boolean) => void> = [];
       const fetchSlice = async (param: "barcode" | "q") => {
-        const params = new URLSearchParams();
-        if (branchId) params.set("branchId", branchId);
-        if (counterNo !== undefined) params.set("counterNo", String(counterNo));
-        params.set(param, q);
-        const res = await fetch(`/api/retail/counter?${params.toString()}`);
-        const data = await res.json().catch(() => ({}));
-        mergeBranchPriceOverrides(data.branchPriceOverrides);
-        return {
-          list: (data.products ?? []) as ProductRow[],
-          schemes: data.schemes,
-        };
+        const slice = fetchCounterSlice(param, q, opts);
+        releases.push(slice.release);
+        try {
+          return await slice.promise;
+        } finally {
+          slice.release(false);
+        }
       };
       try {
         // (Dec 14) Digits-only = exact code first (indexed
         // equality incl. nested/alternate barcodes); a miss
-        // falls through to the substring search.
-        let result = /^\d+$/.test(q) ? await fetchSlice("barcode") : null;
-        if (!result || result.list.length === 0) {
+        // falls through to the substring search from 2 chars.
+        let result = digitsOnly ? await fetchSlice("barcode") : null;
+        if ((!result || result.list.length === 0) && q.length >= 2) {
           result = await fetchSlice("q");
         }
-        accumulateProducts(result.list);
-        mergeSchemes(result.schemes);
-        return result.list;
+        return result?.list ?? [];
       } catch {
         return [];
       }
     },
-    [branchId, counterNo, accumulateProducts, mergeSchemes, mergeBranchPriceOverrides],
+    [fetchCounterSlice],
+  );
+  // (speed Dec 18) Manual-return remote search ONLY: q/barcode
+  // slices carry last_sale_rates only with ?rates=1 (the browse
+  // load always carries them), and the return modal's default
+  // rate is the last sale rate — so its search asks for rates.
+  // Product List / counter search stay plain. Stable identity:
+  // the modal's search effect depends on the fetcher.
+  const searchCounterProductsWithRates = useCallback(
+    (q: string) => searchCounterProducts(q, { rates: true }),
+    [searchCounterProducts],
   );
 
   // The Classic entry's submit: the cached lookup only (sync
@@ -3914,19 +4175,11 @@ export default function CounterApp() {
       if (!code) return null;
       const scaleParsed = parseScaleBarcode(code, scaleBarcode);
       const lookup = scaleParsed ? scaleParsed.itemCode : code;
+      const slice = fetchCounterSlice("barcode", lookup);
       try {
-        const params = new URLSearchParams();
-        if (branchId) params.set("branchId", branchId);
-        if (counterNo !== undefined) params.set("counterNo", String(counterNo));
-        params.set("barcode", lookup);
-        const res = await fetch(`/api/retail/counter?${params.toString()}`);
-        const data = await res.json().catch(() => ({}));
-        const list = (data.products ?? []) as ProductRow[];
+        const { list } = await slice.promise;
         if (list.length === 0) return null;
         const product = list[0];
-        accumulateProducts(list);
-        mergeSchemes(data.schemes);
-        mergeBranchPriceOverrides(data.branchPriceOverrides);
         if (scaleParsed) {
           return { product, unit: null, qty: scaleParsed.weightKg };
         }
@@ -3940,9 +4193,11 @@ export default function CounterApp() {
         return null;
       } catch {
         return null;
+      } finally {
+        slice.release(false);
       }
     },
-    [branchId, counterNo, scaleBarcode, accumulateProducts, mergeSchemes, mergeBranchPriceOverrides],
+    [scaleBarcode, fetchCounterSlice],
   );
 
   const onSearchEnter = () => {
@@ -4357,10 +4612,16 @@ export default function CounterApp() {
   // switches on/off at the right minute mid-shift — the preview,
   // the indicator and the server all read the same Karachi window.
   const [schemeClock, setSchemeClock] = useState(() => Date.now());
+  // (speed Dec 18) The 30 s clock only ticks when a Happy Hours
+  // scheme exists — otherwise it re-rendered the whole till
+  // twice a minute for a value nothing time-based reads.
+  const hasHappyHoursScheme = schemes.some((s) => s.type === "happy_hours");
   useEffect(() => {
+    if (!hasHappyHoursScheme) return;
+    setSchemeClock(Date.now());
     const t = setInterval(() => setSchemeClock(Date.now()), 30_000);
     return () => clearInterval(t);
-  }, []);
+  }, [hasHappyHoursScheme]);
   const happyHoursLive = activeHappyHours(
     schemes,
     new Date(schemeClock),
@@ -6390,6 +6651,9 @@ export default function CounterApp() {
     message: string,
     receipt?: RetailReceiptData,
     sale?: { kind: "paid" | "partial" | "credit"; givenPaisa: number },
+    // (speed Dec 18) The completed sale row shaped from the POST
+    // response, prepended to Recent Bills locally — no refetch.
+    completedSale?: SaleRow,
   ) => {
     // The bill landed (or queued offline with this key) — the
     // next bill mints a fresh idempotency key.
@@ -6541,10 +6805,38 @@ export default function CounterApp() {
     // resumed-credit intent.
     setSplitOpen(false);
     resumedCreditRef.current = false;
-    // Catalog/recent refresh in background — End never waits on
-    // a full counter reload before the next bill can be punched.
-    void load().catch(() => {});
-    void loadRecent().catch(() => {});
+    // (speed Dec 18) No per-sale counter refetch. The old
+    // catalog + recent reload after every bill re-downloaded
+    // the browse catalog + settings, and load() with no branch
+    // args previewed the SERVER-default branch — on a switched
+    // branch that overwrote this branch's stock/price preview
+    // with the other branch's (no-mix). Instead: the completed
+    // sale from the POST response goes straight onto Recent
+    // Bills (deduped by id, so an idempotent resubmit never
+    // doubles the row), and cached stock_qty drops locally for
+    // the sold lines (preview only). Prices/settings refresh on
+    // reload, branch/counter switch or the header refresh; a
+    // search/scan slice always carries fresh price/stock.
+    if (completedSale) {
+      setRecentSales((prev) =>
+        [completedSale, ...prev.filter((s) => s.id !== completedSale.id)].slice(0, 10),
+      );
+    }
+    {
+      const deltas = new Map<string, number>();
+      const addDelta = (productId: string, unitId: string | null, qty: number) => {
+        const p = productCacheRef.current.get(productId);
+        const factor = unitId
+          ? Number(p?.units.find((u) => u.id === unitId)?.factor_to_base ?? 1)
+          : 1;
+        deltas.set(productId, (deltas.get(productId) ?? 0) + qty * factor);
+      };
+      for (const l of lines) addDelta(l.productId, l.unitId, l.qty);
+      for (const f of schemeEval?.freeLines ?? []) {
+        addDelta(f.productId, f.unitId, f.qty);
+      }
+      applyLocalStockDelta(deltas);
+    }
     if (classicModeRef.current) classicEntryRef.current?.focus();
     else searchRef.current?.focus();
   };
@@ -7423,6 +7715,28 @@ export default function CounterApp() {
                 : "paid",
           givenPaisa: Number(data.sale.given_paisa ?? data.sale.total_paisa),
         },
+        // (speed Dec 18) Recent Bills row straight from the POST
+        // response (the SaleRow shape the strip renders) — no
+        // loadRecent refetch after the sale.
+        {
+          id: String(data.sale.id),
+          counter_no: Number(data.sale.counter_no ?? counterNo),
+          payment_method: String(data.sale.payment_method ?? saleMethod),
+          split_legs: Array.isArray(data.sale.split_legs)
+            ? (data.sale.split_legs as { method: string; amountPaisa: number }[])
+            : null,
+          total_paisa: Number(data.sale.total_paisa),
+          change_paisa: Number(data.sale.change_paisa ?? 0),
+          created_at: String(data.sale.created_at ?? new Date().toISOString()),
+          items: Array.isArray(data.sale.items)
+            ? data.sale.items.map(
+                (it: { product_name: string; qty: number | string }) => ({
+                  product_name: it.product_name,
+                  qty: Number(it.qty),
+                }),
+              )
+            : [],
+        },
       );
       return "completed";
     } catch {
@@ -8033,7 +8347,7 @@ export default function CounterApp() {
         setNotice(`${refundText} Slip not printed.`);
       }
       setLastReceipt(receipt);
-      await load();
+      await load(branchId, counterNo);
       await loadRecent();
       return null;
     } catch {
@@ -8116,7 +8430,7 @@ export default function CounterApp() {
         setNotice(`${refundText} Slip not printed.`);
       }
       setLastReceipt(receipt);
-      await load();
+      await load(branchId, counterNo);
       await loadRecent();
       return null;
     } catch {
@@ -11604,7 +11918,7 @@ export default function CounterApp() {
       {manualReturnOpen && (
         <ManualReturnModal
           products={products}
-          fetchRemoteProducts={searchCounterProducts}
+          fetchRemoteProducts={searchCounterProductsWithRates}
           defaultRateFor={(product, unit) =>
             // (owner Dec 15: "return jis rate sale usi rate
             // return") The starting refund rate is the LAST SALE

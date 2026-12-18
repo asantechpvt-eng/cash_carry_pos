@@ -1433,6 +1433,13 @@ export async function fetchStockSummary(
 ) {
   const params: unknown[] = [];
   const agg = stockAggSql(params, today, scope ?? null);
+  // Params the agg subquery itself binds (today, plus the branch
+  // clause's location-id array when scoped). The low-items query
+  // below binds exactly these + the threshold — never a hardcoded
+  // count: branch-scoped, the threshold is $3, and slice(0, 2)
+  // 500'd the branch-picked dashboard ("bind message supplies 2
+  // parameters, but prepared statement requires 3", Dec 18).
+  const aggParamCount = params.length;
   params.push(threshold, today, EXPIRING_SOON_DAYS);
   const tParam = `$${params.length - 2}`;
   const todayParam = `$${params.length - 1}`;
@@ -1453,7 +1460,7 @@ export async function fetchStockSummary(
   const lowItems = await client.query(
     `SELECT name, total_qty, base_unit FROM (${agg}) s
       WHERE ${lowCond} ORDER BY total_qty, name LIMIT 5`,
-    params.slice(0, 2),
+    params.slice(0, aggParamCount + 1),
   );
   const expiringItems = await client.query(
     `SELECT name, nearest_expiry, total_qty, base_unit FROM (${agg}) s

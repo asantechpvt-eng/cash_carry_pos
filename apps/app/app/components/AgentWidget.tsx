@@ -105,6 +105,9 @@ export default function AgentWidget() {
     if (!brief || onAssistantPage) return;
     let cancelled = false;
     const check = () => {
+      // (speed Dec 18) A hidden tab needs no alert dot — skip the
+      // poll; the visibility listener below catches up on return.
+      if (document.hidden) return;
       apiGet<{ alerts?: { title?: unknown }[] }>("/api/ai/alerts")
         .then((r) => {
           if (!cancelled) {
@@ -119,10 +122,19 @@ export default function AgentWidget() {
         .catch(() => undefined);
     };
     check();
-    const id = setInterval(check, 60_000);
+    // (speed Dec 18) 60s -> 5min: the retail alerts behind this
+    // are a full-catalog aggregate (now also cached 5 min
+    // server-side), and a low-stock dot does not need minute
+    // freshness. Returning to the tab checks at once.
+    const id = setInterval(check, 5 * 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") check();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
       clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [brief, onAssistantPage]);
 

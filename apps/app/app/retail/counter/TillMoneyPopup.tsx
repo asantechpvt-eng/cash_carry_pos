@@ -354,8 +354,10 @@ function ReceivingPopup({
     });
     let shopName = "AsanTech Retail POS";
     try {
+      // (speed Dec 18) limit=1: only receipt.shopName is read;
+      // without it this downloaded the whole catalog per slip.
       const d = await apiGet<{ receipt?: { shopName?: string } }>(
-        "/api/retail/counter",
+        "/api/retail/counter?limit=1",
       );
       if (d.receipt?.shopName) shopName = d.receipt.shopName;
     } catch {
@@ -904,8 +906,9 @@ function TillSupplierPaymentPopup({
       });
       let shopName = "Alkareem Cash and Carry";
       try {
+        // (speed Dec 18) limit=1: only receipt.shopName is read.
         const d = await Promise.race([
-          apiGet<{ receipt?: { shopName?: string } }>("/api/retail/counter"),
+          apiGet<{ receipt?: { shopName?: string } }>("/api/retail/counter?limit=1"),
           new Promise<null>((r) => setTimeout(() => r(null), 2000)),
         ]);
         if (d?.receipt?.shopName) shopName = d.receipt.shopName;

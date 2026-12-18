@@ -53,28 +53,60 @@ async function loadQz(): Promise<QzModule | null> {
 
 const CONNECT_TIMEOUT_MS = 2500;
 
+// (speed Dec 18) Negative cache, like the AsanPrint detection
+// cache: on a PC with no QZ Tray every slip used to pay the full
+// 2.5s connect timeout before falling back. A failed probe is
+// now remembered for 60s; a live connection always short-
+// circuits, and starting QZ is picked up within a minute (or at
+// once via clearQzAvailabilityCache from a settings test).
+const QZ_FAIL_CACHE_MS = 60_000;
+let qzFailedAt = 0;
+let qzProbeInflight: Promise<boolean> | null = null;
+
+export function clearQzAvailabilityCache(): void {
+  qzFailedAt = 0;
+}
+
 /** Is QZ Tray reachable from this browser right now? One bounded
  *  connect attempt; a live connection short-circuits. */
 export async function qzAvailable(): Promise<boolean> {
   const qz = await loadQz();
   if (!qz) return false;
   try {
-    if (qz.websocket.isActive()) return true;
-    // Unsigned mode (no site certificate installed): QZ asks the PC
-    // user to allow this site once. Resolving the certificate and
-    // signature promises empty is the documented unsigned pattern.
-    qz.security.setCertificatePromise((resolve) => resolve());
-    qz.security.setSignaturePromise(() => (resolve) => resolve());
-    await Promise.race([
-      qz.websocket.connect(),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("qz connect timeout")), CONNECT_TIMEOUT_MS),
-      ),
-    ]);
-    return qz.websocket.isActive();
+    if (qz.websocket.isActive()) {
+      qzFailedAt = 0;
+      return true;
+    }
   } catch {
+    qzFailedAt = Date.now();
     return false;
   }
+  if (Date.now() - qzFailedAt < QZ_FAIL_CACHE_MS) return false;
+  if (qzProbeInflight) return qzProbeInflight;
+  qzProbeInflight = (async () => {
+    try {
+      // Unsigned mode (no site certificate installed): QZ asks the PC
+      // user to allow this site once. Resolving the certificate and
+      // signature promises empty is the documented unsigned pattern.
+      qz.security.setCertificatePromise((resolve) => resolve());
+      qz.security.setSignaturePromise(() => (resolve) => resolve());
+      await Promise.race([
+        qz.websocket.connect(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("qz connect timeout")), CONNECT_TIMEOUT_MS),
+        ),
+      ]);
+      const active = qz.websocket.isActive();
+      qzFailedAt = active ? 0 : Date.now();
+      return active;
+    } catch {
+      qzFailedAt = Date.now();
+      return false;
+    } finally {
+      qzProbeInflight = null;
+    }
+  })();
+  return qzProbeInflight;
 }
 
 /** Print one HTML document to one named printer. False on any

@@ -438,6 +438,56 @@ export async function fetchBranchFefoBatches(
 }
 
 /**
+ * (speed slice 4, Dec 18) The multi-product twin of
+ * fetchBranchFefoBatches for the sale store: ONE locked query for
+ * every product on the bill instead of one query (plus an oversell
+ * re-query) per product. Differences from the single-product read,
+ * both deliberate:
+ *   * rows with qty_on_hand <= 0 are INCLUDED and locked too — the
+ *     caller filters > 0 for FEFO allocation (the exact pool the
+ *     single-product query returned) and reads the full group for
+ *     the oversell carrier (last FEFO row) and the true on-hand,
+ *     which is what the old oversell re-query fetched separately;
+ *   * ORDER BY product_id first makes the lock acquisition order
+ *     deterministic across concurrent multi-product bills (the old
+ *     per-product loop locked in bill order, so two bills listing
+ *     the same products in opposite orders could deadlock).
+ * Within each product the FEFO order is unchanged
+ * (expiry NULLS LAST, received_at, id), so allocation figures are
+ * identical. Products with no batch in scope are absent from the
+ * map. An empty product list runs no query.
+ */
+export async function fetchBranchFefoBatchesForProducts(
+  client: PoolClient,
+  productIds: readonly string[],
+  scope: BranchStockScope,
+): Promise<Map<string, { id: string; qty_on_hand: number }[]>> {
+  const byProduct = new Map<string, { id: string; qty_on_hand: number }[]>();
+  if (productIds.length === 0) return byProduct;
+  const clause = branchBatchWhereClause(scope, 2);
+  const res = await client.query(
+    `SELECT product_id, id, qty_on_hand FROM stock_batches
+      WHERE product_id = ANY($1)${clause.sql}
+      ORDER BY product_id, expiry_date NULLS LAST, received_at, id
+      FOR UPDATE`,
+    [productIds, ...clause.params],
+  );
+  for (const b of res.rows) {
+    const productId = b.product_id as string;
+    const list = byProduct.get(productId) ?? [];
+    list.push({
+      id: b.id as string,
+      qty_on_hand:
+        typeof b.qty_on_hand === "string"
+          ? Number(b.qty_on_hand)
+          : (b.qty_on_hand as number),
+    });
+    byProduct.set(productId, list);
+  }
+  return byProduct;
+}
+
+/**
  * The branch a location belongs to: NULL location = the Main Store
  * pool, which is the Main Branch's (157). Returns null when the
  * location does not exist or the tenant has no branches.

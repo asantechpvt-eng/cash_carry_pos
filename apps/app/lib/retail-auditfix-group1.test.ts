@@ -97,8 +97,12 @@ test("counter search: exact-first bounded reads, no ORDER BY CASE sort", () => {
   // Branch-price overrides scoped to the search slice, merged
   // client-side instead of shipping the whole branch set.
   assert.match(counterRoute, /WHERE branch_id = \$1 AND product_id = ANY\(\$2\)/);
+  // (speed Dec 18) The merge runs once inside the shared
+  // fetchCounterSlice every slice path (search, Enter-add,
+  // lookup, popups) funnels through.
   assert.ok(
     (counterApp.match(/mergeBranchPriceOverrides\(data\.branchPriceOverrides\)/g) ?? [])
-      .length >= 4,
+      .length >= 1,
   );
+  assert.ok(counterApp.includes("const fetchCounterSlice = useCallback("));
 });

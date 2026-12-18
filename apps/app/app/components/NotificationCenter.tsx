@@ -8,7 +8,8 @@
 //
 // Arrivals: the tenant socket is a doorbell (notification.created
 // plus the pre-existing order/ticket events every producer already
-// emits); a 30 s poll of GET /api/notifications is the safety net,
+// emits); a 30 s poll of GET /api/notifications (60 s on the
+// retail counter) is the safety net,
 // exactly like every other live screen. Toasts are raised from ROWS
 // this client has never seen (first load is the baseline — history
 // never toasts) and only for rows younger than 90 s, so a reconnect
@@ -22,7 +23,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { IconBell, IconBellOff } from "./icons";
 import { isRetailFamilyBusinessType } from "@/lib/business-type";
 import {
@@ -99,6 +100,7 @@ export default function NotificationCenter({
   businessType?: string | null;
 } = {}) {
   const router = useRouter();
+  const pathname = usePathname();
   const [rows, setRows] = useState<NotificationRow[]>([]);
   const [unread, setUnread] = useState(0);
   const [prefs, setPrefs] = useState<NotificationPrefs>({
@@ -188,12 +190,23 @@ export default function NotificationCenter({
     }
   }, []);
 
-  // Initial load + 30 s poll (the safety net every live screen runs).
+  // Initial load once; the poll below is the safety net.
   useEffect(() => {
     void load(false);
-    const t = setInterval(() => void load(true), 30_000);
-    return () => clearInterval(t);
   }, [load]);
+
+  // (speed Dec 18) Poll: 30 s generally, 60 s on the retail
+  // counter (the busiest screen, often several counters at once;
+  // the socket doorbell still delivers live, and offline a
+  // minute-old bell row is fine). A hidden tab skips its poll —
+  // the visibility listener below catches up on return.
+  const pollMs = pathname === "/retail/counter" ? 60_000 : 30_000;
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (!document.hidden) void load(true);
+    }, pollMs);
+    return () => clearInterval(t);
+  }, [load, pollMs]);
 
   // Coming back into view: catch up immediately instead of waiting
   // out the poll (a backgrounded tab's timers are throttled, and a
@@ -207,13 +220,30 @@ export default function NotificationCenter({
   }, [load]);
 
   // Live doorbell: any relevant tenant event refetches the bell.
+  // (speed Dec 18) Debounced to at most one refetch per 5 s: a
+  // burst of order events used to fire a bell fetch per event on
+  // every open screen. The first event still loads at once
+  // (350 ms, so a ping that raced its own commit lands after
+  // the row exists); events inside the window coalesce into one
+  // trailing refetch, so no row is missed, only batched.
+  const doorbellTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const doorbellLastRef = useRef(0);
+  useEffect(
+    () => () => {
+      if (doorbellTimerRef.current) clearTimeout(doorbellTimerRef.current);
+    },
+    [],
+  );
   const onEvent = useCallback(
     (event: string) => {
-      if (DOORBELL_EVENTS.has(event)) {
-        // Slight delay so a socket ping that raced its own commit
-        // still lands after the row exists.
-        setTimeout(() => void load(true), 350);
-      }
+      if (!DOORBELL_EVENTS.has(event)) return;
+      if (doorbellTimerRef.current) return; // trailing refetch queued
+      const wait = Math.max(350, 5_000 - (Date.now() - doorbellLastRef.current));
+      doorbellTimerRef.current = setTimeout(() => {
+        doorbellTimerRef.current = null;
+        doorbellLastRef.current = Date.now();
+        void load(true);
+      }, wait);
     },
     [load],
   );

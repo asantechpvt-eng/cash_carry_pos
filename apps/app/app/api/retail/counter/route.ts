@@ -3,24 +3,25 @@ import { withTenant } from "@asantech/db";
 import {
   badRequest,
   requireFeature,
-  requireRole,
   requireSession,
   sessionRole,
   unauthorized,
 } from "@/lib/api";
-import { requireRetailModule } from "@/lib/retail-roles";
 import {
-  fetchMyPermissions,
-  hasPermission,
-  requireAnyPermission,
-} from "@/lib/retail-permissions";
+  isRetailMatrixRole,
+  normalizeRetailRole,
+  retailModuleLabel,
+} from "@/lib/retail-roles-core";
+import { fetchMyPermissions } from "@/lib/retail-permissions";
+import { permissionLabel } from "@/lib/retail-permissions-core";
 import { fetchCounterCatalog } from "@/lib/retail-sale-store";
 import {
   canSwitchBranch,
   crossBranchSaleRefused,
   effectiveActorBranchId,
   fetchMainBranchId,
-  resolveBranchStockScope,
+  isBranchScopedBusinessType,
+  resolveBranchStockScopePure,
 } from "@/lib/branch-stock";
 import { fetchDepartments } from "@/lib/retail-departments-store";
 import { fetchTierPricingEnabled } from "@/lib/retail-tiers-store";
@@ -41,7 +42,7 @@ import { fetchRetailCashSettings } from "@/lib/retail-cash-settings-store";
 import { fetchMarkdownBatches } from "@/lib/retail-stock-truth-store";
 import { fetchRetailPhase1Settings } from "@/lib/retail-phase1-settings-store";
 import { fetchRetailPhase4SettingsSafe } from "@/lib/retail-phase4-settings-store";
-import { fetchTotalPayablePaisa } from "@/lib/retail-supplier-ledger-store";
+import type { RetailPhase4Settings } from "@/lib/retail-phase4-settings";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { type BranchPriceOverride } from "@/lib/retail-branch-prices";
 import {
@@ -66,10 +67,61 @@ export async function GET(req: Request) {
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "retail_counter");
   if (featureDenied) return featureDenied;
-  const moduleDenied = await requireRetailModule(session, "counter");
-  if (moduleDenied) return moduleDenied;
-  const permDenied = await requireAnyPermission(session, ["sell", "stock_view", "purchase", "products_manage"]);
-  if (permDenied) return permDenied;
+  // (speed Dec 18) Module + permission gates, in the SAME order and
+  // with the SAME 401/403 bodies as requireRetailModule(session,
+  // "counter") then requireAnyPermission(session, [...]) — inlined
+  // only so this hot route reads the Phase 4 settings ONCE (the
+  // gate's read is reused for department tills / branch pricing
+  // below; it used to be read again inside the load) and the
+  // caller's permission ticks ONCE (the gate used to fetch them,
+  // then the route fetched them again for profit/branch checks).
+  // Keep this mirror in step with lib/retail-roles.ts and
+  // lib/retail-permissions.ts if either gate's rule ever changes.
+  const role = await sessionRole(session);
+  const matrixRole = normalizeRetailRole(role);
+  const phase4Holder: { settings: RetailPhase4Settings | null } = {
+    settings: null,
+  };
+  if (matrixRole && matrixRole !== "owner" && isRetailMatrixRole(matrixRole)) {
+    const moduleDenied = await withTenant(session.tenantId, async (client) => {
+      const settings = await fetchRetailPhase4SettingsSafe(client);
+      phase4Holder.settings = settings;
+      if (!settings.retail_roles_enabled) return false;
+      const res = await client.query(
+        `SELECT role, module, allowed FROM retail_role_permissions
+          WHERE role = $1 AND module = $2`,
+        [matrixRole, "counter"],
+      );
+      const row = res.rows[0] as { allowed?: boolean } | undefined;
+      return !!row && row.allowed === false;
+    });
+    if (moduleDenied) {
+      return NextResponse.json(
+        {
+          error: `You do not have access to ${retailModuleLabel("counter")}`,
+          code: "ROLE_DENIED",
+          module: "counter",
+        },
+        { status: 403 },
+      );
+    }
+  }
+  // fetchMyPermissions returns the full tick list for the owner, a
+  // non-matrix role and an unresolved role — exactly the callers
+  // requireAnyPermission passes without a tick check — so this
+  // any-of test on the one fetch decides identically.
+  const counterTicks = ["sell", "stock_view", "purchase", "products_manage"];
+  const myPermissions = await fetchMyPermissions(session);
+  if (!counterTicks.some((k) => myPermissions.includes(k))) {
+    return NextResponse.json(
+      {
+        error: `You do not have permission: ${counterTicks.map(permissionLabel).join(" / ")}. Ask the owner to tick it for you in Users.`,
+        code: "PERMISSION_DENIED",
+        permission: counterTicks[0],
+      },
+      { status: 403 },
+    );
+  }
   const params = new URL(req.url).searchParams;
   const branchIdParam = params.get("branchId");
   const counterRaw = params.get("counterNo");
@@ -93,6 +145,13 @@ export async function GET(req: Request) {
   const qParam = (params.get("q") ?? params.get("search") ?? "").trim();
   const barcodeParam = (params.get("barcode") ?? "").trim();
   const pickerMode = params.get("picker") === "1";
+  // (speed Dec 18) Last-sale rates (the DISTINCT ON below) are read
+  // ONLY by the manual (no-bill) return's starting rate. The
+  // browse/full load still carries them; a q/barcode search slice
+  // carries them only when the caller asks (?rates=1 — the return
+  // modal's remote search), so every keystroke search and scan no
+  // longer pays the sale-items scan for a figure it never shows.
+  const ratesParam = params.get("rates") === "1";
   const limitRaw = params.get("limit");
   let limitParam: number | undefined;
   if (limitRaw !== null) {
@@ -102,8 +161,11 @@ export async function GET(req: Request) {
     }
   }
 
-  const myPermissions = await fetchMyPermissions(session);
   const profitTick = myPermissions.includes("profit_view");
+  // A lean slice (search / exact code / picker): identity and
+  // settings were loaded once with the browse load and are retained
+  // client-side, so slice responses never carry tillCounterNo.
+  const isLeanSlice = pickerMode || !!(qParam || barcodeParam);
   const data = await withTenant(session.tenantId, async (client) => {
     const user = await client.query<{ branch_id: string | null }>(
       "SELECT branch_id FROM users WHERE id = $1",
@@ -116,14 +178,25 @@ export async function GET(req: Request) {
     // 2026: the live owner row carries a branch_id but may work
     // either branch). A branch-bound cashier asking for another
     // branch is a plain 400, never a silent pool — same rule as the
-    // sale transaction.
-    const role = await sessionRole(session);
-    const tillCounterNo = await ensureTillCounterNo(
-      client,
-      session.tenantId,
-      session.userId,
-    );
+    // sale transaction. `role` was resolved once at the gates above.
+    // (speed Dec 18) Till identity is ensured on the browse/full
+    // load only — the one response that carries tillCounterNo and
+    // the load the counter always opens with. A lean slice never
+    // returned it, so ensuring (a user-row read, plus a write when
+    // the seat is first assigned/cleared) on every search/scan was
+    // pure latency; the identity itself is unchanged.
+    const tillCounterNo = isLeanSlice
+      ? null
+      : await ensureTillCounterNo(client, session.tenantId, session.userId);
     const mainBranchId = await fetchMainBranchId(client, session.tenantId);
+    // Read once: the cross-branch refusal and the branch stock
+    // scope below both need it (resolveBranchStockScope used to
+    // re-read it, and the main branch, a second time).
+    const businessTypeRow = await client.query<{ business_type: string | null }>(
+      "SELECT business_type FROM tenants WHERE id = $1",
+      [session.tenantId],
+    );
+    const businessType = businessTypeRow.rows[0]?.business_type ?? null;
     const actorBranchId = effectiveActorBranchId(role, userBranchId, mainBranchId);
     let previewBranchId = actorBranchId;
     if (branchIdParam) {
@@ -138,12 +211,8 @@ export async function GET(req: Request) {
       if (branch.rowCount === 0) {
         previewBranchId = actorBranchId ?? mainBranchId;
       } else {
-        const businessTypeRow = await client.query<{ business_type: string | null }>(
-          "SELECT business_type FROM tenants WHERE id = $1",
-          [session.tenantId],
-        );
         const refused = crossBranchSaleRefused({
-          businessType: businessTypeRow.rows[0]?.business_type ?? null,
+          businessType,
           requestedBranchId: branchIdParam,
           cashierBranchId: userBranchId,
           role,
@@ -165,12 +234,31 @@ export async function GET(req: Request) {
     // branch's batches never enter the catalog sums or the sale
     // FEFO pool. Retail is branch-scoped since Dec 8, 2026 (owner
     // order: Cash & Carry runs two branches).
-    const stockScope = await resolveBranchStockScope(
-      client,
-      session.tenantId,
-      previewBranchId,
-    );
-    const phase4 = await fetchRetailPhase4SettingsSafe(client);
+    // Same scope resolveBranchStockScope computes, via its pure
+    // twin with the business type + main branch already read above
+    // — only the stock locations are still to fetch, and only for
+    // a branch-scoped tenant with a preview branch (the early
+    // return in the DB resolver, mirrored).
+    const stockLocations =
+      isBranchScopedBusinessType(businessType) && previewBranchId
+        ? (
+            await client.query<{ id: string; branch_id: string | null }>(
+              "SELECT id, branch_id FROM stock_locations WHERE tenant_id = $1",
+              [session.tenantId],
+            )
+          ).rows
+        : [];
+    const stockScope = resolveBranchStockScopePure({
+      businessType,
+      branchId: previewBranchId,
+      mainBranchId,
+      locations: stockLocations,
+    });
+    // The module gate's Phase 4 read, reused when it ran (matrix
+    // roles); owner / non-matrix callers read it here, once.
+    const phase4 =
+      phase4Holder.settings ??
+      (await fetchRetailPhase4SettingsSafe(client));
     // Phase 4 (168): a department till filters the catalog to its
     // department's products. Branch-specific bindings win over
     // chain-wide ones. Resolved before the catalog fetch so the
@@ -330,8 +418,16 @@ export async function GET(req: Request) {
     // per piece on the most recent non-void sale line (line net
     // minus its scheme/Default-Discount saving, over qty). The
     // no-bill return starts at that rate, never today's price.
+    // (speed Dec 18) Only that return path reads the figure, so a
+    // q/barcode slice computes it only on ?rates=1 (the return
+    // modal's remote search); the browse/full load — whose
+    // products the modal also lists — always carries it. A slice
+    // without rates ships last_sale_rates: {} and the return falls
+    // back to today's net price only for a product fetched that
+    // way, exactly as a never-sold product already did.
+    const wantLastRates = !(qParam || barcodeParam) || ratesParam;
     const lastRateByKey = new Map<string, number>();
-    if (products.length > 0) {
+    if (wantLastRates && products.length > 0) {
       const lastRates = await client.query(
         `SELECT DISTINCT ON (i.product_id, i.unit_id)
                 i.product_id, i.unit_id,
@@ -550,13 +646,15 @@ export async function GET(req: Request) {
       branchPriceOverrides,
       departmentTill,
       previewBranchId,
-      // (Payable everywhere, Nov 2026) Total outstanding supplier
-      // payable — the A-05 figure, chain-wide and all-time. The
-      // counter header shows it next to Receivable. Same gate as
-      // the rest of this load (owner / supervisor / cashier on
-      // retail_counter), so the header field's role-gating matches
-      // Receivable exactly.
-      payable_paisa: await fetchTotalPayablePaisa(client),
+      // (speed Dec 18) No payable_paisa here any more: the counter
+      // header has shown only Prev. Bal since Dec 2, and no other
+      // consumer of this route reads the field (the credit /
+      // supplier-ledger / till-money loads take only receipt +
+      // printer from it), so the all-time supplier-ledger scan
+      // behind it was paid on every counter load for a figure
+      // nobody displayed. The figure itself is unchanged where it
+      // IS shown: dashboard, owner day-close and the A-05 report
+      // still read it from fetchTotalPayablePaisa.
     };
   });
   if ("error" in data && "status" in data) {

@@ -329,7 +329,10 @@ export default function SupplierLedgerApp({
         if (d?.user?.full_name) setPaidByName(d.user.full_name);
       })
       .catch(() => {});
-    fetch("/api/retail/counter")
+    // (speed Dec 18) limit=1: only printer/receipt are read here;
+    // without it this downloaded the whole catalog. The limit
+    // slice still carries both fields.
+    fetch("/api/retail/counter?limit=1")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.printer) setInvoicePrinter(d.printer.invoice ?? null);

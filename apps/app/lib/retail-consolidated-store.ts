@@ -229,12 +229,13 @@ export async function fetchConsolidatedReport(
     itemBranchSql = ` AND s.branch_id = $${itemValues.length}`;
   }
   let itemDeptSql = "";
-  if (departmentId !== null) {
+  if (departmentId === "general") {
+    // No placeholder in the IS NULL clause — pushing the value
+    // would bind one parameter too many (500 on general filter).
+    itemDeptSql = ` AND i.department_id IS NULL`;
+  } else if (departmentId !== null) {
     itemValues.push(departmentId);
-    itemDeptSql =
-      departmentId === "general"
-        ? ` AND i.department_id IS NULL`
-        : ` AND i.department_id = $${itemValues.length}`;
+    itemDeptSql = ` AND i.department_id = $${itemValues.length}`;
   }
   const itemsRes = await client.query(
     `SELECT s.branch_id, i.department_id, d.name AS department_name,
