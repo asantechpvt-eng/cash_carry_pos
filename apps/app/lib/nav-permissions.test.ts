@@ -1,0 +1,75 @@
+// Counter sidebar screens (owner Dec 19, 2026): Counter 1 login
+// showed Retail Dashboard, Total Profit, Day Close, Sales,
+// Supplier, Products, Stock, Purchase — admin access. Counter ko
+// bas wohi jo owner allow kare: default counter ticks open till
+// work only; every admin screen needs its own owner tick.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { navEntryTicked } from "./nav-permissions.ts";
+import {
+  effectivePermissions,
+  presetPermissionsForRole,
+} from "./retail-permissions-core.ts";
+
+const ADMIN_SCREENS = [
+  "/retail/dashboard",
+  "/retail/owner-day-close",
+  "/retail/counter-history",
+  "/retail/reports",
+  "/retail/sales",
+  "/retail/top-selling",
+  "/retail/manual-profits",
+  "/retail/accounts/transactions",
+  "/retail/suppliers",
+  "/retail/ledgers/suppliers",
+  "/retail/h-office",
+  "/retail/products",
+  "/retail/categories",
+  "/retail/prices",
+  "/retail/branch-prices",
+  "/retail/stock",
+  "/retail/purchases",
+  "/retail/purchase-returns",
+  "/retail/transfers",
+  "/retail/settings",
+  "/retail/users",
+  "/retail/roles",
+  "/retail/branches",
+  "/retail/departments",
+  "/retail/schemes",
+  "/payroll",
+];
+
+test("default counter: till work open, every admin screen closed", () => {
+  for (const ticks of [effectivePermissions("counter", []), presetPermissionsForRole("counter")]) {
+    assert.ok(navEntryTicked("/retail/counter", ticks), "till open");
+    assert.ok(navEntryTicked("/retail/day-close", ticks), "own Shift Close open");
+    for (const href of ADMIN_SCREENS) {
+      assert.equal(navEntryTicked(href, ticks), false, `${href} closed for default counter`);
+    }
+  }
+});
+
+test("till action ticks never open admin screens", () => {
+  // Pay supplier from till, type a rate, void own bill, bank
+  // select, Head Office till button — actions, not screens.
+  const actions = ["sell", "supplier_payment", "price_change", "void_bill", "banks_manage", "expenses", "stock_view", "labels"];
+  for (const href of ["/retail/suppliers", "/retail/ledgers/suppliers", "/retail/prices", "/retail/sales", "/retail/settings", "/retail/h-office", "/retail/products", "/retail/purchases"]) {
+    assert.equal(navEntryTicked(href, actions), false, `${href} closed on action ticks`);
+  }
+});
+
+test("owner tick opens exactly that screen", () => {
+  const base = effectivePermissions("counter", []);
+  assert.ok(navEntryTicked("/retail/dashboard", [...base, "reports_view"]));
+  assert.ok(navEntryTicked("/retail/stock", [...base, "stock_view"]));
+  assert.ok(navEntryTicked("/retail/purchases", [...base, "purchase"]));
+  assert.ok(navEntryTicked("/retail/suppliers", [...base, "purchase"]));
+  assert.ok(navEntryTicked("/retail/products", [...base, "products_manage"]));
+  // Profit stays ceiling-locked for counter even if ticked.
+  const ticked = effectivePermissions("counter", [
+    { permission: "profit_view", allowed: true },
+    { permission: "reports_view", allowed: true },
+  ]);
+  assert.ok(!ticked.includes("profit_view"));
+});

@@ -21,7 +21,8 @@ import {
   saveMeAsBootIdentity,
 } from "@/lib/boot-identity";
 import { cacheCurrentDocument } from "@/lib/page-cache";
-import { REPORT_PERMISSION_KEYS, canOpenSyncPopup } from "@/lib/retail-permissions-core";
+import { canOpenSyncPopup } from "@/lib/retail-permissions-core";
+import { NAV_PERMISSIONS } from "@/lib/nav-permissions";
 import {
   classifyUnreachable,
   fetchWithRetries,
@@ -784,52 +785,9 @@ NAV_MODULES["/retail/h-office"] = "ledgers";
 // Purchase Return rides the Purchases module in the role matrix.
 NAV_MODULES["/retail/purchase-returns"] = "purchases";
 
-// Per-user permission ticks (Dec 9, 2026): nav href → ticks that
-// open it (any one). The sidebar hides entries the caller has no
-// tick for, and a tick can open an entry the role alone would not
-// (a cashier ticked Reports sees Reports). Cosmetic only — every
-// API enforces its tick server-side.
-const NAV_PERMISSIONS: Record<string, readonly string[]> = {
-  "/retail/counter": ["sell"],
-  // Dashboard figures + Sales list are report data: the sell tick
-  // alone must not open them for a limited counter cashier (owner
-  // Dec 14, 2026 Counter 1/2 limited IDs). Their APIs already
-  // require reports_view for retail.
-  "/retail/dashboard": ["reports_view"],
-  "/retail/day-close": ["day_close"],
-  "/retail/counter-history": ["reports_view"],
-  // Owner Day Close is owner/supervisor only: a cashier's day_close
-  // tick (session + own Shift Close) must not open it.
-  "/retail/owner-day-close": ["reports_view"],
-  "/retail/reports": ["reports_view", ...REPORT_PERMISSION_KEYS],
-  "/retail/schemes": ["promotions_manage"],
-  "/retail/credit": ["customer_receipt", "credit_sale"],
-  "/retail/credit/reminders": ["customers_manage", "customer_receipt", "credit_sale"],
-  "/retail/expenses": ["expenses", "export_data"],
-  "/retail/sales": ["reports_view", "export_data", "void_bill"],
-  "/retail/top-selling": ["reports_view"],
-  "/retail/manual-profits": ["profit_view", "accounts_view"],
-  "/retail/accounts/transactions": ["accounts_view", "export_data"],
-  "/retail/ledgers/customers": ["customer_receipt", "credit_sale"],
-  "/retail/customers": ["customers_manage", "customer_receipt"],
-  "/retail/ledgers/suppliers": ["supplier_payment", "purchase"],
-  "/retail/h-office": ["expenses", "reports_view"],
-  "/retail/suppliers": ["supplier_payment", "purchase"],
-  "/payroll": ["payroll_manage"],
-  "/retail/products": ["products_manage", "delete_product", "labels", "stock_view"],
-  "/retail/departments": ["branches_manage"],
-  "/retail/branches": ["branches_manage"],
-  "/retail/categories": ["products_manage"],
-  "/retail/prices": ["price_change", "products_manage"],
-  "/retail/branch-prices": ["price_change"],
-  "/retail/stock": ["stock_view", "stock_adjust", "labels", "export_data"],
-  "/retail/purchases": ["purchase", "stock_view", "labels"],
-  "/retail/purchase-returns": ["purchase", "stock_view"],
-  "/retail/transfers": ["stock_view", "stock_adjust"],
-  "/retail/settings": ["settings_manage", "banks_manage", "branches_manage"],
-  "/retail/users": ["users_manage"],
-  "/retail/roles": ["users_manage"],
-};
+// Per-user permission ticks: nav href -> screen ticks that open
+// it live in lib/nav-permissions.ts (owner Dec 19, 2026: a till
+// action tick must never open an admin screen for a counter).
 NAV_MODULES["/retail/expenses/add"] = "expenses";
 
 function navVisible(
@@ -853,7 +811,7 @@ function navVisible(
   // Owner Day Close never renders for a cashier (owner Dec 14,
   // 2026 limited counter IDs): their money screen is Shift Close
   // + My Today, own slice. No tick opens this entry for them.
-  if (href === "/retail/owner-day-close" && role === "cashier") {
+  if (href === "/retail/owner-day-close" && (role === "cashier" || role === "counter")) {
     return false;
   }
   // Limited-role scoping (071): a role with a nav allowlist
@@ -890,11 +848,13 @@ function navVisible(
         : NAV_MODULES[href];
     if (module && deniedModules.has(module)) return false;
   }
-  // Per-user ticks: no tick for this entry = hidden (once the
-  // tick set has loaded; owners always hold every tick).
+  // Per-user ticks: no tick for this entry = hidden. Fail closed
+  // while the tick set has not loaded (owner Dec 19, 2026: a
+  // counter must never flash admin entries before ticks arrive;
+  // owners always hold every tick).
   const navPerms = NAV_PERMISSIONS[href];
-  if (navPerms && myPermissions && role !== "owner") {
-    if (!navPerms.some((k) => myPermissions.has(k))) return false;
+  if (navPerms && role !== "owner" && isRetailFamilyBusinessType(businessType)) {
+    if (!myPermissions || !navPerms.some((k) => myPermissions.has(k))) return false;
   }
   const allowed = NAV_ROLES[href];
   if (allowed) {

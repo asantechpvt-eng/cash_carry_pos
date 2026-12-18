@@ -13,6 +13,7 @@ import {
   OWNER_TILL_COUNTER_NO,
   tillLabel,
   pickTillCounterNo,
+  counterSeatMismatch,
 } from "./retail-device-counter.ts";
 
 function fakeStorage(initial: Record<string, string> = {}) {
@@ -178,4 +179,23 @@ test("till identity migration safe: long counter name cast nahi, duplicate ident
   assert.ok(read("./retail-device-counter.ts").includes("counter[^0-9]*([0-9]{1,2})(?![0-9])"));
   assert.ok(store.includes("NOT EXISTS"));
   assert.ok(store.includes("!taken.has(parsed)"));
+});
+
+test("Counter 1 login with Counter 3 till is a mismatch, never a session (owner Dec 19)", () => {
+  const msg = counterSeatMismatch({ name: "Counter 1", email: "counter@offline.local", identityCounterNo: 3 });
+  assert.ok(msg?.includes("signed in as Counter 1"));
+  assert.ok(msg?.includes("till is set to Counter 3"));
+  assert.ok(msg?.includes("session was not opened"));
+  assert.equal(counterSeatMismatch({ name: "Counter 1", email: "counter1@shop.local", identityCounterNo: 1 }), null);
+  assert.equal(counterSeatMismatch({ name: "Ali", email: "ali@shop.local", identityCounterNo: 3 }), null);
+  assert.equal(counterSeatMismatch({ name: "Counter 2", identityCounterNo: null }), null);
+});
+
+test("session open route blocks name/seat mismatch server-side", () => {
+  const route = readFileSync(new URL("../app/api/retail/day-close/session/route.ts", import.meta.url), "utf8");
+  assert.ok(route.includes("counterSeatMismatch"));
+  assert.ok(route.includes("status: 409"));
+  const card = readFileSync(new URL("../app/retail/day-close/EasyDayClose.tsx", import.meta.url), "utf8");
+  assert.ok(card.includes("shownCounterNo"));
+  assert.ok(card.includes("Session — ${tillLabel(shownCounterNo)}"));
 });

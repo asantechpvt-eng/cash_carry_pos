@@ -68,12 +68,12 @@ const BASE_PERMISSIONS: readonly PermissionDef[] = [
   { key: "credit_sale", group: "counter", label: "Credit sale", meaning: "Sell on customer credit — unpaid or part-paid bills.", roles: COUNTER_ROLES, legacyRoles: ["owner", "supervisor", "cashier"] },
   { key: "customers_manage", group: "counter", label: "Add customers", meaning: "Create customer records for bills and ledgers.", roles: ["owner", "supervisor", "cashier", "salesman", "accountant"], legacyRoles: ["owner", "supervisor", "cashier"] },
   // Stock & products
-  { key: "stock_view", group: "stock", label: "See stock", meaning: "Open Stock and see quantities and movement.", roles: ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "accountant", "purchaser", "karigar"], legacyRoles: ["owner", "supervisor", "cashier"] },
-  { key: "purchase", group: "stock", label: "Purchase / GRN", meaning: "Create and post purchases (GRN), purchase orders, purchase returns and suppliers.", roles: ["owner", "supervisor", "cashier", "stock_keeper", "purchaser"], legacyRoles: ["owner", "supervisor", "cashier"] },
+  { key: "stock_view", group: "stock", label: "See stock", meaning: "Open Stock and see quantities and movement.", roles: ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "accountant", "purchaser", "karigar"], legacyRoles: ["owner", "supervisor"] },
+  { key: "purchase", group: "stock", label: "Purchase / GRN", meaning: "Create and post purchases (GRN), purchase orders, purchase returns and suppliers.", roles: ["owner", "supervisor", "cashier", "stock_keeper", "purchaser"], legacyRoles: ["owner", "supervisor"] },
   { key: "stock_adjust", group: "stock", label: "Adjust stock", meaning: "Stock adjustments, counts, audit, opening stock and branch transfers.", roles: ["owner", "supervisor", "cashier", "stock_keeper"], legacyRoles: ["owner", "supervisor"] },
   { key: "products_manage", group: "stock", label: "Add / edit products", meaning: "Create and edit products, categories, prices and barcodes.", roles: ["owner", "supervisor", "cashier", "stock_keeper", "purchaser"], legacyRoles: ["owner", "supervisor"] },
   { key: "delete_product", group: "stock", label: "Delete product", meaning: "Permanently delete a product (old bills stay). Owner / Manager only.", roles: SENIOR, legacyRoles: SENIOR },
-  { key: "labels", group: "stock", label: "Print labels", meaning: "Print price / barcode labels and use label templates.", roles: ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "purchaser"], legacyRoles: ["owner", "supervisor", "cashier"] },
+  { key: "labels", group: "stock", label: "Print labels", meaning: "Print price / barcode labels and use label templates.", roles: ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "purchaser"], legacyRoles: ["owner", "supervisor"] },
   // Reports
   { key: "reports_view", group: "reports", label: "See reports", meaning: "Open Reports and the dashboard figures.", roles: ["owner", "supervisor", "cashier", "accountant"], legacyRoles: SENIOR },
   { key: "profit_view", group: "reports", label: "See profit", meaning: "Profit reports and bill margin (F8). Owner / Manager only.", roles: ["owner", "supervisor", "accountant"], legacyRoles: SENIOR },
@@ -88,7 +88,7 @@ const BASE_PERMISSIONS: readonly PermissionDef[] = [
   { key: "expenses", group: "money", label: "Expenses & Receiving", meaning: "See and add shop expenses, and add till Expense / Receiving at the counter (owner Dec 10: counter money in/out hits the drawer).", roles: ["owner", "supervisor", "cashier", "accountant"], legacyRoles: ["owner", "supervisor", "cashier", "accountant"] },
   { key: "supplier_payment", group: "money", label: "Pay supplier", meaning: "Record a payment to a supplier.", roles: ["owner", "supervisor", "cashier", "accountant", "purchaser"], legacyRoles: ["owner", "supervisor", "cashier"] },
   { key: "customer_receipt", group: "money", label: "Receive customer payment", meaning: "Record money received from a credit customer.", roles: ["owner", "supervisor", "cashier", "salesman", "accountant"], legacyRoles: ["owner", "supervisor", "cashier"] },
-  { key: "banks_manage", group: "money", label: "Bank accounts", meaning: "Add / edit the shop bank accounts used for card and transfer payments.", roles: ["owner", "supervisor", "cashier", "accountant"], legacyRoles: ["owner", "supervisor", "cashier"] },
+  { key: "banks_manage", group: "money", label: "Bank accounts", meaning: "Add / edit the shop bank accounts used for card and transfer payments.", roles: ["owner", "supervisor", "cashier", "accountant"], legacyRoles: ["owner", "supervisor"] },
   { key: "accounts_view", group: "money", label: "Accounts (journal)", meaning: "Open Accounts: the account transactions screen. Payments are recorded in Customer Ledger / Supplier Ledger. Owner / Manager only.", roles: SENIOR, legacyRoles: SENIOR },
   // Admin
   { key: "users_manage", group: "admin", label: "Manage users", meaning: "Add / edit users, salespersons and their permissions. Owner / Manager only.", roles: SENIOR, legacyRoles: SENIOR },
@@ -284,8 +284,8 @@ export function presetPermissionsForRole(
     case "cashier":
       return [
         "sell", "discount", "price_change", "hold_bills", "returns",
-        "credit_sale", "customers_manage", "stock_view", "labels",
-        "day_close", "expenses", "customer_receipt",
+        "credit_sale", "customers_manage",
+        "day_close", "expenses", "supplier_payment", "customer_receipt",
       ];
     case "salesman":
       return [

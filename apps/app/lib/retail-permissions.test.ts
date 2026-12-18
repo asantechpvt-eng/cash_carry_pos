@@ -24,17 +24,27 @@ test("existing users keep today's access: no rows = legacy role set", () => {
       ),
     );
   }
-  // Cashier today: counter + stock view + day close + receipts +
-  // till expense/receiving (223, owner Dec 10: counter money
-  // in/out recorded at the till), but no reports / profit /
-  // delete / users / settings.
-  const cashier = effectivePermissions("cashier", []);
-  for (const k of ["sell", "discount", "price_change", "hold_bills", "returns", "void_bill", "credit_sale", "stock_view", "day_close", "customer_receipt", "expenses"]) {
-    assert.ok(cashier.includes(k), `cashier legacy has ${k}`);
+  // Counter default (owner Dec 19, 2026: counter ko bas wohi
+  // access jo owner allow kare): till work only — punching,
+  // till Expense/Receiving/Head Office/Payment buttons, own
+  // Shift Close/session. No admin screens by default: no
+  // dashboard/reports/profit, stock, purchase, products,
+  // supplier screens, prices, settings, users. The owner ticks
+  // a screen in Users to give it.
+  const cashier = effectivePermissions("counter", []);
+  for (const k of ["sell", "discount", "price_change", "hold_bills", "returns", "void_bill", "credit_sale", "customers_manage", "day_close", "customer_receipt", "expenses", "supplier_payment"]) {
+    assert.ok(cashier.includes(k), `counter default has ${k}`);
   }
-  for (const k of ["reports_view", "profit_view", "delete_product", "users_manage", "settings_manage"]) {
-    assert.ok(!cashier.includes(k), `cashier legacy lacks ${k}`);
+  for (const k of ["reports_view", "profit_view", "delete_product", "users_manage", "settings_manage", "stock_view", "purchase", "products_manage", "labels", "banks_manage", "accounts_view", "export_data", "sync_popup", "branch_switch"]) {
+    assert.ok(!cashier.includes(k), `counter default lacks ${k}`);
   }
+  assert.equal(cashier.filter((k) => k.startsWith("report:")).length, 0);
+  // Preset = same limited till set, so a new counter user starts
+  // exactly where an unticked counter sits.
+  assert.deepEqual(
+    [...presetPermissionsForRole("counter")].sort(),
+    cashier.filter((k) => k !== "void_bill").sort(),
+  );
   // Supervisor today: everything except owner-only settings and
   // the owner-default Sync popup + Branch change (owner Dec 16).
   const sup = effectivePermissions("supervisor", []);

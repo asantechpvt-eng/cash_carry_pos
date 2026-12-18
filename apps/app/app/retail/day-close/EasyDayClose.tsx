@@ -1506,6 +1506,11 @@ export function SessionCard({
   compact?: boolean;
 }) {
   const [session, setSession] = useState<CashSessionState | null>(null);
+  // Server counter is the truth (owner Dec 19, 2026): the card
+  // title + open body use the counter_no the session API
+  // resolved, never a stale device/prop number.
+  const [serverCounterNo, setServerCounterNo] = useState<number | null>(null);
+  const shownCounterNo = serverCounterNo ?? counterNo;
   const [suggested, setSuggested] = useState(0);
   const [locked, setLocked] = useState<number | null>(null);
   const [floatRs, setFloatRs] = useState("");
@@ -1519,9 +1524,11 @@ export function SessionCard({
       if (manageCounter) query.set("manage", "1");
       const res = await apiGet<{
         session: CashSessionState;
+        counter_no?: number;
         suggested_float_paisa: number;
         opening_float_locked_paisa?: number | null;
       }>(`/api/retail/day-close/session?${query.toString()}`);
+      if (typeof res.counter_no === "number") setServerCounterNo(res.counter_no);
       setSession(res.session);
       setSuggested(res.suggested_float_paisa ?? 0);
       // (235) The server is the truth: when it locks the float,
@@ -1543,7 +1550,7 @@ export function SessionCard({
       await apiPost("/api/retail/day-close/session", {
         action: "open",
         businessDate: date,
-        counterNo,
+        counterNo: shownCounterNo,
         manageCounter,
         ...(branchId !== "all" ? { branchId } : {}),
         floatPaisa,
@@ -1565,7 +1572,7 @@ export function SessionCard({
       await apiPost("/api/retail/day-close/session", {
         action: "reopen",
         businessDate: date,
-        counterNo,
+        counterNo: shownCounterNo,
         manageCounter,
         ...(branchId !== "all" ? { branchId } : {}),
         ...(floatPaisa !== undefined ? { floatPaisa } : {}),
@@ -1588,7 +1595,7 @@ export function SessionCard({
     );
   }
   return (
-    <Card title={`Session — ${tillLabel(counterNo)}`}>
+    <Card title={`Session — ${tillLabel(shownCounterNo)}`}>
       {session.state === "open" && (
         <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-base font-bold text-emerald-600">
           Session ON ✓ · Opening float {formatPaisa(session.float_paisa)}

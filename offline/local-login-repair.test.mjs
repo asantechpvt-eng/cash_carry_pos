@@ -34,6 +34,19 @@ function fakeDb({ users, roles, credentials }) {
         roles.push(role);
         return { rows: [{ id: role.id }], rowCount: 1 };
       }
+      if (/till_counter_no = \$3/.test(sql) && /NOT LIKE/.test(sql)) {
+        const dup = users.find((u) => u.id !== params[1] && u.is_active && u.till_counter_no === params[2] && !u.email.endsWith("@offline.local"));
+        return { rows: dup ? [dup] : [], rowCount: dup ? 1 : 0 };
+      }
+      if (/UPDATE retail_cash_counts/.test(sql) || /UPDATE retail_sales/.test(sql)) {
+        (this.moves ??= []).push({ sql: sql.includes("retail_cash_counts") ? "session" : "sales", params });
+        return { rows: [], rowCount: 1 };
+      }
+      if (/SET is_active = false, till_counter_no = NULL/.test(sql)) {
+        const user = users.find((u) => u.id === params[0]);
+        user.is_active = false; user.till_counter_no = null; user.email = params[1];
+        return { rows: [], rowCount: 1 };
+      }
       if (/SELECT id, email, is_active.* FROM users/.test(sql)) {
         const user = users
           .filter((u) => [params[1], params[2]].includes(u.email))
@@ -46,7 +59,7 @@ function fakeDb({ users, roles, credentials }) {
         user.role_id = params[3]; user.is_active = true;
         return { rows: [], rowCount: 1 };
       }
-      if (/SELECT password_hash FROM user_credentials/.test(sql)) {
+      if (/SELECT password_hash(, pin_hash)? FROM user_credentials/.test(sql)) {
         const cred = credentials.get(params[0]);
         return { rows: cred ? [cred] : [], rowCount: cred ? 1 : 0 };
       }
@@ -130,4 +143,42 @@ test("missing credential row restored from login.txt", async () => {
   });
   await healLocalLogins(db, "tenant-1", LOGIN_TXT);
   assert.equal(await canLogin(db, "owner@offline.local", "WaqasPass7!"), true);
+});
+
+test("duplicate Counter 1 merges into live Counter 1 seat 1 (owner Dec 19)", async () => {
+  // Seed local Counter 1 got seat 3 after live import brought
+  // live Counter 1 (seat 1) + Counter 2 (seat 2): session opened
+  // on Counter 3 under a Counter 1 name.
+  const db = fakeDb({
+    users: [
+      { id: "u-local-c1", email: "counter@offline.local", full_name: "Counter 1", role_id: "r-counter", is_active: true, till_counter_no: 3 },
+      { id: "u-live-c1", email: "counter1@alkareemcashandcarry.local", full_name: "Counter 1", role_id: "r-counter", is_active: true, till_counter_no: 1 },
+      { id: "u-live-c2", email: "counter2@alkareemcashandcarry.local", full_name: "Counter 2", role_id: "r-counter", is_active: true, till_counter_no: 2 },
+    ],
+    roles: [{ id: "r-counter", name: "counter" }],
+    credentials: new Map([
+      ["u-local-c1", { password_hash: bcrypt.hashSync("CounterPass7!", 4), pin_hash: "pin-local" }],
+      ["u-live-c1", { password_hash: bcrypt.hashSync("LiveCounterPass7!", 4), pin_hash: "pin-live" }],
+    ]),
+  });
+  const healed = await healLocalLogins(db, "tenant-1", LOGIN_TXT);
+  assert.ok(healed.some((h) => h.includes("merged-into-live-counter")));
+  const local = db.users.find((u) => u.id === "u-local-c1");
+  const live = db.users.find((u) => u.id === "u-live-c1");
+  // One Counter 1 account, seat 1; local duplicate off, seat freed.
+  assert.equal(local.is_active, false);
+  assert.equal(local.till_counter_no, null);
+  assert.equal(live.is_active, true);
+  assert.equal(live.till_counter_no, 1);
+  // Shop password keeps working, now on the seat-1 account.
+  assert.equal(await canLogin(db, "counter1@alkareemcashandcarry.local", "CounterPass7!"), true);
+  assert.equal(db.credentials.get("u-live-c1").pin_hash, "pin-local");
+  // Open session + punched sales move Counter 3 -> Counter 1.
+  assert.deepEqual(db.moves.map((m) => m.sql), ["session", "sales"]);
+  assert.equal(db.moves[0].params[1], 3);
+  assert.equal(db.moves[0].params[2], 1);
+  // Second heal (next start) does not reactivate the duplicate.
+  await healLocalLogins(db, "tenant-1", LOGIN_TXT);
+  assert.equal(db.users.find((u) => u.id === "u-local-c1").is_active, false);
+  assert.equal(await canLogin(db, "counter1@alkareemcashandcarry.local", "CounterPass7!"), true);
 });

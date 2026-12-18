@@ -36,7 +36,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 import { currentShiftDate } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
-import { pickTillCounterNo } from "@/lib/retail-device-counter";
+import { counterSeatMismatch, pickTillCounterNo } from "@/lib/retail-device-counter";
 
 // Session open/close (213, owner Dec 9: "session open close wala b
 // scene bnao float mn opening kr k phr session on ho hr day ka").
@@ -237,6 +237,27 @@ export async function POST(req: Request) {
   const identity = await withTenant(session.tenantId, (client) =>
     ensureTillCounterNo(client, session.tenantId, session.userId),
   );
+  // Name/seat mismatch (owner Dec 19, 2026): a Counter 1 login
+  // must never open a Counter 3 session. Block plainly instead
+  // of mixing hisaab; the owner fixes the seat in Users (or the
+  // offline duplicate-account heal merges the two Counter 1s).
+  if (body.manageCounter !== true && (role === "cashier" || role === "counter")) {
+    const me = await withTenant(session.tenantId, async (client) => {
+      const r = await client.query<{ full_name: string | null; email: string | null }>(
+        "SELECT full_name, email FROM users WHERE id = $1",
+        [session.userId],
+      );
+      return r.rows[0] ?? null;
+    });
+    const mismatch = counterSeatMismatch({
+      name: me?.full_name,
+      email: me?.email,
+      identityCounterNo: identity,
+    });
+    if (mismatch) {
+      return NextResponse.json({ error: mismatch }, { status: 409 });
+    }
+  }
   const counter = pickTillCounterNo({
     identityCounterNo: identity,
     requestedCounterNo: counterNo,

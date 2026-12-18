@@ -1673,7 +1673,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                 key={label}
                 label={label}
                 value={formatPaisa(period.sales_paisa)}
-                sub={`Total Profit (estimate) ${fmtProfit(period.profit_paisa)} · ${period.bills} bill${period.bills === 1 ? "" : "s"}`}
+                sub={`${period.profit_paisa !== null && period.profit_paisa !== undefined ? `Total Profit (estimate) ${fmtProfit(period.profit_paisa)} · ` : ""}${period.bills} bill${period.bills === 1 ? "" : "s"}`}
                 icon={<IconBanknote className="h-[18px] w-[18px]" />}
               />
             ))}
@@ -1689,7 +1689,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
             return (
               <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
                 <StatCard label="Net Sales" value={formatPaisa(sel?.net_sales_paisa ?? data.business.today.sales_paisa)} sub={`${bills} bill${bills === 1 ? "" : "s"} · Gross ${formatPaisa(sel?.gross_sales_paisa ?? 0)} − Returns ${formatPaisa(sel?.returns_paisa ?? 0)}`} icon={<IconBanknote className="h-[18px] w-[18px]" />} />
-                <StatCard label="Total Profit (Estimate)" value={fmtProfit(sel ? sel.profit_estimate_paisa : data.business.today.profit_paisa)} sub="Sales minus sold lines at current product cost" icon={<IconReports className="h-[18px] w-[18px]" />} />
+                {(sel ? sel.profit_estimate_paisa : data.business.today.profit_paisa) !== null && (sel ? sel.profit_estimate_paisa : data.business.today.profit_paisa) !== undefined && (<StatCard label="Total Profit (Estimate)" value={fmtProfit(sel ? sel.profit_estimate_paisa : data.business.today.profit_paisa)} sub="Sales minus sold lines at current product cost" icon={<IconReports className="h-[18px] w-[18px]" />} />)}
                 <StatCard label="Items Sold" value={fmtUnits(sel?.items_sold ?? data.business.today.items_sold)} sub={`${bills} bill${bills === 1 ? "" : "s"} · quantity sold`} icon={<IconOrders className="h-[18px] w-[18px]" />} />
                 <StatCard label="Expenses" value={minus(sel?.total_expenses_paisa ?? 0)} sub={`Cash expense ${minus(sel?.cash_expenses_paisa ?? 0)}`} icon={<IconAccounting className="h-[18px] w-[18px]" />} />
                 <StatCard label="Cash Sale (Cash+)" value={formatPaisa(sel?.cash_paisa ?? 0)} sub={`Customer receipts +${formatPaisa(sel?.customer_receipts_paisa ?? 0)} · Receiving +${formatPaisa(sel?.receiving_paisa ?? 0)}`} icon={<IconBanknote className="h-[18px] w-[18px]" />} />
@@ -1904,12 +1904,14 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
               sub={`${data.xona.monthly.bills} bills this month · ${monthLabel(data.xona.month)}`}
               icon={<IconBanknote className="h-[18px] w-[18px]" />}
             />
+            {data.xona.total_profit_estimate_paisa !== null && data.xona.total_profit_estimate_paisa !== undefined && (
             <StatCard
               label="Total Profit (Estimate)"
               value={fmtProfit(data.xona.total_profit_estimate_paisa)}
               sub="This month's sales minus sold lines at current product cost"
               icon={<IconReports className="h-[18px] w-[18px]" />}
             />
+            )}
             <StatCard
               label="Pending Payment"
               value={formatPaisa(data.xona.pending_payment_paisa)}
@@ -1963,7 +1965,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                 </div>
               </div>
               <p className="mt-4 text-xs text-faint">
-                Profit for the month is on the Total Profit card above; expenses are on the Total Expense
+                {data.xona.total_profit_estimate_paisa !== null && data.xona.total_profit_estimate_paisa !== undefined ? "Profit for the month is on the Total Profit card above; expenses are on the Total Expense" : "Expenses are on the Total Expense"}
                 card.{" "}
                 <Link href="#sales-report" className="font-medium text-accent hover:underline">
                   View Report →

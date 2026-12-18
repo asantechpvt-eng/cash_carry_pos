@@ -96,6 +96,24 @@ export function counterNameWarning(input: {
   return `Counter ${preferred} already belongs to another user, so this user was given ${tillLabel(input.assignedCounterNo)}. Every counter keeps its own separate accounts — rename this user to ${tillLabel(input.assignedCounterNo)} to avoid confusion.`;
 }
 
+/** Name/seat mismatch (owner Dec 19, 2026: Counter 1 login,
+ *  session opened on Counter 3): the login name asks for one
+ *  counter seat but the till identity is another. Returns the
+ *  plain-English refusal, or null when name and seat agree (or
+ *  the name asks for no seat). A session must never open on a
+ *  different counter than the signed-in name — hisaab mix. */
+export function counterSeatMismatch(input: {
+  name: string | null | undefined;
+  email?: string | null | undefined;
+  identityCounterNo: number | null | undefined;
+}): string | null {
+  const preferred = preferredCounterNo(input.name, input.email);
+  if (preferred === null || preferred > MAX_COUNTER_NO) return null;
+  if (input.identityCounterNo == null) return null;
+  if (preferred === input.identityCounterNo) return null;
+  return `You are signed in as Counter ${preferred}, but your till is set to ${tillLabel(input.identityCounterNo)}. The session was not opened, so the accounts do not mix. Ask the owner to fix your counter in Users, then sign in again.`;
+}
+
 type CounterStorage = Pick<Storage, "getItem" | "setItem">;
 
 function defaultStorage(): CounterStorage | null {

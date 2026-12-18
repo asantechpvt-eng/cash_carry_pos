@@ -376,6 +376,10 @@ export default function DayCloseApp() {
                 </select>
               </label>
             )}
+            {/* Counter picker is owner/supervisor management only
+                (owner Dec 19, 2026): a counter login typing 3 here
+                saw "Session — Counter 3" under a Counter 1 name. */}
+            {data && (data.scope.role === "owner" || data.scope.role === "supervisor") && (
             <label className="flex items-center gap-2 text-sm text-muted">
               Counter
               <input
@@ -387,6 +391,7 @@ export default function DayCloseApp() {
                 onChange={(e) => setCounter(e.target.value)}
               />
             </label>
+            )}
             <button type="button" className={btnGhostCls} onClick={() => setReloadKey((k) => k + 1)}>
               Refresh
             </button>

@@ -1,0 +1,84 @@
+// Sidebar entry -> permission ticks that open it (any one).
+//
+// Owner Dec 19, 2026: "Counter ko bas wohi access jo owner allow
+// kare" — a Counter 1 login showed Retail Dashboard, Total
+// Profit, Day Close, Sales, Supplier, Products, Stock and
+// Purchase. Root cause: a till ACTION tick opened the admin
+// SCREEN (supplier_payment opened Supplier + Supplier Ledger,
+// stock_view opened Products + Stock + Purchase, void_bill
+// opened Sales, price_change opened Prices, banks_manage opened
+// Settings, expenses opened Head Office). A screen now needs its
+// own screen tick; till buttons keep working on their action
+// ticks inside the counter screen. The owner can still tick the
+// screen tick in Users to give a counter that screen.
+//
+// Cosmetic only — every API enforces its tick server-side too.
+import { REPORT_PERMISSION_KEYS } from "./retail-permissions-core.ts";
+
+export const NAV_PERMISSIONS: Record<string, readonly string[]> = {
+  "/retail/counter": ["sell"],
+  // Dashboard figures + Sales list are report data: the sell tick
+  // alone must not open them for a limited counter cashier (owner
+  // Dec 14, 2026 Counter 1/2 limited IDs). Their APIs already
+  // require reports_view for retail.
+  "/retail/dashboard": ["reports_view"],
+  "/retail/day-close": ["day_close"],
+  "/retail/counter-history": ["reports_view"],
+  // Owner Day Close is owner/supervisor only: a cashier's day_close
+  // tick (session + own Shift Close) must not open it.
+  "/retail/owner-day-close": ["reports_view"],
+  "/retail/reports": ["reports_view", ...REPORT_PERMISSION_KEYS],
+  "/retail/schemes": ["promotions_manage"],
+  "/retail/credit": ["customer_receipt", "credit_sale"],
+  "/retail/credit/reminders": ["customers_manage", "customer_receipt", "credit_sale"],
+  "/retail/expenses": ["expenses", "export_data"],
+  // Sales list = report data. void_bill is a till action (void own
+  // bill), never a key to every bill + profit on the Sales screen.
+  "/retail/sales": ["reports_view", "export_data"],
+  "/retail/top-selling": ["reports_view"],
+  "/retail/manual-profits": ["profit_view", "accounts_view"],
+  "/retail/accounts/transactions": ["accounts_view", "export_data"],
+  "/retail/ledgers/customers": ["customer_receipt", "credit_sale"],
+  "/retail/customers": ["customers_manage", "customer_receipt"],
+  // Supplier screens need the Purchase screen tick. Paying a
+  // supplier from the till Payment button (supplier_payment)
+  // must not open the Supplier directory / ledger screens.
+  "/retail/ledgers/suppliers": ["purchase"],
+  // Head Office ledger screen is owner hisaab. The till Head
+  // Office button (expenses tick) must not open the screen.
+  "/retail/h-office": ["reports_view"],
+  "/retail/suppliers": ["purchase"],
+  "/payroll": ["payroll_manage"],
+  // Product Definition needs products_manage. Seeing stock on the
+  // till (stock_view) or printing a label must not open it.
+  "/retail/products": ["products_manage", "delete_product"],
+  "/retail/departments": ["branches_manage"],
+  "/retail/branches": ["branches_manage"],
+  "/retail/categories": ["products_manage"],
+  // Price screens need products_manage. Typing a rate on a bill
+  // (price_change) must not open shop-wide price control.
+  "/retail/prices": ["products_manage"],
+  "/retail/branch-prices": ["products_manage"],
+  "/retail/stock": ["stock_view", "stock_adjust"],
+  // Purchase screens need the purchase tick, not stock_view/labels.
+  "/retail/purchases": ["purchase"],
+  "/retail/purchase-returns": ["purchase"],
+  "/retail/transfers": ["stock_adjust"],
+  // Settings needs settings_manage. Bank accounts for till
+  // payments (banks_manage) must not open Settings.
+  "/retail/settings": ["settings_manage"],
+  "/retail/users": ["users_manage"],
+  "/retail/roles": ["users_manage"],
+};
+
+/** May a user holding `ticks` see this sidebar entry? Entries with
+ *  no tick list are role/business-type gated elsewhere. */
+export function navEntryTicked(
+  href: string,
+  ticks: ReadonlySet<string> | readonly string[],
+): boolean {
+  const needed = NAV_PERMISSIONS[href];
+  if (!needed) return true;
+  const held = Array.isArray(ticks) ? ticks : [...ticks];
+  return needed.some((k) => held.includes(k));
+}
