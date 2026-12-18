@@ -1780,7 +1780,7 @@ export default function CounterApp() {
   const [attention, setAttention] = useState<QueuedRetailSale[]>([]);
   const [confirmed, setConfirmed] = useState<ConfirmedRetailSale[]>([]);
 
-  const load = useCallback(async (branchIdArg?: string, counterNoArg?: number) => {
+  const load = useCallback(async (branchIdArg?: string, counterNoArg?: number, attempt = 0) => {
     loadedScopeRef.current = `${branchIdArg ?? "*"}|${counterNoArg ?? ""}`;
     const params = new URLSearchParams();
     if (branchIdArg) params.set("branchId", branchIdArg);
@@ -1791,9 +1791,26 @@ export default function CounterApp() {
     // in ~0.3 s instead of ~20 s at 46,810 products.
     params.set("limit", "240");
     const query = params.toString();
-    const res = await fetch(`/api/retail/counter${query ? `?${query}` : ""}`);
+    let res: Response;
+    try {
+      res = await fetch(`/api/retail/counter${query ? `?${query}` : ""}`);
+    } catch {
+      // Main computer momentarily unreachable (restart/update):
+      // khud retry, dead screen nahi (owner Dec 18 counter band).
+      if (attempt < 3) {
+        await new Promise((r) => setTimeout(r, 1500));
+        return load(branchIdArg, counterNoArg, attempt + 1);
+      }
+      setFatal("The main computer could not be reached. Check it is on, then retry.");
+      setLoading(false);
+      return;
+    }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
+      if (res.status >= 500 && attempt < 3) {
+        await new Promise((r) => setTimeout(r, 1500));
+        return load(branchIdArg, counterNoArg, attempt + 1);
+      }
       // Branch guard (owner Dec 16): a stale branch id must never
       // leave a khali till — clear the stored selection and retry
       // once on the default Branch 1.
@@ -8625,9 +8642,15 @@ export default function CounterApp() {
         <p className="mt-2 text-sm font-medium text-[#5c4633]">{fatal}</p>
         <p className="mt-1 text-sm font-medium text-[#5c4633]">Your shop data is safe.</p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
-          <button type="button" className="rounded-xl bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-4 py-2.5 text-sm font-black text-white ring-1 ring-[#d4a017]/70" onClick={() => window.location.assign("/retail/dashboard")}>
-            Go to Dashboard
-          </button>
+          {/not signed in|session/i.test(fatal) ? (
+            <button type="button" className="rounded-xl bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-4 py-2.5 text-sm font-black text-white ring-1 ring-[#d4a017]/70" onClick={() => window.location.assign("/login")}>
+              Sign in again
+            </button>
+          ) : (
+            <button type="button" className="rounded-xl bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-4 py-2.5 text-sm font-black text-white ring-1 ring-[#d4a017]/70" onClick={() => window.location.assign("/retail/dashboard")}>
+              Go to Dashboard
+            </button>
+          )}
           <button type="button" className="rounded-xl border border-[#d9c48f] bg-white px-4 py-2.5 text-sm font-extrabold text-[#641414]" onClick={() => window.history.back()}>
             Back
           </button>
