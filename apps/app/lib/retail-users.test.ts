@@ -8,8 +8,10 @@ import { test } from "node:test";
 import {
   canRetailActorCreateRole,
   canRetailActorManageMember,
+  normalizeRetailUserName,
   parseRetailUserCreate,
   parseRetailUserUpdate,
+  retailUserNameTakenError,
 } from "./retail-users.ts";
 
 test("create: a clean counter body parses with trimmed/lowercased fields", () => {
@@ -168,4 +170,13 @@ test("create: plain username without @ is accepted, lowercased (owner Dec 15)", 
   assert.ok(!("error" in upd));
   if (!("error" in upd)) assert.equal(upd.email, "counter2");
   assert.ok("error" in parseRetailUserUpdate({ name: "X", email: "bad name!" }));
+});
+
+test("same name kabhi dobara nahi: Counter 1 ki har spelling ek naam (owner Dec 19)", () => {
+  for (const variant of ["Counter 1", "counter1", "Counter-1", "  COUNTER   1 ", "counter_1"]) {
+    assert.equal(normalizeRetailUserName(variant), "counter 1", variant);
+  }
+  assert.equal(normalizeRetailUserName("Ali  Ahmed"), "ali ahmed");
+  assert.notEqual(normalizeRetailUserName("Counter 1"), normalizeRetailUserName("Counter 2"));
+  assert.match(retailUserNameTakenError("Counter 1"), /already exists/);
 });

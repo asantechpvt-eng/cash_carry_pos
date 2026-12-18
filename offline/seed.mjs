@@ -18,6 +18,7 @@ import bcrypt from "bcryptjs";
 import pg from "pg";
 import { repairBranchMapping } from "./branch-repair.mjs";
 import { healLocalLogins } from "./local-login-repair.mjs";
+import { normalizeUserName } from "./user-name.mjs";
 
 function genPassword() {
   return randomBytes(9).toString("base64").replace(/[^a-zA-Z0-9]/g, "").slice(0, 10) + "7!";
@@ -109,14 +110,24 @@ export async function seedShop(adminUrl, offlineDir) {
       // Remove demo naming/data from older builds (owner Dec 15:
       // demo naam/data hatao, asal naam). Demo items are deleted
       // only when no sale ever used them; real data is untouched.
+      // Rename se bhi same-name duplicate nahi (owner Dec 19):
+      // naam pehle se kisi aur user ka ho to purana naam rehta hai.
       await client.query(
         `UPDATE users SET full_name = 'Waqas'
-          WHERE tenant_id = $1 AND full_name IN ('Demo Owner', 'Owner')`,
+          WHERE tenant_id = $1 AND full_name IN ('Demo Owner', 'Owner')
+            AND NOT EXISTS (
+              SELECT 1 FROM users x
+               WHERE x.tenant_id = $1 AND x.id <> users.id
+                 AND lower(regexp_replace(x.full_name, '[^a-zA-Z0-9]+', ' ', 'g')) = 'waqas')`,
         [tenantId],
       );
       await client.query(
         `UPDATE users SET full_name = 'Counter 1'
-          WHERE tenant_id = $1 AND full_name = 'Demo Cashier'`,
+          WHERE tenant_id = $1 AND full_name = 'Demo Cashier'
+            AND NOT EXISTS (
+              SELECT 1 FROM users x
+               WHERE x.tenant_id = $1 AND x.id <> users.id
+                 AND lower(regexp_replace(x.full_name, '[^a-zA-Z0-9]+', ' ', 'g')) IN ('counter 1', 'counter1'))`,
         [tenantId],
       );
       await client.query(
@@ -152,7 +163,16 @@ export async function seedShop(adminUrl, offlineDir) {
         "SELECT id FROM users WHERE tenant_id = $1 AND email = 'counter2@offline.local'",
         [tenantId],
       );
-      if (counter2.rowCount === 0) {
+      // Same name wala user pehle se ho (live import / owner ka
+      // banaya) to seed doosra Counter 2 kabhi nahi banayega.
+      const counter2Name = await client.query(
+        "SELECT full_name FROM users WHERE tenant_id = $1",
+        [tenantId],
+      ).catch(() => ({ rows: [] }));
+      const counter2NameTaken = counter2Name.rows.some(
+        (r) => normalizeUserName(r.full_name) === "counter 2",
+      );
+      if (counter2.rowCount === 0 && !counter2NameTaken) {
         let role = await client.query(
           "SELECT id FROM roles WHERE tenant_id = $1 AND name = 'counter' LIMIT 1",
           [tenantId],

@@ -14,10 +14,15 @@
 // The demo seed that ships for first-run testing is archived
 // (renamed + deactivated, never deleted) as live rows arrive, so
 // Demo Tea never sits beside real data; the local Waqas /
-// Counter logins are preserved active beside the live users.
+// Counter logins are preserved active beside the live users —
+// lekin same name par nahi (owner Dec 19: live/offline hisaab
+// alag, same name se kabhi user ban hi na sake). Live Counter 1
+// aaye to offline Counter 1 duplicate login retire hota hai,
+// uska hisaab (sales/session/drawer) move/merge nahi hota.
 
 import { repairBranchMapping } from "./branch-repair.mjs";
 import { healLocalLogins } from "./local-login-repair.mjs";
+import { normalizeUserName } from "./user-name.mjs";
 
 export const IMPORT_TABLES = [
   { table: "tenants", pk: ["id"] },
@@ -233,6 +238,58 @@ export function dedupeTillCounterNos(rows) {
   });
 }
 
+/** Same-name duplicate live se aaye to doosra active user nahi
+ *  banega (owner Dec 19). Batch ke andar pehla naam jeet-ta hai;
+ *  baad wala duplicate row history ke liye rehta hai lekin
+ *  inactive + bina till seat ke aata hai, taake uska hisaab
+ *  pehle wale ke drawer mein mix na ho. Pure, guard-tested. */
+export function dedupeUserNames(rows) {
+  const seen = new Set();
+  return rows.map((row) => {
+    const key = normalizeUserName(row.full_name);
+    if (!key) return row;
+    if (seen.has(key)) {
+      return { ...row, is_active: false, till_counter_no: null };
+    }
+    seen.add(key);
+    return row;
+  });
+}
+
+/** Incoming live user ka naam kisi local (offline) user se mile
+ *  to local duplicate login retire: inactive, seat free, email
+ *  archive — naam aur hisaab history bilkul nahi chheri jati
+ *  (sales/session/drawer jahan thay wahin alag). Live row apni
+ *  identity/seat ke saath aata hai; do active same-name user
+ *  kabhi nahi bante. */
+async function retireLocalUserNameConflicts(client, tenantId, prepared, columns) {
+  if (!columns.has("full_name")) return;
+  const local = await client.query(
+    `SELECT id, full_name, email, is_active FROM users WHERE tenant_id = $1`,
+    [tenantId],
+  ).catch(() => ({ rows: [] }));
+  if (!local.rows.length) return;
+  for (const row of prepared) {
+    const key = normalizeUserName(row.full_name);
+    if (!key) continue;
+    for (const other of local.rows) {
+      if (String(other.id) === String(row.id)) continue;
+      if (normalizeUserName(other.full_name) !== key) continue;
+      const email = String(other.email ?? "");
+      const archivedEmail = email.endsWith("@offline.local")
+        && !email.includes("+offline-demo@")
+        ? email.replace("@", "+offline-demo@")
+        : email || null;
+      await client.query(
+        `UPDATE users
+            SET is_active = false, till_counter_no = NULL, email = $2
+          WHERE tenant_id = $3 AND id::text = $1`,
+        [String(other.id), archivedEmail, tenantId],
+      );
+    }
+  }
+}
+
 async function archiveTillConflicts(client, tenantId, prepared, columns) {
   if (!columns.has("till_counter_no")) return;
   for (const row of prepared) {
@@ -359,10 +416,13 @@ async function upsertBatch(client, spec, tenantId, rows, idMaps) {
     if (!incoming.length) return 0;
   }
   let prepared = incoming.map((row) => rowValues(spec, row, columns, tenantId));
-  if (spec.table === "users") prepared = dedupeTillCounterNos(prepared);
+  if (spec.table === "users") {
+    prepared = dedupeUserNames(dedupeTillCounterNos(prepared));
+  }
   const cols = Object.keys(prepared[0]).filter((c) => columns.has(c));
   await archiveConflicts(client, spec, tenantId, prepared, columns);
   if (spec.table === "users") {
+    await retireLocalUserNameConflicts(client, tenantId, prepared, columns);
     await archiveTillConflicts(client, tenantId, prepared, columns);
   }
   const values = [];

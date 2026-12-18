@@ -17,7 +17,9 @@ import { requirePermission } from "@/lib/retail-permissions";
 import {
   canRetailActorManageMember,
   parseRetailUserUpdate,
+  retailUserNameTakenError,
 } from "@/lib/retail-users";
+import { retailUserNameTaken } from "@/lib/retail-user-name-store";
 import { ATTENDANCE_MANAGER_ROLES } from "@/lib/staff-attendance";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
@@ -58,6 +60,10 @@ export async function PATCH(
       if (!canRetailActorManageMember(session.role, target.rows[0].role_name)) {
         return "denied" as const;
       }
+      // Rename se bhi same-name duplicate nahi banega (owner Dec 19).
+      if (await retailUserNameTaken(client, session.tenantId, parsed.name, userId)) {
+        return "name-conflict" as const;
+      }
       if (parsed.email !== null) {
         const dupe = await client.query(
           "SELECT id FROM users WHERE id <> $2 AND email IS NOT NULL AND (lower(email) = lower($1) OR lower(split_part(email, '@', 1)) = lower(split_part($1, '@', 1))) LIMIT 1",
@@ -78,6 +84,7 @@ export async function PATCH(
     });
     if (done === "missing") return notFound("User not found");
     if (done === "denied") return forbidden("You cannot edit this user");
+    if (done === "name-conflict") return NextResponse.json({ error: retailUserNameTakenError(parsed.name), code: "NAME_TAKEN" }, { status: 409 });
     if (done === "conflict") return NextResponse.json({ error: "That username is already taken" }, { status: 409 });
     return NextResponse.json({ ok: true });
   } catch (err) {

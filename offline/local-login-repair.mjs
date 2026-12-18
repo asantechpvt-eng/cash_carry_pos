@@ -21,6 +21,7 @@
 //     owner changed in the app stays changed.
 
 import bcrypt from "bcryptjs";
+import { normalizeUserName } from "./user-name.mjs";
 
 export const LOCAL_LOGINS = [
   { email: "owner@offline.local", name: "Waqas", role: "owner", label: "Waqas (Owner)" },
@@ -58,19 +59,20 @@ async function ensureRole(client, tenantId, roleName) {
 }
 
 
-/** Duplicate Counter N merge (owner Dec 19, 2026: Counter 1
- *  login, session opened on Counter 3). The offline seed creates
- *  Counter 1/2 local logins; the live import then brings the
- *  live Counter 1/2 users holding seats 1/2, so the local
- *  Counter 1 was silently assigned seat 3 — name Counter 1,
- *  session/drawer Counter 3, hisaab mix. One counter = one
- *  account: when a live Counter N user holds seat N, the local
- *  duplicate merges into it — local password/PIN keep working
- *  on the live account (username counter1), the open session
- *  and punched sales move to Counter N (invoice numbers
- *  renumbered after Counter N's last, printed number kept),
- *  and the local duplicate is deactivated with its seat freed.
- *  Returns true when this login is merged (skip normal heal). */
+/** Duplicate Counter N retire (owner Dec 19, 2026: Counter 1
+ *  login, session opened on Counter 3; phir owner: "Live wala
+ *  aur offline wala hisaab alag hi rakho, same name se kabhi
+ *  user ban hi na sake"). The offline seed created Counter 1/2
+ *  local logins; the live import brought the live Counter 1/2
+ *  users holding seats 1/2, so the local Counter 1 was silently
+ *  assigned seat 3. One name = one active account: the local
+ *  duplicate login retires (deactivated, seat freed, local
+ *  password/PIN keep working on the live account, username
+ *  counter1) — lekin uska hisaab MOVE/MERGE nahi hota. Offline
+ *  session, punched sales, invoice numbers aur drawer history
+ *  jahan thay wahin alag rehte hain; live Counter N ka hisaab
+ *  us se alag hai. Nayi punching sirf live Counter N par hogi.
+ *  Returns true when this login is retired (skip normal heal). */
 async function mergeDuplicateCounter(client, tenantId, login, user, fromFile) {
   const seatMatch = /^Counter (\d{1,2})$/.exec(login.name);
   if (!seatMatch || login.role !== "counter") return false;
@@ -119,47 +121,8 @@ async function mergeDuplicateCounter(client, tenantId, login, user, fromFile) {
     }
   }
   if (!firstMerge) return true;
-  const localTill = user.till_counter_no != null ? Number(user.till_counter_no) : null;
-  if (localTill !== null && localTill !== seat) {
-    // Open session moves to Counter N when that seat has no
-    // session row the same day/branch (never two floats).
-    await client.query(
-      `UPDATE retail_cash_counts c
-          SET counter_no = $3, opened_by = $4
-        WHERE c.tenant_id = $1 AND c.counter_no = $2
-          AND c.opened_by = $5 AND c.closed_at IS NULL
-          AND NOT EXISTS (
-            SELECT 1 FROM retail_cash_counts x
-             WHERE x.tenant_id = c.tenant_id
-               AND x.business_date = c.business_date
-               AND x.counter_no = $3
-               AND x.branch_id IS NOT DISTINCT FROM c.branch_id)`,
-      [tenantId, localTill, seat, live.id, user.id],
-    ).catch(() => {});
-    // Punched sales move to Counter N under the merged account;
-    // invoice numbers renumber after Counter N's last per branch
-    // so the per-counter sequence never collides.
-    await client.query(
-      `UPDATE retail_sales s
-          SET counter_no = $3, cashier_user_id = $4,
-              invoice_no = CASE WHEN s.invoice_no IS NULL THEN NULL ELSE
-                (SELECT COALESCE(MAX(x.invoice_no), 0) FROM retail_sales x
-                  WHERE x.tenant_id = s.tenant_id
-                    AND x.branch_id IS NOT DISTINCT FROM s.branch_id
-                    AND x.counter_no = $3)
-                + (SELECT count(*) FROM retail_sales y
-                    WHERE y.tenant_id = s.tenant_id
-                      AND y.branch_id IS NOT DISTINCT FROM s.branch_id
-                      AND y.counter_no = $2
-                      AND y.cashier_user_id = $5
-                      AND y.invoice_no IS NOT NULL
-                      AND y.invoice_no <= s.invoice_no)
-              END
-        WHERE s.tenant_id = $1 AND s.counter_no = $2
-          AND s.cashier_user_id = $5`,
-      [tenantId, localTill, seat, live.id, user.id],
-    ).catch(() => {});
-  }
+  // Hisaab alag (owner Dec 19): session/sales/invoice/drawer
+  // history bilkul nahi chherni — sirf duplicate login band.
   await client.query(
     `UPDATE users
         SET is_active = false, till_counter_no = NULL,
@@ -184,7 +147,31 @@ export async function healLocalLogins(client, tenantId, loginFileText = null) {
     if (!found.rowCount) continue;
     const user = found.rows[0];
     if (await mergeDuplicateCounter(client, tenantId, login, user, fromFile)) {
-      healed.push(`${login.email}:merged-into-live-counter`);
+      healed.push(`${login.email}:duplicate-retired-hisaab-separate`);
+      continue;
+    }
+    // Same name, doosra active user (live import) maujood ho to
+    // local login dobara active nahi hoga — ek naam ek active
+    // account, hisaab dono ka alag (owner Dec 19). Local row,
+    // uski sales/session history bilkul nahi chheri jati; sirf
+    // duplicate login band rehta hai.
+    const others = await client.query(
+      `SELECT id, full_name FROM users
+        WHERE tenant_id = $1 AND id <> $2 AND is_active = true`,
+      [tenantId, user.id],
+    ).catch(() => ({ rows: [] }));
+    if (others.rows.some(
+      (o) => normalizeUserName(o.full_name) === normalizeUserName(login.name),
+    )) {
+      if (user.is_active === true) {
+        await client.query(
+          `UPDATE users
+              SET is_active = false, till_counter_no = NULL, email = $2
+            WHERE id = $1 AND tenant_id = $3`,
+          [user.id, login.email.replace("@", "+offline-demo@"), tenantId],
+        ).catch(() => {});
+      }
+      healed.push(`${login.email}:duplicate-name-live-kept-hisaab-separate`);
       continue;
     }
     const wasBroken = user.is_active === false || user.email !== login.email;

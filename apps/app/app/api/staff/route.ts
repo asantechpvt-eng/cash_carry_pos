@@ -24,6 +24,8 @@ import {
   ATTENDANCE_MANAGER_ROLES,
   canCreateStaffWithRole,
 } from "@/lib/staff-attendance";
+import { retailUserNameTakenError } from "@/lib/retail-users";
+import { retailUserNameTaken } from "@/lib/retail-user-name-store";
 
 // GET /api/staff — the tenant's staff list for the Staff section
 // (owner + manager/supervisor). Deliberately SALARY-FREE: monthly
@@ -173,6 +175,12 @@ export async function POST(req: Request) {
   const pinHash = pin ? await bcrypt.hash(pin, 10) : null;
 
   const result = await withTenant(session.tenantId, async (client) => {
+    // Cash & Carry (retail family) mein same name kabhi dobara
+    // nahi (owner Dec 19) — ye doosra creation rasta bhi band.
+    // Restaurant tenant ka behaviour nahi chhera.
+    if (retailFamily && await retailUserNameTaken(client, session.tenantId, name)) {
+      return { nameConflict: true as const };
+    }
     const dupe = await client.query(
       "SELECT id FROM users WHERE lower(email) = lower($1) LIMIT 1",
       [email],
@@ -239,6 +247,12 @@ export async function POST(req: Request) {
       },
     };
   });
+  if ("nameConflict" in result && result.nameConflict) {
+    return NextResponse.json(
+      { error: retailUserNameTakenError(name), code: "NAME_TAKEN" },
+      { status: 409 },
+    );
+  }
   if ("conflict" in result && result.conflict) {
     return NextResponse.json(
       { error: `A staff account with email "${email}" already exists in this ${retailFamily ? "shop" : "restaurant"}`, code: "EMAIL_TAKEN" },

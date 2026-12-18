@@ -46,6 +46,29 @@ export interface RetailUserCreate {
   recordOnly: boolean;
 }
 
+/** Same-name user kabhi nahi (owner Dec 19, 2026: "same name se
+ *  kabhi user ban hi na sake", live/offline hisaab alag). The
+ *  duplicate Counter 1 (offline seed + live import) put a
+ *  Counter 1 login on a Counter 3 session/drawer. Identity is
+ *  the name the owner sees, so "Counter 1", "counter1",
+ *  "Counter-1" and "  COUNTER   1 " are ONE name. Letter/digit
+ *  boundaries split, punctuation/extra spaces collapse. */
+export function normalizeRetailUserName(name: string): string {
+  return String(name ?? "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/([a-z])(\d)/g, "$1 $2")
+    .replace(/(\d)([a-z])/g, "$1 $2")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+export function retailUserNameTakenError(name: string): string {
+  return `A user named "${name.trim()}" already exists in this shop. Use a different name — the same name cannot be used twice.`;
+}
+
 export interface RetailUserUpdate {
   name: string;
   phone: string | null;

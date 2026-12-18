@@ -145,7 +145,7 @@ test("missing credential row restored from login.txt", async () => {
   assert.equal(await canLogin(db, "owner@offline.local", "WaqasPass7!"), true);
 });
 
-test("duplicate Counter 1 merges into live Counter 1 seat 1 (owner Dec 19)", async () => {
+test("duplicate Counter 1 retires, hisaab alag move nahi hota (owner Dec 19)", async () => {
   // Seed local Counter 1 got seat 3 after live import brought
   // live Counter 1 (seat 1) + Counter 2 (seat 2): session opened
   // on Counter 3 under a Counter 1 name.
@@ -162,7 +162,7 @@ test("duplicate Counter 1 merges into live Counter 1 seat 1 (owner Dec 19)", asy
     ]),
   });
   const healed = await healLocalLogins(db, "tenant-1", LOGIN_TXT);
-  assert.ok(healed.some((h) => h.includes("merged-into-live-counter")));
+  assert.ok(healed.some((h) => h.includes("duplicate-retired-hisaab-separate")));
   const local = db.users.find((u) => u.id === "u-local-c1");
   const live = db.users.find((u) => u.id === "u-live-c1");
   // One Counter 1 account, seat 1; local duplicate off, seat freed.
@@ -173,10 +173,9 @@ test("duplicate Counter 1 merges into live Counter 1 seat 1 (owner Dec 19)", asy
   // Shop password keeps working, now on the seat-1 account.
   assert.equal(await canLogin(db, "counter1@alkareemcashandcarry.local", "CounterPass7!"), true);
   assert.equal(db.credentials.get("u-live-c1").pin_hash, "pin-local");
-  // Open session + punched sales move Counter 3 -> Counter 1.
-  assert.deepEqual(db.moves.map((m) => m.sql), ["session", "sales"]);
-  assert.equal(db.moves[0].params[1], 3);
-  assert.equal(db.moves[0].params[2], 1);
+  // Live/offline hisaab alag (owner Dec 19): open session,
+  // punched sales, invoice, drawer history MOVE nahi hotay.
+  assert.deepEqual(db.moves ?? [], []);
   // Second heal (next start) does not reactivate the duplicate.
   await healLocalLogins(db, "tenant-1", LOGIN_TXT);
   assert.equal(db.users.find((u) => u.id === "u-local-c1").is_active, false);

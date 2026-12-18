@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { importLiveData, IMPORT_TABLES, dedupeTillCounterNos } from "./live-import.mjs";
+import { importLiveData, IMPORT_TABLES, dedupeTillCounterNos, dedupeUserNames } from "./live-import.mjs";
 
 const LOCAL_TENANT = "local-tenant";
 const LIVE_TENANT = "live-tenant";
@@ -33,12 +33,15 @@ function fakeDb() {
           "manager_user_id", "section_id", "merged_into_id", "sale_id",
           "journal_entry_id", "po_id", "account_id", "qty_on_hand",
           "password_hash", "pin_hash", "updated_at", "created_at",
-          "till_counter_no", "customer_id", "amount_paisa", "kind",
+          "till_counter_no", "customer_id", "amount_paisa", "kind", "full_name",
         ];
         return {
           rows: cols.map((column_name) => ({ column_name, data_type: "text" })),
           rowCount: cols.length,
         };
+      }
+      if (sql.includes("SELECT id, full_name, email, is_active FROM users")) {
+        return { rows: db.localUsers ?? [], rowCount: (db.localUsers ?? []).length };
       }
       if (sql.includes("FROM retail_sales WHERE client_ref")) {
         return { rows: [{ client_ref: "local-bill-ref" }], rowCount: 1 };
@@ -223,4 +226,43 @@ test("C5 khata mirror: credit row for a local bill is not pulled beside it", asy
   assert.ok(insert.params.includes("live-row-d"));
   // The mirror tag itself never reaches a column.
   assert.ok(!insert.params.includes("local-bill-ref"));
+});
+
+test("same name user kabhi doosra active nahi: batch duplicate + local retire, hisaab alag (owner Dec 19)", async () => {
+  // Batch ke andar Counter 1 / counter1 ek naam — doosra inactive.
+  assert.deepEqual(
+    dedupeUserNames([
+      { id: "a", full_name: "Counter 1", is_active: true, till_counter_no: 1 },
+      { id: "b", full_name: "counter1", is_active: true, till_counter_no: 3 },
+      { id: "c", full_name: "Counter 2", is_active: true, till_counter_no: 2 },
+    ]).map((r) => [r.id, r.is_active, r.till_counter_no]),
+    [["a", true, 1], ["b", false, null], ["c", true, 2]],
+  );
+  // Local offline Counter 1 maujood ho aur live Counter 1 aaye:
+  // local duplicate login retire (inactive, seat free, email
+  // archive), naam/hisaab history nahi chheri jati.
+  const db = fakeDb();
+  db.localUsers = [
+    { id: "local-c1", full_name: "Counter 1", email: "counter@offline.local", is_active: true },
+    { id: "local-waqas", full_name: "Waqas", email: "owner@offline.local", is_active: true },
+  ];
+  const fetchPage = async (table) => {
+    if (table === "users") {
+      return page([
+        { id: "live-c1", tenant_id: LIVE_TENANT, full_name: "Counter 1", email: "counter1@shop.local", is_active: true, till_counter_no: 1 },
+      ]);
+    }
+    return page([]);
+  };
+  await importLiveData({ client: db, fetchPage });
+  const retire = db.updates.find(
+    (u) => u.sql.includes("SET is_active = false, till_counter_no = NULL, email = $2")
+      && u.params[0] === "local-c1",
+  );
+  assert.ok(retire, "local duplicate Counter 1 retire hona chahiye");
+  assert.equal(retire.params[1], "counter+offline-demo@offline.local");
+  // Waqas ka naam live se nahi mila — woh retire nahi hua.
+  assert.ok(!db.updates.some((u) => u.params?.[0] === "local-waqas"));
+  // Hisaab move wala koi update nahi: sales/session nahi chhere.
+  assert.ok(!db.updates.some((u) => /UPDATE retail_(sales|cash_counts)/.test(u.sql)));
 });

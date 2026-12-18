@@ -34,7 +34,9 @@ import {
 import {
   canRetailActorCreateRole,
   parseRetailUserCreate,
+  retailUserNameTakenError,
 } from "@/lib/retail-users";
+import { retailUserNameTaken } from "@/lib/retail-user-name-store";
 import { ATTENDANCE_MANAGER_ROLES } from "@/lib/staff-attendance";
 import { getTenantBusinessType } from "@/lib/features";
 import { pgErrorResponse } from "@/lib/pg-errors";
@@ -202,6 +204,10 @@ export async function POST(req: Request) {
     }
     try {
       const result = await withTenant(session.tenantId, async (client) => {
+        // Same name kabhi dobara nahi (owner Dec 19) — record-only bhi.
+        if (await retailUserNameTaken(client, session.tenantId, parsed.name)) {
+          return { nameConflict: true as const };
+        }
         let branch = parsed.branchId;
         if (branch) {
           const b = await client.query(
@@ -247,6 +253,12 @@ export async function POST(req: Request) {
           },
         };
       });
+      if ("nameConflict" in result && result.nameConflict) {
+        return NextResponse.json(
+          { error: retailUserNameTakenError(parsed.name), code: "NAME_TAKEN" },
+          { status: 409 },
+        );
+      }
       if ("badBranch" in result && result.badBranch) return badRequest("Branch not found");
       return NextResponse.json(
         { user: result.user, user_id: result.user.user_id },
@@ -322,6 +334,11 @@ export async function POST(req: Request) {
 
   try {
     const result = await withTenant(session.tenantId, async (client) => {
+      // Same name kabhi dobara nahi (owner Dec 19): live par bhi,
+      // offline main par bhi — ek naam, ek user, hisaab alag.
+      if (await retailUserNameTaken(client, session.tenantId, parsed.name)) {
+        return { nameConflict: true as const };
+      }
       const dupe = await client.query(
         "SELECT id FROM users WHERE email IS NOT NULL AND (lower(email) = lower($1) OR lower(split_part(email, '@', 1)) = lower(split_part($1, '@', 1))) LIMIT 1",
         [parsed.email],
@@ -407,6 +424,12 @@ export async function POST(req: Request) {
         },
       };
     });
+    if ("nameConflict" in result && result.nameConflict) {
+      return NextResponse.json(
+        { error: retailUserNameTakenError(parsed.name), code: "NAME_TAKEN" },
+        { status: 409 },
+      );
+    }
     if ("conflict" in result && result.conflict) {
       return NextResponse.json(
         {
