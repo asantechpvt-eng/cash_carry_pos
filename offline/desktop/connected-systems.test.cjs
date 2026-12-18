@@ -78,7 +78,7 @@ test("systems list: account state separate from connected (Dec 19)", () => {
     "dev-3": { name: "Counter 3", hostname: "SHOP-PC3", address: "192.168.1.11", version: "1.1.97", lastSeenAt: "2026-12-19T00:29:57Z" },
   } };
   const seen = new Map([
-    ["dev-1", { lastSeenAt: now - 3_000, account: { name: "Counter 1", signedIn: true } }],
+    ["dev-1", { lastSeenAt: now - 3_000, account: { name: "Owner 3", username: "owner3", signedIn: true } }],
     // The owner Dec 19 case: computer connected, screen signed out.
     ["dev-2", { lastSeenAt: now - 3_000, account: { name: null, signedIn: false } }],
     // Older counter app: no account in heartbeat = unknown, not signed out.
@@ -87,7 +87,8 @@ test("systems list: account state separate from connected (Dec 19)", () => {
   const systems = buildSystemsList({ registry, seen, access: parseAccessStore(null), now });
   assert.equal(systems[0].connected, true);
   assert.equal(systems[0].accountSignedIn, true);
-  assert.equal(systems[0].accountName, "Counter 1");
+  assert.equal(systems[0].accountName, "Owner 3");
+  assert.equal(systems[0].accountUsername, "owner3");
   assert.equal(systems[1].connected, true);
   assert.equal(systems[1].accountSignedIn, false);
   assert.equal(systems[1].accountName, null);

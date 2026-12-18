@@ -241,6 +241,7 @@ interface DashboardResponse {
       business_date: string;
       status: "open" | "closed";
       opened_by_name: string | null;
+      opened_by_username?: string | null;
       counted_by_name: string | null;
       opened_at: string | null;
       closed_at: string | null;
@@ -273,6 +274,9 @@ interface DashboardResponse {
       branch_id: string | null;
       branch_name: string | null;
       counter_no: number;
+      user_name?: string | null;
+      username?: string | null;
+      staff_code?: string | null;
       sessions: number;
       open_sessions: number;
       bills: number;
@@ -724,6 +728,7 @@ interface ConnectedSystemRow {
   // unknown (older counter app). "Connected" alone only means
   // the computer is on the network; this is the login state.
   accountName?: string | null;
+  accountUsername?: string | null;
   accountSignedIn?: boolean | null;
 }
 interface ConnectedSystemsState {
@@ -734,6 +739,8 @@ interface ConnectedSystemsState {
     address: string | null;
     version: string | null;
     ownerReady: boolean;
+    accountName?: string | null;
+    accountUsername?: string | null;
   } | null;
   systems: ConnectedSystemRow[];
 }
@@ -765,6 +772,21 @@ function formatLastSeen(value: string | null): string {
 function versionLabel(version: string | null): string {
   if (!version) return "—";
   return /^\d/.test(version) ? `v${version}` : version;
+}
+// Username ID likha aaye (owner Dec 19: Owner 3 username ID
+// Counter History + Connected Systems mein dikhe). Local login
+// domains chhupa kar sirf ID: owner3@...local -> owner3.
+function loginIdLabel(email: string | null | undefined): string | null {
+  if (!email) return null;
+  const clean = email.replace(/^deleted-\d+-/, "");
+  const at = clean.lastIndexOf("@");
+  if (at > 0 && /\.(local)$/i.test(clean.slice(at + 1))) return clean.slice(0, at);
+  return clean;
+}
+function userIdentityLabel(name: string | null | undefined, email: string | null | undefined): string {
+  const id = loginIdLabel(email);
+  if (name && id && name.toLowerCase() !== id.toLowerCase()) return `${name} (${id})`;
+  return name || id || "";
 }
 
 export default function DashboardApp({ mode = "overview" }: { mode?: "overview" | "counter_history" }) {
@@ -1130,7 +1152,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
           const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
           const rs = (paisa: number) => (paisa / 100).toFixed(2);
           const head = ["Date","Branch","Till","Opened By","Status","Opening","Bills","Net Sales","Cash+","Card","Credit","JazzCash","EasyPaisa","Bank Transfer","COD","Expense-","Supplier-","Customer+","Receiving+","Head Office-","Refund-","Safe Drop-","Bank Deposit-","Expected Drawer","Counted","Difference"];
-          const lines = visibleSessions.map((x) => [x.business_date, x.branch_name ?? "", tillLabel(x.counter_no), x.opened_by_name ?? "", x.status, rs(x.opening_float_paisa), x.bills, rs(x.net_sales_paisa), rs(x.cash_sales_paisa), rs(x.card_sales_paisa), rs(x.credit_sales_paisa), rs(x.jazzcash_sales_paisa), rs(x.easypaisa_sales_paisa), rs(x.bank_transfer_sales_paisa), rs(x.cash_on_delivery_sales_paisa), rs(-x.expenses_paisa), rs(-x.supplier_payments_paisa), rs(x.customer_receipts_paisa), rs(x.receiving_paisa), rs(-x.head_office_out_paisa), rs(-x.manual_return_refunds_paisa), rs(-x.safe_drops_paisa), rs(-x.bank_deposits_paisa), rs(x.drawer_expected_paisa), x.counted_cash_paisa === null ? "" : rs(x.counted_cash_paisa), x.variance_paisa === null ? "" : rs(x.variance_paisa)].map(esc).join(","));
+          const lines = visibleSessions.map((x) => [x.business_date, x.branch_name ?? "", tillLabel(x.counter_no), userIdentityLabel(x.opened_by_name, x.opened_by_username), x.status, rs(x.opening_float_paisa), x.bills, rs(x.net_sales_paisa), rs(x.cash_sales_paisa), rs(x.card_sales_paisa), rs(x.credit_sales_paisa), rs(x.jazzcash_sales_paisa), rs(x.easypaisa_sales_paisa), rs(x.bank_transfer_sales_paisa), rs(x.cash_on_delivery_sales_paisa), rs(-x.expenses_paisa), rs(-x.supplier_payments_paisa), rs(x.customer_receipts_paisa), rs(x.receiving_paisa), rs(-x.head_office_out_paisa), rs(-x.manual_return_refunds_paisa), rs(-x.safe_drops_paisa), rs(-x.bank_deposits_paisa), rs(x.drawer_expected_paisa), x.counted_cash_paisa === null ? "" : rs(x.counted_cash_paisa), x.variance_paisa === null ? "" : rs(x.variance_paisa)].map(esc).join(","));
           const tot = (f: (x: typeof visibleSessions[number]) => number) => visibleSessions.reduce((sum, x) => sum + f(x), 0);
           lines.push(["Total","","","","",rs(tot((x)=>x.opening_float_paisa)),tot((x)=>x.bills),rs(tot((x)=>x.net_sales_paisa)),rs(tot((x)=>x.cash_sales_paisa)),rs(tot((x)=>x.card_sales_paisa)),rs(tot((x)=>x.credit_sales_paisa)),rs(tot((x)=>x.jazzcash_sales_paisa)),rs(tot((x)=>x.easypaisa_sales_paisa)),rs(tot((x)=>x.bank_transfer_sales_paisa)),rs(tot((x)=>x.cash_on_delivery_sales_paisa)),rs(-tot((x)=>x.expenses_paisa)),rs(-tot((x)=>x.supplier_payments_paisa)),rs(tot((x)=>x.customer_receipts_paisa)),rs(tot((x)=>x.receiving_paisa)),rs(-tot((x)=>x.head_office_out_paisa)),rs(-tot((x)=>x.manual_return_refunds_paisa)),rs(-tot((x)=>x.safe_drops_paisa)),rs(-tot((x)=>x.bank_deposits_paisa)),rs(tot((x)=>x.drawer_expected_paisa)),"",""].map(esc).join(","));
           const blob = new Blob([[head.map(esc).join(","), ...lines].join("\n")], { type: "text/csv" });
@@ -1220,7 +1242,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                           </td>
                           <td className={sTd}>
                             {connectedState?.main?.ownerReady
-                              ? statusCell("green", "Owner signed in")
+                              ? statusCell("green", `${userIdentityLabel(connectedState?.main?.accountName, connectedState?.main?.accountUsername) || "Owner"} signed in`)
                               : statusCell("red", "Owner not signed in")}
                           </td>
                           <td className={sTd}>Now</td>
@@ -1262,7 +1284,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                                   {!system.connected || system.blocked
                                     ? statusCell("grey", "—")
                                     : system.accountSignedIn === true
-                                      ? statusCell("green", system.accountName ? `${system.accountName} signed in` : "Signed in")
+                                      ? statusCell("green", userIdentityLabel(system.accountName, system.accountUsername) ? `${userIdentityLabel(system.accountName, system.accountUsername)} signed in` : "Signed in")
                                       : system.accountSignedIn === false
                                         ? statusCell("red", "Not signed in")
                                         : statusCell("grey", "—")}
@@ -1422,7 +1444,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                   <option value="all">All counters</option>
                   {(data.counter_history?.counters ?? []).map((c) => (
                     <option key={`${c.branch_id ?? ""}::${c.counter_no}`} value={`${c.branch_id ?? ""}::${c.counter_no}`}>
-                      {c.branch_name ? `${c.branch_name} · ` : ""}{tillLabel(c.counter_no)}
+                      {c.branch_name ? `${c.branch_name} · ` : ""}{tillLabel(c.counter_no)}{userIdentityLabel(c.user_name, c.username) ? ` · ${userIdentityLabel(c.user_name, c.username)}` : ""}
                     </option>
                   ))}
                 </select>
@@ -1449,7 +1471,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                         {c.open_sessions > 0 ? "Session ON" : "Session OFF"}
                       </span>
                       <span className="ml-auto min-w-0 truncate text-[11px] font-semibold text-muted">
-                        {latest ? `${latest.business_date === data.date ? "Today" : latest.business_date}${latest.opened_by_name ? ` · ${latest.opened_by_name}` : ""}` : c.branch_name ?? ""}
+                        {userIdentityLabel(c.user_name, c.username) || (latest ? userIdentityLabel(latest.opened_by_name, latest.opened_by_username) : "")}{latest ? ` · ${latest.business_date === data.date ? "Today" : latest.business_date}` : c.branch_name ? ` · ${c.branch_name}` : ""}
                       </span>
                       {c.open_sessions === 0 && (data.scope.role === "owner" || data.scope.role === "supervisor" || data.till_counter_no === c.counter_no) && (
                         <button
@@ -1560,7 +1582,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                           <td className={td}>{x.business_date}</td>
                           <td className={td}>{x.branch_name ?? "—"}</td>
                           <td className={`${td} font-bold text-ink`}>{tillLabel(x.counter_no)}</td>
-                          <td className={td}>{x.opened_by_name ?? "—"}</td>
+                          <td className={td}>{userIdentityLabel(x.opened_by_name, x.opened_by_username) || "—"}</td>
                           <td className={td}>
                             <Pill tone={x.status === "open" ? "green" : "neutral"}>{x.status === "open" ? "ON" : "Closed"}</Pill>
                           </td>

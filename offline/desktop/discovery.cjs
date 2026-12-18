@@ -31,7 +31,7 @@ function encodeMainReply({ host, port, ownerReady, counterName, version, updateP
 // It also carries the account signed in on that counter (owner
 // Dec 19): "connected" on the main computer only proved the
 // counter PC was on the network, while its screen could be stuck
-// signed out. account is { name, signedIn } or null when unknown
+// signed out. account is { name, username, signedIn } or null when unknown
 // (older counter app / not probed yet) — never a password or token.
 function cleanAccount(account) {
   if (!account || typeof account !== "object") return null;
@@ -39,6 +39,10 @@ function cleanAccount(account) {
   return {
     name: typeof account.name === "string" && account.name.trim()
       ? account.name.trim().slice(0, 80)
+      : null,
+    // Username ID likha aaye (owner Dec 19: Owner 3 (owner3)).
+    username: typeof account.username === "string" && account.username.trim()
+      ? account.username.trim().slice(0, 120)
       : null,
     signedIn: account.signedIn,
   };

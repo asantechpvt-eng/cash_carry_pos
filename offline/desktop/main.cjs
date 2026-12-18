@@ -171,6 +171,9 @@ let counterSavedMainIp = null;
 // login state, not only "computer on network". null = unknown.
 let counterAccountState = null;
 let counterAccountProbedAt = 0;
+// Main computer par signed-in owner ka naam + username ID
+// (owner Dec 19: Connected Systems mein Owner 3 (owner3) likha aaye).
+let mainAccountState = null;
 let bootingMain = false; // startup watchdog owns launcher exits
 let healingStartup = false;
 let tray = null;
@@ -201,6 +204,8 @@ function connectedSystemsNow() {
       address: localIpv4Addresses(os.networkInterfaces())[0] || null,
       version: VERSION,
       ownerReady,
+      accountName: mainAccountState?.name ?? null,
+      accountUsername: mainAccountState?.username ?? null,
     } : null,
     systems: buildSystemsList({
       registry, seen: seenCounters, access: readCounterAccess(),
@@ -2077,11 +2082,11 @@ async function bootCounter(cfg) {
       if (!/^https?:\/\//.test(url)) { counterAccountState = null; return; }
       const account = await Promise.race([
         mainWindow.webContents.executeJavaScript(
-          "fetch('/api/me').then(async r=>{if(!r.ok)return{signedIn:false,name:null};" +
+          "fetch('/api/me').then(async r=>{if(!r.ok)return{signedIn:false,name:null,username:null};" +
           "const j=await r.json().catch(()=>null);" +
           "const u=j&&j.user?j.user:{};" +
           "const name=u.full_name||(u.email?String(u.email).split('@')[0]:null);" +
-          "return{signedIn:true,name:name||null}}).catch(()=>null)",
+          "return{signedIn:true,name:name||null,username:u.email||null}}).catch(()=>null)",
           true,
         ),
         new Promise((resolve) => setTimeout(() => resolve(null), 2_000)),
@@ -2523,11 +2528,15 @@ async function bootInner() {
       // found, owner login hai phir bhi "owner not logged in" —
       // bahar se cookie nikalna fail ho raha tha). Same-origin
       // fetch cookie khud bhejta hai, gate hamesha sahi.
-      const role = await mainWindow.webContents.executeJavaScript(
-        "fetch('/api/me').then(r=>r.json()).then(j=>j&&j.role||null).catch(()=>null)",
+      const me = await mainWindow.webContents.executeJavaScript(
+        "fetch('/api/me').then(r=>r.json()).then(j=>j?{role:j.role||null,name:(j.user&&j.user.full_name)||null,username:(j.user&&j.user.email)||null}:null).catch(()=>null)",
         true,
       ).catch(() => null);
-      if (role) { ownerReady = role === "owner"; return; }
+      if (me?.role) {
+        ownerReady = me.role === "owner";
+        mainAccountState = ownerReady ? { name: me.name, username: me.username } : null;
+        return;
+      }
       const cookies = await mainWindow.webContents.session.cookies.get({
         url: `http://127.0.0.1:${APP_PORT}/`,
       });
@@ -2558,7 +2567,7 @@ async function bootInner() {
   const trackOwnerLogin = (_event, url) => {
     try {
       const path = new URL(url).pathname;
-      if (path.startsWith("/login")) ownerReady = false;
+      if (path.startsWith("/login")) { ownerReady = false; mainAccountState = null; }
       else void refreshOwnerReady();
     } catch { /* data: pages */ }
   };

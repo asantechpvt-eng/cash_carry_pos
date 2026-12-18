@@ -451,3 +451,26 @@ test("har account punching alag: Owner/Owner2/Supervisor/Counter 1-4 ek saath, h
     assert.equal(card.open_sessions, 1, a.id);
   }
 });
+
+test("Counter History card par naam + username ID likha aata hai: Owner 3 (owner3) (owner Dec 19)", () => {
+  const summary = summarizeCounterHistory(
+    [histRow({ id: "s97", counter_no: 97, opened_by_name: "Owner 3", bills: 2, net_sales_paisa: 500000, cash_sales_paisa: 500000 })],
+    [{ branch_id: "b1", branch_name: "Branch 1", counter_no: 97, user_name: "Owner 3", username: "owner3", staff_code: "O003" }],
+    "2026-12-18",
+  );
+  const owner3 = summary.find((x) => x.counter_no === 97)!;
+  assert.equal(owner3.user_name, "Owner 3");
+  assert.equal(owner3.username, "owner3");
+  assert.equal(owner3.staff_code, "O003");
+  assert.equal(owner3.net_sales_paisa, 500000);
+  // Session na ho tab bhi card identity ke saath.
+  const empty = summarizeCounterHistory([], [
+    { branch_id: "b1", branch_name: "Branch 1", counter_no: 97, user_name: "Owner 3", username: "owner3" },
+  ], "2026-12-18");
+  assert.equal(empty[0].username, "owner3");
+  // UI wiring: card/filter/session/Connected Systems identity label.
+  const dash = read("../app/retail/dashboard/DashboardApp.tsx");
+  assert.ok(dash.includes("userIdentityLabel(c.user_name, c.username)"));
+  assert.ok(dash.includes("userIdentityLabel(system.accountName, system.accountUsername)"));
+  assert.ok(dash.includes("accountUsername"));
+});

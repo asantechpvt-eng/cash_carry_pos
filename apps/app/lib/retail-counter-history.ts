@@ -30,6 +30,7 @@ export interface CounterSessionHistoryRow {
   business_date: string;
   status: "open" | "closed";
   opened_by_name: string | null;
+  opened_by_username?: string | null;
   counted_by_name: string | null;
   opened_at: string | null;
   closed_at: string | null;
@@ -116,6 +117,11 @@ export interface CounterHistorySummary {
   branch_id: string | null;
   branch_name: string | null;
   counter_no: number;
+  /** Till ka user naam + username ID likha aaye (owner Dec 19:
+   *  Owner 3 username ID Counter History mein dikhe). */
+  user_name: string | null;
+  username: string | null;
+  staff_code: string | null;
   sessions: number;
   open_sessions: number;
   bills: number;
@@ -139,7 +145,14 @@ export interface CounterHistorySummary {
 /** Group session rows per (branch, counter) — exact sums, no mix. */
 export function summarizeCounterHistory(
   rows: CounterSessionHistoryRow[],
-  tills: { branch_id: string | null; branch_name: string | null; counter_no: number }[] = [],
+  tills: {
+    branch_id: string | null;
+    branch_name: string | null;
+    counter_no: number;
+    user_name?: string | null;
+    username?: string | null;
+    staff_code?: string | null;
+  }[] = [],
   today?: string,
   // (Mix audit Dec 17, B10) Current session state is separate
   // from the filtered history rows: filtering Yesterday must
@@ -174,6 +187,9 @@ export function summarizeCounterHistory(
         branch_id: row.branch_id,
         branch_name: row.branch_name,
         counter_no: row.counter_no,
+        user_name: null,
+        username: null,
+        staff_code: null,
         sessions: 0,
         open_sessions: 0,
         bills: 0,
@@ -224,11 +240,20 @@ export function summarizeCounterHistory(
   // owner ka kaam Counter 1 me ja raha hai.
   for (const till of tills) {
     const key = `${till.branch_id ?? ""}::${till.counter_no}`;
+    const existing = byCounter.get(key);
+    if (existing) {
+      existing.user_name = till.user_name ?? existing.user_name;
+      existing.username = till.username ?? existing.username;
+      existing.staff_code = till.staff_code ?? existing.staff_code;
+    }
     if (!byCounter.has(key)) {
       byCounter.set(key, {
         branch_id: till.branch_id,
         branch_name: till.branch_name,
         counter_no: till.counter_no,
+        user_name: till.user_name ?? null,
+        username: till.username ?? null,
+        staff_code: till.staff_code ?? null,
         sessions: 0,
         open_sessions: 0,
         bills: 0,
@@ -257,6 +282,9 @@ export function summarizeCounterHistory(
         branch_id: latest.branch_id,
         branch_name: latest.branch_name,
         counter_no: latest.counter_no,
+        user_name: null,
+        username: null,
+        staff_code: null,
         sessions: 0,
         open_sessions: 0,
         bills: 0,

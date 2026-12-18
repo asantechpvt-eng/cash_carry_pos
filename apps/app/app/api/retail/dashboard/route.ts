@@ -716,7 +716,7 @@ export async function GET(req: Request) {
               c.float_paisa, c.counted_cash_paisa, c.expected_cash_paisa,
               c.variance_paisa, c.deposit_paisa, c.next_float_paisa,
               c.opened_at, c.closed_at,
-              ou.full_name AS opened_by_name,
+              ou.full_name AS opened_by_name, ou.email AS opened_by_username,
               cu.full_name AS counted_by_name,
               COALESCE(mv.receiving_paisa, 0) AS receiving_paisa,
               COALESCE(mv.head_office_out_paisa, 0) AS head_office_out_paisa,
@@ -846,6 +846,7 @@ export async function GET(req: Request) {
       business_date: businessDate,
       status: (r.counted_cash_paisa === null ? "open" : "closed") as "open" | "closed",
       opened_by_name: (r.opened_by_name as string | null) ?? null,
+      opened_by_username: (r.opened_by_username as string | null) ?? null,
       counted_by_name: (r.counted_by_name as string | null) ?? null,
       opened_at: r.opened_at ? new Date(r.opened_at as string).toISOString() : null,
       closed_at: r.closed_at ? new Date(r.closed_at as string).toISOString() : null,
@@ -943,7 +944,7 @@ export async function GET(req: Request) {
               c.float_paisa, c.counted_cash_paisa, c.expected_cash_paisa,
               c.variance_paisa, c.deposit_paisa, c.next_float_paisa,
               c.opened_at, c.closed_at,
-              ou.full_name AS opened_by_name,
+              ou.full_name AS opened_by_name, ou.email AS opened_by_username,
               cu.full_name AS counted_by_name
          FROM retail_cash_counts c
          LEFT JOIN branches b ON b.id = c.branch_id
@@ -962,6 +963,7 @@ export async function GET(req: Request) {
         business_date: String(r.business_date).slice(0, 10),
         status: (r.counted_cash_paisa === null ? "open" : "closed") as "open" | "closed",
         opened_by_name: (r.opened_by_name as string | null) ?? null,
+        opened_by_username: (r.opened_by_username as string | null) ?? null,
         counted_by_name: (r.counted_by_name as string | null) ?? null,
         opened_at: r.opened_at ? new Date(r.opened_at as string).toISOString() : null,
         closed_at: r.closed_at ? new Date(r.closed_at as string).toISOString() : null,
@@ -1111,9 +1113,11 @@ export async function GET(req: Request) {
     };
 
     const tillRows = await client.query(
-      `SELECT u.branch_id, b.name AS branch_name, u.till_counter_no
+      `SELECT u.branch_id, b.name AS branch_name, u.till_counter_no,
+              u.full_name, u.email, u.staff_code
          FROM users u LEFT JOIN branches b ON b.id = u.branch_id
         WHERE u.tenant_id = $1 AND u.till_counter_no IS NOT NULL
+          AND NOT (u.email LIKE 'deleted-%')
         ORDER BY u.till_counter_no`,
       [session.tenantId],
     );
@@ -1125,6 +1129,9 @@ export async function GET(req: Request) {
           meta.branches.find((b) => b.id === scope.branchId)?.name ??
           null,
         counter_no: num(r.till_counter_no),
+        user_name: (r.full_name as string | null) ?? null,
+        username: (r.email as string | null) ?? null,
+        staff_code: (r.staff_code as string | null) ?? null,
       }))
       .filter(
         (t) =>

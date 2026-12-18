@@ -95,16 +95,16 @@ test("owner disconnect reply: disconnected true, ownerReady false (Dec 17)", () 
 test("discovery request carries counter account state, sanitized (Dec 19)", () => {
   const signedIn = encodeDiscoverRequest({
     deviceId: "pc-b", hostname: "SHOP2", version: "1.1.102",
-    account: { name: "Counter 2", signedIn: true },
+    account: { name: "Owner 3", username: "owner3", signedIn: true },
   });
   assert.deepEqual(decodeDiscoverRequest(signedIn).account, {
-    name: "Counter 2", signedIn: true,
+    name: "Owner 3", username: "owner3", signedIn: true,
   });
   const signedOut = encodeDiscoverRequest({
     deviceId: "pc-b", account: { name: null, signedIn: false },
   });
   assert.deepEqual(decodeDiscoverRequest(signedOut).account, {
-    name: null, signedIn: false,
+    name: null, username: null, signedIn: false,
   });
   // Garbage account shapes never reach the main computer list.
   for (const account of ["x", 42, { signedIn: "yes" }, { name: "A" }, null]) {
@@ -118,5 +118,5 @@ test("discovery request carries counter account state, sanitized (Dec 19)", () =
   });
   const decoded = decodeDiscoverRequest(long).account;
   assert.equal(decoded.name.length, 80);
-  assert.deepEqual(Object.keys(decoded).sort(), ["name", "signedIn"]);
+  assert.deepEqual(Object.keys(decoded).sort(), ["name", "signedIn", "username"]);
 });

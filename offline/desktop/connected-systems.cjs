@@ -155,6 +155,7 @@ function buildSystemsList({ registry, seen, access, now = Date.now() } = {}) {
       // shown separately so a signed-out counter screen is
       // visible from the main computer at a glance.
       accountName: typeof live.account?.name === "string" ? live.account.name : null,
+      accountUsername: typeof live.account?.username === "string" ? live.account.username : null,
       accountSignedIn: typeof live.account?.signedIn === "boolean"
         ? live.account.signedIn
         : null,
