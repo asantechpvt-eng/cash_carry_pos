@@ -1496,7 +1496,13 @@ export function SessionCard({
   manageCounter = false,
   compact = false,
 }: {
-  date: string;
+  /** Explicit business date (Day Close past-day settle, Dashboard).
+   *  Omit for "today": the server then resolves the SHIFT date
+   *  itself (tenant shift settings), so the card and the counter
+   *  gate can never disagree between midnight and shift end —
+   *  the calendar-date card opened next-day sessions while the
+   *  gate stayed shut (drive-proven Dec 19, 2026). */
+  date?: string;
   counterNo: number;
   branchId: string;
   onChanged?: () => void;
@@ -1519,7 +1525,8 @@ export function SessionCard({
 
   const load = useCallback(async () => {
     try {
-      const query = new URLSearchParams({ date, counter: String(counterNo) });
+      const query = new URLSearchParams({ counter: String(counterNo) });
+      if (date) query.set("date", date);
       if (branchId !== "all") query.set("branch", branchId);
       if (manageCounter) query.set("manage", "1");
       const res = await apiGet<{
@@ -1549,7 +1556,7 @@ export function SessionCard({
     try {
       await apiPost("/api/retail/day-close/session", {
         action: "open",
-        businessDate: date,
+        ...(date ? { businessDate: date } : {}),
         counterNo: shownCounterNo,
         manageCounter,
         ...(branchId !== "all" ? { branchId } : {}),
@@ -1571,7 +1578,7 @@ export function SessionCard({
     try {
       await apiPost("/api/retail/day-close/session", {
         action: "reopen",
-        businessDate: date,
+        ...(date ? { businessDate: date } : {}),
         counterNo: shownCounterNo,
         manageCounter,
         ...(branchId !== "all" ? { branchId } : {}),

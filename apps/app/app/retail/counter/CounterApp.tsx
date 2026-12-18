@@ -2613,16 +2613,11 @@ export default function CounterApp() {
   const sessionInputHeld = sessionInputBlocked(sessionState);
   const sessionBlockingRef = useRef(true);
   sessionBlockingRef.current = sessionInputHeld;
-  const sessionBusinessDate = useCallback(
-    () =>
-      new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Karachi",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }).format(new Date()),
-    [],
-  );
+  // No client date for the session gate (Dec 19, 2026): the
+  // card used the calendar date while the gate used the server
+  // shift date, so between midnight and shift end a session
+  // opened on next day and punching stayed blocked. The server
+  // resolves the one shift date for both.
   // Stale-response guard: counter/branch restore fires several
   // session fetches; an older counter's "open" must never overwrite
   // this counter's closed gate (drive-proven race, Dec 12).
@@ -11008,7 +11003,6 @@ export default function CounterApp() {
                 </button>
               </div>
               <SessionCard
-                date={sessionBusinessDate()}
                 counterNo={tillCounterNo}
                 branchId={branchId || "all"}
                 onChanged={() => {

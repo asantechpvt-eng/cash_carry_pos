@@ -12,6 +12,23 @@
 import type { PoolClient } from "pg";
 import { preferredCounterNo } from "./retail-device-counter.ts";
 
+/** Offline seed logins (login.txt accounts) and the ONE till each
+ *  one is. The live import brings the same people again as live
+ *  users holding seats 99/1/2, and archiveTillConflicts nulls the
+ *  seed row's till — the seed login then silently took the next
+ *  free seat, so "Counter 1" login opened a "Counter 3" session
+ *  (owner photo Dec 19, 2026). A seed login is the same counter
+ *  as its live twin, never a new counter: it always resolves to
+ *  its own seat (assigned when free, shared bucket when the live
+ *  twin holds it), and a wrong stored seat is cleared, never
+ *  kept. Old rows already stamped with the wrong counter stay
+ *  as history — nothing is rewritten or deleted. */
+export const OFFLINE_SEED_TILL: Record<string, number> = {
+  "owner@offline.local": 99,
+  "counter@offline.local": 1,
+  "counter2@offline.local": 2,
+};
+
 /** Return the user's till counter number, assigning and saving the
  *  first free identity on first use. A name such as Counter 1 is a
  *  preference only: if another user already owns that identity, this
@@ -60,6 +77,40 @@ export async function ensureTillCounterNo(
       );
     }
     return null;
+  }
+
+  const seedTill = OFFLINE_SEED_TILL[(row.email ?? "").toLowerCase()];
+  if (seedTill !== undefined && seedTill >= range.min && seedTill <= range.max) {
+    const current =
+      row.till_counter_no === null ? null : Number(row.till_counter_no);
+    if (current === seedTill) return seedTill;
+    if (current !== null) {
+      // Wrong seat stamped by the old next-free assignment
+      // (Counter 1 login holding Counter 3): clear it so no
+      // screen or report calls this login another counter.
+      await client.query(
+        `UPDATE users SET till_counter_no = NULL, updated_at = now()
+          WHERE id = $1 AND tenant_id = $2 AND till_counter_no = $3`,
+        [userId, tenantId, current],
+      );
+    }
+    const holder = await client.query<{ id: string }>(
+      `SELECT id FROM users
+        WHERE tenant_id = $1 AND till_counter_no = $2 AND id <> $3
+        LIMIT 1`,
+      [tenantId, seedTill, userId],
+    );
+    if (!holder.rows[0]) {
+      await client.query(
+        `UPDATE users SET till_counter_no = $3, updated_at = now()
+          WHERE id = $1 AND tenant_id = $2 AND till_counter_no IS NULL`,
+        [userId, tenantId, seedTill],
+      );
+    }
+    // Seat held by the live twin: same counter, same bucket —
+    // session, drawer, sales and sync all land on this counter,
+    // never on a silently invented next counter.
+    return seedTill;
   }
 
   if (row.till_counter_no !== null) {
