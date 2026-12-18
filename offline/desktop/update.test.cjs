@@ -69,6 +69,12 @@ test("uninstall resets role only, fresh install asks Main/Counter, data safe (ow
   // Sirf role setting; data folder kabhi delete nahi.
   assert.doesNotMatch(nsh, /RMDir.*CashCarryOfflinePOS/);
   assert.doesNotMatch(nsh, /Delete.*\\data\\/);
+  // Audit Dec 18: device identity uninstall par kabhi delete
+  // nahi — owner disconnect bypass nahi hoga.
+  assert.doesNotMatch(nsh, /Delete[^\n]*device-identity/);
+  assert.match(main, /DEVICE_IDENTITY_FILE_NAME/);
+  assert.match(main, /mergeDeviceIdentity\(readRawRoleConfig\(\), readRawDeviceIdentity\(\)\)/);
+  assert.match(main, /if \(cfg\?\.deviceId\) writeDeviceIdentity\(cfg\.deviceId\);/);
   // Role na ho to pehli screen Main/Counter, purani auto-main nahi.
   assert.match(main, /Fresh install \(or role reset\): pehli screen hamesha/);
   assert.doesNotMatch(main, /already holds shop data is the main computer/);
@@ -79,12 +85,17 @@ test("LAN package-ready retry + reconnect/login trigger (owner Dec 16)", () => {
   assert.match(main, /servablePackage\(dir, VERSION, platform\)/);
   assert.match(main, /setInterval\(\(\) => \{\s+void ensurePackage\(\)\.then\(\(done\) => \{ if \(done\) clearInterval\(retry\); \}\);/);
   assert.match(main, /Update package v\$\{VERSION\} \(\$\{platform\}\) ready for counters/);
-  // Counter: reconnect trigger yaad rehta hai jab tak package
-  // ready na ho; login screen bhi trigger hai.
+  // Counter: reconnect par pending yaad rehta hai, lekin
+  // reconnect akela update trigger NAHI (audit Dec 18: mid-bill
+  // install). Sirf safe moment — not connected / waiting /
+  // login screen — update shuru karta hai.
   assert.match(main, /const reconnected = reachable && !wasReachable && everConnected/);
   assert.match(main, /pendingLanUpdate = true/);
   assert.doesNotMatch(main, /pendingLanUpdate \|\|/, "pending update mid-bill kabhi nahi");
-  assert.match(main, /url\.startsWith\("data:"\) \|\| url\.includes\("\/login"\)/);
+  assert.match(main, /const safeMoment = isLanUpdateSafeMoment\(\{ connectedHost, everConnected, url \}\);/);
+  assert.doesNotMatch(main, /safeMoment = [^\n]*reconnected/, "reconnect mid-bill update kabhi nahi");
+  const loop = readFileSync(join(__dirname, "counter-loop.cjs"), "utf8");
+  assert.match(loop, /current\.startsWith\("data:"\) \|\| current\.includes\("\/login"\)/);
   // Package-not-ready par cooldown reset: agla check phir koshish.
   assert.match(main, /lastLanAttemptAt = 0; \/\/ package may appear any moment/);
 });

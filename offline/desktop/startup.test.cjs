@@ -73,10 +73,12 @@ test("shortcut click during startup never starts a second boot", () => {
   assert.match(main, /if \(bootInFlight\) \{[\s\S]{0,200}showMainWindow\(\);/);
   // Splash shuru se mainWindow hai, click usi ko samne layega.
   assert.match(main, /const splash = splashWindow\(\);[\s\S]{0,300}mainWindow = splash;/);
-  // Shortcut/tray/dock click sab ek hi reopen path.
+  // Shortcut/tray/dock click sab ek hi reopen path; window
+  // destroyed ho to tray click bhi boot karta hai (audit Dec 18).
   assert.match(main, /app\.on\("second-instance", reopenFromShortcut\);/);
   assert.match(main, /app\.on\("activate", reopenFromShortcut\);/);
-  assert.match(main, /tray\.on\("click", \(\) => showMainWindow\(\)\);/);
+  assert.match(main, /tray\.on\("click", \(\) => openPosWindow\(\)\);/);
+  assert.match(main, /function openPosWindow\(\) \{\s+if \(quitting\) return;\s+if \(!showMainWindow\(\)\) boot\(\)/);
 });
 
 test("installer writes Run entry and actual uninstall removes it", () => {
