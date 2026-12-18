@@ -13,6 +13,7 @@ import { NextResponse } from "next/server";
 import type { PoolClient } from "pg";
 import {
   readSession,
+  resolveUserActive,
   resolveUserRole,
   type SessionClaims,
 } from "@/lib/auth";
@@ -53,6 +54,9 @@ export async function requireSession(): Promise<SessionClaims | null> {
     }).catch(() => true); // registry hiccup must never lock the till
     if (!held) return null;
   }
+  const active = await resolveUserActive(session.tenantId, session.userId)
+    .catch(() => true);
+  if (!active) return null;
   return session;
 }
 

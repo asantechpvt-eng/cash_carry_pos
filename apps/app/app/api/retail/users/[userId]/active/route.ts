@@ -9,6 +9,7 @@ import {
   requireFeature,
   requireRole,
   requireSession,
+  sessionRole,
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
@@ -56,7 +57,7 @@ export async function PUT(
       if (target.rowCount === 0) return "missing" as const;
       if (
         session.userId === userId ||
-        !canRetailActorManageMember(session.role, target.rows[0].role_name)
+        !canRetailActorManageMember(await sessionRole(session), target.rows[0].role_name)
       ) {
         return "denied" as const;
       }
@@ -64,6 +65,14 @@ export async function PUT(
         userId,
         isActive,
       ]);
+      if (!isActive) {
+        // Deactivate = foran logout (audit Dec 19): purana token
+        // expiry tak punching na kare.
+        await client.query(
+          "DELETE FROM user_active_sessions WHERE user_id = $1",
+          [userId],
+        ).catch(() => {});
+      }
       await audit(
         client,
         session,

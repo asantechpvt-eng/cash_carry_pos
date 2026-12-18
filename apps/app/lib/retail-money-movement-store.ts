@@ -117,7 +117,7 @@ export async function fetchBankBalances(
        FROM (
          SELECT s.payment_bank_id AS bank_id, b.name AS bank_name,
                 'bank' AS channel, COALESCE(b.is_card_bank, false) AS is_card_bank,
-                s.total_paisa AS in_paisa, 0 AS out_paisa
+                (s.total_paisa - COALESCE(s.return_offset_paisa, 0)) AS in_paisa, 0 AS out_paisa
            FROM retail_sales s
            LEFT JOIN retail_banks b ON b.id = s.payment_bank_id
           WHERE s.status = 'completed' AND s.payment_method = 'bank_transfer'
@@ -125,7 +125,7 @@ export async function fetchBankBalances(
          SELECT COALESCE(${CARD_BANK_ID_SQL}, s.payment_bank_id),
                 COALESCE(${CARD_BANK_NAME_SQL}, b.name), 'card',
                 COALESCE((SELECT true FROM retail_banks cb WHERE cb.is_card_bank = true AND cb.is_active = true LIMIT 1), b.is_card_bank, false),
-                s.total_paisa, 0
+                (s.total_paisa - COALESCE(s.return_offset_paisa, 0)), 0
            FROM retail_sales s
            LEFT JOIN retail_banks b ON b.id = s.payment_bank_id
           WHERE s.status = 'completed' AND s.payment_method = 'card'

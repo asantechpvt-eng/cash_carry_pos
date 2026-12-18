@@ -52,14 +52,18 @@ const PAYMENT_METHODS = ["cash", "card", "credit", "split", "bank", "wallet"];
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireReportAccess(session, "fbr-sales-tax");
-  if (denied) return denied;
   const params = new URL(req.url).searchParams;
-
   const authorityRaw = params.get("authority") ?? "FBR";
   if (!isTaxReportAuthority(authorityRaw)) {
     return badRequest("authority must be FBR or PRA");
   }
+  // Tick authority ke hisaab se (audit Dec 19): PRA tick wala
+  // PRA report khol sakta hai, FBR tick PRA data nahi deta.
+  const denied = await requireReportAccess(
+    session,
+    authorityRaw === "PRA" ? "pra-sales-tax" : "fbr-sales-tax",
+  );
+  if (denied) return denied;
   const parsed = parseReportRange(params);
   if ("error" in parsed) return badRequest(parsed.error);
 

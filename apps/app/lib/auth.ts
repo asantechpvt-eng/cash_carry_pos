@@ -128,3 +128,19 @@ export async function clearSessionCookie(): Promise<void> {
     maxAge: 0,
   });
 }
+
+/** Deactivate = logout (audit Dec 19): inactive user ka purana
+ * token bhi nahi chalega. Lookup fail ho to caller till lock
+ * nahi karta (registry hiccup philosophy). */
+export async function resolveUserActive(
+  tenantId: string,
+  userId: string,
+): Promise<boolean> {
+  return withTenant(tenantId, async (client) => {
+    const { rows } = await client.query<{ is_active: boolean }>(
+      "SELECT is_active FROM users WHERE id = $1",
+      [userId],
+    );
+    return rows[0]?.is_active === true;
+  });
+}

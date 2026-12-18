@@ -182,6 +182,7 @@ export const COUNTER_SESSION_REPORT_HEADERS = [
 export function buildCounterSessionReportCsv(
   rows: readonly CounterSessionHistoryRow[],
   counterLabelOf: (row: CounterSessionHistoryRow) => string,
+  truncatedNote?: string | null,
 ): string {
   const rs = paisaToRupeesText;
   const body = rows.map((r) => [
@@ -245,5 +246,7 @@ export function buildCounterSessionReportCsv(
     "",
     "",
   ]);
-  return buildCsv(COUNTER_SESSION_REPORT_HEADERS, body);
+  const csv = buildCsv(COUNTER_SESSION_REPORT_HEADERS, body);
+  // Adhoora hisaab file mein bhi saaf likha aaye (audit Dec 19).
+  return truncatedNote ? `"${truncatedNote.replace(/"/g, '""')}"\r\n${csv}` : csv;
 }

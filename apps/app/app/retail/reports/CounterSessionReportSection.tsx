@@ -124,7 +124,13 @@ export function CounterSessionReportSection() {
   );
 
   const downloadCsv = () => {
-    const csv = buildCounterSessionReportCsv(sessions, labelOf);
+    const csv = buildCounterSessionReportCsv(
+      sessions,
+      labelOf,
+      data?.counter_history?.truncated
+        ? `Showing the latest ${data.counter_history.limit ?? 2000} sessions only - narrow the date range for older sessions. Totals cover these sessions only.`
+        : null,
+    );
     const blob = new Blob([csv], { type: "text/csv" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -350,7 +356,7 @@ export function CounterSessionReportSection() {
             </div>
             {data.counter_history?.truncated && (
               <p className="mt-2 text-xs font-semibold text-muted">
-                Showing the latest {data.counter_history.limit ?? 300} sessions —
+                Showing the latest {data.counter_history.limit ?? 2000} sessions —
                 narrow the date range for older sessions.
               </p>
             )}

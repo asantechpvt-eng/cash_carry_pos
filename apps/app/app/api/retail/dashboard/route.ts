@@ -709,7 +709,7 @@ export async function GET(req: Request) {
     }
     // (Mix audit Dec 17, B10) Fetch one past the cap so a
     // truncated history is flagged, never silent.
-    const HIST_LIMIT = 300;
+    const HIST_LIMIT = 2000; // audit Dec 19: 300 par saal ka hisaab chup-chaap adhoora tha
     const histRes = await client.query(
       `SELECT c.id, c.branch_id, b.name AS branch_name, c.counter_no,
               c.business_date::text AS business_date,

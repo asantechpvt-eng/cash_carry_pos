@@ -690,7 +690,16 @@ export async function createRetailSale(
   // shift close doosre ko nahi rokta.
   if (opts?.requireOpenSession) {
     const tillNo = await ensureTillCounterNo(client, tenantId, cashierUserId);
-    if (tillNo !== null) input.counterNo = tillNo;
+    if (tillNo === null) {
+      // No-till role (salesman/accountant) client counterNo bhej
+      // kar kisi aur ke drawer mein bill nahi daal sakta
+      // (audit Dec 19). Punching sirf till wale account se.
+      return {
+        error: "This account has no counter till. Sign in with a counter account to sell.",
+        status: 403,
+      };
+    }
+    input.counterNo = tillNo;
   }
   const businessTypeRow = await client.query<{ business_type: string | null }>(
     "SELECT business_type FROM tenants WHERE id = $1",
