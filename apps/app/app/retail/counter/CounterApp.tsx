@@ -9059,44 +9059,7 @@ export default function CounterApp() {
         </>
       )}
 
-      {/* Offline / sync banner (Wave 3 j1): visible whenever the
-          outbox is non-empty, online or offline. While offline the
-          catalog is the last loaded snapshot — stock is indicative. */}
-      {(!isOnline || outboxCounts.total > 0) && (
-        <div
-          className={`flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-2.5 text-sm ${
-            isOnline
-              ? "border-sky-500/30 bg-sky-500/[0.06] text-sky-200"
-              : "border-amber-500/30 bg-amber-500/[0.06] text-amber-200"
-          }`}
-          role="status"
-        >
-          <span className="font-semibold">
-            {isOnline ? "Back online" : "Offline — stock levels may differ"}
-          </span>
-          {outboxCounts.pending > 0 && (
-            <span>
-              {outboxCounts.pending} sale{outboxCounts.pending === 1 ? "" : "s"} waiting
-              to sync ({formatPaisa(outboxCounts.totalPaisa)})
-            </span>
-          )}
-          {outboxCounts.failed > 0 && (
-            <span className="font-semibold text-red-300">
-              {outboxCounts.failed} need{outboxCounts.failed === 1 ? "s" : ""} attention
-            </span>
-          )}
-          {isOnline && outboxCounts.pending > 0 && (
-            <button type="button" className={btnGhostCls} onClick={() => void syncOutbox()}>
-              Sync now
-            </button>
-          )}
-          {!isOnline && (
-            <span className="text-xs opacity-80">
-              Sales are saved on this device and will sync automatically.
-            </span>
-          )}
-        </div>
-      )}
+      {/* Offline stock line / sync banner removed (owner Dec 18, 2026): sync background only. */}
 
       {/* (Dec 8 ~19:45, owner Wholesale F7 flow) Cards pending
           strip: the selected Wholesale item waits here —
@@ -10919,92 +10882,7 @@ export default function CounterApp() {
       </section>
       )}
 
-      {/* Offline sales queue (Wave 3 j1): Needs Attention sales are
-          NEVER silently dropped — a human retries or discards each
-          one. Confirmed sales are listed so the cashier can see the
-          queue actually drain. */}
-      {(attention.length > 0 || confirmed.length > 0 || outboxCounts.pending > 0) && (
-        <section className="rounded-2xl border border-line bg-panel p-4">
-          <h2 className="text-sm font-semibold text-ink">Offline Sales Queue</h2>
-          {outboxCounts.pending > 0 && (
-            <p className="mt-2 text-sm text-muted">
-              {outboxCounts.pending} sale(s) waiting to sync — they post automatically
-              when the connection returns.
-            </p>
-          )}
-          {attention.length > 0 && (
-            <>
-              <h3 className="mt-3 text-sm font-semibold text-red-300">Needs Attention</h3>
-              <ul className="mt-2 space-y-2">
-                {attention.map((q) => (
-                  <li
-                    key={q.op.clientRef}
-                    className="flex flex-wrap items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/[0.05] px-3 py-2 text-sm"
-                  >
-                    <span className="text-ink2">
-                      {q.op.preview.lines.length} item(s) ·{" "}
-                      {formatPaisa(q.op.preview.totalPaisa)} · {saleMethodDisplayLabel(q.op.preview.paymentMethod)}
-                      {q.op.preview.customerName ? ` · ${q.op.preview.customerName}` : ""} ·{" "}
-                      {new Date(q.op.soldAt).toLocaleString("en-PK")}
-                    </span>
-                    <span className="w-full text-xs text-red-200">
-                      Server said: {q.lastError ?? "Rejected"}
-                    </span>
-                    <button
-                      type="button"
-                      className={btnGhostCls}
-                      onClick={() => {
-                        void (async () => {
-                          await retailOutbox.retryFailed(q.op.clientRef);
-                          await refreshOutbox();
-                          await syncOutbox();
-                        })();
-                      }}
-                    >
-                      Retry
-                    </button>
-                    <button
-                      type="button"
-                      className={btnGhostCls}
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            "Discard this queued sale? It will NOT be posted to the server. This cannot be undone.",
-                          )
-                        ) {
-                          void (async () => {
-                            await retailOutbox.discard(q.op.clientRef);
-                            await refreshOutbox();
-                          })();
-                        }
-                      }}
-                    >
-                      Discard
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-          {confirmed.length > 0 && (
-            <>
-              <h3 className="mt-3 text-sm font-semibold text-ink2">Recently Synced</h3>
-              <ul className="mt-2 space-y-1 text-xs text-muted">
-                {confirmed.slice(0, 5).map((c) => (
-                  <li key={c.clientRef}>
-                    {formatPaisa(c.totalPaisa)} · confirmed{" "}
-                    {new Date(c.confirmedAt).toLocaleTimeString("en-PK", {
-                      hour: "numeric",
-                      minute: "2-digit",
-                    })}
-                    {c.duplicate ? " · already on the server (duplicate prevented)" : ""}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </section>
-      )}
+      {/* Offline Sales Queue / Recently Synced UI removed (owner Dec 18, 2026): sync background only. */}
 
 
       {/* The armed receipt slip — print-only on screen (see
