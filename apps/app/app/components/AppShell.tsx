@@ -1149,7 +1149,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [syncReconnect, setSyncReconnect] = useState(false);
   const [syncMsg, setSyncMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [syncInfo, setSyncInfo] = useState<{
-    autoSync: boolean; intervalMinutes: number; running: boolean;
+    syncEnabled?: boolean; autoSync: boolean; intervalMinutes: number; running: boolean;
     configured: boolean; lastSyncAt: string | null; pending: number | null;
     role?: string; pulled?: number | null; importMode?: string | null;
     fullImportCompletedAt?: string | null; lastError?: string | null;
@@ -3318,9 +3318,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 >
                   <p className="text-sm leading-relaxed text-[#5c4633]">
                     Sign in once with the <strong>live owner account</strong>.
-                    {syncInfo.configured
-                      ? " This reconnects the main computer safely."
-                      : " Products, stock, prices, customers and suppliers will import automatically."}{" "}
+                    {syncInfo.configured ? " This reconnects the main computer safely." : ""}{" "}
                     No token is needed.
                   </p>
                   <label className="block">
@@ -3363,7 +3361,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               ) : (
                 <div className="space-y-3">
                   <p className="rounded-2xl bg-[#fdf6e3] px-4 py-3 text-sm font-semibold text-[#6b4e00] ring-1 ring-[#d4a017]/50">
-                    {syncInfo.running
+                    {syncInfo.syncEnabled === false
+                      ? "Sync is OFF. Turn Sync ON below to start syncing again."
+                      : syncInfo.running
                       ? "Sync is running in the background. Punching will not slow down."
                       : syncInfo.fullImportCompletedAt
                         ? "Live shop data is imported. Only changed data syncs now."
@@ -3381,7 +3381,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   ) : null}
                   <button
                     type="button"
-                    disabled={syncInfo.running}
+                    disabled={syncInfo.running || syncInfo.syncEnabled === false}
                     className="w-full rounded-2xl bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-4 py-3.5 text-base font-black text-white shadow ring-1 ring-[#d4a017]/70 transition hover:brightness-110 disabled:opacity-60"
                     onClick={async () => {
                       const bridge = (window as unknown as { offlineApp?: { syncNow?: (quiet: boolean) => Promise<boolean> } }).offlineApp;
@@ -3390,7 +3390,18 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       setTimeout(() => void refreshSync(), 1200);
                     }}
                   >
-                    {syncInfo.running ? "Syncing…" : "Sync Now"}
+                    {syncInfo.syncEnabled === false ? "Sync is OFF" : syncInfo.running ? "Syncing…" : "Sync Now"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`w-full rounded-xl px-3 py-2.5 text-sm font-extrabold ring-1 transition ${syncInfo.syncEnabled === false ? "bg-red-50 text-red-800 ring-red-200 hover:bg-red-100" : "bg-[#fdf6e3] text-[#6b4e00] ring-[#d4a017]/50 hover:bg-[#fff3d6]"}`}
+                    onClick={async () => {
+                      const bridge = (window as unknown as { offlineApp?: { syncSettings?: (n: object) => Promise<unknown> } }).offlineApp;
+                      await bridge?.syncSettings?.({ syncEnabled: syncInfo.syncEnabled === false }).catch(() => {});
+                      void refreshSync();
+                    }}
+                  >
+                    Sync: {syncInfo.syncEnabled === false ? "OFF — tap to turn ON" : "ON — tap to turn OFF"}
                   </button>
                   <div className="flex items-center gap-2">
                     <button

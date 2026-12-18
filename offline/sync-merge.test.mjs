@@ -53,12 +53,13 @@ test("tombstone newer deletes, edit newer revives", () => {
 
 test("auto sync settings + next sync countdown", () => {
   assert.deepEqual(normalizeSyncSettings({ intervalMinutes: 7 }), {
+    syncEnabled: true,
     autoSync: true,
     intervalMinutes: 5,
   });
   assert.deepEqual(
     normalizeSyncSettings({ autoSync: false, intervalMinutes: 15 }),
-    { autoSync: false, intervalMinutes: 15 },
+    { syncEnabled: true, autoSync: false, intervalMinutes: 15 },
   );
   const now = Date.parse("2026-12-15T01:00:00Z");
   assert.equal(
@@ -66,4 +67,7 @@ test("auto sync settings + next sync countdown", () => {
     "2026-12-15T01:05:00.000Z",
   );
   assert.equal(nextSyncAt(null, { autoSync: false, intervalMinutes: 5 }, now), null);
+  // Owner Sync OFF (Dec 18, 2026): master off stops everything.
+  assert.equal(normalizeSyncSettings({ syncEnabled: false }).syncEnabled, false);
+  assert.equal(nextSyncAt(null, { syncEnabled: false, autoSync: true, intervalMinutes: 5 }, now), null);
 });

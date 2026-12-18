@@ -891,7 +891,7 @@ ipcMain.handle("offline:sync-register", async (event, username, password) => {
       JSON.stringify({ serverUrl: body.serverUrl, deviceToken: body.deviceToken }, null, 2),
       { mode: 0o600 },
     );
-    scheduleSync();
+    saveSyncSettings({ ...syncSettings(), syncEnabled: true });
     syncNow(false);
     return { ok: true, shopName: body.shopName || "Alkareem Cash and Carry" };
   } catch {
@@ -902,6 +902,7 @@ ipcMain.handle("offline:sync-settings", (event, next) => {
   if (!localAppSenderOk(event) || currentRole !== "main") return syncSettings();
   const cur = syncSettings();
   saveSyncSettings({
+    syncEnabled: typeof next?.syncEnabled === "boolean" ? next.syncEnabled : cur.syncEnabled,
     autoSync: typeof next?.autoSync === "boolean" ? next.autoSync : cur.autoSync,
     intervalMinutes: [1,5,10,15,30,60].includes(next?.intervalMinutes) ? next.intervalMinutes : cur.intervalMinutes,
   });
@@ -1243,6 +1244,9 @@ function syncNow(manual) {
   // sync-config.json; it must never push/pull against its stale
   // local database — counters show only the small Sync dot.
   if (currentRole !== "main") return;
+  // Owner Sync OFF (Dec 18, 2026): no sync at all until turned
+  // back ON in the Sync popup — manual Sync Now included.
+  if (syncSettings().syncEnabled === false) { log("[sync] Sync is OFF by owner; skipping."); return; }
   if (syncRunning) { log("[sync] already running; skipping duplicate."); return; }
   // No sync config yet = nothing to sync; do not spawn a worker
   // process every interval just to discover that (idle CPU/RAM).
@@ -1294,10 +1298,11 @@ function syncSettings() {
   try {
     const raw = JSON.parse(readFileSync(SYNC_SETTINGS_FILE(), "utf8"));
     return {
+      syncEnabled: raw.syncEnabled !== false,
       autoSync: raw.autoSync !== false,
       intervalMinutes: [1,5,10,15,30,60].includes(raw.intervalMinutes) ? raw.intervalMinutes : 5,
     };
-  } catch { return { autoSync: true, intervalMinutes: 5 }; }
+  } catch { return { syncEnabled: true, autoSync: true, intervalMinutes: 5 }; }
 }
 function saveSyncSettings(next) {
   writeFileSync(SYNC_SETTINGS_FILE(), JSON.stringify(next, null, 2));
@@ -1307,7 +1312,7 @@ function saveSyncSettings(next) {
 function scheduleSync() {
   if (syncTimer) clearInterval(syncTimer);
   const s = syncSettings();
-  if (!s.autoSync) return;
+  if (s.syncEnabled === false || !s.autoSync) return;
   syncTimer = setInterval(() => syncNow(false), s.intervalMinutes * 60 * 1000);
 }
 

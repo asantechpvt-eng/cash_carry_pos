@@ -67,11 +67,11 @@ export function normalizeSyncSettings(raw = {}) {
   const interval = SYNC_INTERVALS_MIN.includes(Number(raw.intervalMinutes))
     ? Number(raw.intervalMinutes)
     : 5;
-  return { autoSync: raw.autoSync !== false, intervalMinutes: interval };
+  return { syncEnabled: raw.syncEnabled !== false, autoSync: raw.autoSync !== false, intervalMinutes: interval };
 }
 
 export function nextSyncAt(lastRunAt, settings, now = Date.now()) {
-  if (!settings.autoSync) return null;
+  if (settings.syncEnabled === false || !settings.autoSync) return null;
   const last = lastRunAt ? new Date(lastRunAt).getTime() : now;
   return new Date(Math.max(last + settings.intervalMinutes * 60_000, now));
 }
