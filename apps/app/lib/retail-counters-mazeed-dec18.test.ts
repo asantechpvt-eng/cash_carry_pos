@@ -381,3 +381,73 @@ test("wiring: users assign till at creation, Users screen shows Till, device inp
   const saleStore = read("./retail-sale-store.ts");
   assert.ok(saleStore.includes("retail-invoice:${tenantId}:${branchId}:${input.counterNo}"));
 });
+
+test("har account punching alag: Owner/Owner2/Supervisor/Counter 1-4 ek saath, hisaab mix nahi (owner Dec 19)", async () => {
+  // Live users (imported seats) + naye Counter 3/4 — har account
+  // apni seat par punch karta hai, device/request doosri seat
+  // mange tab bhi counter user apni identity se bahar nahi jata.
+  const db = new FakeUsers([
+    ...shopUsers(),
+    { id: "c3", till: null, role: "counter", email: "counter3@shop", name: "Counter 3" },
+    { id: "c4", till: null, role: "counter", email: "counter4@shop", name: "Counter 4" },
+  ]);
+  const accounts = [
+    { id: "owner", role: "owner", seat: 99, cash: 100000 },
+    { id: "owner2", role: "owner", seat: 98, cash: 200000 },
+    { id: "sup", role: "supervisor", seat: 89, cash: 300000 },
+    { id: "c1", role: "counter", seat: 1, cash: 110000 },
+    { id: "c2", role: "counter", seat: 2, cash: 220000 },
+    { id: "c3", role: "counter", seat: 3, cash: 330000 },
+    { id: "c4", role: "counter", seat: 4, cash: 440000 },
+  ];
+  for (const a of accounts) {
+    const identity = await ensureTillCounterNo(db.asClient(), "t1", a.id);
+    assert.equal(identity, a.seat, a.id);
+    // Punching stamp: counter doosri seat mange to bhi apni seat.
+    assert.equal(
+      pickTillCounterNo({ identityCounterNo: identity, requestedCounterNo: 1, role: a.role }),
+      a.seat,
+      `${a.id} punching seat`,
+    );
+  }
+  // Session/drawer hisaab: har account ki cash sale + expense sirf
+  // usi ke drawer mein, total sab ka jod exact.
+  const date = "2026-12-19";
+  const entries: DrawerMoneyEntry[] = accounts.flatMap((a) => [
+    { kind: "customer_receipt" as const, amount_paisa: a.cash, created_by: a.id, created_by_role: a.role, till_counter_no: a.seat, branch_id: "b1", business_date: date },
+    { kind: "expense" as const, amount_paisa: a.seat * 1000, created_by: a.id, created_by_role: a.role, till_counter_no: a.seat, branch_id: "b1", business_date: date },
+  ]);
+  const out = summarizeDrawerAttribution(entries, [], []);
+  let total = 0;
+  for (const a of accounts) {
+    const drawer = out.countersByBranch.get(drawerCounterKey("b1", a.seat))!;
+    assert.equal(drawer.customer_receipts_paisa, a.cash, a.id);
+    assert.equal(drawer.expenses_paisa, a.seat * 1000, a.id);
+    assert.equal(drawer.net_paisa, a.cash - a.seat * 1000, a.id);
+    total += drawer.net_paisa;
+  }
+  assert.equal(total, accounts.reduce((sum, a) => sum + a.cash - a.seat * 1000, 0));
+  assert.equal(out.unattributed.net_paisa, 0);
+  // Counter History cards bhi har seat alag, Counter 3/4 samet.
+  const summary = summarizeCounterHistory(
+    accounts.map((a) => histRow({
+      id: `s-${a.id}`,
+      business_date: date,
+      counter_no: a.seat,
+      opened_by_name: a.id,
+      bills: 1,
+      net_sales_paisa: a.cash,
+      cash_sales_paisa: a.cash,
+      expenses_paisa: a.seat * 1000,
+    })),
+    [],
+    date,
+  );
+  assert.equal(summary.length, accounts.length);
+  for (const a of accounts) {
+    const card = summary.find((x) => x.counter_no === a.seat)!;
+    assert.equal(card.net_sales_paisa, a.cash, a.id);
+    assert.equal(card.expenses_paisa, a.seat * 1000, a.id);
+    assert.equal(card.open_sessions, 1, a.id);
+  }
+});
