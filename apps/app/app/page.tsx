@@ -265,6 +265,14 @@ export default async function HomePage() {
             )
               return false;
             if (m.href === "/retail/prices" && role !== "owner") return false;
+            // Products card: till roles (counter/cashier/salesman)
+            // work the counter, not the catalog — no card for them
+            // on Home (they land on the till; this is the fallback).
+            if (
+              m.href === "/retail/products" &&
+              (role === "counter" || role === "cashier" || role === "salesman")
+            )
+              return false;
             const key = MODULE_FEATURES[m.href];
             return !key || features[key];
           })

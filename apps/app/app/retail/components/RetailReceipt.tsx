@@ -155,13 +155,6 @@ export function RetailReceipt({
             ) : null}
           </p>
         )}
-        {receipt.offlineQueued && (
-          <p className="mt-2 text-center text-xs font-bold tracking-wide">
-            OFFLINE — SAVED ON THIS DEVICE
-            <br />
-            WILL SYNC WHEN CONNECTION RETURNS
-          </p>
-        )}
         {/* Owner Dec 15 02:29 alignment: one label/value grid,
             colon in one vertical line (same as print slips). */}
         <div className="mt-1.5 border-[1.5px] border-neutral-900 px-2.5 py-2 text-[10.5px] leading-[1.5]">

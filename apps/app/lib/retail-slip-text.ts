@@ -147,10 +147,6 @@ export function retailReceiptText(
   if (!opts.bill && receipt.receipt_type === "duplicate") {
     out.push(center("** DUPLICATE **", width));
   }
-  if (receipt.offline_queued) {
-    out.push(center("OFFLINE - SAVED ON THIS DEVICE", width));
-    out.push(center("WILL SYNC WHEN CONNECTION RETURNS", width));
-  }
 
   // Info box.
   const custName = receipt.customer?.name?.trim()

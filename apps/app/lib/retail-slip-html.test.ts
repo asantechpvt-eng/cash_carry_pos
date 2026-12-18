@@ -311,7 +311,7 @@ test("in-progress bill: BILL banner, no payment block, reference layout", () => 
   assert.doesNotMatch(html, RESTAURANT_WORDS);
 });
 
-test("void + duplicate + offline markers print", () => {
+test("void + duplicate markers print; offline line never prints (removed)", () => {
   const receipt = shapeRetailReceipt(
     { ...cashSale(), status: "void" },
     { receiptSettings: null, forceDuplicate: true, offlineQueued: true },
@@ -321,7 +321,8 @@ test("void + duplicate + offline markers print", () => {
   });
   assert.match(html, /\*\*\* VOID \*\*\*/);
   assert.match(html, /\*\* DUPLICATE \*\*/);
-  assert.match(html, /OFFLINE — SAVED ON THIS DEVICE/);
+  assert.doesNotMatch(html, /OFFLINE/);
+  assert.doesNotMatch(html, /WILL SYNC/);
 });
 
 test("custom thank-you note rides the footer; default prints the reference line", () => {

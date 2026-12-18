@@ -89,7 +89,7 @@ const BASE_PERMISSIONS: readonly PermissionDef[] = [
   { key: "supplier_payment", group: "money", label: "Pay supplier", meaning: "Record a payment to a supplier.", roles: ["owner", "supervisor", "cashier", "accountant", "purchaser"], legacyRoles: ["owner", "supervisor", "cashier"] },
   { key: "customer_receipt", group: "money", label: "Receive customer payment", meaning: "Record money received from a credit customer.", roles: ["owner", "supervisor", "cashier", "salesman", "accountant"], legacyRoles: ["owner", "supervisor", "cashier"] },
   { key: "banks_manage", group: "money", label: "Bank accounts", meaning: "Add / edit the shop bank accounts used for card and transfer payments.", roles: ["owner", "supervisor", "cashier", "accountant"], legacyRoles: ["owner", "supervisor", "cashier"] },
-  { key: "accounts_view", group: "money", label: "Accounts (journal)", meaning: "Open Accounts: account transactions and account heads screens. Payments are recorded in Customer Ledger / Supplier Ledger. Owner / Manager only.", roles: SENIOR, legacyRoles: SENIOR },
+  { key: "accounts_view", group: "money", label: "Accounts (journal)", meaning: "Open Accounts: the account transactions screen. Payments are recorded in Customer Ledger / Supplier Ledger. Owner / Manager only.", roles: SENIOR, legacyRoles: SENIOR },
   // Admin
   { key: "users_manage", group: "admin", label: "Manage users", meaning: "Add / edit users, salespersons and their permissions. Owner / Manager only.", roles: SENIOR, legacyRoles: SENIOR },
   { key: "settings_manage", group: "admin", label: "Change settings", meaning: "Change shop settings. Owner only, unless the owner ticks this for a manager.", roles: SENIOR, legacyRoles: ["owner"] },
@@ -381,12 +381,14 @@ export function canOpenSyncPopup(
 }
 
 /** May this user change branch? (Owner Dec 16, 2026: default
- *  owner only, counter bilkul nahi. Tick "Change branch" in
- *  Users to give a role access.) Fail-closed: permissions not
- *  loaded yet (null) = no, except the owner. Non-matrix roles
- *  (waiter/kitchen/…) never switch, tick or no tick. */
+ *  owner only, counter bilkul nahi — audit Dec 18: counter
+ *  never switches, tick or no tick; the cashier seat is the
+ *  same counter seat. Tick "Change branch" in Users to give
+ *  supervisor/admin roles access.) Fail-closed: permissions
+ *  not loaded yet (null) = no, except the owner. Non-matrix
+ *  roles (waiter/kitchen/…) never switch, tick or no tick. */
 const BRANCH_SWITCH_ROLES = new Set([
-  "supervisor", "cashier", "counter", "salesman",
+  "supervisor", "salesman",
   "stock_keeper", "karigar", "accountant", "purchaser",
 ]);
 export function canChangeBranch(

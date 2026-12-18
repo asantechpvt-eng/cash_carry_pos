@@ -148,7 +148,7 @@ export const STOCK_TABS: readonly {
   // sidebar entry now (owner Dec 10, 2026) — Find must show it
   // once, not twice.
   { id: "audit", label: "Audit Stock", keywords: "audit stock count counts counting physical count variance checking" },
-  { id: "vendor", label: "Vendor Schemes", keywords: "vendor schemes supplier schemes" },
+  { id: "vendor", label: "Supplier Schemes", keywords: "supplier schemes benefits rebate" },
   { id: "transfers", label: "Transfers", keywords: "branch transfers stock transfer" },
 ];
 
@@ -185,16 +185,38 @@ export function buildSidebarInnerEntries(opts: {
   role: string | null | undefined;
   businessType: BusinessType | null | undefined;
   parentVisible: (href: string) => boolean;
+  /** Effective permission ticks (null/undefined = not loaded yet). */
+  permissions?: ReadonlySet<string> | readonly string[] | null;
 }): SidebarInnerEntry[] {
-  const { role, businessType, parentVisible } = opts;
+  const { role, businessType, parentVisible, permissions } = opts;
   const out: SidebarInnerEntry[] = [];
 
-  // Reports hub — every catalog report, with its own role rule
-  // (customer ledgers read for cashiers too; the rest are
-  // owner/supervisor). ?report=<id> is the hub's own deep link.
+  // Reports hub — per-report ticks decide (owner Dec 15 breakdown;
+  // audit Dec 18: Find leaked every report title to a counter /
+  // accountant ticked for one report). Same rule as the hub
+  // itself: owner sees all; with ticks loaded only ticked
+  // report:<id> entries show; before ticks load, legacy access —
+  // supervisor/accountant every report, counter/cashier only
+  // Customer Ledger (the one report his API answers unticked).
+  // ?report=<id> is the hub's own deep link.
   if (parentVisible("/retail/reports")) {
+    const ticked =
+      permissions == null
+        ? null
+        : Array.isArray(permissions)
+          ? new Set(permissions)
+          : permissions;
     for (const report of allReports()) {
       if (!reportVisibleToRole(report, role)) continue;
+      if (role !== "owner") {
+        if (ticked) {
+          if (!ticked.has(`report:${report.id}`)) continue;
+        } else if (role === "cashier" || role === "counter") {
+          if (report.id !== "customer-ledgers") continue;
+        } else if (role !== "supervisor" && role !== "accountant") {
+          continue;
+        }
+      }
       out.push({
         href: `/retail/reports?report=${report.id}`,
         label: report.title,

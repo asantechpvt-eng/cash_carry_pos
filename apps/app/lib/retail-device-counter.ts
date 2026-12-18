@@ -93,7 +93,7 @@ export function counterNameWarning(input: {
   if (preferred > MAX_COUNTER_NO) {
     return `Counter numbers go up to ${MAX_COUNTER_NO}. Numbers 80 to 89 are Supervisor tills and 90 to 99 are Owner tills, so this user was given ${tillLabel(input.assignedCounterNo)} instead of Counter ${preferred}.`;
   }
-  return `Counter ${preferred} already belongs to another user, so this user was given ${tillLabel(input.assignedCounterNo)}. Every counter keeps its own separate hisaab — rename this user to ${tillLabel(input.assignedCounterNo)} to avoid confusion.`;
+  return `Counter ${preferred} already belongs to another user, so this user was given ${tillLabel(input.assignedCounterNo)}. Every counter keeps its own separate accounts — rename this user to ${tillLabel(input.assignedCounterNo)} to avoid confusion.`;
 }
 
 type CounterStorage = Pick<Storage, "getItem" | "setItem">;

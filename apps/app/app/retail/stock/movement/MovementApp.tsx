@@ -354,7 +354,7 @@ export default function MovementApp() {
         <>
           {/* Item History (owner Dec 8, 2026) — the complete
               picture for the picked item: stock, what moved in
-              the selected range, which vendor it came from, and
+              the selected range, which supplier it came from, and
               the actions to manage it — above the movement tabs. */}
           <ItemHistoryCard
             product={data.product}

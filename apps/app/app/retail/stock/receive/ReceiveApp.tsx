@@ -479,9 +479,9 @@ export default function ReceiveApp() {
               amountPaisa: benefitAmountRs.trim() === "" ? 0 : (rupeesToPaisa(benefitAmountRs) ?? 0),
               qty: benefitQty.trim() === "" ? undefined : Number(benefitQty),
             });
-            setBenefitNote("Vendor benefit recorded for this GRN — see Vendor Schemes & Benefits on the Stock screen.");
+            setBenefitNote("Supplier benefit recorded for this GRN — see Supplier Schemes & Benefits on the Stock screen.");
           } catch {
-            setBenefitNote("The GRN was received, but the vendor benefit could not be recorded. Record it from Vendor Schemes & Benefits on the Stock screen.");
+            setBenefitNote("The GRN was received, but the supplier benefit could not be recorded. Record it from Supplier Schemes & Benefits on the Stock screen.");
           }
         }
       } catch (e) {
@@ -971,7 +971,7 @@ export default function ReceiveApp() {
           </div>
           {step === 4 && (
             <div className="mt-5 border-t border-line pt-4">
-              <p className="text-sm font-medium text-ink2">Vendor scheme / benefit (optional)</p>
+              <p className="text-sm font-medium text-ink2">Supplier scheme / benefit (optional)</p>
               <p className="mt-1 text-sm text-muted">
                 If the supplier gave a benefit on this delivery, record it for rebate
                 tracking. This does not change stock — free quantities are added as

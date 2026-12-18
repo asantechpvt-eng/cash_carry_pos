@@ -144,7 +144,7 @@ export default function ItemHistoryCard({
     >
       <div className="space-y-4">
         <p className="text-sm text-muted">
-          Complete history for this item — stock on hand, what moved in and out {rangeLabel === "All time" ? "of all time" : `(${rangeLabel})`}, and which vendor it came from, on which date. The date filter is optional: leave it blank for the full history.
+          Complete history for this item — stock on hand, what moved in and out {rangeLabel === "All time" ? "of all time" : `(${rangeLabel})`}, and which supplier it came from, on which date. The date filter is optional: leave it blank for the full history.
         </p>
 
         {/* Summary — current stock is point-in-time; the moved
@@ -271,7 +271,7 @@ export default function ItemHistoryCard({
         {/* Received from vendors. */}
         <div>
           <button type="button" onClick={() => setVendorsOpen((o) => !o)} aria-expanded={vendorsOpen} className="text-sm font-semibold text-ink2 hover:text-ink">
-            {vendorsOpen ? "▾" : "▸"} Received from vendors ({vendorTotals.length} vendor{vendorTotals.length === 1 ? "" : "s"} · {rangeReceipts.length} receipt{rangeReceipts.length === 1 ? "" : "s"} · {rangeLabel})
+            {vendorsOpen ? "▾" : "▸"} Received from suppliers ({vendorTotals.length} supplier{vendorTotals.length === 1 ? "" : "s"} · {rangeReceipts.length} receipt{rangeReceipts.length === 1 ? "" : "s"} · {rangeLabel})
           </button>
           {vendorsOpen &&
             (rangeReceipts.length === 0 ? (

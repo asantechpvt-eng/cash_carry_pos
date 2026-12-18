@@ -296,7 +296,7 @@ test("sync popup: owner only by default, tick grants any role (Dec 16)", () => {
 
 // Branch change permission (owner Dec 16): default owner only,
 // counter bilkul nahi; tick grants.
-test("branch_switch default owner only, tick grants counter", () => {
+test("branch_switch default owner only; counter never, tick grants supervisor/admin", () => {
   for (const role of ["supervisor", "cashier", "salesman", "stock_keeper", "karigar", "accountant", "purchaser"]) {
     assert.ok(!effectivePermissions(role, []).includes("branch_switch"), `${role} default no branch_switch`);
     assert.ok(!presetPermissionsForRole(role).includes("branch_switch"), `${role} preset no branch_switch`);
@@ -305,7 +305,14 @@ test("branch_switch default owner only, tick grants counter", () => {
   assert.equal(canChangeBranch("owner", null), true);
   assert.equal(canChangeBranch("counter", ["sell"]), false);
   assert.equal(canChangeBranch("counter", null), false);
-  assert.equal(canChangeBranch("counter", ["sell", "branch_switch"]), true);
+  // Audit Dec 18: counter never changes branch, tick or no tick
+  // (cashier is the same counter seat). Supervisor/accountant
+  // ticked still may; unticked may not.
+  assert.equal(canChangeBranch("counter", ["sell", "branch_switch"]), false);
+  assert.equal(canChangeBranch("cashier", ["branch_switch"]), false);
+  assert.equal(canChangeBranch("supervisor", ["branch_switch"]), true);
+  assert.equal(canChangeBranch("supervisor", []), false);
+  assert.equal(canChangeBranch("accountant", ["branch_switch"]), true);
   assert.equal(canChangeBranch("waiter", ["branch_switch"]), false);
   const tab = PERMISSION_TABS.find((t) => t.key === "branch-change")!;
   assert.deepEqual([...tab.inner], ["branch_switch"]);

@@ -39,7 +39,7 @@ const BANNED = [
   /\bdobara\b/i, /\bnahi\b/i, /\bmil gaya\b/i, /\bho raha\b/i,
   /\bho gaya\b/i, /\bkhud\b/i, /\blekin\b/i, /\bsaari\b/i,
   /\brahegi\b/i, /\bjayega\b/i, /\baayega\b/i, /\bchahye\b/i,
-  /\blogin band\b/i, /\bDairy Wala\b/i,
+  /\blogin band\b/i, /\bDairy Wala\b/i, /\bhisaab\b/i,
 ];
 
 function collect(dir: string): string[] {

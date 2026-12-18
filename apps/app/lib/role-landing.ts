@@ -54,7 +54,9 @@ export function roleLandingPath(
     // keeps his production board (bakery only). Owner/supervisor
     // land on the retail dashboard for bakery / department_store
     // (the D1 rule) and on Home for plain retail (untouched).
-    if (r === "cashier" || r === "salesman")
+    // Counter 1/2 (role "counter", owner Dec 15) login seedha
+    // till — same work screen as cashier/salesman.
+    if (r === "cashier" || r === "counter" || r === "salesman")
       return on("retail_counter") ? "/retail/counter" : "/";
     if (r === "stock_keeper")
       return on("retail_catalog") ? "/retail/stock" : "/";

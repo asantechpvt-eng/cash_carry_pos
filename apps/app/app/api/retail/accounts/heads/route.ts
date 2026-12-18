@@ -1,17 +1,14 @@
 import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
-import { badRequest, readJson } from "@/lib/api";
-import { isFailure } from "@/lib/accounting";
-import { parseHeadBody, toCsv } from "@/lib/retail-accounts";
-import {
-  createAccountHead,
-  fetchAccountHeads,
-} from "@/lib/retail-accounts-store";
+import { toCsv } from "@/lib/retail-accounts";
+import { fetchAccountHeads } from "@/lib/retail-accounts-store";
 import { accountsGate, resolveAccountsBranch } from "../gate";
 
 // GET /api/retail/accounts/heads — chart of accounts with live
-// journal balances. POST — add a head (optional opening balance
-// journals against Owner's Equity). ?format=csv exports.
+// journal balances (the Account Transactions voucher modal reads
+// heads + branches from here). ?format=csv exports. Creating a
+// head is removed (owner Dec 13, 2026 — Account Heads tab gone;
+// expense categories are made on the Expense tab): POST is 410.
 export async function GET(req: Request): Promise<Response> {
   const gate = await accountsGate();
   if ("response" in gate) return gate.response;
@@ -56,19 +53,9 @@ export async function GET(req: Request): Promise<Response> {
   });
 }
 
-export async function POST(req: Request): Promise<Response> {
-  const gate = await accountsGate();
-  if ("response" in gate) return gate.response;
-  const body = await readJson(req);
-  if (!body) return badRequest("Invalid JSON body");
-  const parsed = parseHeadBody(body as Record<string, unknown>);
-  if ("error" in parsed) return badRequest(parsed.error);
-  const branchId = gate.lock.isOwner ? null : gate.lock.boundBranchId;
-  const result = await withTenant(gate.session.tenantId, (client) =>
-    createAccountHead(client, gate.session, parsed, branchId),
+export async function POST(): Promise<Response> {
+  return NextResponse.json(
+    { error: "Account Heads are removed. Add an expense category from the Expense tab." },
+    { status: 410 },
   );
-  if (isFailure(result)) {
-    return NextResponse.json(result.payload, { status: result.status });
-  }
-  return NextResponse.json({ head: result }, { status: 201 });
 }
