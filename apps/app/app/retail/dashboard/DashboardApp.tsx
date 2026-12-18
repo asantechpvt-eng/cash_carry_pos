@@ -1231,7 +1231,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                                   {system.duplicateName && (
                                     <span
                                       className="ml-1.5 rounded-full bg-red-500/15 px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wide text-red-600 ring-1 ring-red-500/40"
-                                      title="Another system has the same counter name. Every counter system must have its own name and its own counter user, or the hisaab will look mixed."
+                                      title="Another system has the same counter name. Every counter system must have its own name and its own counter user, or the accounts will look mixed."
                                     >
                                       Same name as another system
                                     </span>

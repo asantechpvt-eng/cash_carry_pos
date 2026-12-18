@@ -172,7 +172,7 @@ export default function HistoryReturnPopup({
           <div>
             <h3 className="text-lg font-semibold tracking-tight text-ink">Return to Supplier — {productName}</h3>
             <p className="mt-0.5 text-sm text-muted">
-              Goods go back to the vendor they came from; the stock drops at once.
+              Goods go back to the supplier they came from; the stock drops at once.
             </p>
           </div>
           <DialogCloseButton onClose={onClose} label="Close return to supplier" />

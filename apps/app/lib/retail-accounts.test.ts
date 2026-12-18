@@ -195,3 +195,25 @@ test("next free expense head code skips taken codes of any type", () => {
   assert.equal(nextFreeExpenseHeadCode("7000", []), null);
   assert.equal(nextFreeExpenseHeadCode("abc", []), null);
 });
+
+// Account Heads removed (owner Dec 13, 2026; audit Dec 18): the
+// API must not create/rename heads behind the removed UI. GET
+// stays — the Account Transactions voucher modal reads heads +
+// branches from it. Expense categories live on the Expense tab.
+test("heads API: create/rename blocked 410, GET kept for voucher modal", async () => {
+  const { readFileSync } = await import("node:fs");
+  const route = readFileSync(
+    new URL("../app/api/retail/accounts/heads/route.ts", import.meta.url),
+    "utf8",
+  );
+  const byId = readFileSync(
+    new URL("../app/api/retail/accounts/heads/[id]/route.ts", import.meta.url),
+    "utf8",
+  );
+  assert.ok(route.includes("export async function GET"));
+  assert.ok(route.includes("fetchAccountHeads"));
+  assert.ok(!route.includes("createAccountHead"));
+  assert.match(route, /status: 410/);
+  assert.ok(!byId.includes("updateAccountHead"));
+  assert.match(byId, /status: 410/);
+});

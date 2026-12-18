@@ -360,7 +360,7 @@ export default function UsersApp() {
       // ...), and warn plainly when the name asked for a seat
       // another user already holds — never a silent mix.
       if (created.user?.till_label) {
-        message = `User added as ${created.user.till_label} — their session, drawer and hisaab are separate from every other counter. They can log in with their username and password.`;
+        message = `User added as ${created.user.till_label} — their session, drawer and accounts are separate from every other counter. They can log in with their username and password.`;
       }
       if (created.user?.till_warning) {
         message = `${message} ${created.user.till_warning}`;
@@ -527,7 +527,7 @@ export default function UsersApp() {
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
         title="Users"
-        subtitle="One place for users and security: add a new user, reset username / password / PIN, see who is logged in, and tick each person's access in the matrix below — Counter 1, Counter 2, Counter 3, everyone. Each counter user gets their own separate till and hisaab."
+        subtitle="One place for users and security: add a new user, reset username / password / PIN, see who is logged in, and tick each person's access in the matrix below — Counter 1, Counter 2, Counter 3, everyone. Each counter user gets their own separate till and accounts."
         back="sidebar"
       />
       <div className="retail-scroll space-y-4">

@@ -1645,7 +1645,7 @@ function VendorBenefitsSection() {
       setDescription("");
       setAmountRs("");
       setQty("");
-      setNotice("Vendor benefit recorded. It is tracked here for rebate follow-up; stock is not changed by this record.");
+      setNotice("Supplier benefit recorded. It is tracked here for rebate follow-up; stock is not changed by this record.");
       await load();
     } catch (e) {
       setErr((e as Error).message);
@@ -1656,7 +1656,7 @@ function VendorBenefitsSection() {
 
   const grnPaging = usePagedRows(grns ?? []);
   return (
-    <Card title="Vendor Schemes & Benefits (on GRNs)">
+    <Card title="Supplier Schemes & Benefits (on GRNs)">
       {err && (
         <p className="mb-3 rounded-xl border border-red-500/30 bg-red-500/[0.06] px-3 py-2 text-sm text-red-200 flex items-start justify-between gap-2">
           <span className="min-w-0 flex-1">{err}</span>
@@ -1738,7 +1738,7 @@ function VendorBenefitsSection() {
       )}
 
       {benefits.length === 0 ? (
-        <div className="mt-4"><EmptyNote>No vendor benefits recorded yet.</EmptyNote></div>
+        <div className="mt-4"><EmptyNote>No supplier benefits recorded yet.</EmptyNote></div>
       ) : (
         <div className={`${tableWrapCls} mt-4`}>
           <table className="w-full text-sm">

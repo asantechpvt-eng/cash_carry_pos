@@ -93,6 +93,18 @@ test("a retail cashier lands on the retail counter, never the restaurant till", 
   assert.equal(roleLandingPath("cashier", null, "retail"), "/retail/counter");
 });
 
+test("a retail counter (Counter 1/2) lands seedha on the till", () => {
+  for (const type of ["retail", "bakery", "department_store"]) {
+    assert.equal(roleLandingPath("counter", ALL_ON, type), "/retail/counter", type);
+    assert.equal(roleLandingPath("Counter", null, type), "/retail/counter", type);
+    assert.equal(
+      roleLandingPath("counter", { retail_counter: false }, type),
+      "/",
+      type,
+    );
+  }
+});
+
 test("a retail cashier with the counter switched off falls back to Home", () => {
   assert.equal(
     roleLandingPath("cashier", { retail_counter: false }, "retail"),

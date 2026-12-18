@@ -2444,6 +2444,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const sidebarInnerEntries = buildSidebarInnerEntries({
     role: me?.role,
     businessType: me?.businessType,
+    permissions: myPermissions,
     parentVisible: (href) =>
       navVisible(
         href,

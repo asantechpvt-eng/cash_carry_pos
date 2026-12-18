@@ -12,12 +12,12 @@ import {
   parseRetailUserUpdate,
 } from "./retail-users.ts";
 
-test("create: a clean cashier body parses with trimmed/lowercased fields", () => {
+test("create: a clean counter body parses with trimmed/lowercased fields", () => {
   const parsed = parseRetailUserCreate({
     name: "  Ali Raza ",
     email: " Ali@Example.COM ",
     phone: " 0300 1234567 ",
-    role: "cashier",
+    role: "counter",
     password: "secret123",
     pin: "1234",
     branchId: "11111111-1111-1111-1111-111111111111",
@@ -26,7 +26,7 @@ test("create: a clean cashier body parses with trimmed/lowercased fields", () =>
     name: "Ali Raza",
     email: "ali@example.com",
     phone: "0300 1234567",
-    role: "cashier",
+    role: "counter",
     password: "secret123",
     pin: "1234",
     branchId: "11111111-1111-1111-1111-111111111111",
@@ -77,7 +77,7 @@ test("create: every retail role parses", () => {
   for (const role of [
     "owner",
     "supervisor",
-    "cashier",
+    "counter",
     "salesman",
     "stock_keeper",
     "karigar",
@@ -95,7 +95,7 @@ test("create: every retail role parses", () => {
 });
 
 test("create: restaurant roles are refused", () => {
-  for (const role of ["kitchen", "waiter", "rider", "section_staff", "admin", ""]) {
+  for (const role of ["kitchen", "waiter", "rider", "section_staff", "admin", "cashier", ""]) {
     const parsed = parseRetailUserCreate({
       name: "X",
       email: "x@example.com",
@@ -109,11 +109,11 @@ test("create: restaurant roles are refused", () => {
 test("create: missing name or bad email is refused", () => {
   assert.ok(
     "error" in
-      parseRetailUserCreate({ email: "x@example.com", role: "cashier", password: "secret123" }),
+      parseRetailUserCreate({ email: "x@example.com", role: "counter", password: "secret123" }),
   );
   assert.ok(
     "error" in
-      parseRetailUserCreate({ name: "X", email: "bad name!", role: "cashier", password: "secret123" }),
+      parseRetailUserCreate({ name: "X", email: "bad name!", role: "counter", password: "secret123" }),
   );
   assert.ok("error" in parseRetailUserCreate(null));
   assert.ok("error" in parseRetailUserCreate(undefined));
@@ -130,7 +130,7 @@ test("update: name + phone parse; empty phone is null", () => {
 });
 
 test("retail staff matrix (Dec 5, 2026): manager creates every role except owner", () => {
-  for (const role of ["supervisor", "cashier", "salesman", "stock_keeper", "karigar", "accountant", "purchaser"]) {
+  for (const role of ["supervisor", "counter", "salesman", "stock_keeper", "karigar", "accountant", "purchaser"]) {
     assert.equal(canRetailActorCreateRole("supervisor", role), true, role);
     assert.equal(canRetailActorCreateRole("owner", role), true, role);
   }
@@ -142,26 +142,26 @@ test("retail staff matrix (Dec 5, 2026): manager creates every role except owner
     assert.equal(canRetailActorCreateRole("supervisor", role), false, role);
   }
   // Nobody below owner/supervisor registers staff.
-  for (const actor of ["cashier", "accountant", "salesman", null, undefined]) {
-    assert.equal(canRetailActorCreateRole(actor, "cashier"), false, String(actor));
+  for (const actor of ["counter", "accountant", "salesman", null, undefined]) {
+    assert.equal(canRetailActorCreateRole(actor, "counter"), false, String(actor));
   }
 });
 
 test("retail staff matrix (Dec 5, 2026): manager manages everyone except the owner account", () => {
-  for (const target of ["supervisor", "cashier", "salesman", "stock_keeper", "karigar", "accountant", "purchaser"]) {
+  for (const target of ["supervisor", "counter", "salesman", "stock_keeper", "karigar", "accountant", "purchaser"]) {
     assert.equal(canRetailActorManageMember("supervisor", target), true, target);
     assert.equal(canRetailActorManageMember("owner", target), true, target);
   }
   assert.equal(canRetailActorManageMember("supervisor", "owner"), false);
   assert.equal(canRetailActorManageMember("owner", "owner"), true);
   assert.equal(canRetailActorManageMember("supervisor", null), false);
-  for (const actor of ["cashier", "accountant", null, undefined]) {
-    assert.equal(canRetailActorManageMember(actor, "cashier"), false, String(actor));
+  for (const actor of ["counter", "accountant", null, undefined]) {
+    assert.equal(canRetailActorManageMember(actor, "counter"), false, String(actor));
   }
 });
 
 test("create: plain username without @ is accepted, lowercased (owner Dec 15)", () => {
-  const parsed = parseRetailUserCreate({ name: "Counter 1", email: " Counter1 ", role: "cashier", password: "abcd" });
+  const parsed = parseRetailUserCreate({ name: "Counter 1", email: " Counter1 ", role: "counter", password: "abcd" });
   assert.ok(!("error" in parsed));
   if (!("error" in parsed)) assert.equal(parsed.email, "counter1");
   const upd = parseRetailUserUpdate({ name: "Counter 1", email: "Counter2" });

@@ -626,7 +626,7 @@ test("item history: card renders on the Movement screen with summary, batches, v
     "Moved out",
     "Net moved",
     "Batches on hand",
-    "Received from vendors",
+    "Received from suppliers",
     "Adjust stock",
     "Return to supplier",
     "Add purchase",

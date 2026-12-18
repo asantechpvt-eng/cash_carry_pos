@@ -457,6 +457,9 @@ test("retail nav allowlist contains exactly Home, Account, My Salary, My Attenda
     "/payroll",
     "/retail/counter",
     "/retail/dashboard",
+    // Counter History (owner Dec 16, 2026): per-counter session
+    // history, retail suite.
+    "/retail/counter-history",
     "/retail/day-close",
     // Owner Shift Close (owner Dec 9, 2026 ~19:44).
     "/retail/owner-day-close",

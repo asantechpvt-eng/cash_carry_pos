@@ -756,28 +756,28 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
     id: "stock.view",
     menu: { label: "Stock", href: "/retail/stock" },
     what: {
-      en: "Stock shows what is on hand, batch by batch — with GRNs, Adjustments, Purchase Returns, Stock Counts and Vendor Schemes on their own tabs.",
-      roman: "Stock mein dikhta hai kya maujood hai, batch by batch — GRNs, Adjustments, Purchase Returns, Stock Counts aur Vendor Schemes apne tabs par hain.",
-      ur: "Stock میں دکھتا ہے کیا موجود ہے، بیچ بہ بیچ — GRNs، Adjustments، Purchase Returns، Stock Counts اور Vendor Schemes اپنے ٹیبز پر ہیں۔",
+      en: "Stock shows what is on hand, batch by batch — with GRNs, Adjustments, Purchase Returns, Stock Counts and Supplier Schemes on their own tabs.",
+      roman: "Stock mein dikhta hai kya maujood hai, batch by batch — GRNs, Adjustments, Purchase Returns, Stock Counts aur Supplier Schemes apne tabs par hain.",
+      ur: "Stock میں دکھتا ہے کیا موجود ہے، بیچ بہ بیچ — GRNs، Adjustments، Purchase Returns، Stock Counts اور Supplier Schemes اپنے ٹیبز پر ہیں۔",
     },
     steps: {
       en: [
         "Open Stock from the sidebar.",
         "Use the category bar at the top and the search box to find an item.",
         "Open an item to see its batches (expiry, cost, quantity), its movement history and its price history.",
-        "Use the tabs for GRNs, Adjustments, Purchase Returns, Stock Counts and Vendor Schemes.",
+        "Use the tabs for GRNs, Adjustments, Purchase Returns, Stock Counts and Supplier Schemes.",
       ],
       roman: [
         "Sidebar se Stock kholein.",
         "Upar wali category bar aur search box se item dhoondein.",
         "Item khol kar us ke batches (expiry, cost, quantity), movement history aur price history dekhein.",
-        "GRNs, Adjustments, Purchase Returns, Stock Counts aur Vendor Schemes ke liye tabs use karein.",
+        "GRNs, Adjustments, Purchase Returns, Stock Counts aur Supplier Schemes ke liye tabs use karein.",
       ],
       ur: [
         "سائیڈبار سے Stock کھولیں۔",
         "اوپر والی کیٹیگری بار اور سرچ باکس سے آئٹم ڈھونڈیں۔",
         "آئٹم کھول کر اس کے بیچز (ایکسپائری، قیمتِ خرید، مقدار)، موومنٹ ہسٹری اور قیمت کی تاریخ دیکھیں۔",
-        "GRNs، Adjustments، Purchase Returns، Stock Counts اور Vendor Schemes کے لیے ٹیبز استعمال کریں۔",
+        "GRNs، Adjustments، Purchase Returns، Stock Counts اور Supplier Schemes کے لیے ٹیبز استعمال کریں۔",
       ],
     },
     keywords: [
@@ -985,13 +985,13 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
         "Open Stock, then Movement History from the tools strip (or the History link on a stock row).",
         "Pick the item and the date range — the date range defaults to Today, blank means all time.",
         "Use the tabs to see one kind only: Sale, Purchase, Purchase Return, Sale Return, Voided Sales, Adjustments, Transfer In, Transfer Out, Production Use, Production, Return movement.",
-        "Open Complete Item History for current stock with batches, moved in/out totals and vendor-wise receipts.",
+        "Open Complete Item History for current stock with batches, moved in/out totals and supplier-wise receipts.",
       ],
       roman: [
         "Stock kholein, phir tools strip se Movement History (ya stock row par History link).",
         "Item aur date range chunein — date range default Today hota hai, khaali ka matlab all time hai.",
         "Tabs se aik qism dekhein: Sale, Purchase, Purchase Return, Sale Return, Voided Sales, Adjustments, Transfer In, Transfer Out, Production Use, Production, Return movement.",
-        "Complete Item History khol kar current stock batches ke sath, moved in/out totals aur vendor-wise receipts dekhein.",
+        "Complete Item History khol kar current stock batches ke sath, moved in/out totals aur supplier-wise receipts dekhein.",
       ],
       ur: [
         "Stock کھولیں، پھر ٹولز پٹی سے Movement History (یا اسٹاک قطار پر History لنک)۔",

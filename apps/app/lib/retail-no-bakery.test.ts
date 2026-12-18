@@ -152,8 +152,13 @@ test("karigar role exists only for a bakery tenant", () => {
   );
   assert.ok(!retailMatrixRolesForBusinessType(null).includes("karigar"));
   assert.ok(!retailMatrixRolesForBusinessType(undefined).includes("karigar"));
+  // Counter replaced Cashier (owner Dec 15): the counter seat is
+  // in the retail matrix, cashier is not a retail role any more.
   assert.ok(
-    retailMatrixRolesForBusinessType("retail").includes("cashier"),
+    retailMatrixRolesForBusinessType("retail").includes("counter"),
+  );
+  assert.ok(
+    !retailMatrixRolesForBusinessType("retail").includes("cashier"),
   );
 });
 
@@ -165,7 +170,7 @@ test("single-role gate: karigar only for bakery, others everywhere", () => {
     false,
   );
   assert.equal(isRetailMatrixRoleAllowedForBusinessType("karigar", null), false);
-  for (const role of ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "accountant", "purchaser"]) {
+  for (const role of ["owner", "supervisor", "counter", "salesman", "stock_keeper", "accountant", "purchaser"]) {
     assert.equal(
       isRetailMatrixRoleAllowedForBusinessType(role, "retail"),
       true,

@@ -193,11 +193,6 @@ export function retailReceiptBodyHtml(
       `<div ${centered("margin-top:4px;font-size:13px;font-weight:800;")}>** DUPLICATE **</div>`,
     );
   }
-  if (receipt.offline_queued) {
-    parts.push(
-      `<div ${centered("margin-top:6px;font-size:12px;font-weight:700;")}>OFFLINE — SAVED ON THIS DEVICE<br/>WILL SYNC WHEN CONNECTION RETURNS</div>`,
-    );
-  }
 
   // --- Info box: invoice / date / customer / reference ---------
   // Premium language: the MOP (mode of payment) reads in the

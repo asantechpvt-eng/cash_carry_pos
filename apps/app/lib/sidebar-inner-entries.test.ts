@@ -123,6 +123,66 @@ test("cashier search never shows owner-only tabs", () => {
   assert.ok(hrefs.includes("/retail/reports?report=customer-ledgers"));
 });
 
+test("Find shows only ticked reports (counter/accountant, one tick)", () => {
+  for (const role of ["counter", "cashier", "accountant", "supervisor"]) {
+    const entries = buildSidebarInnerEntries({
+      role,
+      businessType: "retail",
+      parentVisible: ALL_VISIBLE,
+      permissions: ["report:sales-by-day"],
+    });
+    assert.deepEqual(
+      entries
+        .filter((e) => e.parentHref === "/retail/reports")
+        .map((e) => e.href),
+      ["/retail/reports?report=sales-by-day"],
+      role,
+    );
+  }
+  // No report tick = no report title in Find at all.
+  const none = buildSidebarInnerEntries({
+    role: "counter",
+    businessType: "retail",
+    parentVisible: ALL_VISIBLE,
+    permissions: new Set(["sell"]),
+  });
+  assert.equal(
+    none.filter((e) => e.parentHref === "/retail/reports").length,
+    0,
+  );
+  // Owner always sees every report, ticks or not.
+  const owner = buildSidebarInnerEntries({
+    role: "owner",
+    businessType: "retail",
+    parentVisible: ALL_VISIBLE,
+    permissions: [],
+  });
+  assert.ok(
+    owner.some((e) => e.href === "/retail/reports?report=sales-by-day"),
+  );
+  // Ticks not loaded yet: accountant keeps legacy all-reports,
+  // counter only Customer Ledger (never the whole catalog).
+  const acct = buildSidebarInnerEntries({
+    role: "accountant",
+    businessType: "retail",
+    parentVisible: ALL_VISIBLE,
+  });
+  assert.ok(
+    acct.some((e) => e.href === "/retail/reports?report=sales-by-day"),
+  );
+  const counter = buildSidebarInnerEntries({
+    role: "counter",
+    businessType: "retail",
+    parentVisible: ALL_VISIBLE,
+  });
+  assert.deepEqual(
+    counter
+      .filter((e) => e.parentHref === "/retail/reports")
+      .map((e) => e.href),
+    ["/retail/reports?report=customer-ledgers"],
+  );
+});
+
 test("accountant search shows his six payroll tabs, nothing else new", () => {
   const entries = buildSidebarInnerEntries({
     role: "accountant",

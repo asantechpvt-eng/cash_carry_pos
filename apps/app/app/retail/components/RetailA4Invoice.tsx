@@ -85,13 +85,6 @@ export function RetailA4Invoice({
             ** DUPLICATE **
           </p>
         )}
-        {receipt.offlineQueued && (
-          <p className="mt-2 text-center text-xs font-bold tracking-wide">
-            OFFLINE — SAVED ON THIS DEVICE
-            <br />
-            WILL SYNC WHEN CONNECTION RETURNS
-          </p>
-        )}
 
         {/* --- MOP left, receipt / register / date right --- */}
         <div className="mt-4 flex items-start justify-between gap-6 text-[13px]">

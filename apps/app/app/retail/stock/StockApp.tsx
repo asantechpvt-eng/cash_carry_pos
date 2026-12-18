@@ -264,7 +264,7 @@ export default function StockApp({
   const [lowStockDismissed, setLowStockDismissed] = useState(false);
   // Stock page redesign (owner Dec 7, 2026): one tab visible at a
   // time — no more scroll-upon-scroll. "Stock" is the main tab;
-  // the rest (GRNs, adjustments, returns, vendor schemes) live
+  // the rest (GRNs, adjustments, returns, supplier schemes) live
   // behind their own tabs — counts live inside Audit Stock (owner
   // Dec 12, 2026: one count-and-adjust flow, no Stock Counts tab).
   // summary line (KKR-style) so they stop eating the page.
@@ -475,7 +475,7 @@ export default function StockApp({
             {/* Reports shortcut (owner Dec 13, 2026): one tap from
                 this tab to its report — Purchase Returns, GRNs,
                 Audit Stock, Transfers and Stock each land on
-                their own report. Adjustments / Vendor Schemes
+                their own report. Adjustments / Supplier Schemes
                 have no report of their own, so no button there. */}
             {tab === "returns" ? (
               <Link href="/retail/reports?report=purchase-returns" className={btnGhostCls}>
@@ -564,7 +564,7 @@ export default function StockApp({
             // Stock, which lists audits + full/cycle counts
             // together and opens each in place.
             { key: "audit", label: "Audit Stock" },
-            { key: "vendor", label: "Vendor Schemes" },
+            { key: "vendor", label: "Supplier Schemes" },
             // Dec 8, 2026, owner order: branch transfers inside
             // Stock, category-wise — same rows as the Reports
             // "Branch Transfers Report".
