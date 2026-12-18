@@ -34,7 +34,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { apiGet } from "@/lib/client";
-import { btnGhostCls, inputCls, selectCls } from "../../components/ui";
 import { currentShiftDate } from "@/lib/retail-shift-time";
 
 // ---------------------------------------------------------------------------
@@ -502,7 +501,7 @@ export function FilterPicker({
 
   return (
     <div ref={boxRef} onKeyDown={onBoxKeyDown} className="relative min-w-0 flex-1 @md:col-span-2">
-      <label className="block text-xs font-semibold uppercase tracking-wider text-faint">
+      <label className="block text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
         {label}
         {value ? (
           <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-grad-primary px-2 py-0.5 text-[11px] font-semibold normal-case tracking-normal text-white">
@@ -530,7 +529,7 @@ export function FilterPicker({
         }}
         onFocus={() => setOpen(true)}
         onKeyDown={onKeyDown}
-        className={inputCls}
+        className={filterFieldCls}
         placeholder={value ? `Change ${label.toLowerCase()}…` : placeholder}
         aria-label={ariaLabel ?? label}
         autoComplete="off"
@@ -632,7 +631,7 @@ export function FilterDateRange({
 }) {
   const active = allTimeActive ? null : matchQuickRange(range);
   const chipCls = (on: boolean) =>
-    `rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+    `rounded-full px-2.5 py-1 text-[11px] font-semibold leading-tight transition ${
       on
         ? "bg-grad-primary text-white"
         : "border border-line bg-inset/40 text-ink2 hover:border-emerald-500/50"
@@ -679,21 +678,21 @@ export function FilterDateRange({
           )}
         </div>
       )}
-      <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint">
+      <label className="block min-w-0 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
         From
         <input
           type="date"
-          className={inputCls}
+          className={filterFieldCls}
           value={range.from}
           onChange={(e) => onChange({ ...range, from: e.target.value })}
           aria-label="From date"
         />
       </label>
-      <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint">
+      <label className="block min-w-0 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
         To
         <input
           type="date"
-          className={inputCls}
+          className={filterFieldCls}
           value={range.to}
           onChange={(e) => onChange({ ...range, to: e.target.value })}
           aria-label="To date"
@@ -725,10 +724,10 @@ export function FilterSelect({
   ariaLabel?: string;
 }) {
   return (
-    <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+    <label className="block min-w-0 flex-1 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
       {label}
       <select
-        className={selectCls}
+        className={filterFieldCls}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-label={ariaLabel ?? label}
@@ -759,7 +758,20 @@ export function FilterSelect({
  *  line up in even columns, date range / search pickers span two,
  *  no wrap scatter at any width. Parent card carries @container. */
 export const filterGridCls =
-  "grid grid-cols-1 items-end gap-3 @md:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4 @6xl:grid-cols-6";
+  "grid grid-cols-1 items-end gap-x-2.5 gap-y-2 @md:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4 @6xl:grid-cols-6";
+
+/** Compact premium filter field (owner Dec 19, 2026: report filter
+ *  fields unprofessional, over-spaced, second row far from the
+ *  first). One height for every filter input/select/picker so the
+ *  columns line up; the .premium-filter CSS scope also compacts
+ *  extra fields sections pass in with the shared input class. */
+export const filterFieldCls =
+  "mt-1 h-9 w-full rounded-lg border border-line bg-inset px-2.5 py-1.5 text-sm text-ink field-inset placeholder:text-faint outline-none transition duration-200 hover:border-line2 field-focus focus:ring-2";
+
+/** Compact ghost button for filter headers (Clear all / PDF /
+ *  Excel) — same height as the fields, no tall empty button. */
+export const filterGhostBtnCls =
+  "inline-flex h-9 items-center rounded-lg border border-line bg-panel px-3 text-[13px] font-medium text-ink2 shadow-sm transition duration-200 brand-ghost-hover hover:bg-raised hover:text-ink active:scale-[0.98]";
 
 // ---------------------------------------------------------------------------
 // The bar itself — premium card shell: gradient accent edge, fields,
@@ -792,34 +804,46 @@ export function PremiumFilterBar({
 }) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   return (
-    <div className="no-print @container overflow-hidden rounded-2xl border border-line bg-panel shadow-lg">
-      <div className="h-1 bg-grad-primary" aria-hidden />
-      <div className="space-y-3 px-4 py-3.5 sm:px-5">
+    <div className="premium-filter no-print @container overflow-hidden rounded-xl border border-line bg-panel shadow-sm">
+      <div className="h-0.5 bg-grad-primary" aria-hidden />
+      <div className="space-y-2 px-3.5 py-2.5 sm:px-4">
         <div className="flex flex-wrap items-center gap-2">
+          {/* Whole title row toggles the filter (owner Dec 19,
+              2026: collapse on every report filter, less space) —
+              one clear tap target, chevron in a brand circle. */}
           <button
             type="button"
             aria-expanded={!collapsed}
             aria-label={collapsed ? `Expand ${title}` : `Collapse ${title}`}
             onClick={() => setCollapsed((c) => !c)}
-            className="rounded-md px-1 text-xs text-muted transition hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+            className="inline-flex items-center gap-2 rounded-lg py-0.5 pr-1 text-left transition hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
           >
             <span
               aria-hidden
-              className={`inline-block text-[10px] leading-none transition-transform duration-200 ${collapsed ? "" : "rotate-90"}`}
+              className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-grad-primary text-[9px] leading-none text-white shadow-sm"
             >
-              ▶
+              <span
+                className={`inline-block transition-transform duration-200 ${collapsed ? "" : "rotate-90"}`}
+              >
+                ▶
+              </span>
             </span>
+            <span className="text-sm font-semibold leading-tight text-ink">{title}</span>
+            {collapsed && (
+              <span className="text-[11px] font-medium leading-tight text-faint">
+                Tap to open
+              </span>
+            )}
           </button>
-          <span className="text-sm font-semibold text-ink">{title}</span>
           {resultText ? (
-            <span className="rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+            <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-semibold leading-tight text-emerald-300">
               {resultText}
             </span>
           ) : null}
-          <span className="ml-auto flex items-center gap-2">
+          <span className="ml-auto flex items-center gap-1.5">
             {actions}
             {onClear && hasActiveFilters && (
-              <button type="button" onClick={onClear} className={btnGhostCls}>
+              <button type="button" onClick={onClear} className={filterGhostBtnCls}>
                 Clear all
               </button>
             )}

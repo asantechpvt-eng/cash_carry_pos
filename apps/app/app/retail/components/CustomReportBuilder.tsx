@@ -1649,7 +1649,7 @@ export function CustomReportBuilder() {
               <span className="max-w-md text-xs leading-relaxed text-muted">{dataset.hint}</span>
             </PremiumFilterBar>
 
-            <PremiumFilterBar
+            <PremiumFilterBar defaultCollapsed
               title="2 · Filters"
               hasActiveFilters={activeChips.length > 0}
               onClear={clearFilters}
@@ -1720,7 +1720,7 @@ export function CustomReportBuilder() {
                 />
               )}
               {dataset.supports.category === "text" && (
-                <label className="block text-xs font-semibold uppercase tracking-wider text-faint">
+                <label className="block text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
                   Category
                   <input
                     type="text"
@@ -1733,7 +1733,7 @@ export function CustomReportBuilder() {
                 </label>
               )}
               {dataset.supports.search && (
-                <label className="block text-xs font-semibold uppercase tracking-wider text-faint">
+                <label className="block text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
                   Search
                   <input
                     type="text"
@@ -1982,7 +1982,7 @@ export function CustomReportBuilder() {
       <div className="no-print">
       <Card title="Saved custom reports">
         <div className="mb-3 flex flex-wrap items-end gap-3">
-          <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint @md:col-span-2">
+          <label className="block min-w-0 flex-1 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint @md:col-span-2">
             Save this report as
             <input
               type="text"

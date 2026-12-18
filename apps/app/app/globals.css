@@ -1352,6 +1352,19 @@ html[data-theme="light"] .counter-entry-focus:focus {
   padding-bottom: 0.5rem;
   font-size: 13px;
 }
+/* Premium filter panels (owner Dec 19, 2026: report filter fields
+   unprofessional, over-spaced, second row far from the first).
+   Every field inside a filter panel — shared fields and the extra
+   fields sections pass in with the shared input class alike — is
+   one compact height, so columns line up and the panel takes
+   little space. Same three-class unlayered pattern, after the
+   retail-neat rule so it wins inside filter panels only. */
+.retail-shell .premium-filter .field-inset {
+  min-height: 36px;
+  padding-top: 0.375rem;
+  padding-bottom: 0.375rem;
+  font-size: 13px;
+}
 .retail-shell .retail-neat .btn-primary {
   min-height: 40px;
   font-size: 13px;

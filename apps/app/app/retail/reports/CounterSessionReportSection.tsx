@@ -149,7 +149,7 @@ export function CounterSessionReportSection() {
         cash in and cash out, expected drawer, counted cash and difference.
         Pick a counter to see only that counter.
       </p>
-      <PremiumFilterBar
+      <PremiumFilterBar defaultCollapsed
         title="Counter Session Report filters"
         hasActiveFilters={counter !== "all"}
         onClear={() => setCounter("all")}

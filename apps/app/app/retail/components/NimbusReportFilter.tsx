@@ -7,9 +7,14 @@
 // What Nimbus C-01 shows, and what this panel copies in layout:
 //   From / To | Customer (code, name, phone) | Report Type
 //   Item Code (type the code, or F1 for the list) | Supplier |
-//   Department | Less Option / More Options
+//   Department
 //   [ ] Apply Department Filter  [ ] Apply Item Filter
 //   [DOWNLOAD green]  [GENERATE REPORT blue]
+//
+// Owner Dec 19, 2026: the whole panel collapses (starts
+// collapsed, header + DOWNLOAD / GENERATE + active chips stay
+// visible), fields are compact premium in ONE aligned grid —
+// the second row sits directly under the first, no over-space.
 //
 // The hub's single SEARCH REPORTS bar only finds a report — this
 // panel is what filters the report itself, on the report screen.
@@ -29,9 +34,9 @@
 // simply do not pass it. Simple English labels only; light + dark
 // via the shared tokens. Font sizes stay as the app uses them.
 import { useState, type ReactNode } from "react";
-import { btnGhostCls } from "../../components/ui";
 import {
   FilterDateRange,
+  filterGhostBtnCls,
   filterGridCls,
   FilterPicker,
   FilterSelect,
@@ -144,10 +149,13 @@ export function NimbusReportFilter({
   const productSearch = useRetailProductSearch();
   const suppliers = useRetailSuppliers();
   const departments = useRetailDepartments();
-  // Nimbus shows the second row open ("Less Option"); collapse hides
-  // the Item / Supplier / Department row so the page stays compact.
-  const [showMore, setShowMore] = useState(true);
-  const hasSecondRow = item !== undefined || supplier !== undefined || department !== undefined;
+  // Whole-panel collapse (owner Dec 19, 2026: collapse on every
+  // report filter, premium, less space). Starts collapsed — the
+  // header, DOWNLOAD / GENERATE and active-filter chips stay
+  // visible, one tap opens every field in ONE aligned grid. The
+  // old separate second row is gone: it pushed the
+  // second row of fields far below the first.
+  const [collapsed, setCollapsed] = useState(true);
 
   const downloadHref = (format: string) => {
     const params = new URLSearchParams(exportQuery ?? "");
@@ -155,31 +163,57 @@ export function NimbusReportFilter({
     return `${exportBase}?${params.toString()}`;
   };
 
+  const actionBtnCls =
+    "inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-[13px] font-semibold text-white shadow-sm transition focus-visible:outline-none focus-visible:ring-2";
+
   return (
-    <div className="no-print @container overflow-hidden rounded-2xl border border-line bg-panel shadow-lg">
-      <div className="h-1 bg-grad-primary" aria-hidden />
-      <div className="space-y-3 px-4 py-3.5 sm:px-5">
+    <div className="premium-filter no-print @container overflow-hidden rounded-xl border border-line bg-panel shadow-sm">
+      <div className="h-0.5 bg-grad-primary" aria-hidden />
+      <div className="space-y-2 px-3.5 py-2.5 sm:px-4">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-semibold text-ink">{title}</span>
+          <button
+            type="button"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? `Expand ${title}` : `Collapse ${title}`}
+            onClick={() => setCollapsed((c) => !c)}
+            className="inline-flex items-center gap-2 rounded-lg py-0.5 pr-1 text-left transition hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+          >
+            <span
+              aria-hidden
+              className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-grad-primary text-[9px] leading-none text-white shadow-sm"
+            >
+              <span
+                className={`inline-block transition-transform duration-200 ${collapsed ? "" : "rotate-90"}`}
+              >
+                ▶
+              </span>
+            </span>
+            <span className="text-sm font-semibold leading-tight text-ink">{title}</span>
+            {collapsed && (
+              <span className="text-[11px] font-medium leading-tight text-faint">
+                Tap to open
+              </span>
+            )}
+          </button>
           {resultText ? (
-            <span className="rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+            <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-semibold leading-tight text-emerald-300">
               {resultText}
             </span>
           ) : null}
-          <span className="ml-auto flex flex-wrap items-center gap-2">
+          <span className="ml-auto flex flex-wrap items-center gap-1.5">
             {exportBase ? (
               <>
                 <a
                   href={downloadHref("csv")}
                   aria-disabled={downloadDisabled}
-                  className={`inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${downloadDisabled ? "pointer-events-none opacity-50" : ""}`}
+                  className={`${actionBtnCls} bg-emerald-600 hover:bg-emerald-700 focus-visible:ring-emerald-500/60 ${downloadDisabled ? "pointer-events-none opacity-50" : ""}`}
                 >
                   <span aria-hidden>↓</span> DOWNLOAD
                 </a>
-                <a href={downloadHref("pdf")} className={btnGhostCls}>
+                <a href={downloadHref("pdf")} className={filterGhostBtnCls}>
                   PDF
                 </a>
-                <a href={downloadHref("xlsx")} className={btnGhostCls}>
+                <a href={downloadHref("xlsx")} className={filterGhostBtnCls}>
                   Excel
                 </a>
               </>
@@ -188,7 +222,7 @@ export function NimbusReportFilter({
                 type="button"
                 onClick={onDownloadCsv}
                 disabled={downloadDisabled}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 disabled:opacity-50"
+                className={`${actionBtnCls} bg-emerald-600 hover:bg-emerald-700 focus-visible:ring-emerald-500/60 disabled:opacity-50`}
               >
                 <span aria-hidden>↓</span> DOWNLOAD
               </button>
@@ -196,144 +230,130 @@ export function NimbusReportFilter({
             <button
               type="button"
               onClick={onGenerate}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
+              className={`${actionBtnCls} bg-blue-600 hover:bg-blue-700 focus-visible:ring-blue-500/60`}
             >
               <span aria-hidden>▤</span> GENERATE REPORT
             </button>
             {onClear && hasActiveFilters && (
-              <button type="button" onClick={onClear} className={btnGhostCls}>
+              <button type="button" onClick={onClear} className={filterGhostBtnCls}>
                 Clear all
               </button>
             )}
           </span>
         </div>
 
-        <div className={filterGridCls}>
-          {range && onRangeChange ? (
-            <FilterDateRange
-              range={range}
-              onChange={onRangeChange}
-              onAllTime={onAllTime}
-              allTimeActive={allTimeActive}
-              extraChips={extraDateChips}
-            />
-          ) : null}
-          {customer ? (
-            <FilterPicker
-              label="Customer"
-              placeholder="Search by Code, Name, Phone"
-              options={customers}
-              value={customer.value}
-              onPick={customer.onPick}
-              onClear={customer.onClear}
-            />
-          ) : null}
-          {reportType ? (
-            <FilterSelect
-              label="Report Type"
-              value={reportType.value}
-              onChange={reportType.onChange}
-              options={reportType.options}
-            />
-          ) : null}
-          {branch ? (
-            <FilterSelect
-              label="Branch"
-              value={branch.value}
-              onChange={branch.onChange}
-              options={branch.options}
-            />
-          ) : null}
-        </div>
-
-        {hasSecondRow && (
+        {!collapsed && (
           <>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                aria-expanded={showMore}
-                onClick={() => setShowMore((s) => !s)}
-                className="text-xs font-semibold text-ink2 transition hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
-              >
-                {showMore ? "⌃ Less Option" : "⌄ More Options"}
-              </button>
-            </div>
-            {showMore && (
-              <div className={filterGridCls}>
-                {item ? (
-                  <FilterPicker
-                    label="Item Code"
-                    placeholder="Enter Item Code or press F1"
-                    options={null} searchOptions={productSearch}
-                    value={item.value}
-                    onPick={item.onPick}
-                    onClear={item.onClear}
-                    f1Opens
-                  />
-                ) : null}
-                {supplier ? (
+            {/* ONE aligned grid for every field (owner Dec 19,
+                2026) — the second row sits directly under the
+                first, columns line up, no over-space. */}
+            <div className={filterGridCls}>
+              {range && onRangeChange ? (
+                <FilterDateRange
+                  range={range}
+                  onChange={onRangeChange}
+                  onAllTime={onAllTime}
+                  allTimeActive={allTimeActive}
+                  extraChips={extraDateChips}
+                />
+              ) : null}
+              {customer ? (
+                <FilterPicker
+                  label="Customer"
+                  placeholder="Search by Code, Name, Phone"
+                  options={customers}
+                  value={customer.value}
+                  onPick={customer.onPick}
+                  onClear={customer.onClear}
+                />
+              ) : null}
+              {reportType ? (
+                <FilterSelect
+                  label="Report Type"
+                  value={reportType.value}
+                  onChange={reportType.onChange}
+                  options={reportType.options}
+                />
+              ) : null}
+              {branch ? (
+                <FilterSelect
+                  label="Branch"
+                  value={branch.value}
+                  onChange={branch.onChange}
+                  options={branch.options}
+                />
+              ) : null}
+              {item ? (
+                <FilterPicker
+                  label="Item Code"
+                  placeholder="Enter Item Code or press F1"
+                  options={null} searchOptions={productSearch}
+                  value={item.value}
+                  onPick={item.onPick}
+                  onClear={item.onClear}
+                  f1Opens
+                />
+              ) : null}
+              {supplier ? (
+                <FilterSelect
+                  label="Supplier"
+                  value={supplier.value}
+                  onChange={supplier.onChange}
+                  options={[
+                    { value: "all", label: "--Select Supplier--" },
+                    ...(suppliers ?? []).map((s) => ({ value: s.id, label: s.label })),
+                  ]}
+                />
+              ) : null}
+              {department ? (
+                <span className="block min-w-0">
                   <FilterSelect
-                    label="Supplier"
-                    value={supplier.value}
-                    onChange={supplier.onChange}
+                    label="Department"
+                    value={department.value}
+                    onChange={department.onChange}
                     options={[
-                      { value: "all", label: "--Select Supplier--" },
-                      ...(suppliers ?? []).map((s) => ({ value: s.id, label: s.label })),
+                      { value: "all", label: "All Departments" },
+                      { value: "general", label: "General (no department)" },
+                      ...(departments ?? []).map((d) => ({ value: d.id, label: d.label })),
                     ]}
                   />
-                ) : null}
-                {department ? (
-                  <span className="block min-w-0">
-                    <FilterSelect
-                      label="Department"
-                      value={department.value}
-                      onChange={department.onChange}
-                      options={[
-                        { value: "all", label: "All Departments" },
-                        { value: "general", label: "General (no department)" },
-                        ...(departments ?? []).map((d) => ({ value: d.id, label: d.label })),
-                      ]}
+                  {departments !== null && departments.length === 0 && (
+                    <span className="mt-1 block text-[11px] text-muted">
+                      No departments yet — add one in Departments (sidebar).
+                    </span>
+                  )}
+                </span>
+              ) : null}
+              {extra}
+            </div>
+
+            {(applyDepartment || applyItem) && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-ink2">
+                {applyDepartment ? (
+                  <label className="inline-flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={applyDepartment.checked}
+                      onChange={(e) => applyDepartment.onChange(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-emerald-600"
                     />
-                    {departments !== null && departments.length === 0 && (
-                      <span className="mt-1 block text-[11px] text-muted">
-                        No departments yet — add one in Departments (sidebar).
-                      </span>
-                    )}
-                  </span>
+                    Apply Department Filter
+                  </label>
+                ) : null}
+                {applyItem ? (
+                  <label className="inline-flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={applyItem.checked}
+                      onChange={(e) => applyItem.onChange(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-emerald-600"
+                    />
+                    Apply Item Filter
+                  </label>
                 ) : null}
               </div>
             )}
           </>
-        )}
-        {extra ? (
-          <div className={filterGridCls}>{extra}</div>
-        ) : null}
-
-        {(applyDepartment || applyItem) && (
-          <div className="flex flex-wrap items-center gap-5 text-sm text-ink2">
-            {applyDepartment ? (
-              <label className="inline-flex cursor-pointer items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={applyDepartment.checked}
-                  onChange={(e) => applyDepartment.onChange(e.target.checked)}
-                  className="h-4 w-4 accent-emerald-600"
-                />
-                Apply Department Filter
-              </label>
-            ) : null}
-            {applyItem ? (
-              <label className="inline-flex cursor-pointer items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={applyItem.checked}
-                  onChange={(e) => applyItem.onChange(e.target.checked)}
-                  className="h-4 w-4 accent-emerald-600"
-                />
-                Apply Item Filter
-              </label>
-            ) : null}
-          </div>
         )}
 
         {activeChips && activeChips.length > 0 && (

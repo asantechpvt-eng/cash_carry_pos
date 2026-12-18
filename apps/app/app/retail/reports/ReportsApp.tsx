@@ -643,7 +643,7 @@ function ConsolidatedReportSection() {
 
   return (
     <Card title="Consolidated report — branches, departments, P&L">
-      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+      <PremiumFilterBar defaultCollapsed title="Filter" hasActiveFilters={false}>
         <FilterDateRange range={range} onChange={setRange} />
         {report && report.branches.length > 1 && branchLock.canSwitch && (
           <label className="text-sm text-muted">
@@ -1495,7 +1495,7 @@ function OwnerCapitalSection() {
   const rowsPaging = usePagedRows(report?.rows ?? []);
   return (
     <Card title="ACC Account Report">
-      <PremiumFilterBar title="Filter" hasActiveFilters={branch !== "all"}>
+      <PremiumFilterBar defaultCollapsed title="Filter" hasActiveFilters={branch !== "all"}>
         <FilterDateRange range={range} onChange={setRange} />
         <label className="text-sm text-muted">
           Branch
@@ -1676,7 +1676,7 @@ function HOfficeSection() {
   return (
     <Card title="Head Office Report">
       <ReportHeaderBand title="Head Office Report" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
-      <PremiumFilterBar title="Filter" hasActiveFilters={branch !== "all" || account !== ""}>
+      <PremiumFilterBar defaultCollapsed title="Filter" hasActiveFilters={branch !== "all" || account !== ""}>
         <FilterDateRange range={range} onChange={setRange} />
         <label className="text-sm text-muted">
           Branch
@@ -1844,7 +1844,7 @@ function ExpensesSection() {
   const receivingPaging = usePagedRows(report?.receiving ?? []);
   return (
     <Card title="Shop Accounting Transaction / Expense Report (A-06)">
-      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+      <PremiumFilterBar defaultCollapsed title="Filter" hasActiveFilters={false}>
         <FilterDateRange range={range} onChange={setRange} />
         <ExportButtons base="/api/retail/exports/expenses" query={`from=${range.from}&to=${range.to}${manualOnly ? "&manual=1" : ""}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
         <span className="text-xs text-muted">
@@ -2457,7 +2457,7 @@ function CardBanksSection() {
         recorded)&rdquo; is money from before banks were recorded, or from sales made while no
         banks were defined — it is never re-attributed.
       </p>
-      <PremiumFilterBar title="Filter" hasActiveFilters={query.trim() !== ""}>
+      <PremiumFilterBar defaultCollapsed title="Filter" hasActiveFilters={query.trim() !== ""}>
         <FilterDateRange range={range} onChange={setRange} />
         <ReportSearchField label="Search bank" value={query} onChange={setQuery} placeholder="Bank name or Card / Bank Transfer" />
         <ExportButtons base="/api/retail/exports/card-banks" query={`from=${range.from}&to=${range.to}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
@@ -2657,7 +2657,7 @@ function BankSummarySection() {
         A deposit or a card / transfer leg with no bank recorded lands under &ldquo;Unassigned (no bank
         recorded)&rdquo; so the summary still ties to the day&apos;s money.
       </p>
-      <PremiumFilterBar title="Filter" hasActiveFilters={query.trim() !== ""}>
+      <PremiumFilterBar defaultCollapsed title="Filter" hasActiveFilters={query.trim() !== ""}>
         <FilterDateRange range={range} onChange={setRange} />
         <ReportSearchField label="Search bank" value={query} onChange={setQuery} placeholder="Bank name or date" />
         <ExportButtons base="/api/retail/exports/bank-summary" query={`from=${range.from}&to=${range.to}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
@@ -2830,7 +2830,7 @@ function IncomeStatementSection() {
         breakdown lines only — already inside Discounts, never subtracted twice. Every line shows
         its Record Type (Sale, Return, Expense, Cash Shortage, Cash Extra, Stock Audit, Other Income, Receiving or Total).
       </p>
-      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+      <PremiumFilterBar defaultCollapsed title="Filter" hasActiveFilters={false}>
         <FilterDateRange range={range} onChange={setRange} />
         <ExportButtons base="/api/retail/exports/income-statement" query={`from=${range.from}&to=${range.to}`} />
       </PremiumFilterBar>
@@ -3024,7 +3024,7 @@ function InventoryWorthSection() {
             <StatCard label="On Hand Units" value={String(Math.round(report.total_qty * 1000) / 1000)} sub="All units in stock" icon={<span aria-hidden>#</span>} />
           </div>
           <div className="mb-4 grid grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-6">
-            <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint sm:col-span-2">
+            <label className="block min-w-0 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint sm:col-span-2">
               Search product or SKU
               <input
                 className={inputCls}
@@ -3034,7 +3034,7 @@ function InventoryWorthSection() {
                 aria-label="Search product or SKU"
               />
             </label>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-faint">
+            <label className="block text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
               Category
               <select
                 className={inputCls}
@@ -3053,7 +3053,7 @@ function InventoryWorthSection() {
                 ))}
               </select>
             </label>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-faint">
+            <label className="block text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
               Sort by
               <select
                 className={inputCls}
@@ -3071,7 +3071,7 @@ function InventoryWorthSection() {
                 <option value="name">Product Name (A–Z)</option>
               </select>
             </label>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-faint">
+            <label className="block text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
               Rows per page
               <select
                 className={inputCls}
@@ -3282,7 +3282,7 @@ function ReceivablePayableSection() {
         range&apos;s activity; outstanding is always all-time, so it reconciles with the ledgers.
         Rows with no balance and no activity in the range do not appear.
       </p>
-      <PremiumFilterBar title="Filter" hasActiveFilters={query.trim() !== ""}>
+      <PremiumFilterBar defaultCollapsed title="Filter" hasActiveFilters={query.trim() !== ""}>
         <FilterDateRange range={range} onChange={setRange} />
         <ReportSearchField label="Search customer / supplier" value={query} onChange={setQuery} placeholder="Name, phone or group" />
         <ExportButtons base="/api/retail/exports/receivable-payable" query={`from=${range.from}&to=${range.to}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
@@ -3744,7 +3744,7 @@ function BankDepositsSection() {
         and supplier payments (negative) belong to the bank account. Default range is
         this month; widen the dates or pick All branches if a row is missing.
       </p>
-      <PremiumFilterBar title="Filter" hasActiveFilters={branch !== "all" || query.trim() !== ""}>
+      <PremiumFilterBar defaultCollapsed title="Filter" hasActiveFilters={branch !== "all" || query.trim() !== ""}>
         <FilterDateRange range={range} onChange={setRange} />
         {report && report.branches.length > 1 && branchLock.canSwitch && (
           <label className="text-sm text-muted">
@@ -3938,7 +3938,7 @@ function CustomerReceiptsSection() {
         adjustments and openings — with a running outstanding balance. The balance starts at
         what customers owed before the range, so the last row is what they owe at the end of it.
       </p>
-      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+      <PremiumFilterBar defaultCollapsed title="Filter" hasActiveFilters={false}>
         <FilterDateRange range={range} onChange={setRange} />
         <ReportSearchField label="Search customer" value={query} onChange={setQuery} placeholder="Customer name, kind or date" />
         <ExportButtons base="/api/retail/exports/customer-receipts" query={`from=${range.from}&to=${range.to}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
@@ -4090,7 +4090,7 @@ function SupplierPaymentsSection() {
         a received GRN is the purchase truth and lives on the purchases report, so this can
         never double-count a purchase as a payment.
       </p>
-      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+      <PremiumFilterBar defaultCollapsed title="Filter" hasActiveFilters={false}>
         <FilterDateRange range={range} onChange={setRange} />
         <ReportSearchField label="Search supplier" value={query} onChange={setQuery} placeholder="Supplier name" />
         <ExportButtons base="/api/retail/exports/supplier-payments" query={`from=${range.from}&to=${range.to}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
@@ -4274,7 +4274,7 @@ function CashPositionSection() {
         drawer, so they are shown separately below. Receipts, supplier payments and expenses
         are counted as cash here because those ledgers record no payment method.
       </p>
-      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+      <PremiumFilterBar defaultCollapsed title="Filter" hasActiveFilters={false}>
         <FilterDateRange range={range} onChange={setRange} />
         <ReportSearchField label="Search day" value={query} onChange={setQuery} placeholder="Date e.g. 2026-12-13" />
         <ExportButtons base="/api/retail/exports/cash-position" query={`from=${range.from}&to=${range.to}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
@@ -5451,7 +5451,7 @@ function AuditTrailSection() {
         price changes, settings changes — newest first. Filter by action or by the person who
         did it. The list shows the latest 500 matching rows.
       </p>
-      <PremiumFilterBar title="Filter" hasActiveFilters={query.trim() !== "" || actionFilter !== "" || actorFilter !== ""}>
+      <PremiumFilterBar defaultCollapsed title="Filter" hasActiveFilters={query.trim() !== "" || actionFilter !== "" || actorFilter !== ""}>
         <FilterDateRange range={range} onChange={setRange} />
         <label className="text-sm text-muted">
           Action
@@ -6081,7 +6081,7 @@ function PriceChangeHistorySection() {
         price side by side. Product form edits, bulk price updates, batch cost edits and
         markdowns all land here, newest first.
       </p>
-      <PremiumFilterBar
+      <PremiumFilterBar defaultCollapsed
         title="Filter price changes"
         hasActiveFilters={item !== null || sourceFilter !== "" || actorFilter !== ""}
         onClear={() => {
@@ -6372,7 +6372,7 @@ function StockHealthSection() {
               time of {leadDays} days. Search one product to print only that product.
             </p>
             <div className="no-print mb-3 grid grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint">
+              <label className="block min-w-0 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
                 Average period
                 <select className={inputCls} value={windowDays} onChange={(e) => setWindowDays(Number(e.target.value))} aria-label="Average period">
                   <option value={7}>Last 7 days</option>
@@ -6380,7 +6380,7 @@ function StockHealthSection() {
                   <option value={90}>Last 90 days</option>
                 </select>
               </label>
-              <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint">
+              <label className="block min-w-0 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
                 Search product
                 <input className={inputCls} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by product name or SKU" aria-label="Search reorder products" />
               </label>
@@ -6434,7 +6434,7 @@ function StockHealthSection() {
               return refunds all use the same discount at once.
             </p>
             <div className="mb-3 grid grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-5">
-              <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint">
+              <label className="block min-w-0 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
                 No sale in
                 <select
                   className={inputCls}
@@ -6452,7 +6452,7 @@ function StockHealthSection() {
                   ))}
                 </select>
               </label>
-              <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint xl:col-span-2">
+              <label className="block min-w-0 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint xl:col-span-2">
                 Search
                 <input
                   type="text"
@@ -6463,7 +6463,7 @@ function StockHealthSection() {
                   aria-label="Search dead stock products"
                 />
               </label>
-              <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint">
+              <label className="block min-w-0 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
                 Last sold from
                 <input
                   type="date"
@@ -6473,7 +6473,7 @@ function StockHealthSection() {
                   aria-label="Dead stock last sold from"
                 />
               </label>
-              <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint">
+              <label className="block min-w-0 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
                 Last sold to
                 <input
                   type="date"
@@ -6761,7 +6761,7 @@ function AccountLedgerSection() {
         (asset, expense) show Dr − Cr; credit-normal accounts (liability, income, equity) show
         Cr − Dr. Pick one account to see its entries with a running balance.
       </p>
-      <PremiumFilterBar
+      <PremiumFilterBar defaultCollapsed
         title="Filter"
         hasActiveFilters={accountId !== "all"}
         onClear={() => setAccountId("all")}
@@ -6939,7 +6939,7 @@ function SupplierLedgersSection() {
         What the shop owes each supplier — purchases, payments and balance. Open a supplier&apos;s
         full record for openings, adjustments and pay runs.
       </p>
-      <PremiumFilterBar
+      <PremiumFilterBar defaultCollapsed
         title="Filter"
         hasActiveFilters={query.trim() !== "" || range !== "all-time"}
         onClear={() => {
@@ -6949,12 +6949,12 @@ function SupplierLedgersSection() {
         resultText={rows ? `${visible.length} of ${rows.length} suppliers` : undefined}
       >
         <div className="min-w-[220px] flex-1">
-          <span className="block text-xs font-semibold uppercase tracking-wider text-faint">Period</span>
+          <span className="block text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">Period</span>
           <div className="mt-1">
             <LedgerRangeFilter range={range} onChange={setRange} />
           </div>
         </div>
-        <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+        <label className="block min-w-0 flex-1 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
           Search supplier
           <input
             type="text"
@@ -7301,7 +7301,7 @@ function InventoryAverageCostSection({ initialDepartment }: { initialDepartment?
         onDownloadCsv={download}
         downloadDisabled={visible.length === 0}
         extra={
-          <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint @md:col-span-2">
+          <label className="block min-w-0 flex-1 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint @md:col-span-2">
             Search product
             <input
               type="text"
@@ -7454,7 +7454,7 @@ function InventorySnapshotSection() {
         onDownloadCsv={download}
         downloadDisabled={visible.length === 0}
         extra={
-          <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint @md:col-span-2">
+          <label className="block min-w-0 flex-1 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint @md:col-span-2">
             Search product
             <input
               type="text"
@@ -7634,7 +7634,7 @@ function CutSizeSection() {
         onDownloadCsv={download}
         downloadDisabled={visible.length === 0}
         extra={
-          <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint @md:col-span-2">
+          <label className="block min-w-0 flex-1 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint @md:col-span-2">
             Search product
             <input
               type="text"
@@ -8073,7 +8073,7 @@ function PurchaseReturnsSection() {
           <StatCard label="Total returns" value={String(totals.count)} sub="In this filter" icon={<span aria-hidden>▦</span>} />
         </div>
       )}
-      <PremiumFilterBar
+      <PremiumFilterBar defaultCollapsed
         title="Filter purchase returns"
         hasActiveFilters={
           range === null || (branchLock.canSwitch && branch !== "all") || status !== "all" || supplier !== "all" || q !== ""
@@ -8139,7 +8139,7 @@ function PurchaseReturnsSection() {
             { value: "cancelled", label: "Cancelled" },
           ]}
         />
-        <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+        <label className="block min-w-0 flex-1 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
           Search
           <input
             className={inputCls}
@@ -8332,7 +8332,7 @@ function BranchTransfersSection() {
         Stock moved between branches — sent, in transit and received, item by item. Pick a
         category below to see only that category; the download matches the filters above.
       </p>
-      <PremiumFilterBar
+      <PremiumFilterBar defaultCollapsed
         title="Filter transfers"
         hasActiveFilters={
           range === null || (branchLock.canSwitch && branch !== "all") || status !== "all" || category !== "all" || q !== ""
@@ -8390,7 +8390,7 @@ function BranchTransfersSection() {
             { value: "cancelled", label: "Cancelled" },
           ]}
         />
-        <label className="block min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+        <label className="block min-w-0 flex-1 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
           Search
           <input
             className={inputCls}
@@ -8766,7 +8766,7 @@ export default function ReportsApp() {
         <div className="h-1 bg-grad-primary" aria-hidden />
         <div className="space-y-3 px-4 py-3.5 sm:px-5">
           <div className="flex flex-wrap items-end gap-3">
-            <label className="block min-w-[240px] flex-1 text-xs font-semibold uppercase tracking-wider text-faint">
+            <label className="block min-w-[240px] flex-1 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
               Search reports
               <input
                 type="search"
@@ -8779,7 +8779,7 @@ export default function ReportsApp() {
             </label>
             {departments !== null && departments.length > 0 && (
               <div className="min-w-[240px] flex-1">
-                <span className="block text-xs font-semibold uppercase tracking-wider text-faint">
+                <span className="block text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
                   Department
                 </span>
                 <div className="mt-1 flex flex-wrap gap-1.5" role="group" aria-label="Filter reports by department">

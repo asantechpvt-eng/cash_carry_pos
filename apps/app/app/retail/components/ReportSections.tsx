@@ -103,7 +103,7 @@ export function ReportSearchField({
   placeholder: string;
 }) {
   return (
-    <label className="block min-w-0 text-xs font-semibold uppercase tracking-wider text-faint">
+    <label className="block min-w-0 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
       {label}
       <input
         className={inputCls}
@@ -1298,7 +1298,7 @@ export function ManualProfitsSection() {
   const rowsPaging = usePagedRows(visible);
   return (
     <Card title="Other income">
-      <PremiumFilterBar title="Filter" hasActiveFilters={false}>
+      <PremiumFilterBar defaultCollapsed title="Filter" hasActiveFilters={false}>
         <FilterDateRange range={range} onChange={setRange} />
         <ExportButtons base="/api/retail/exports/manual-profits" query={`from=${range.from}&to=${range.to}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
         <span className="text-xs text-muted">
@@ -1449,7 +1449,7 @@ export function ExceptionsSection() {
   const rowsPaging = usePagedRows(visibleRows);
   return (
     <Card title="Cashier exceptions">
-      <PremiumFilterBar title="Filter" hasActiveFilters={query.trim() !== ""}>
+      <PremiumFilterBar defaultCollapsed title="Filter" hasActiveFilters={query.trim() !== ""}>
         <FilterDateRange range={range} onChange={setRange} />
         <ReportSearchField label="Search cashier" value={query} onChange={setQuery} placeholder="Cashier name or date" />
         <ExportButtons base="/api/retail/exports/exceptions" query={`from=${range.from}&to=${range.to}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
@@ -1578,7 +1578,7 @@ export function MissedSalesSection() {
   const rowsPaging = usePagedRows(visibleRows);
   return (
     <Card title="Missed Sales">
-      <PremiumFilterBar title="Filter" hasActiveFilters={query.trim() !== ""}>
+      <PremiumFilterBar defaultCollapsed title="Filter" hasActiveFilters={query.trim() !== ""}>
         <FilterDateRange range={range} onChange={setRange} />
         <ReportSearchField label="Search product" value={query} onChange={setQuery} placeholder="Product, note or cashier" />
         <ExportButtons base="/api/retail/exports/missed-sales" query={`from=${range.from}&to=${range.to}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`} />
@@ -2101,7 +2101,7 @@ export function AuditReportSection() {
   return (
     <ReportPrintShell title="Audit Stock Report">
       <Card title="Audit Stock Report">
-        <PremiumFilterBar
+        <PremiumFilterBar defaultCollapsed
           title="Filter"
           hasActiveFilters={branch !== "all" || search.trim() !== ""}
           onClear={() => {
