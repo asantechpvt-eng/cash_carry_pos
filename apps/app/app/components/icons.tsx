@@ -321,9 +321,10 @@ export function AsanLogo({ className = "h-14 w-auto" }: { className?: string }) 
 /** "AsanTech POS" wordmark lockup — mark + two-line name.
  *  Pass `brand` (lib/brand-copy.ts) for a tenant-family brand
  *  instead: retail tenants show "Asan POS Billing / Inventory
- *  Management Software". With no `brand` the classic render is
- *  byte-identical, so restaurant and platform surfaces are
- *  untouched. */
+ *  Management Software". With no `brand` (business type not yet
+ *  known on this device) the subtitle is neutral — never
+ *  "Restaurant Suite" on a Cash & Carry counter (owner Dec 18,
+ *  2026); explicit restaurant tenants pass their brand copy. */
 export function BrandLockup({
   compact = false,
   brand,
@@ -367,7 +368,7 @@ export function BrandLockup({
         )}
         {!compact && (
           <span className="block text-[11px] font-medium tracking-wide text-faint">
-            {brand ? brand.subtitle : "Restaurant Suite"}
+            {brand ? brand.subtitle : "Point of Sale"}
           </span>
         )}
       </span>

@@ -61,8 +61,6 @@
 //                         purchaser, owner + supervisor are told the
 //                         goods arrived (071)
 
-import { isRetailFamilyBusinessType } from "./business-type.ts";
-
 export const NOTIFICATION_KINDS = [
   "online_order",
   "kds_new",
@@ -118,13 +116,20 @@ export const RETAIL_NOTIFICATION_KINDS = [
 
 /** The kinds to offer on the account prefs list for a tenant's
  *  business type (RAW value, as stored): retail family → the
- *  retail set above; everyone else → every kind (unchanged). */
+ *  retail set above; EXPLICIT restaurant / desi_restaurant →
+ *  every kind; unknown (a counter whose /api/me has not answered
+ *  yet) → the retail set, which is a safe subset naming no
+ *  restaurant lifecycle — the old everyone-else default showed
+ *  kitchen-ticket kinds on the Cash & Carry account page whenever
+ *  the business type was momentarily unknown (owner Dec 18,
+ *  2026, same sweep as the "Restaurant Suite" sign-in). */
 export function notificationKindsForBusinessType(
   businessType: unknown,
 ): readonly NotificationKind[] {
-  return isRetailFamilyBusinessType(businessType)
-    ? RETAIL_NOTIFICATION_KINDS
-    : NOTIFICATION_KINDS;
+  if (businessType === "restaurant" || businessType === "desi_restaurant") {
+    return NOTIFICATION_KINDS;
+  }
+  return RETAIL_NOTIFICATION_KINDS;
 }
 
 export function isNotificationKind(v: unknown): v is NotificationKind {

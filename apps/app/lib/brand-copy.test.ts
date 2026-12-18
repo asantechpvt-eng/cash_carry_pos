@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   getBrandCopy,
+  BRAND_COPY_NEUTRAL,
   BRAND_COPY_RESTAURANT,
   BRAND_COPY_RETAIL,
   RETAIL_BRAND_FULL_NAME,
@@ -49,8 +50,12 @@ test("bakery and department_store carry the retail brand (retail-engine family, 
   assert.deepEqual(getBrandCopy("department_store"), BRAND_COPY_RETAIL);
 });
 
-test("unknown / missing business types default to the restaurant brand", () => {
+test("unknown / missing business types get neutral branding, never Restaurant Suite", () => {
+  // Owner Dec 18, 2026: a counter whose /api/me had not answered
+  // (businessType still unknown) showed "Restaurant Suite" on the
+  // Cash & Carry sign-in / sidebar. Unknown names neither suite.
   for (const value of [null, undefined, "bogus", "desi", "store", 42, {}]) {
-    assert.deepEqual(getBrandCopy(value), BRAND_COPY_RESTAURANT, String(value));
+    assert.deepEqual(getBrandCopy(value), BRAND_COPY_NEUTRAL, String(value));
+    assert.notEqual(getBrandCopy(value).subtitle, "Restaurant Suite");
   }
 });

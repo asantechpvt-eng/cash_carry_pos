@@ -2576,7 +2576,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   <span className="block whitespace-nowrap text-[11px] font-medium tracking-wide text-faint">
                     {me?.businessType === "desi_restaurant"
                       ? "Desi Restaurant"
-                      : "Restaurant Suite"}
+                      : me?.businessType === "restaurant"
+                        ? "Restaurant Suite"
+                        : "Point of Sale"}
                   </span>
                 </>
               )}

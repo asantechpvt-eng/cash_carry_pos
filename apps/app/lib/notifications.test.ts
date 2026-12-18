@@ -781,11 +781,21 @@ test("retail-family tenants see only retail-relevant kinds on the prefs list", (
   }
 });
 
-test("restaurant / desi / unknown tenants keep the full kind list", () => {
-  for (const type of ["restaurant", "desi_restaurant", null, undefined, "bogus"]) {
+test("explicit restaurant / desi keep the full kind list; unknown gets the retail set", () => {
+  for (const type of ["restaurant", "desi_restaurant"]) {
     assert.deepEqual(
       notificationKindsForBusinessType(type),
       NOTIFICATION_KINDS,
+      String(type),
+    );
+  }
+  // Owner Dec 18, 2026: a counter whose /api/me had not answered
+  // (business type unknown) saw kitchen-ticket kinds on the Cash &
+  // Carry account page. Unknown names no restaurant lifecycle.
+  for (const type of [null, undefined, "bogus"]) {
+    assert.deepEqual(
+      notificationKindsForBusinessType(type),
+      RETAIL_NOTIFICATION_KINDS,
       String(type),
     );
   }

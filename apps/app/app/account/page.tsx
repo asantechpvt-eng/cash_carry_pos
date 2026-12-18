@@ -17,7 +17,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, apiGet } from "@/lib/client";
-import { isRetailFamilyBusinessType } from "@/lib/business-type";
+import { fetchWithRetries } from "@/lib/connectivity";
+import { deviceStorage, loadBootIdentity } from "@/lib/boot-identity";
 import {
   Card,
   EmptyNote,
@@ -57,6 +58,10 @@ interface Me {
   user: { full_name: string; email: string } | null;
   role: string | null;
   pinSet: boolean;
+  /** False when this identity came from the device boot cache and
+   *  /api/me has not answered yet — whether a PIN exists is then
+   *  unknown, and the PIN card must not claim "no PIN yet". */
+  pinSetKnown: boolean;
   businessType: string | null;
 }
 
@@ -76,6 +81,8 @@ function digitsOnly(v: string) {
 export default function AccountPage() {
   const [me, setMe] = useState<Me | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [sessionEnded, setSessionEnded] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   const [pin, setPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
@@ -87,29 +94,75 @@ export default function AccountPage() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/me")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
+    // Boot-cache identity first (owner Dec 18, 2026: a counter
+    // opening Account & PIN got a dead "Could not load your
+    // account" from one bare fetch): the card renders who this
+    // device last signed in as while /api/me revalidates, exactly
+    // like the shell boots. The cache grants nothing — PIN writes
+    // still prove ownership on the server.
+    const cached = loadBootIdentity(deviceStorage);
+    if (cached && (cached.user || cached.tenant)) {
+      setMe((m) =>
+        m?.pinSetKnown
+          ? m
+          : {
+              tenant: cached.tenant
+                ? { name: cached.tenant.name, slug: cached.tenant.slug }
+                : null,
+              user: cached.user
+                ? {
+                    full_name: cached.user.full_name,
+                    email: cached.user.email,
+                  }
+                : null,
+              role: cached.role,
+              pinSet: false,
+              pinSetKnown: false,
+              businessType:
+                typeof cached.businessType === "string"
+                  ? cached.businessType
+                  : null,
+            },
+      );
+    }
+    // Bounded + retried, like the shell's identity probe: one slow
+    // answer from the main computer must not dead-end this page.
+    fetchWithRetries("/api/me", {}, { attempts: 3, timeoutMs: 4000 })
+      .then(async (r) => {
         if (cancelled) return;
-        if (!d) {
-          setLoadError("Could not load your account");
+        if (r.status === 401) {
+          // Session over (single-login claim moved to another
+          // system, force logout, expiry): say so plainly with the
+          // way back in, instead of "Could not load your account".
+          setSessionEnded(true);
+          setLoadError(null);
           return;
         }
+        if (!r.ok) throw new Error(`me ${r.status}`);
+        const d = await r.json();
+        if (cancelled || !d) return;
+        setSessionEnded(false);
+        setLoadError(null);
         setMe({
           tenant: d.tenant ?? null,
           user: d.user ?? null,
           role: typeof d.role === "string" ? d.role : null,
           pinSet: Boolean(d.pinSet),
+          pinSetKnown: true,
           businessType: typeof d.businessType === "string" ? d.businessType : null,
         });
       })
       .catch(() => {
-        if (!cancelled) setLoadError("Could not load your account");
+        if (!cancelled) {
+          setLoadError(
+            "Could not load your account. Check the connection to the main computer, then try again.",
+          );
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadKey]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -119,8 +172,12 @@ export default function AccountPage() {
       setError("The two PINs do not match");
       return;
     }
-    if (me?.pinSet && !currentPin && !password) {
+    if ((!me?.pinSetKnown || me?.pinSet) && !currentPin && !password) {
       setError("Enter your current PIN or your account password");
+      return;
+    }
+    if (me?.pinSetKnown && !me.pinSet && !password) {
+      setError("Enter your account password");
       return;
     }
     setBusy(true);
@@ -129,20 +186,16 @@ export default function AccountPage() {
         method: "POST",
         body: JSON.stringify({
           pin,
-          ...(me?.pinSet
-            ? {
+          ...(me?.pinSetKnown && !me.pinSet
+            ? { password }
+            : {
                 ...(currentPin ? { currentPin } : {}),
                 ...(password ? { password } : {}),
-              }
-            : { password }),
+              }),
         }),
       });
-      setNotice(
-        me?.pinSet
-          ? "PIN changed — this session is unlocked with your new PIN."
-          : "PIN set — this session is now unlocked.",
-      );
-      setMe((m) => (m ? { ...m, pinSet: true } : m));
+      setNotice("PIN saved — this session is unlocked with your new PIN.");
+      setMe((m) => (m ? { ...m, pinSet: true, pinSetKnown: true } : m));
       setPin("");
       setConfirmPin("");
       setCurrentPin("");
@@ -161,22 +214,52 @@ export default function AccountPage() {
       <header className="flex flex-wrap items-center gap-3">
         {!me ? (
           <span className="inline-flex h-11 w-11 shrink-0" aria-hidden="true" />
-        ) : isRetailFamilyBusinessType(me.businessType) ? (
-          <SidebarBackButton />
-        ) : (
+        ) : me.businessType === "restaurant" ||
+          me.businessType === "desi_restaurant" ? (
           <Link href="/" className="inline-flex min-h-10 items-center text-sm text-muted hover:text-ink">
             ← Home
           </Link>
+        ) : (
+          <SidebarBackButton />
         )}
         <h1 className="text-xl font-semibold">Account &amp; PIN</h1>
       </header>
 
       <div className="mt-5 space-y-5">
         <Card title="Your account">
-          {loadError ? (
-            <ErrorBox error={loadError} />
-          ) : !me ? (
-            <p className="text-sm text-muted">Loading…</p>
+          {sessionEnded ? (
+            <div className="mb-4 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-sm text-amber-200">
+              <p>
+                Your sign-in session has ended — this account may have
+                signed in on another system. Sign in again to manage
+                your PIN.
+              </p>
+              <Link
+                href="/login"
+                className="mt-2 inline-flex min-h-10 items-center rounded-lg bg-[#c1272d] px-4 py-2 font-semibold text-white"
+              >
+                Sign in again
+              </Link>
+            </div>
+          ) : loadError ? (
+            <div className="mb-4">
+              <ErrorBox error={loadError} />
+              <button
+                type="button"
+                onClick={() => {
+                  setLoadError(null);
+                  setReloadKey((k) => k + 1);
+                }}
+                className="mt-2 inline-flex min-h-10 items-center rounded-lg border border-line bg-raised px-4 py-2 text-sm font-semibold text-ink"
+              >
+                Try again
+              </button>
+            </div>
+          ) : null}
+          {!me ? (
+            loadError || sessionEnded ? null : (
+              <p className="text-sm text-muted">Loading…</p>
+            )
           ) : (
             <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
               <div>
@@ -198,7 +281,7 @@ export default function AccountPage() {
                 </dd>
               </div>
               <div>
-                <dt className="text-faint">{isRetailFamilyBusinessType(me.businessType) ? "Shop" : "Restaurant"}</dt>
+                <dt className="text-faint">{me.businessType === "restaurant" || me.businessType === "desi_restaurant" ? "Restaurant" : "Shop"}</dt>
                 <dd className="mt-0.5 font-medium text-ink">
                   {me.tenant?.name ?? "—"}
                 </dd>
@@ -206,22 +289,24 @@ export default function AccountPage() {
               <div>
                 <dt className="text-faint">PIN</dt>
                 <dd className="mt-0.5 font-medium text-ink">
-                  {hasPin ? "Set" : "Not set yet"}
+                  {!me.pinSetKnown ? "—" : hasPin ? "Set" : "Not set yet"}
                 </dd>
               </div>
             </dl>
           )}
         </Card>
 
-        <Card title={hasPin ? "Change your PIN" : "Set your PIN"}>
+        <Card title={!me?.pinSetKnown ? "Set or change your PIN" : hasPin ? "Change your PIN" : "Set your PIN"}>
           <p className="text-sm text-muted">
-            {hasPin
-              ? "Your PIN unlocks this session and proves money actions are yours. To change it, prove this account is yours with your current PIN or your account password."
-              : "You have no PIN yet. Without one, PIN-protected areas (Reports, Accounting, Payroll) stay locked. Choose a 4–6 digit PIN and prove this account is yours with your account password."}
+            {!me?.pinSetKnown
+              ? "Your PIN unlocks this session and proves money actions are yours. Choose a 4–6 digit PIN and prove this account is yours with your current PIN or your account password."
+              : hasPin
+                ? "Your PIN unlocks this session and proves money actions are yours. To change it, prove this account is yours with your current PIN or your account password."
+                : "You have no PIN yet. Without one, PIN-protected areas stay locked. Choose a 4–6 digit PIN and prove this account is yours with your account password."}
           </p>
           <form onSubmit={onSubmit} className="mt-4 space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label={hasPin ? "New PIN" : "PIN"}>
+              <Field label={!me?.pinSetKnown || hasPin ? "New PIN" : "PIN"}>
                 <input
                   {...pinFieldProps}
                   required
@@ -240,7 +325,7 @@ export default function AccountPage() {
                 />
               </Field>
             </div>
-            {hasPin ? (
+            {!me?.pinSetKnown || hasPin ? (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="Current PIN (or use your password →)">
                   <input
@@ -283,7 +368,7 @@ export default function AccountPage() {
               disabled={busy || pin.length < 4 || confirmPin.length < 4}
               className={btnCls}
             >
-              {busy ? "Saving…" : hasPin ? "Change PIN" : "Set PIN"}
+              {busy ? "Saving…" : !me?.pinSetKnown ? "Save PIN" : hasPin ? "Change PIN" : "Set PIN"}
             </button>
           </form>
         </Card>
@@ -611,7 +696,11 @@ function AvatarCard({
 }) {
   // Retail tenants never see restaurant lifecycle examples
   // (online orders, bill requests) — audit fix Dec 6, 2026.
-  const retail = isRetailFamilyBusinessType(businessType);
+  // Unknown business type (counter /api/me not answered yet) also
+  // gets the retail examples: only an EXPLICIT restaurant tenant
+  // sees restaurant wording (owner Dec 18, 2026 sweep).
+  const retail =
+    businessType !== "restaurant" && businessType !== "desi_restaurant";
   const [userId, setUserId] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<AvatarPrefs>(defaultAvatarPrefs);
   const prefsRef = useRef(prefs);
@@ -852,7 +941,8 @@ function NotificationsCard({
   // the full prefs.kinds object, so filtering the LIST never wipes
   // a stored switch.
   const kinds = notificationKindsForBusinessType(businessType);
-  const retail = isRetailFamilyBusinessType(businessType);
+  const retail =
+    businessType !== "restaurant" && businessType !== "desi_restaurant";
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);

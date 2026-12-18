@@ -7,12 +7,18 @@
 // tenants keep exactly what they show today ("AsanTech POS" +
 // "Restaurant Suite" / "Desi Restaurant").
 //
-// Same fail-toward-restaurant rule as lib/login-copy.ts: callers
-// only ever see the RAW businessType (boot identity / /api/me),
-// and anything outside the retail family (retail / bakery /
-// department_store — the retail-engine tenants, 154) coerces to
-// restaurant, so a bogus value can never show retail branding by
-// accident. (Bakery/department-store joined the family after this
+// Same neutral-unknown rule as lib/login-copy.ts: callers only
+// ever see the RAW businessType (boot identity / /api/me). The
+// retail family (retail / bakery / department_store — the
+// retail-engine tenants, 154) gets the retail brand, an EXPLICIT
+// restaurant / desi_restaurant keeps the restaurant brand, and
+// anything else (unknown, null, bogus — a counter whose /api/me
+// has not answered yet, or whose boot cache predates the field)
+// gets NEUTRAL branding. The old fail-toward-restaurant default
+// put "Restaurant Suite" on the Cash & Carry counter sign-in /
+// sidebar whenever the business type was momentarily unknown
+// (owner Dec 18, 2026) — a fresh or slow device must never show
+// the wrong suite's name. (Bakery/department-store joined the family after this
 // module shipped; they run the retail engine, so they carry the
 // retail brand — owner Dec 5, 2026: no restaurant mention in the
 // Cash & Carry POS.)
@@ -41,6 +47,14 @@ export const BRAND_COPY_RESTAURANT: BrandCopy = {
   fullName: "AsanTech POS",
 };
 
+/** Neutral branding for a device with no business-type signal yet
+ *  — names neither suite (same rule as LOGIN_COPY_NEUTRAL). */
+export const BRAND_COPY_NEUTRAL: BrandCopy = {
+  title: "Asan POS",
+  subtitle: "Point of Sale",
+  fullName: "Asan POS",
+};
+
 export const BRAND_COPY_RETAIL: BrandCopy = {
   title: "Asan POS Billing",
   subtitle: "Inventory Management Software",
@@ -50,7 +64,9 @@ export const BRAND_COPY_RETAIL: BrandCopy = {
 /** Brand copy for a business type. Accepts the RAW value (unknown)
  *  exactly as the boot identity / /api/me stores it. */
 export function getBrandCopy(businessType: unknown): BrandCopy {
-  return isRetailFamilyBusinessType(businessType)
-    ? BRAND_COPY_RETAIL
-    : BRAND_COPY_RESTAURANT;
+  if (isRetailFamilyBusinessType(businessType)) return BRAND_COPY_RETAIL;
+  if (businessType === "restaurant" || businessType === "desi_restaurant") {
+    return BRAND_COPY_RESTAURANT;
+  }
+  return BRAND_COPY_NEUTRAL;
 }
