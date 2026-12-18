@@ -79,18 +79,23 @@ function ensureAutoLaunch(app, {
     return { ok: false, skipped: true };
   }
   try {
-    app.setLoginItemSettings(settings);
+    // Har boot par check (owner Dec 18: system on par app khud
+    // nahi khulti thi): Run entry Task Manager se OFF, delete, ya
+    // purani exe path par reh jaye to yahin theek ho jata hai.
+    // Entry pehle se sahi ho to registry write nahi — boot slow
+    // nahi hota, aur check har dafa hota hai.
+    const query = { path: settings.path, args: settings.args };
+    const alreadyOn = typeof app.getLoginItemSettings === "function"
+      && app.getLoginItemSettings(query)?.openAtLogin === true;
+    if (!alreadyOn) app.setLoginItemSettings(settings);
     let openAtLogin = true;
     if (typeof app.getLoginItemSettings === "function") {
-      openAtLogin = app.getLoginItemSettings({
-        path: settings.path,
-        args: settings.args,
-      })?.openAtLogin === true;
+      openAtLogin = app.getLoginItemSettings(query)?.openAtLogin === true;
     }
     log(openAtLogin
       ? "Windows startup auto-launch is ON for this computer."
       : "Windows startup auto-launch could not be verified; POS will still open normally.");
-    return { ok: openAtLogin, skipped: false, settings };
+    return { ok: openAtLogin, skipped: false, settings, changed: !alreadyOn };
   } catch (error) {
     // Startup registration kabhi POS opening ko block na kare.
     log(`Windows startup auto-launch setup: ${error.message}`);

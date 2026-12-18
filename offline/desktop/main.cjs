@@ -932,6 +932,7 @@ let lanUpdateServer = null;
 // (oneClick NSIS, per-user, no admin prompt) and reopens itself.
 // A background check never restarts the app on its own.
 let updateInstallArmed = false;
+let downloadedUpdateFile = null;
 function installUpdateSilently() {
   if (IS_LINUX && !APPIMAGE_PATH) {
     // .deb install: silent update mumkin nahi (admin password
@@ -948,6 +949,32 @@ function installUpdateSilently() {
   log(`Installing update ${updateState.version} silently; app will reopen.`);
   writeUpdateMarker(updateState.version);
   stopAll();
+  // Windows (owner Dec 18: update ke baad app khud nahi khulti
+  // thi): quitAndInstall ke runAfterFinish par bharosa kaafi
+  // nahi tha, aur purana 30s watchdog slow PC par installer ke
+  // beech mein purani app relaunch kar deta tha — single-instance
+  // lock nayi app ko rok deta, update adhoora reh jata. Ab wahi
+  // helper jo counter LAN update use karta hai: app band honay
+  // ka wait, silent install, phir exe khud start — installer
+  // fail bhi ho to app dobara khulegi, gaib nahi hogi.
+  if (IS_WINDOWS && downloadedUpdateFile && existsSync(downloadedUpdateFile)) {
+    try {
+      const helperFile = join(DATA_DIR, "update-helper.cmd");
+      writeFileSync(helperFile, buildUpdateHelperCmd({
+        pid: process.pid, installer: downloadedUpdateFile, exePath: process.execPath,
+      }));
+      const helper = spawn("cmd.exe", ["/c", helperFile], {
+        detached: true, stdio: "ignore", windowsHide: true,
+      });
+      helper.on("error", (e) => log(`Update helper: ${e.message}`));
+      helper.unref();
+      quitting = true;
+      app.quit();
+      return;
+    } catch (e) {
+      log(`Update helper setup failed (${e.message}); using silent installer.`);
+    }
+  }
   try {
     // Windows silent NSIS args; Linux AppImage par quitAndInstall
     // AppImage file replace karke khud reopen karta hai.
@@ -960,13 +987,6 @@ function installUpdateSilently() {
     app.relaunch();
     app.exit(0);
   }
-  setTimeout(() => {
-    if (!quitting) return;
-    log("Update installer did not close the app; reopening POS.");
-    quitting = false;
-    app.relaunch();
-    app.exit(0);
-  }, 30_000).unref?.();
 }
 ipcMain.handle("offline:update-status", () => updateState);
 function checkForUpdates(manual) {
@@ -1013,6 +1033,7 @@ function checkForUpdates(manual) {
       // take this update over the LAN after the main computer
       // restarts on it (owner Dec 16). Store first, then install.
       const downloadedFile = info.downloadedFile;
+      downloadedUpdateFile = downloadedFile || null;
       const store = currentRole === "main" && downloadedFile && existsSync(downloadedFile)
         ? storeUpdatePackage({
             sourceFile: downloadedFile, version: info.version,
@@ -2149,24 +2170,40 @@ async function ensureMainFirewall() {
   }
 }
 
+// Ek waqt mein ek hi boot (owner Dec 18: shortcut click par app
+// nahi khulti / Starting database par atak jati thi). Splash
+// window pehle mainWindow mein nahi thi, is liye startup ke
+// doran doosra icon click showMainWindow fail karke doosra boot
+// chala deta tha — do splash, launcher/port ki larai, heal loop.
+// Ab doosra click sirf maujooda window samne lata hai.
+let bootInFlight = false;
 async function boot() {
+  if (bootInFlight) {
+    log("POS is already opening; bringing its window to the front.");
+    showMainWindow();
+    return;
+  }
+  bootInFlight = true;
+  try {
+    await bootInner();
+  } finally {
+    bootInFlight = false;
+  }
+}
+
+async function bootInner() {
   mkdirSync(DATA_DIR, { recursive: true });
   rotateLog();
   settleUpdateMarkerOnBoot();
   // Windows sign-in par app khud khulay. Ye sirf startup entry
   // self-heal karta hai; saved Main/Counter role bilkul nahi
   // chhedta, is liye har computer apne role mein hi khulta hai.
-  // Auto-launch registry write har boot par nahi: is version par
-  // ek dafa verify ho jaye to marker, agli dafa skip (audit timing).
-  const autoLaunchMarker = join(DATA_DIR, `.autolaunch-${VERSION}`);
-  if (!existsSync(autoLaunchMarker)) {
-    const result = ensureAutoLaunch(app, {
-      log, execPath: APPIMAGE_PATH || process.execPath,
-    });
-    if (result.ok || result.skipped) {
-      try { writeFileSync(autoLaunchMarker, new Date().toISOString()); } catch { /* best effort */ }
-    }
-  }
+  // Har boot par check lazmi hai (owner Dec 18): pehle version
+  // marker gate tha — ek dafa verify ho jaye to phir kabhi check
+  // nahi, aur Run entry OFF/delete/purani path par reh jaye to
+  // system on par app khulti hi nahi thi. ensureAutoLaunch entry
+  // sahi ho to write nahi karta, is liye boot slow nahi hota.
+  ensureAutoLaunch(app, { log, execPath: APPIMAGE_PATH || process.execPath });
   const roleCfg = readRoleConfig();
   if (!roleCfg) {
     // Fresh install (or role reset): pehli screen hamesha
@@ -2181,6 +2218,9 @@ async function boot() {
   startDiscoveryResponder();
   startLanUpdateServer();
   const splash = splashWindow();
+  // Splash hi mainWindow hai shuru se: startup ke doran shortcut
+  // click isi window ko samne layega, doosra boot nahi chalega.
+  mainWindow = splash;
   log(`Startup benchmark: window shown in ${Date.now() - BOOT_STARTED_AT}ms.`);
   // Firewall netsh checks synchronous hain; splash/launcher ko
   // rok kar fast open slow na karein. POS start ke saath peeche
@@ -2358,10 +2398,18 @@ app.disableHardwareAcceleration();
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
+  const reopenFromShortcut = () => {
     // Dobara icon click = warm window foran, naya start nahi.
+    // Window tray mein chhupi ho, minimize ho, ya startup chal
+    // raha ho — har haal mein wahi window samne aayegi. Boot sirf
+    // tab jab window hi nahi (Exit ke baad ka pehla click asal
+    // naya process hota hai, ye handler warm process ka hai).
+    if (quitting) return;
     if (!showMainWindow()) boot().catch((e) => log(`Reopen: ${e.message}`));
-  });
+  };
+  app.on("second-instance", reopenFromShortcut);
+  // Linux dock / macOS icon click bhi wahi reopen hai.
+  app.on("activate", reopenFromShortcut);
   app.whenReady().then(() => boot()).catch((e) => {
     log(`Boot failed: ${e.message}`);
     scheduleAutoHeal(e.message);

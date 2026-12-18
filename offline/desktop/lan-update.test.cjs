@@ -146,7 +146,11 @@ test("helper exact PID + wait cap, marker 2 fails no loop", () => {
   const cmd = buildUpdateHelperCmd({ pid: 4242, installer: "C:\\setup.exe", exePath: "C:\\app.exe" });
   assert.match(cmd, /FO CSV/);
   assert.match(cmd, /TRIES/);
-  assert.match(cmd, /LSS 60/);
+  assert.match(cmd, /LSS 120/);
+  // App band na ho to installer running exe par nahi chalega;
+  // sirf reopen hoga (owner Dec 18 update ke baad app gaib).
+  assert.match(cmd, /if %TRIES% GEQ 120 goto reopen/);
+  assert.match(cmd, /:reopen\r\ntimeout \/t 2/);
   assert.equal(updateMarkerAction({ marker: { version: "1.1.40", at: 10**13 - 60_000, attempts: 2 }, version: "1.1.38", now: 10**13 }), "wait");
   assert.equal(updateMarkerAction({ marker: { version: "1.1.40", at: 0, attempts: 2 }, version: "1.1.38", now: 10**13 }), "none", "24h baad update retry");
   assert.equal(updateMarkerAction({ marker: { version: "1.1.40", at: 0, attempts: 1 }, version: "1.1.40", now: 10**13 }), "complete");

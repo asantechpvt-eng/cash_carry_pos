@@ -24,6 +24,7 @@ test("dev and non-Windows runs do not touch login items", () => {
 });
 
 test("every boot self-heals the startup path without touching role", () => {
+  // Entry pehle se sahi: har boot check, registry write nahi.
   const calls = [];
   const app = {
     isPackaged: true,
@@ -35,13 +36,47 @@ test("every boot self-heals the startup path without touching role", () => {
     execPath: "D:\\POS\\Cash & Carry Offline POS.exe",
   });
   assert.equal(result.ok, true);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, "D:\\POS\\Cash & Carry Offline POS.exe");
+  assert.equal(result.changed, false);
+  assert.equal(calls.length, 0);
+
+  // Entry OFF/delete/purani path (owner Dec 18: system on par
+  // app khud nahi khulti thi): boot par khud theek ho jaye.
+  let enabled = false;
+  const healCalls = [];
+  const broken = {
+    isPackaged: true,
+    setLoginItemSettings(settings) { healCalls.push(settings); enabled = true; },
+    getLoginItemSettings() { return { openAtLogin: enabled }; },
+  };
+  const healed = ensureAutoLaunch(broken, {
+    platform: "win32",
+    execPath: "D:\\POS\\Cash & Carry Offline POS.exe",
+  });
+  assert.equal(healed.ok, true);
+  assert.equal(healed.changed, true);
+  assert.equal(healCalls.length, 1);
+  assert.equal(healCalls[0].path, "D:\\POS\\Cash & Carry Offline POS.exe");
+  assert.deepEqual(healCalls[0].args, [STARTUP_ARG]);
 
   const main = readFileSync(join(__dirname, "main.cjs"), "utf8");
   assert.match(main, /ensureAutoLaunch\(app, \{/);
+  // Version marker gate wapas nahi aayega: check har boot par hai.
+  assert.doesNotMatch(main, /\.autolaunch-/);
   assert.match(main, /const roleCfg = readRoleConfig\(\);/);
   assert.doesNotMatch(main, /ensureAutoLaunch\([\s\S]{0,300}offline-role\.json/);
+});
+
+test("shortcut click during startup never starts a second boot", () => {
+  const main = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  // Ek waqt mein ek boot; doosra click window samne lata hai.
+  assert.match(main, /let bootInFlight = false;/);
+  assert.match(main, /if \(bootInFlight\) \{[\s\S]{0,200}showMainWindow\(\);/);
+  // Splash shuru se mainWindow hai, click usi ko samne layega.
+  assert.match(main, /const splash = splashWindow\(\);[\s\S]{0,300}mainWindow = splash;/);
+  // Shortcut/tray/dock click sab ek hi reopen path.
+  assert.match(main, /app\.on\("second-instance", reopenFromShortcut\);/);
+  assert.match(main, /app\.on\("activate", reopenFromShortcut\);/);
+  assert.match(main, /tray\.on\("click", \(\) => showMainWindow\(\)\);/);
 });
 
 test("installer writes Run entry and actual uninstall removes it", () => {

@@ -95,6 +95,18 @@ test("offline build queue keeps only newest run and stale runs cannot publish", 
   assert.equal((workflow.match(/Superseded by \$mainSha; skipping/g) || []).length, 3);
 });
 
+test("feed update helper se install + reopen, 30s race nahi (owner Dec 18)", () => {
+  // Downloaded installer helper ko milta hai: app exit wait,
+  // silent install, exe start — runAfterFinish par akela bharosa
+  // nahi, installer fail ho to bhi app dobara khulegi.
+  assert.match(main, /downloadedUpdateFile = downloadedFile \|\| null;/);
+  assert.match(main, /IS_WINDOWS && downloadedUpdateFile && existsSync\(downloadedUpdateFile\)/);
+  assert.match(main, /buildUpdateHelperCmd\(\{\s+pid: process\.pid, installer: downloadedUpdateFile, exePath: process\.execPath,\s+\}\)/);
+  // Purana 30s watchdog installer ke beech purani app relaunch
+  // karke single-instance lock se nayi app rok deta tha.
+  assert.doesNotMatch(main, /Update installer did not close the app/);
+});
+
 test("update screen phanse to counter wapas khulta hai (owner Dec 16)", () => {
   assert.match(main, /updatingScreenShown = true/);
   assert.match(main, /reopening the counter screen/);

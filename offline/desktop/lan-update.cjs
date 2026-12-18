@@ -438,10 +438,15 @@ function buildUpdateHelperCmd({ pid, installer, exePath }) {
     ":waitapp",
     // Exact PID field (CSV quotes) — substring match doosre PID
     // (4242 vs 42425) par helper hamesha wait karta, app gaib.
-    // 60 tries cap: phir bhi installer chale, band loop kabhi nahi.
+    // 120 tries cap (database clean stop slow PC par time leta
+    // hai): app phir bhi band na ho to installer running exe par
+    // NAHI chalega — aadha update se behtar maujooda app dobara
+    // samne aa jaye, update agli koshish par ho jayega.
     'tasklist /FI "PID eq %PID%" /NH /FO CSV 2>nul | findstr /C:"\"%PID%\"" >nul',
-    "if not errorlevel 1 (set /a TRIES+=1 & if %TRIES% LSS 60 (timeout /t 1 /nobreak >nul & goto waitapp))",
+    "if not errorlevel 1 (set /a TRIES+=1 & if %TRIES% LSS 120 (timeout /t 1 /nobreak >nul & goto waitapp))",
+    "if %TRIES% GEQ 120 goto reopen",
     `${q(installer)} /S --updated --force-run`,
+    ":reopen",
     "timeout /t 2 /nobreak >nul",
     `start "" ${q(exePath)}`,
     "",
@@ -457,8 +462,10 @@ function buildUpdateHelperSh({ pid, installer, appImagePath }) {
     "#!/bin/sh",
     `PID=${Number(pid) || 0}`,
     "TRIES=0",
-    'while kill -0 "$PID" 2>/dev/null && [ "$TRIES" -lt 60 ]; do TRIES=$((TRIES+1)); sleep 1; done',
-    `cp ${q(installer)} ${q(`${appImagePath}.new`)} && chmod +x ${q(`${appImagePath}.new`)} && mv ${q(`${appImagePath}.new`)} ${q(appImagePath)}`,
+    'while kill -0 "$PID" 2>/dev/null && [ "$TRIES" -lt 120 ]; do TRIES=$((TRIES+1)); sleep 1; done',
+    // App band na hui ho to file replace nahi — maujooda app hi
+    // dobara samne aayegi (second-instance), aadha update nahi.
+    `if ! kill -0 "$PID" 2>/dev/null; then cp ${q(installer)} ${q(`${appImagePath}.new`)} && chmod +x ${q(`${appImagePath}.new`)} && mv ${q(`${appImagePath}.new`)} ${q(appImagePath)}; fi`,
     `nohup ${q(appImagePath)} >/dev/null 2>&1 &`,
     "",
   ].join("\n");
