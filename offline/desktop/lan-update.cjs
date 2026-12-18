@@ -520,6 +520,10 @@ function buildUpdateHelperCmd({ pid, installer, exePath }) {
     "timeout /t 2 /nobreak >nul",
     ":appclosed",
     'echo %DATE% %TIME% app closed, running installer >> "%LOG%"',
+    // Installer file gaib ho (antivirus/cleanup) to app band
+    // nahi rehni chahye: purani exe dobara khol do, update
+    // agli dafa phir koshish hoga.
+    "if not exist %INSTALLER% goto reopen",
     'start /wait "" %INSTALLER% /S --updated --force-run',
     'echo %DATE% %TIME% installer launcher returned, waiting install finish >> "%LOG%"',
     // Owner Dec 19 (Update foran khule, lambe process khatam):
@@ -575,9 +579,15 @@ function buildUpdateHelperCmd({ pid, installer, exePath }) {
 // rehti thi. Helper ab wscript (GUI, console hai hi nahi) se
 // window style 0 = bilkul hidden chalta hai.
 function buildHiddenHelperVbs(helperFile) {
-  const q = String(helperFile).replace(/"/g, '""');
+  // Chr(34) quoting: username mein space ya & ho tab bhi path
+  // sahi chalta hai — purani "" quoting aise path par toot kar
+  // helper chup-chaap mar jata tha aur app dobara khulti hi
+  // nahi thi (deep research Dec 19). On Error Resume Next:
+  // script error ka dialog kabhi screen par nahi rukega.
+  const q = String(helperFile).replace(/"/g, "");
   return [
-    'CreateObject("WScript.Shell").Run "cmd /c ""' + q + '""", 0, False',
+    "On Error Resume Next",
+    'CreateObject("WScript.Shell").Run "cmd /c " & Chr(34) & "' + q + '" & Chr(34), 0, False',
     "",
   ].join("\r\n");
 }

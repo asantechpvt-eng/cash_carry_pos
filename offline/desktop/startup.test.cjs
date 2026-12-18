@@ -139,7 +139,7 @@ test("black screen renderer recovery reopens counter and main", () => {
   assert.match(main, /window stayed unresponsive/);
   assert.match(main, /installRendererRecovery\(mainWindow, "Counter"/);
   assert.match(main, /installRendererRecovery\(mainWindow, "Main"/);
-  assert.match(main, /backgroundColor: "#2b0a0a", show: false/);
+  assert.doesNotMatch(main, /backgroundColor: "#2b0a0a", show: false/); // black window kabhi nahi, branded foran
   assert.match(main, /showWhenReady\(mainWindow, true\)/);
 });
 

@@ -1036,7 +1036,7 @@ function installUpdateSilently() {
       // screen par aati hi nahi.
       const vbsFile = join(DATA_DIR, "update-helper-hidden.vbs");
       writeFileSync(vbsFile, buildHiddenHelperVbs(helperFile));
-      const helper = spawn("wscript.exe", [vbsFile], {
+      const helper = spawn("wscript.exe", ["//B", "//Nologo", vbsFile], {
         detached: true, stdio: "ignore", windowsHide: true,
       });
       helper.on("error", (e) => log(`Update helper: ${e.message}`));
@@ -1324,7 +1324,7 @@ async function lanUpdateFromMain(found) {
       // screen par aati hi nahi.
       const vbsFile = join(DATA_DIR, "update-helper-hidden.vbs");
       writeFileSync(vbsFile, buildHiddenHelperVbs(helperFile));
-      const helper = spawn("wscript.exe", [vbsFile], {
+      const helper = spawn("wscript.exe", ["//B", "//Nologo", vbsFile], {
         detached: true, stdio: "ignore", windowsHide: true,
       });
       helper.on("error", (e) => log(`Counter update helper: ${e.message}`));
@@ -1700,7 +1700,7 @@ async function bootSetup() {
   currentRole = null;
   mainWindow = new BrowserWindow({
     width: 860, height: 620, resizable: false, autoHideMenuBar: true,
-    title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON, backgroundColor: "#2b0a0a", show: false,
+    title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON, backgroundColor: "#3d0f0f", show: true,
     webPreferences: {
       nodeIntegration: false, contextIsolation: true,
       preload: join(__dirname, "preload.cjs"),
@@ -2017,12 +2017,18 @@ async function bootCounter(cfg) {
   }
   mainWindow = new BrowserWindow({
     width: 1400, height: 900, autoHideMenuBar: true,
-    title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON, backgroundColor: "#2b0a0a", show: false,
+    title: `Cash & Carry Offline POS v${VERSION}`, icon: APP_ICON, backgroundColor: "#3d0f0f", show: true,
     webPreferences: {
       nodeIntegration: false, contextIsolation: true,
       preload: join(__dirname, "preload.cjs"),
     },
   });
+  mainWindow.maximize();
+  // Window foran branded loading ke saath (deep research
+  // Dec 19): show:false + dark background slow PC par kaali
+  // screen lagti thi. Ab click par AK loading foran dikhta
+  // hai, main dhoondna peeche chalta rehta hai.
+  void mainWindow.loadURL(mainServerLoadingHtml()).catch(() => {});
   installMenu();
   keepWarmOnClose(mainWindow);
   counterSavedMainIp = cfg.mainHost || null;

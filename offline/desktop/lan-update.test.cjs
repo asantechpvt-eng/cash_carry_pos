@@ -343,6 +343,12 @@ test("feed package store moves streamed file, no second copy (owner Dec 19)", as
 
 test("black findstr console kabhi nahi: helper wscript hidden (owner Dec 19)", () => {
   const vbs = buildHiddenHelperVbs("C:\\Users\\x\\AppData\\Roaming\\CashCarryOfflinePOS\\update-helper.cmd");
-  assert.match(vbs, /WScript\.Shell.*Run "cmd \/c ""C:/);
-  assert.match(vbs, /"", 0, False/);
+  assert.match(vbs, /On Error Resume Next/);
+  assert.match(vbs, /WScript\.Shell.*Run "cmd \/c " & Chr\(34\) & "C:/);
+  assert.match(vbs, /Chr\(34\), 0, False/);
+  // Space/& wala username path bhi sahi banta hai.
+  const vbs2 = buildHiddenHelperVbs("C:\\Users\\A B & C\\update-helper.cmd");
+  assert.match(vbs2, /A B & C/);
+  const cmd = buildUpdateHelperCmd({ pid: 1, installer: "C:\\setup.exe", exePath: "C:\\Cash & Carry Offline POS.exe" });
+  assert.match(cmd, /if not exist %INSTALLER% goto reopen/);
 });

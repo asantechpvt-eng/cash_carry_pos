@@ -144,7 +144,9 @@ test("differential update blockmap feed mein jata hai (poori exe nahi)", () => {
 test("black screen kabhi nahi: helper wscript hidden, printer PowerShell hidden (owner Dec 19)", () => {
   // cmd.exe detached = kaali findstr window poore update tak.
   assert.doesNotMatch(main, /spawn\("cmd\.exe"/);
-  assert.equal((main.match(/spawn\("wscript\.exe"/g) || []).length, 2);
+  assert.equal((main.match(/spawn\("wscript\.exe", \["\/\/B", "\/\/Nologo", vbsFile\]/g) || []).length, 2);
+  // Counter/setup window show:false dark nahi — foran branded.
+  assert.doesNotMatch(main, /backgroundColor: "#2b0a0a", show: false/);
   const printer = readFileSync(join(__dirname, "..", "printer.mjs"), "utf8");
   assert.doesNotMatch(printer, /powershell\.exe", \["-NoProfile", "-NonInteractive", "-Command"/);
   assert.match(printer, /RAW_WORKER_PS\], \{ stdio: \["pipe", "pipe", "pipe"\], windowsHide: true \}/);
