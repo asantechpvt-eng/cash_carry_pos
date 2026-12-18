@@ -46,8 +46,17 @@ export interface DrawerMoneyEntry {
   /** Actor's permanent till identity (245: Owner 99, Owner 2 98,
    *  Counter 1 user 1...). When present it IS the drawer — an
    *  owner expense / supplier payment charges the Owner till,
-   *  never unattributed, never another counter. */
+   *  never unattributed, never another counter. The fetchers
+   *  read COALESCE(row stamp, actor's current till): the stamp
+   *  written on the row at entry time, else the actor's till
+   *  today. `till_counter_stamped` says which one this is. */
   till_counter_no?: number | null;
+  /** True when till_counter_no is the stamp stored on the entry
+   *  row itself (history — it stays in that drawer forever,
+   *  whatever role the actor holds today). False/absent = the
+   *  unstamped fallback: the actor's CURRENT till, which the
+   *  role-range guard below still checks. */
+  till_counter_stamped?: boolean;
   /** Branch the entry belongs to. A counter number is only
    *  unique within its branch — Branch 1 Counter 1 and Branch 2
    *  Counter 1 are different drawers (mix audit Dec 17). */
@@ -151,12 +160,20 @@ export function attributeDrawerEntry(
     return entry.counter_no;
   }
   if (entry.till_counter_no !== null && entry.till_counter_no !== undefined) {
+    const till = entry.till_counter_no;
+    // (Audit fix B, Dec 18) A STAMPED entry always stays in its
+    // stamped drawer: the stamp was the actor's till when the
+    // money moved, so a later role change (Counter 1 promoted
+    // to supervisor/owner) must never move that history out of
+    // Counter 1's drawer. The role-range guard applies ONLY to
+    // the unstamped fallback, where till_counter_no is the
+    // actor's CURRENT till identity.
+    if (entry.till_counter_stamped) return till;
     // A stale till identity outside the creator's role range must
     // never charge another drawer (owner Dec 17: rent expense on
     // the counter screen). Owner tills are 90-99, supervisor
     // 80-89, counter seats 1-79; out-of-range = unattributed.
     const role = (entry.created_by_role ?? "").toLowerCase();
-    const till = entry.till_counter_no;
     if (role === "owner" && till < 90) return null;
     if (role === "supervisor" && (till < 80 || till > 89)) return null;
     if ((role === "counter" || role === "cashier") && till >= 80) return null;

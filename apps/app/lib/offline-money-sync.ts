@@ -192,9 +192,10 @@ function intOrNull(v: unknown): number | null {
  *  till only — Counter 1..79, Supervisor 80..89, Owner 90..99 —
  *  so Counter 3 money lands in Counter 3's own drawer and a
  *  made-up number parks instead of opening a phantom drawer.
- *  Absent keeps the old default 1; present-but-invalid is null. */
+ *  (Audit fix B, Dec 18) A MISSING counter parks too — it must
+ *  never default to Counter 1 and charge that drawer. */
 function syncCounterNo(v: unknown): number | null {
-  if (v === null || v === undefined) return 1;
+  if (v === null || v === undefined) return null;
   const n = typeof v === "number" ? v : Number(v);
   return Number.isInteger(n) && n >= 1 && n <= 99 ? n : null;
 }

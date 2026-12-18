@@ -121,9 +121,12 @@ import { verifySupervisorPin } from "@/lib/pin";
 import { currentShiftDate, shiftDateSql } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 import {
+  backdatedCashSaleRefusal,
   cashSessionState,
   counterSessionSaleRefusal,
+  saleCarriesCashLeg,
 } from "@/lib/retail-day-close-easy";
+import { closedDrawerBucketError } from "@/lib/retail-drawer-guard-store";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 
 function num(value: unknown): number {
@@ -717,9 +720,9 @@ export async function createRetailSale(
   // by the counter screen prompt. Runs after the idempotent
   // replay above (re-asking for a landed bill is not new
   // punching, so an offline sync after close still returns the
-  // same bill) and only for the CURRENT shift's bills: a
-  // back-dated bill (saleDate before the current shift date,
-  // supervisor entry) keeps its existing rules. The session row
+  // same bill). Current-shift bills need an OPEN session; a
+  // back-dated bill keeps its existing rules EXCEPT a cash bill
+  // after today's Shift Close (audit fix B below). The session row
   // is the cash-count row for (shift date, counter, branch) —
   // the same match fetchCashSession reads (exact branch first,
   // a legacy NULL-branch row still counts).
@@ -757,6 +760,31 @@ export async function createRetailSale(
         ),
         input.counterNo,
       );
+      if (refusal) return { error: refusal, status: 409 };
+    } else if (saleCarriesCashLeg(input) || opts?.mixedReturn) {
+      // (Audit fix B, Dec 18) Back-dated CASH bill: the drawer
+      // buckets sales by shiftDate(created_at), so this cash
+      // lands in TODAY's drawer even though saleDate is older.
+      // If today's session for this till is already counted,
+      // saving it would rewrite that closed day's expected
+      // cash. Same choice as the cash-expense closed-bucket
+      // guard: block plainly, re-open first — never re-bucket
+      // cash away from the drawer it physically entered.
+      const closedError = await closedDrawerBucketError(client, {
+        businessDate: shiftDate,
+        counterNo: input.counterNo,
+        branchId,
+      });
+      const refusal = backdatedCashSaleRefusal({
+        saleDate: input.saleDate,
+        shiftDate,
+        // A mixed/return bill's refund cash also leaves today's
+        // drawer, whatever tender the net payable used.
+        paymentMethod: opts?.mixedReturn ? "cash" : input.paymentMethod,
+        splitLegs: input.splitLegs,
+        todaySessionClosed: closedError !== null,
+        counterNo: input.counterNo,
+      });
       if (refusal) return { error: refusal, status: 409 };
     }
   }

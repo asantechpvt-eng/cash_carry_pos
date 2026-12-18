@@ -164,3 +164,43 @@ export function counterSessionSaleRefusal(
   }
   return `${counterNo === 99 ? "Owner" : `Counter ${counterNo}`} session is not open. Open the session with the opening float first, then make the bill.`;
 }
+
+/** Does this bill move drawer cash? A cash bill, or a split
+ *  bill with a cash leg above zero. Card / bank / credit /
+ *  wallet bills never touch the drawer. */
+export function saleCarriesCashLeg(args: {
+  paymentMethod: string;
+  splitLegs?: readonly { method: string; amountPaisa: number }[] | null;
+}): boolean {
+  if (args.paymentMethod === "cash") return true;
+  return (args.splitLegs ?? []).some(
+    (leg) => leg.method === "cash" && leg.amountPaisa > 0,
+  );
+}
+
+/** (Audit fix B, Dec 18) Back-dated cash bill after Shift
+ *  Close. Drawer hisaab buckets a sale by shiftDate(created_at)
+ *  — the day the cash physically entered the drawer — so a
+ *  back-dated cash bill saved today lands in TODAY's drawer.
+ *  When today's session for that till is already counted, that
+ *  rewrites the closed day's expected cash. Chosen guard, same
+ *  as the cash-expense closed-bucket guard: BLOCK with a plain
+ *  English reason and re-open first — never re-bucket the cash
+ *  to the sale date, which would split it from the drawer the
+ *  cash is actually in. Non-cash back-dated bills move no
+ *  drawer cash and keep their existing rules. */
+export function backdatedCashSaleRefusal(args: {
+  saleDate: string;
+  shiftDate: string;
+  paymentMethod: string;
+  splitLegs?: readonly { method: string; amountPaisa: number }[] | null;
+  /** Today's session for this till/branch is counted/closed. */
+  todaySessionClosed: boolean;
+  counterNo: number;
+}): string | null {
+  if (args.saleDate >= args.shiftDate) return null;
+  if (!args.todaySessionClosed) return null;
+  if (!saleCarriesCashLeg(args)) return null;
+  const who = args.counterNo === 99 ? "Owner" : `Counter ${args.counterNo}`;
+  return `This back-dated cash bill cannot be saved: the ${who} session for today (${args.shiftDate}) is already closed, and this cash would change that closed drawer. Re-open the session from Shift Close first, then save the bill.`;
+}
