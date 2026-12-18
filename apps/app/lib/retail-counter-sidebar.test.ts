@@ -58,3 +58,16 @@ test("unknown business type resolves to null, never restaurant", () => {
   assert.equal(resolveBusinessTypeOrNull("retail"), "retail");
   assert.equal(resolveBusinessTypeOrNull("restaurant"), "restaurant");
 });
+
+// Offline banner removed (owner Dec 18, 2026): counter/main run
+// on the shop network — internet banner ka taluq nahi.
+import { readFileSync } from "node:fs";
+test("no offline banner or Online/Offline pill in the shell", () => {
+  const shell = readFileSync(
+    new URL("../app/components/AppShell.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.ok(!shell.includes("the POS keeps\n                    working"));
+  assert.ok(!shell.includes("● Offline"));
+  assert.ok(!shell.includes("● Online"));
+});

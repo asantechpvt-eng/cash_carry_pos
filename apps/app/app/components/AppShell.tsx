@@ -3054,17 +3054,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       contradict. Shown on /retail/counter only; the
                       counter page's own status strip (with outbox
                       counts) is untouched. */}
-                  {isRetailCounter && (
-                    <span
-                      className={`hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold min-[420px]:inline-flex ${
-                        offline
-                          ? "bg-amber-500/12 text-amber-300"
-                          : "bg-[var(--brand-chip-bg)] text-[var(--color-accent)]"
-                      }`}
-                    >
-                      {offline ? "● Offline" : "● Online"}
-                    </span>
-                  )}
                   <span
                     className={`hidden items-center gap-1.5 rounded-full font-semibold min-[420px]:inline-flex ${
                       isRetailCounter
@@ -3169,36 +3158,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        {/* Offline strip: shown only after the identity probe
-            failed repeatedly (browser event, or /api/me unreachable
-            after retries). The words name the true cause —
-            "You're offline" only when the browser itself reports
-            offline; "Can't reach the server" when the browser is
-            online but the server is silent (false-offline fix,
-            25 Oct 2026). Pure information — nothing is blocked or
-            disabled; the till queues sales in its outbox and syncs
-            on reconnect. */}
-        {offline && (
-          <div
-            role="status"
-            className="border-b border-sky-500/25 bg-sky-500/[0.08] text-sky-200"
-          >
-            <div className={shellStripClass(isWide)}>
-              <IconAlert className="h-4 w-4 shrink-0 text-sky-300" />
-              <p className="text-[13px] leading-snug">
-                {offlineKind === "server" ? (
-                  <>
-                    Can&rsquo;t reach the server — the POS keeps
-                    working. Sales are queued on this device and will
-                    sync automatically when the connection returns.
-                  </>
-                ) : (
-                  <>
-                    You&rsquo;re offline — the POS keeps working. Sales
-                    are queued on this device and will sync
-                    automatically when the internet returns.
-                  </>
-                )}
+        {/* Offline banner removed (owner Dec 18, 2026): counter/main
+            run on the shop network, internet ka taluq nahi — the
+            strip only confused. Connectivity state still drives
+            retry/outbox internally; nothing is shown. */}
               </p>
             </div>
           </div>
