@@ -904,7 +904,7 @@ ipcMain.handle("offline:sync-settings", (event, next) => {
   saveSyncSettings({
     syncEnabled: typeof next?.syncEnabled === "boolean" ? next.syncEnabled : cur.syncEnabled,
     autoSync: typeof next?.autoSync === "boolean" ? next.autoSync : cur.autoSync,
-    intervalMinutes: [1,5,10,15,30,60].includes(next?.intervalMinutes) ? next.intervalMinutes : cur.intervalMinutes,
+    intervalMinutes: [1,5,10,15,30,60,120,360,720,1440].includes(next?.intervalMinutes) ? next.intervalMinutes : cur.intervalMinutes,
   });
   return syncSettings();
 });
@@ -1300,7 +1300,7 @@ function syncSettings() {
     return {
       syncEnabled: raw.syncEnabled !== false,
       autoSync: raw.autoSync !== false,
-      intervalMinutes: [1,5,10,15,30,60].includes(raw.intervalMinutes) ? raw.intervalMinutes : 5,
+      intervalMinutes: [1,5,10,15,30,60,120,360,720,1440].includes(raw.intervalMinutes) ? raw.intervalMinutes : 5,
     };
   } catch { return { syncEnabled: true, autoSync: true, intervalMinutes: 5 }; }
 }
@@ -1380,7 +1380,7 @@ function installMenu() {
         } },
       { label: s.autoSync ? `Auto Sync: ON (every ${s.intervalMinutes} min${nextIn !== null ? `, next in ~${nextIn} min` : ""})` : "Auto Sync: OFF",
         click: () => saveSyncSettings({ ...s, autoSync: !s.autoSync }) },
-      { label: "Auto Sync Interval", submenu: [1,5,10,15,30,60].map((m) => ({
+      { label: "Auto Sync Interval", submenu: [1,5,10,15,30,60,120,360,720,1440].map((m) => ({
           label: `${m} minutes`, type: "radio", checked: s.intervalMinutes === m,
           click: () => saveSyncSettings({ ...s, intervalMinutes: m }),
         })) },

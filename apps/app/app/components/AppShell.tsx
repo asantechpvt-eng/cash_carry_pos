@@ -3162,10 +3162,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             run on the shop network, internet ka taluq nahi — the
             strip only confused. Connectivity state still drives
             retry/outbox internally; nothing is shown. */}
-              </p>
-            </div>
-          </div>
-        )}
 
         {/* Session-ended strip: the server ended the sign-in
             session, but this device still holds the till (open
@@ -3425,8 +3421,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                         void refreshSync();
                       }}
                     >
-                      {[1, 5, 10, 15, 30, 60].map((m) => (
-                        <option key={m} value={m}>Every {m} min</option>
+                      {[1, 5, 10, 15, 30, 60, 120, 360, 720, 1440].map((m) => (
+                        <option key={m} value={m}>
+                          {m < 60 ? `Every ${m} min` : m === 60 ? "Every 1 hour" : `Every ${m / 60} hours`}
+                        </option>
                       ))}
                     </select>
                   </div>

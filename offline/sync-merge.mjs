@@ -61,7 +61,7 @@ export function mergeTombstone(record, tombstone) {
     : { deleted: false, record };
 }
 
-export const SYNC_INTERVALS_MIN = [1, 5, 10, 15, 30, 60];
+export const SYNC_INTERVALS_MIN = [1, 5, 10, 15, 30, 60, 120, 360, 720, 1440];
 
 export function normalizeSyncSettings(raw = {}) {
   const interval = SYNC_INTERVALS_MIN.includes(Number(raw.intervalMinutes))
