@@ -1654,6 +1654,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
               manageCounter
               branchId={sessionOpenFor.branchId ?? "all"}
               compact
+              onAlreadyOpen={() => { setSessionOpenFor(null); setReloadKey((k) => k + 1); }}
               onChanged={() => { setSessionOpenFor(null); setReloadKey((k) => k + 1); }}
             />
           </div>

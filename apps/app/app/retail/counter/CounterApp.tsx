@@ -2679,6 +2679,13 @@ export default function CounterApp() {
   }, []);
   useEffect(() => {
     if (!sessionBlocking) return;
+    // Session doosri jagah (main Counter History) se ON ho jaye
+    // to popup khud gaib — har 5 second verdict refresh.
+    const timer = window.setInterval(() => { void loadSessionRef.current(); }, 5000);
+    return () => window.clearInterval(timer);
+  }, [sessionBlocking]);
+  useEffect(() => {
+    if (!sessionBlocking) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -11005,6 +11012,13 @@ export default function CounterApp() {
               <SessionCard
                 counterNo={tillCounterNo}
                 branchId={branchId || "all"}
+                onAlreadyOpen={(floatPaisa) => {
+                  // Session ON popup gaib nahi (owner Dec 19
+                  // Counter2): card ON kahe to gate foran band.
+                  if (sessionScope) {
+                    setScopedSession({ scope: sessionScope, state: "open", floatPaisa });
+                  }
+                }}
                 onChanged={() => {
                   // Session opened / re-opened — punching
                   // starts; header pill shows the float.

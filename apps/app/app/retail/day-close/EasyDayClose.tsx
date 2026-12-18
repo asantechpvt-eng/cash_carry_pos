@@ -16,7 +16,7 @@
 // and after closing shows "Shift closed ✓" with the difference in
 // plain words (Short / Extra / matches).
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { tillLabel } from "@/lib/retail-device-counter";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
@@ -1495,6 +1495,7 @@ export function SessionCard({
   onChanged,
   manageCounter = false,
   compact = false,
+  onAlreadyOpen,
 }: {
   /** Explicit business date (Day Close past-day settle, Dashboard).
    *  Omit for "today": the server then resolves the SHIFT date
@@ -1506,6 +1507,11 @@ export function SessionCard({
   counterNo: number;
   branchId: string;
   onChanged?: () => void;
+  /** Card load par session pehle se ON mile to parent popup
+   *  band kare (owner Dec 19: Session ON popup gaib nahi
+   *  Counter2 — gate purani not_open verdict par atka tha,
+   *  card ON dikha raha tha, band karne wala koi nahi tha). */
+  onAlreadyOpen?: (floatPaisa: number) => void;
   manageCounter?: boolean;
   /** Same-screen after Shift Close: Open Session button must be
    *  visible at 1366x768 without popup scroll. */
@@ -1522,6 +1528,8 @@ export function SessionCard({
   const [floatRs, setFloatRs] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const onAlreadyOpenRef = useRef(onAlreadyOpen);
+  onAlreadyOpenRef.current = onAlreadyOpen;
 
   const load = useCallback(async () => {
     try {
@@ -1537,6 +1545,7 @@ export function SessionCard({
       }>(`/api/retail/day-close/session?${query.toString()}`);
       if (typeof res.counter_no === "number") setServerCounterNo(res.counter_no);
       setSession(res.session);
+      if (res.session.state === "open") onAlreadyOpenRef.current?.(res.session.float_paisa);
       setSuggested(res.suggested_float_paisa ?? 0);
       // (235) The server is the truth: when it locks the float,
       // the field shows the kept amount and cannot be changed.

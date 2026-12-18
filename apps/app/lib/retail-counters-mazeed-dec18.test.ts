@@ -487,3 +487,13 @@ test("Connected Systems poori list: Main Computer badge + Counter2 bina login Co
   assert.ok(mig.includes("count(DISTINCT tenant_id)"));
   assert.ok(mig.includes("@offline.local"));
 });
+
+test("Session ON popup gaib: card ON kahe to gate band, poll refresh (owner Dec 19 Counter2)", () => {
+  const easy = read("../app/retail/day-close/EasyDayClose.tsx");
+  assert.ok(easy.includes("onAlreadyOpen"));
+  assert.ok(easy.includes('res.session.state === "open"'));
+  const counter = read("../app/retail/counter/CounterApp.tsx");
+  assert.ok(counter.includes("onAlreadyOpen={(floatPaisa)"));
+  assert.ok(counter.includes('state: "open", floatPaisa'));
+  assert.ok(counter.includes("loadSessionRef.current()"));
+});
