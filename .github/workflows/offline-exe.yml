@@ -18,13 +18,14 @@ on:
     branches: [main, retail-offline-exe]
     paths:
       - "offline/**"
-      - "apps/app/app/login/**"
-      - "apps/app/app/retail/counter/**"
-      - "apps/app/app/components/AppShell.tsx"
-      - "apps/app/lib/tenant-branding*"
-      - "apps/app/lib/auth.ts"
-      - "apps/app/app/api/auth/**"
-      - "apps/app/public/branding/**"
+      # Offline app poora POS bundle karti hai: app code ki har
+      # change par build lazmi hai, warna live/offline diverge
+      # ho jayenge (Dec 18 audit: sidebar fix par build trigger
+      # hi nahi hua tha).
+      - "apps/app/**"
+      - "packages/**"
+      - "package.json"
+      - "package-lock.json"
       - ".github/workflows/offline-exe.yml"
 
 permissions:
