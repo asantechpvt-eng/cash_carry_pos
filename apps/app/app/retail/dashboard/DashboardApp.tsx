@@ -1187,8 +1187,8 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
               <div className="p-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-sm font-black text-ink">Connected Systems</h2>
-                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-amber-600 ring-1 ring-amber-500/30">
-                    Main server
+                  <span className="rounded-full bg-red-700 px-2.5 py-1 text-[11px] font-extrabold tracking-wide text-white">
+                    Main Computer
                   </span>
                   {showSystems && (
                     <span className="ml-auto text-[11px] font-semibold text-muted">
@@ -1230,8 +1230,8 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                         <tr className={`${trCls} bg-amber-500/[0.06]`}>
                           <td className={`${sTd} font-extrabold text-ink`}>
                             {connectedState?.main?.name || "Main computer"}
-                            <span className="ml-1.5 rounded-full bg-red-700 px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wide text-amber-100">
-                              Main server
+                            <span className="ml-1.5 inline-block rounded-full bg-red-700 px-2 py-0.5 align-middle text-[11px] font-extrabold tracking-wide text-white">
+                              Main Computer
                             </span>
                           </td>
                           <td className={sTd}>{connectedState?.main?.hostname || "—"}</td>
@@ -1465,12 +1465,12 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                 );
                 return (
                   <section key={`${c.branch_id ?? ""}::${c.counter_no}`} className="rounded-2xl border border-line bg-panel p-2 shadow-sm">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <h2 className="shrink-0 text-base font-black text-ink">{tillLabel(c.counter_no)}</h2>
-                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${c.open_sessions > 0 ? "bg-emerald-500/15 text-emerald-600" : "bg-slate-500/15 text-slate-600"}`}>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-extrabold ${c.open_sessions > 0 ? "bg-emerald-500/15 text-emerald-600" : "bg-slate-500/15 text-slate-600"}`}>
                         {c.open_sessions > 0 ? "Session ON" : "Session OFF"}
                       </span>
-                      <span className="ml-auto min-w-0 truncate text-[11px] font-semibold text-muted">
+                      <span className="order-last w-full min-w-0 truncate text-[11px] font-semibold text-muted" title={userIdentityLabel(c.user_name, c.username)}>
                         {userIdentityLabel(c.user_name, c.username) || (latest ? userIdentityLabel(latest.opened_by_name, latest.opened_by_username) : "")}{latest ? ` · ${latest.business_date === data.date ? "Today" : latest.business_date}` : c.branch_name ? ` · ${c.branch_name}` : ""}
                       </span>
                       {c.open_sessions === 0 && (data.scope.role === "owner" || data.scope.role === "supervisor" || data.till_counter_no === c.counter_no) && (
