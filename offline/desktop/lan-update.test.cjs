@@ -127,8 +127,20 @@ test("update helper waits app exit, silent force-run, relaunches exe (owner Dec 
   const cmd = buildUpdateHelperCmd({ pid: 4242, installer: "C:\\Users\\x\\AppData\\Roaming\\CashCarryOfflinePOS\\updates-download\\setup.exe", exePath: "C:\\Users\\x\\AppData\\Local\\Programs\\Cash & Carry Offline POS\\Cash & Carry Offline POS.exe" });
   assert.match(cmd, /set PID=4242/);
   assert.match(cmd, /tasklist \/FI "PID eq %PID%"/);
-  assert.match(cmd, /setup\.exe" \/S --updated --force-run/);
-  assert.match(cmd, /start "" "C:\\Users\\x\\AppData\\Local\\Programs\\Cash & Carry Offline POS\\Cash & Carry Offline POS\.exe"/);
+  assert.match(cmd, /start \/wait "" %INSTALLER% \/S --updated --force-run/);
+  assert.match(cmd, /set EXE="C:\\Users\\x\\AppData\\Local\\Programs\\Cash & Carry Offline POS\\Cash & Carry Offline POS\.exe"/);
+  // Owner Dec 18: installer temp copy chal raha ho to exe start
+  // nahi — setup/uninstaller process + exe size stable ka wait,
+  // phir start + process tasdeeq + 3 retry, har phase log.
+  assert.match(cmd, /:waitinstall/);
+  assert.match(cmd, /IMAGENAME eq %SETUPNAME%/);
+  assert.match(cmd, /Uninstall Cash & Carry Offline POS\.exe/);
+  assert.match(cmd, /%%~zA/);
+  assert.match(cmd, /if %ITRIES% GEQ 90 goto reopen/);
+  assert.match(cmd, /set "EXENAME=Cash & Carry Offline POS\.exe"/);
+  assert.match(cmd, /if %ATTEMPT% LSS 3 goto tryopen/);
+  assert.match(cmd, /update-helper\.log/);
+  assert.doesNotMatch(cmd, /timeout \/t 2 \/nobreak >nul\r\nstart/);
   // Purana tareeqa (2s timeout + /S, no relaunch) nahi.
   assert.doesNotMatch(cmd, /timeout \/t 2 \/nobreak >nul &/);
 });
@@ -146,11 +158,10 @@ test("helper exact PID + wait cap, marker 2 fails no loop", () => {
   const cmd = buildUpdateHelperCmd({ pid: 4242, installer: "C:\\setup.exe", exePath: "C:\\app.exe" });
   assert.match(cmd, /FO CSV/);
   assert.match(cmd, /TRIES/);
-  assert.match(cmd, /LSS 120/);
+  assert.match(cmd, /if %TRIES% GEQ 120 goto reopen/);
   // App band na ho to installer running exe par nahi chalega;
   // sirf reopen hoga (owner Dec 18 update ke baad app gaib).
-  assert.match(cmd, /if %TRIES% GEQ 120 goto reopen/);
-  assert.match(cmd, /:reopen\r\ntimeout \/t 2/);
+  assert.match(cmd, /:reopen\r\nset \/a ATTEMPT=0/);
   assert.equal(updateMarkerAction({ marker: { version: "1.1.40", at: 10**13 - 60_000, attempts: 2 }, version: "1.1.38", now: 10**13 }), "wait");
   assert.equal(updateMarkerAction({ marker: { version: "1.1.40", at: 0, attempts: 2 }, version: "1.1.38", now: 10**13 }), "none", "24h baad update retry");
   assert.equal(updateMarkerAction({ marker: { version: "1.1.40", at: 0, attempts: 1 }, version: "1.1.40", now: 10**13 }), "complete");

@@ -8,7 +8,7 @@
 const STARTUP_ARG = "--startup";
 const { existsSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
 const { homedir } = require("node:os");
-const { join } = require("node:path");
+const { join, dirname } = require("node:path");
 
 // Linux: XDG autostart .desktop file. AppImage mein asal file
 // $APPIMAGE hai (process.execPath temp mount hota hai, restart par
@@ -103,4 +103,49 @@ function ensureAutoLaunch(app, {
   }
 }
 
-module.exports = { STARTUP_ARG, loginItemSettings, ensureAutoLaunch, linuxDesktopEntry, linuxAutostartFile, ensureLinuxAutoLaunch };
+
+// Windows shortcut self-heal (owner Dec 18: update ke baad
+// shortcut blank icon). Installer explicit icon.ico se shortcut
+// banata hai, lekin purani install ka blank shortcut pehle se
+// para ho to app har boot par desktop + Start Menu shortcut sahi
+// target/icon se dobara likh deti hai — blank icon khud theek ho
+// jata hai, client ko kuch nahi karna parta. Icon install folder
+// ki icon.ico hai (exe replace honay par bhi nahi urti), na ho
+// to exe khud icon hai.
+function ensureWindowsShortcuts({ platform = process.platform, isPackaged, execPath, desktopDir, appDataDir, shell, log = () => {} } = {}) {
+  if (platform !== "win32" || !isPackaged || !execPath || !shell?.writeShortcutLink) {
+    return { ok: false, skipped: true };
+  }
+  try {
+    const installDir = dirname(execPath);
+    const iconFile = join(installDir, "icon.ico");
+    const options = {
+      target: execPath,
+      cwd: installDir,
+      icon: existsSync(iconFile) ? iconFile : execPath,
+      iconIndex: 0,
+      description: "Cash & Carry Offline POS",
+    };
+    const links = [];
+    if (desktopDir) links.push(join(desktopDir, "Cash & Carry Offline POS.lnk"));
+    if (appDataDir) {
+      const startDir = join(appDataDir, "Microsoft", "Windows", "Start Menu", "Programs", "Cash & Carry Offline POS");
+      mkdirSync(startDir, { recursive: true });
+      links.push(join(startDir, "Cash & Carry Offline POS.lnk"));
+    }
+    let ok = links.length > 0;
+    for (const link of links) {
+      // "replace" purana blank-icon shortcut bhi sahi kar deta hai.
+      if (!shell.writeShortcutLink(link, "replace", options)) ok = false;
+    }
+    log(ok
+      ? "Windows desktop shortcut icon is set."
+      : "Windows shortcut could not be refreshed; POS will still open normally.");
+    return { ok, skipped: false, links, icon: options.icon };
+  } catch (error) {
+    log(`Windows shortcut setup: ${error.message}`);
+    return { ok: false, skipped: false, error };
+  }
+}
+
+module.exports = { ensureWindowsShortcuts, STARTUP_ARG, loginItemSettings, ensureAutoLaunch, linuxDesktopEntry, linuxAutostartFile, ensureLinuxAutoLaunch };

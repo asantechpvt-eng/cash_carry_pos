@@ -51,9 +51,19 @@
   !insertmacro CleanupOldCashCarryInstall HKLM hklm
   ; Purana uninstaller same-name shortcuts hata sakta hai — naye
   ; install ki taraf dobara bana do, ek hi icon/entry rahegi.
-  CreateShortCut "$DESKTOP\Cash & Carry Offline POS.lnk" "$INSTDIR\Cash & Carry Offline POS.exe"
+  ; Owner Dec 18: shortcut blank icon dikha raha tha. Wajah: icon
+  ; exe se liya jata tha aur shortcut usi waqt banta tha jab exe
+  ; replace ho rahi thi, Windows blank icon cache kar leta tha.
+  ; Ab icon alag icon.ico file se explicit hai (install folder
+  ; mein ship hoti hai), purana shortcut pehle delete hota hai,
+  ; aur shell ko icon refresh ka signal jata hai.
+  SetShellVarContext current
+  Delete "$DESKTOP\Cash & Carry Offline POS.lnk"
+  CreateShortCut "$DESKTOP\Cash & Carry Offline POS.lnk" "$INSTDIR\Cash & Carry Offline POS.exe" "" "$INSTDIR\icon.ico" 0
   CreateDirectory "$SMPROGRAMS\Cash & Carry Offline POS"
-  CreateShortCut "$SMPROGRAMS\Cash & Carry Offline POS\Cash & Carry Offline POS.lnk" "$INSTDIR\Cash & Carry Offline POS.exe"
+  Delete "$SMPROGRAMS\Cash & Carry Offline POS\Cash & Carry Offline POS.lnk"
+  CreateShortCut "$SMPROGRAMS\Cash & Carry Offline POS\Cash & Carry Offline POS.lnk" "$INSTDIR\Cash & Carry Offline POS.exe" "" "$INSTDIR\icon.ico" 0
+  System::Call 'shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)' 
   ; Windows startup auto-launch (owner Dec 16): sign-in par POS
   ; khud khulay. Saved Main/Counter role app-data mein hai aur
   ; yahan bilkul nahi chheda jata, har computer apne role mein

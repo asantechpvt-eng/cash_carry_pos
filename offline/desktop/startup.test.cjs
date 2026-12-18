@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
-const { STARTUP_ARG, loginItemSettings, ensureAutoLaunch } = require("./startup.cjs");
+const { STARTUP_ARG, loginItemSettings, ensureAutoLaunch, ensureWindowsShortcuts } = require("./startup.cjs");
 const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup } = require("./startup-heal.cjs");
 
 test("Windows packaged app registers visible startup auto-launch", () => {
@@ -215,4 +215,31 @@ test("Linux packaged app writes XDG autostart entry with AppImage path", () => {
     platform: "linux", execPath: "/tmp/app", home,
   });
   assert.equal(dev.skipped, true);
+});
+
+
+test("windows shortcut blank icon self-heal har boot (owner Dec 18)", () => {
+  const { mkdtempSync, writeFileSync } = require("node:fs");
+  const { tmpdir } = require("node:os");
+  const installDir = mkdtempSync(join(tmpdir(), "cc-install-"));
+  writeFileSync(join(installDir, "icon.ico"), "ico");
+  const execPath = join(installDir, "Cash & Carry Offline POS.exe");
+  const calls = [];
+  const shell = { writeShortcutLink: (link, op, options) => { calls.push({ link, op, options }); return true; } };
+  const result = ensureWindowsShortcuts({
+    platform: "win32", isPackaged: true, execPath,
+    desktopDir: join(installDir, "Desktop"), appDataDir: join(installDir, "Roaming"), shell,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(calls.length, 2);
+  for (const call of calls) {
+    assert.equal(call.op, "replace");
+    assert.equal(call.options.target, execPath);
+    assert.equal(call.options.icon, join(installDir, "icon.ico"));
+    assert.equal(call.options.iconIndex, 0);
+    assert.match(call.link, /Cash & Carry Offline POS\.lnk$/);
+  }
+  // Linux/dev par kuch nahi hota.
+  assert.equal(ensureWindowsShortcuts({ platform: "linux", isPackaged: true, execPath, shell }).skipped, true);
+  assert.equal(ensureWindowsShortcuts({ platform: "win32", isPackaged: false, execPath, shell }).skipped, true);
 });

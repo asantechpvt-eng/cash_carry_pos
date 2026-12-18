@@ -42,6 +42,15 @@ test("duplicate old install entry cleaned, data untouched (owner Dec 16)", () =>
   assert.match(nsh, /ExecWait '\$4 \/S --updated _\?=\$3'/);
   assert.match(nsh, /DeleteRegKey/);
   assert.match(nsh, /CreateShortCut "\$DESKTOP\\Cash & Carry Offline POS\.lnk"/);
+  // Owner Dec 18 blank shortcut icon: explicit icon.ico (install
+  // folder mein ship), purana shortcut delete, shell refresh.
+  assert.match(nsh, /CreateShortCut "\$DESKTOP\\Cash & Carry Offline POS\.lnk" "\$INSTDIR\\Cash & Carry Offline POS\.exe" "" "\$INSTDIR\\icon\.ico" 0/);
+  assert.match(nsh, /CreateShortCut "\$SMPROGRAMS\\Cash & Carry Offline POS\\Cash & Carry Offline POS\.lnk" "\$INSTDIR\\Cash & Carry Offline POS\.exe" "" "\$INSTDIR\\icon\.ico" 0/);
+  assert.match(nsh, /Delete "\$DESKTOP\\Cash & Carry Offline POS\.lnk"/);
+  assert.match(nsh, /SHChangeNotify/);
+  assert.deepEqual(pkg.build.win.extraFiles, [{ from: "build/icon.ico", to: "icon.ico" }]);
+  // App boot par bhi shortcut self-heal (purana blank icon theek).
+  assert.match(main, /ensureWindowsShortcuts\(\{/);
   // Data folder is never deleted by the installer script.
   assert.doesNotMatch(nsh, /RMDir.*CashCarryOfflinePOS/);
   // Data folder kabhi delete nahi; uninstall par sirf role setting.

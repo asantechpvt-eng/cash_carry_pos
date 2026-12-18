@@ -54,6 +54,12 @@
           "from": "../dist/win-stage/resources",
           "to": "."
         }
+      ],
+      "extraFiles": [
+        {
+          "from": "build/icon.ico",
+          "to": "icon.ico"
+        }
       ]
     },
     "publish": [
@@ -126,7 +132,7 @@
     "dist": "electron-builder --win nsis --x64",
     "dist:linux": "electron-builder --linux AppImage deb --x64"
   },
-  "version": "1.1.97",
+  "version": "1.1.98",
   "dependencies": {
     "electron-updater": "6.3.9"
   },

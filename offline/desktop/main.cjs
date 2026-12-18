@@ -19,7 +19,7 @@ const {
   broadcastTargets, unicastTargets, chooseReplyHost, localIpv4Addresses,
 } = require("./discovery.cjs");
 const firewall = require("./firewall.cjs");
-const { ensureAutoLaunch } = require("./startup.cjs");
+const { ensureAutoLaunch, ensureWindowsShortcuts } = require("./startup.cjs");
 const {
   parseAccessStore, isBlocked, setAccess, buildSystemsList,
   recordBlockedAddress, isAddressBlocked,
@@ -2307,6 +2307,17 @@ async function bootInner() {
   // system on par app khulti hi nahi thi. ensureAutoLaunch entry
   // sahi ho to write nahi karta, is liye boot slow nahi hota.
   ensureAutoLaunch(app, { log, execPath: APPIMAGE_PATH || process.execPath });
+  // Update ke baad blank shortcut icon khud theek ho (owner
+  // Dec 18): desktop + Start Menu shortcut har boot sahi
+  // target/icon se likha jata hai.
+  ensureWindowsShortcuts({
+    isPackaged: app.isPackaged,
+    execPath: process.execPath,
+    desktopDir: app.getPath("desktop"),
+    appDataDir: app.getPath("appData"),
+    shell,
+    log,
+  });
   const roleCfg = readRoleConfig();
   // Purani install (identity file se pehle ki) ka deviceId har
   // boot par identity file mein backfill karo, taake uninstall

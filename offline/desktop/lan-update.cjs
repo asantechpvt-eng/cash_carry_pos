@@ -429,26 +429,79 @@ async function ensureMainUpdatePackage({
 // install fail, purani version khulti, phir wahi update — loop).
 // Helper: app PID khatam honay ka wait, phir installer
 // /S --updated --force-run, phir exe khud start agar na khula ho.
+//
+// Owner Dec 18 (update ke baad app foran nahi khulti, shortcut
+// blank icon): asal wajah ye thi ke helper installer ko direct
+// chala kar sirf 2 second baad exe start kar deta tha. NSIS
+// installer khud ko temp folder mein copy karke dobara chalta
+// hai, is liye pehla process foran khatam ho jata hai lekin asal
+// install (purana uninstaller, files replace, shortcut banana)
+// abhi chal raha hota hai. Usi doran exe start karne se exe
+// missing/locked milti thi ya aadhi install par purani app
+// single-instance lock le leti thi — app khulti hi nahi thi aur
+// shortcut usi waqt bana hota tha jab exe replace ho rahi thi,
+// is liye Windows blank icon cache kar leta tha.
+// Solid tareeqa: installer start /wait se chalao, phir jab tak
+// setup/uninstaller process chal raha hai ya exe ka size badal
+// raha hai wait karo (cap 180s), phir exe start karke process
+// zinda honay ki tasdeeq karo, na khulay to 3 dafa retry.
+// Har phase update-helper.log mein likha jata hai taake wajah
+// kabhi andaza na ho.
 function buildUpdateHelperCmd({ pid, installer, exePath }) {
   const q = (v) => `"${String(v).replace(/"/g, "")}"`;
+  const base = (v) => String(v).split(/[\\/]/).pop().replace(/"/g, "");
   return [
     "@echo off",
+    "setlocal EnableExtensions",
     `set PID=${Number(pid) || 0}`,
+    `set INSTALLER=${q(installer)}`,
+    `set EXE=${q(exePath)}`,
+    `set "SETUPNAME=${base(installer)}"`,
+    `set "EXENAME=${base(exePath)}"`,
+    'set "LOG=%~dp0update-helper.log"',
+    'echo %DATE% %TIME% update helper start pid=%PID% >> "%LOG%"',
     "set /a TRIES=0",
     ":waitapp",
-    // Exact PID field (CSV quotes) — substring match doosre PID
-    // (4242 vs 42425) par helper hamesha wait karta, app gaib.
-    // 120 tries cap (database clean stop slow PC par time leta
-    // hai): app phir bhi band na ho to installer running exe par
-    // NAHI chalega — aadha update se behtar maujooda app dobara
-    // samne aa jaye, update agli koshish par ho jayega.
-    'tasklist /FI "PID eq %PID%" /NH /FO CSV 2>nul | findstr /C:"\"%PID%\"" >nul',
-    "if not errorlevel 1 (set /a TRIES+=1 & if %TRIES% LSS 120 (timeout /t 1 /nobreak >nul & goto waitapp))",
+    'tasklist /FI "PID eq %PID%" /NH /FO CSV 2>nul | findstr /C:"\\"%PID%\\"" >nul',
+    "if errorlevel 1 goto appclosed",
+    "set /a TRIES+=1",
     "if %TRIES% GEQ 120 goto reopen",
-    `${q(installer)} /S --updated --force-run`,
-    ":reopen",
+    "timeout /t 1 /nobreak >nul",
+    "goto waitapp",
+    ":appclosed",
+    'echo %DATE% %TIME% app closed, running installer >> "%LOG%"',
+    'start /wait "" %INSTALLER% /S --updated --force-run',
+    'echo %DATE% %TIME% installer launcher returned, waiting install finish >> "%LOG%"',
+    "set /a ITRIES=0",
+    "set LASTSIZE=0",
+    ":waitinstall",
     "timeout /t 2 /nobreak >nul",
-    `start "" ${q(exePath)}`,
+    "set /a ITRIES+=1",
+    "if %ITRIES% GEQ 90 goto reopen",
+    'tasklist /FI "IMAGENAME eq %SETUPNAME%" /NH 2>nul | findstr /I /C:"%SETUPNAME%" >nul',
+    "if not errorlevel 1 goto waitinstall",
+    'tasklist /FI "IMAGENAME eq Uninstall Cash & Carry Offline POS.exe" /NH 2>nul | findstr /I /C:"Uninstall Cash" >nul',
+    "if not errorlevel 1 goto waitinstall",
+    "if not exist %EXE% goto waitinstall",
+    "for %%A in (%EXE%) do set SIZE=%%~zA",
+    'if not "%SIZE%"=="%LASTSIZE%" (set LASTSIZE=%SIZE%& goto waitinstall)',
+    'echo %DATE% %TIME% install finished, exe size stable %SIZE% >> "%LOG%"',
+    ":reopen",
+    "set /a ATTEMPT=0",
+    ":tryopen",
+    "set /a ATTEMPT+=1",
+    'echo %DATE% %TIME% opening app attempt %ATTEMPT% >> "%LOG%"',
+    'if exist %EXE% start "" %EXE%',
+    "timeout /t 6 /nobreak >nul",
+    'tasklist /FI "IMAGENAME eq %EXENAME%" /NH 2>nul | findstr /I /C:"%EXENAME%" >nul',
+    "if not errorlevel 1 goto opened",
+    "if %ATTEMPT% LSS 3 goto tryopen",
+    'echo %DATE% %TIME% app process not seen after 3 attempts >> "%LOG%"',
+    "goto done",
+    ":opened",
+    'echo %DATE% %TIME% app process running >> "%LOG%"',
+    ":done",
+    "endlocal",
     "",
   ].join("\r\n");
 }
