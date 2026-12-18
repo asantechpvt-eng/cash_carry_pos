@@ -200,12 +200,12 @@ export function buildSidebarInnerEntries(opts: {
   // Customer Ledger (the one report his API answers unticked).
   // ?report=<id> is the hub's own deep link.
   if (parentVisible("/retail/reports")) {
-    const ticked =
+    const ticked: ReadonlySet<string> | null =
       permissions == null
         ? null
-        : Array.isArray(permissions)
-          ? new Set(permissions)
-          : permissions;
+        : permissions instanceof Set
+          ? permissions
+          : new Set(permissions);
     for (const report of allReports()) {
       if (!reportVisibleToRole(report, role)) continue;
       if (role !== "owner") {
