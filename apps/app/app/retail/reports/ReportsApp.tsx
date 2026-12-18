@@ -108,6 +108,7 @@ import {
   type PickerOption,
 } from "../components/PremiumFilterBar";
 import { CustomReportBuilder } from "../components/CustomReportBuilder";
+import { CounterSessionReportSection } from "./CounterSessionReportSection";
 import { NimbusReportFilter } from "../components/NimbusReportFilter";
 
 interface Fact {
@@ -8550,6 +8551,7 @@ const REPORT_SECTIONS: Record<string, (dept?: string) => ReactNode> = {
   "fbr-sales-tax": () => <TaxInvoicesSection authority="FBR" />,
   "pra-sales-tax": () => <TaxInvoicesSection authority="PRA" />,
   consolidated: () => <ConsolidatedReportSection />,
+  "counter-sessions": () => <CounterSessionReportSection />,
   "z-reports": () => <ZReportsSection />,
   "audit-trail": () => <AuditTrailSection />,
   "price-change-history": () => <PriceChangeHistorySection />,

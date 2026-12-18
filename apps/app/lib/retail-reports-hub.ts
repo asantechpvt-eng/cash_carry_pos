@@ -411,8 +411,15 @@ export const REPORT_GROUPS: ReportGroup[] = [
   },
   {
     title: "F — Shift Close & Printer",
-    description: "End-of-day drawer slips (Z / X) from the receipt printer.",
+    description: "Counter and session accounts, and end-of-day drawer slips (Z / X) from the receipt printer.",
     reports: [
+      {
+        id: "counter-sessions",
+        title: "Counter Session Report",
+        description: "Every counter's account, session by session — opening float, sales, cash in and out, expected drawer, counted cash and difference. Pick a counter to see only that counter.",
+        keywords: "counter session report counter wise session wise drawer float shift close counter history",
+        roles: MANAGERS,
+      },
       {
         id: "z-reports",
         title: "Receipt Printer Reports (Z / X)",

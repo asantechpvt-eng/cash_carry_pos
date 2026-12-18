@@ -116,5 +116,7 @@ test("print header title source: every hub report carries a printable title", ()
   // Report.
   // Purchase Return Report (owner Dec 13, 2026): +1 — Purchase
   // Return Report.
-  assert.equal(allReports().length, 50, "the hub catalog holds 50 reports");
+  // Counter Session Report (owner Dec 19, 2026): +1 — har counter
+  // ka hisaab har session ke hisaab se alag.
+  assert.equal(allReports().length, 51, "the hub catalog holds 51 reports");
 });
