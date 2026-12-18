@@ -804,6 +804,7 @@ async function main() {
   }
   const app = spawn(process.env.OFFLINE_NODE || process.execPath, appArgs, {
     cwd: appCwd,
+    windowsHide: true,
     stdio: "inherit",
     env: {
       ...process.env,
@@ -842,7 +843,7 @@ async function main() {
     if (stopping) return;
     stopping = true;
     log("Stopping POS app, printer and database...");
-    if (IS_WINDOWS) spawnSync("taskkill", ["/PID", String(app.pid), "/T", "/F"]);
+    if (IS_WINDOWS) spawnSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { windowsHide: true });
     else app.kill("SIGTERM");
     printer.close();
     setTimeout(() => {

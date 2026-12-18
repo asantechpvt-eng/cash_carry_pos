@@ -32,7 +32,7 @@ function run(cmd, args) {
     // LC_ALL=C: localized CUPS output ("Drucker ...") par lpstat
     // parse fail na ho, printer list hamesha mile.
     execFile(cmd, args, {
-      timeout: 10_000,
+      timeout: 10_000, windowsHide: true,
       env: { ...process.env, LC_ALL: "C", LANG: "C" },
     }, (err, stdout) => {
       resolve({ ok: !err, stdout: String(stdout ?? "") });
@@ -41,7 +41,7 @@ function run(cmd, args) {
 }
 
 function powershell(script) {
-  return run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script]);
+  return run("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script]);
 }
 
 /** Virtual "printers" that save a FILE instead of printing
@@ -225,7 +225,7 @@ async function printTextOnce(printer, text, cut, env, opts) {
   const result = IS_WINDOWS && !env.OFFLINE_LP
     ? await printRawWindows(used, job, env)
     : await new Promise((resolve) => {
-        const child = spawn(env.OFFLINE_LP || "lp", ["-d", used, "-o", "raw"], {
+        const child = spawn(env.OFFLINE_LP || "lp", ["-d", used, "-o", "raw"], { windowsHide: true,
           stdio: ["pipe", "pipe", "pipe"],
           env: { ...process.env, LC_ALL: "C", LANG: "C" },
         });
@@ -334,7 +334,7 @@ function ensureRawWorker() {
     clearTimeout(workerRespawnTimer);
     workerRespawnTimer = null;
   }
-  const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", RAW_WORKER_PS], { stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", RAW_WORKER_PS], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
   const w = { child, buf: "", pending: new Map(), seq: 0 };
   child.stdout.on("data", (d) => {
     w.buf += d;
@@ -376,8 +376,8 @@ function printRawWindows(printer, job, env = process.env) {
   const done = (r) => { try { unlinkSync(file); } catch { /* gone */ } return r.ok ? { ok: true, printer } : r; };
   if (env.OFFLINE_PRINT_NO_WORKER) {
     return new Promise((resolve) => {
-      execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", RAW_PRINT_PS],
-        { timeout: 30_000, env: { ...process.env, OFFLINE_PRINT_FILE: file, OFFLINE_PRINT_PRINTER: printer } },
+      execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", RAW_PRINT_PS],
+        { timeout: 30_000, windowsHide: true, env: { ...process.env, OFFLINE_PRINT_FILE: file, OFFLINE_PRINT_PRINTER: printer } },
         (err, stdout, stderr) => resolve(done(err ? { ok: false, error: String(stderr || err.message).trim().slice(-500) } : { ok: true })));
     });
   }

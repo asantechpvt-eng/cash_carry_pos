@@ -140,3 +140,14 @@ test("differential update blockmap feed mein jata hai (poori exe nahi)", () => {
   assert.match(workflow, /offline\/desktop\/dist\/\*\.exe\.blockmap/);
   assert.match(workflow, /blockmap = \$\(if \(\$blockmap\)/);
 });
+
+test("black screen kabhi nahi: helper wscript hidden, printer PowerShell hidden (owner Dec 19)", () => {
+  // cmd.exe detached = kaali findstr window poore update tak.
+  assert.doesNotMatch(main, /spawn\("cmd\.exe"/);
+  assert.equal((main.match(/spawn\("wscript\.exe"/g) || []).length, 2);
+  const printer = readFileSync(join(__dirname, "..", "printer.mjs"), "utf8");
+  assert.doesNotMatch(printer, /powershell\.exe", \["-NoProfile", "-NonInteractive", "-Command"/);
+  assert.match(printer, /RAW_WORKER_PS\], \{ stdio: \["pipe", "pipe", "pipe"\], windowsHide: true \}/);
+  const launcher = readFileSync(join(__dirname, "..", "launcher.mjs"), "utf8");
+  assert.match(launcher, /appArgs, \{\s+cwd: appCwd,\s+windowsHide: true,/);
+});

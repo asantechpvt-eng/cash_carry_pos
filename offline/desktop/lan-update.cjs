@@ -507,9 +507,17 @@ function buildUpdateHelperCmd({ pid, installer, exePath }) {
     'tasklist /FI "PID eq %PID%" /NH /FO CSV 2>nul | findstr /C:"\\"%PID%\\"" >nul',
     "if errorlevel 1 goto appclosed",
     "set /a TRIES+=1",
-    "if %TRIES% GEQ 120 goto reopen",
+    "if %TRIES% GEQ 25 goto forceclose",
     "timeout /t 1 /nobreak >nul",
     "goto waitapp",
+    ":forceclose",
+    // App 25s mein band na ho (tray/heal mein atki) to black
+    // screen par 120s wait nahi (owner Dec 19): database pehle
+    // hi saaf band ho chuki hoti hai, purana process band karke
+    // install aage badhta hai, app khud dobara khulti hai.
+    'echo %DATE% %TIME% app still running after 25s, closing it for update >> "%LOG%"',
+    "taskkill /PID %PID% /T /F >nul 2>nul",
+    "timeout /t 2 /nobreak >nul",
     ":appclosed",
     'echo %DATE% %TIME% app closed, running installer >> "%LOG%"',
     'start /wait "" %INSTALLER% /S --updated --force-run',
@@ -559,6 +567,20 @@ function buildUpdateHelperCmd({ pid, installer, exePath }) {
     "",
   ].join("\r\n");
 }
+// Black findstr console kabhi nahi (owner Dec 19: update par
+// kaali screen sab system par reh jati thi, der se khulti thi).
+// cmd.exe ko detached spawn karne par Windows apni console
+// window bana deta hai, windowsHide ke bawajood batch ke andar
+// tasklist|findstr wali kaali window poore update tak khuli
+// rehti thi. Helper ab wscript (GUI, console hai hi nahi) se
+// window style 0 = bilkul hidden chalta hai.
+function buildHiddenHelperVbs(helperFile) {
+  const q = String(helperFile).replace(/"/g, '""');
+  return [
+    'CreateObject("WScript.Shell").Run "cmd /c ""' + q + '""", 0, False',
+    "",
+  ].join("\r\n");
+}
 // Linux AppImage counter update helper: app band honay ka wait,
 // phir nayi AppImage purani jagah par (tmp + mv, aadhi file kabhi
 // nahi), executable bit, aur app khud dobara khulay. Data folder
@@ -597,6 +619,7 @@ module.exports = {
   verifyUpdateSignature,
   assertUpdateSignature,
   buildUpdateHelperCmd,
+  buildHiddenHelperVbs,
   buildUpdateHelperSh,
   manifestFileName,
   feedFileName,

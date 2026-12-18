@@ -12,7 +12,7 @@ const { createHash, randomBytes } = require("node:crypto");
 const {
   compareVersions, packageFileName, storeUpdatePackage, servablePackage,
   createLanUpdateServer, checkLanUpdate, downloadLanUpdate, parseLatestYml,
-  ensureMainUpdatePackage, buildUpdateHelperCmd, updateMarkerAction,
+  ensureMainUpdatePackage, buildUpdateHelperCmd, buildHiddenHelperVbs, updateMarkerAction,
 } = require("./lan-update.cjs");
 
 function tempDir() {
@@ -164,9 +164,11 @@ test("helper exact PID + wait cap, marker 2 fails no loop", () => {
   const cmd = buildUpdateHelperCmd({ pid: 4242, installer: "C:\\setup.exe", exePath: "C:\\app.exe" });
   assert.match(cmd, /FO CSV/);
   assert.match(cmd, /TRIES/);
-  assert.match(cmd, /if %TRIES% GEQ 120 goto reopen/);
-  // App band na ho to installer running exe par nahi chalega;
-  // sirf reopen hoga (owner Dec 18 update ke baad app gaib).
+  // Owner Dec 19: app atki ho to 120s black wait nahi — 25s
+  // baad purana process band, install aage, app dobara khule.
+  assert.match(cmd, /if %TRIES% GEQ 25 goto forceclose/);
+  assert.match(cmd, /taskkill \/PID %PID% \/T \/F/);
+  assert.doesNotMatch(cmd, /TRIES% GEQ 120/);
   assert.match(cmd, /:reopen\r\nset \/a ATTEMPT=0/);
   assert.equal(updateMarkerAction({ marker: { version: "1.1.40", at: 10**13 - 60_000, attempts: 2 }, version: "1.1.38", now: 10**13 }), "wait");
   assert.equal(updateMarkerAction({ marker: { version: "1.1.40", at: 0, attempts: 2 }, version: "1.1.38", now: 10**13 }), "none", "24h baad update retry");
@@ -337,4 +339,10 @@ test("feed package store moves streamed file, no second copy (owner Dec 19)", as
     manifest.sha256,
     createHash("sha256").update(bytes).digest("hex"),
   );
+});
+
+test("black findstr console kabhi nahi: helper wscript hidden (owner Dec 19)", () => {
+  const vbs = buildHiddenHelperVbs("C:\\Users\\x\\AppData\\Roaming\\CashCarryOfflinePOS\\update-helper.cmd");
+  assert.match(vbs, /WScript\.Shell.*Run "cmd \/c ""C:/);
+  assert.match(vbs, /"", 0, False/);
 });

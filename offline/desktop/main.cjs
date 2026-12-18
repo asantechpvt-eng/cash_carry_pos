@@ -39,7 +39,7 @@ const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./licens
 const {
   LAN_UPDATE_PORT, compareVersions, storeUpdatePackage, servablePackage,
   createLanUpdateServer, checkLanUpdate, downloadLanUpdate,
-  ensureMainUpdatePackage, buildUpdateHelperCmd, buildUpdateHelperSh,
+  ensureMainUpdatePackage, buildUpdateHelperCmd, buildHiddenHelperVbs, buildUpdateHelperSh,
   updateMarkerAction,
 } = require("./lan-update.cjs");
 const IS_LINUX = process.platform === "linux";
@@ -1031,7 +1031,12 @@ function installUpdateSilently() {
       writeFileSync(helperFile, buildUpdateHelperCmd({
         pid: process.pid, installer: downloadedUpdateFile, exePath: process.execPath,
       }));
-      const helper = spawn("cmd.exe", ["/c", helperFile], {
+      // Black findstr console kabhi nahi (owner Dec 19): helper
+      // wscript se bilkul hidden chalta hai, cmd ki kaali window
+      // screen par aati hi nahi.
+      const vbsFile = join(DATA_DIR, "update-helper-hidden.vbs");
+      writeFileSync(vbsFile, buildHiddenHelperVbs(helperFile));
+      const helper = spawn("wscript.exe", [vbsFile], {
         detached: true, stdio: "ignore", windowsHide: true,
       });
       helper.on("error", (e) => log(`Update helper: ${e.message}`));
@@ -1314,7 +1319,12 @@ async function lanUpdateFromMain(found) {
       writeFileSync(helperFile, buildUpdateHelperCmd({
         pid: process.pid, installer, exePath: process.execPath,
       }));
-      const helper = spawn("cmd.exe", ["/c", helperFile], {
+      // Black findstr console kabhi nahi (owner Dec 19): helper
+      // wscript se bilkul hidden chalta hai, cmd ki kaali window
+      // screen par aati hi nahi.
+      const vbsFile = join(DATA_DIR, "update-helper-hidden.vbs");
+      writeFileSync(vbsFile, buildHiddenHelperVbs(helperFile));
+      const helper = spawn("wscript.exe", [vbsFile], {
         detached: true, stdio: "ignore", windowsHide: true,
       });
       helper.on("error", (e) => log(`Counter update helper: ${e.message}`));
