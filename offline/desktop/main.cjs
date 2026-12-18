@@ -2180,7 +2180,7 @@ async function boot() {
   // Firewall netsh checks synchronous hain; splash/launcher ko
   // rok kar fast open slow na karein. POS start ke saath peeche
   // check ho jayega, counters ke liye rule phir bhi ensure hoga.
-  setImmediate(() => { void ensureMainFirewall(); });
+  setTimeout(() => { void ensureMainFirewall(); }, 30_000).unref?.();
   // A previous POS may still be serving (crash/restart overlap):
   // reuse it instead of starting a second copy that dies on the
   // busy port and takes the database down with it.
@@ -2328,16 +2328,17 @@ async function boot() {
   setInterval(() => { void refreshOwnerReady(); }, 5_000);
   mainWindow.webContents.on("did-navigate", trackOwnerLogin);
   mainWindow.webContents.on("did-navigate-in-page", trackOwnerLogin);
+  // Page slow ho to sirf page reload — healthy database/Next ko
+  // heal mein band karna hi "Starting database" loop tha.
   try {
     await loadUrlTimeout(mainWindow, `http://127.0.0.1:${APP_PORT}/`, 12_000);
   } catch (e) {
-    scheduleAutoHeal(`POS page did not open: ${e.message}`);
-    return;
+    log(`POS page slow to open (${e.message}); reloading page only, database stays up.`);
+    await new Promise((r) => setTimeout(r, 3_000));
+    await loadUrlTimeout(mainWindow, `http://127.0.0.1:${APP_PORT}/`, 20_000).catch(() => {});
   }
-  setTimeout(() => checkForUpdates(false), 20_000).unref?.();
-  // Pehla sync khulne ke 45s baad: app khulte hi sync worker aur
-  // update check CPU kha kar pehla login slow kar dete thay.
-  setTimeout(() => syncNow(false), 45_000).unref?.();
+  setTimeout(() => checkForUpdates(false), 180_000).unref?.();
+  setTimeout(() => syncNow(false), 120_000).unref?.();
   scheduleSync();
   installTray();
   autoHealCycle = 0;

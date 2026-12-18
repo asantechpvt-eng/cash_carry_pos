@@ -148,8 +148,9 @@ import {
   type FeatureSet,
 } from "@/lib/feature-keys";
 import {
-  coerceBusinessType,
+  COUNTER_FORBIDDEN_NAV_HREFS,
   isRetailFamilyBusinessType,
+  resolveBusinessTypeOrNull,
   navCashierDayViewAllowed,
   navPayrollManagerAllowed,
   navHiddenByBusinessType,
@@ -381,6 +382,15 @@ interface Me {
 // cold load or refresh. Ungated entries render immediately. The
 // feature gate below (013) follows the same discipline.
 const NAV_ROLES: Record<string, readonly string[]> = {
+  // Restaurant core is role-gated too (owner Dec 18, 2026): these
+  // were ungated, so any shell whose business type had not
+  // resolved rendered POS Till / Orders / Menu / Roster / Karigar
+  // Performance on a retail counter. Counter is never listed.
+  "/till": ["owner", "supervisor", "cashier"],
+  "/orders": ["owner", "supervisor", "cashier", "waiter"],
+  "/menu": ["owner", "supervisor"],
+  "/staff/roster": ["owner", "supervisor"],
+  "/bakery/performance": ["owner", "supervisor", "karigar"],
   "/delivery": ["owner", "supervisor", "cashier"],
   "/reports": ["owner", "supervisor"],
   // Accounting books: owner + accountant ONLY (Oct-22 finance
@@ -404,7 +414,7 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   // else's figures, never payroll totals.
   "/my-salary": [
     "supervisor",
-    "cashier",
+    "cashier", "counter",
     "kitchen",
     "waiter",
     "rider",
@@ -419,7 +429,7 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   // never anyone else's attendance.
   "/my-attendance": [
     "supervisor",
-    "cashier",
+    "cashier", "counter",
     "kitchen",
     "waiter",
     "rider",
@@ -436,7 +446,7 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   // approval queues.
   "/my-requests": [
     "supervisor",
-    "cashier",
+    "cashier", "counter",
     "kitchen",
     "waiter",
     "rider",
@@ -475,7 +485,7 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   "/reservations": ["owner", "supervisor", "cashier", "waiter"],
   // Retail Catalog (C1): same roles as the API — owner/supervisor/
   // cashier read; writes are owner/supervisor at the API.
-  "/retail/products": ["owner", "supervisor", "cashier"],
+  "/retail/products": ["owner", "supervisor", "cashier", "counter"],
   // (155/157) Departments + Branches are owner/supervisor work,
   // matching their API write roles (reads also allow cashier at
   // the departments API; the sidebar keeps them off the till).
@@ -507,7 +517,7 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   "/retail/transfers": ["owner", "supervisor"],
   // Retail Counter (037): counter selling — owner/supervisor/cashier,
   // the same roles its APIs allow.
-  "/retail/counter": ["owner", "supervisor", "cashier"],
+  "/retail/counter": ["owner", "supervisor", "cashier", "counter"],
   // Retail Shift Close (C2): the end-of-day money view is
   // owner/supervisor only, matching its API. Cashiers close from
   // the counter screen, as in the restaurant pattern — except a
@@ -523,7 +533,7 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   // Retail Schemes (061, DoE Train B): owner/supervisor/cashier
   // read, matching the schemes API read roles (writes are
   // owner/supervisor there).
-  "/retail/schemes": ["owner", "supervisor", "cashier"],
+  "/retail/schemes": ["owner", "supervisor", "cashier", "counter"],
   // Retail Owner Dashboard (C3): owner/supervisor only, matching
   // its API (the day's money, stock value and credit position) —
   // except a bakery / department-store cashier, who sees their OWN
@@ -538,10 +548,10 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   // Credit Ledger (039): owner/supervisor/cashier — payments are
   // recorded by all three at the API; limit edits are owner/
   // supervisor there.
-  "/retail/credit": ["owner", "supervisor", "cashier"],
+  "/retail/credit": ["owner", "supervisor", "cashier", "counter"],
   // Udhaar Reminders (owner Dec 8, 2026): same audience as the
   // credit ledger — the cashier sends the reminder himself.
-  "/retail/credit/reminders": ["owner", "supervisor", "cashier"],
+  "/retail/credit/reminders": ["owner", "supervisor", "cashier", "counter"],
   // Retail Expenses (Xona full-parity, Nov 2026): owner /
   // supervisor only — expenses are finance data (the finance
   // privacy lockdown), matching the retail reports/expenses API.
@@ -563,7 +573,7 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   // customers API allows; the directory shows profiles and the
   // live outstanding, and creating a customer is open to the
   // same three.
-  "/retail/customers": ["owner", "supervisor", "cashier"],
+  "/retail/customers": ["owner", "supervisor", "cashier", "counter"],
   // Retail Suppliers directory (Xona full-parity, Nov 2026):
   // owner/supervisor only, matching the inventory suppliers
   // read gate for retail (cashiers still see the Supplier
@@ -572,7 +582,7 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   // Retail Product Categories (Xona full-parity, Nov 2026):
   // owner/supervisor/cashier read; rename is owner/supervisor
   // at the API, like product writes.
-  "/retail/categories": ["owner", "supervisor", "cashier"],
+  "/retail/categories": ["owner", "supervisor", "cashier", "counter"],
   // Retail Purchases (Xona full-parity, Nov 2026):
   // owner/supervisor only, matching the reports purchases API.
   "/retail/purchases": ["owner", "supervisor"],
@@ -583,8 +593,8 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   // (039), the supplier ledger over GRNs (038) + supplier
   // transactions (141). Recording a supplier payment/opening is
   // open to the same three roles, like a customer payment.
-  "/retail/ledgers/customers": ["owner", "supervisor", "cashier"],
-  "/retail/ledgers/suppliers": ["owner", "supervisor", "cashier"],
+  "/retail/ledgers/customers": ["owner", "supervisor", "cashier", "counter"],
+  "/retail/ledgers/suppliers": ["owner", "supervisor", "cashier", "counter"],
   "/retail/h-office": ["owner", "supervisor"],
   // Retail Settings (040): Tax & FBR readiness is owner only,
   // matching its API (settings are the owner's call, like the
@@ -831,6 +841,12 @@ function navVisible(
   deniedModules?: ReadonlySet<string>,
   myPermissions?: ReadonlySet<string> | null,
 ): boolean {
+  // Counter login: restaurant/bakery entries NEVER render
+  // (owner Dec 18, 2026 urgent: Roster / Karigar / POS Till /
+  // Orders / Menu mixed into the counter sidebar).
+  if (role === "counter" && COUNTER_FORBIDDEN_NAV_HREFS.has(href)) {
+    return false;
+  }
   if (navHiddenByBusinessType(href, businessType)) {
     return false;
   }
@@ -1407,7 +1423,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       pinVerified: Boolean(d.pinVerified),
       role: typeof d.role === "string" ? d.role : null,
       features: coerceFeatureSet(d.features),
-      businessType: coerceBusinessType(d.businessType),
+      businessType: resolveBusinessTypeOrNull(d.businessType),
       subscription: d.subscription ?? null,
     });
     setMeStatus("ready");
@@ -1473,7 +1489,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         ),
       role: cached.role,
       features: coerceFeatureSet(cached.features),
-      businessType: coerceBusinessType(cached.businessType),
+      businessType: resolveBusinessTypeOrNull(cached.businessType),
       subscription:
         (cached.subscription as SubscriptionBadge | null) ?? null,
     });
@@ -1761,8 +1777,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       return;
     }
     if (meStatus !== "failed" || sessionExpired) return;
-    if (meRetryRef.current >= 3) return;
-    const delay = [2000, 5000, 12000][meRetryRef.current] ?? 12000;
+    // Keep retrying (backoff capped): with the business type
+    // unknown the nav is fail-closed skeleton, so giving up
+    // after 3 tries left the counter with no menu at all — and
+    // the old fail-open core was the restaurant leakage.
+    const delay = [2000, 5000, 12000][meRetryRef.current] ?? 15000;
     meRetryRef.current += 1;
     const t = window.setTimeout(() => {
       void refreshMe();
@@ -2236,7 +2255,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   if (bare) return <>{children}</>;
 
-  const navLoading = meStatus === "loading";
+  const navLoading = meStatus === "loading" || (meStatus === "failed" && !me?.businessType);
 
   // Subscription expiry warning (owner's policy, 12 Oct 2026:
   // WARNING ONLY — never lock anything). A slim strip under the top

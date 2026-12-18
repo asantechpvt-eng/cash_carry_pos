@@ -500,7 +500,7 @@ export function startPrinter({ port = 8080, env = process.env, accessFile = null
   });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, "0.0.0.0", () => { warmPrinter(env); resolve(server); });
+    server.listen(port, "0.0.0.0", () => { setTimeout(() => warmPrinter(env), 60_000).unref?.(); resolve(server); });
   });
 }
 

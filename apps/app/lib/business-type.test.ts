@@ -562,7 +562,7 @@ test("retail nav renders ONLY the allowlist — everything else is hidden", () =
   assert.equal(navHiddenByBusinessType("/retail/future", "retail"), true);
 });
 
-test("the allowlist never hides anything for a restaurant or an unresolved type", () => {
+test("the allowlist never hides anything for a restaurant; unresolved hides all", () => {
   const hrefs = [
     ...RETAIL_NAV_ALLOWLIST,
     "/till",
@@ -574,8 +574,10 @@ test("the allowlist never hides anything for a restaurant or an unresolved type"
   ];
   for (const href of hrefs) {
     assert.equal(navHiddenByBusinessType(href, "restaurant"), false, href);
-    assert.equal(navHiddenByBusinessType(href, null), false, href);
-    assert.equal(navHiddenByBusinessType(href, undefined), false, href);
+    // Owner Dec 18, 2026: unresolved type leaked the restaurant
+    // core onto a retail counter — fail closed, hide everything.
+    assert.equal(navHiddenByBusinessType(href, null), true, href);
+    assert.equal(navHiddenByBusinessType(href, undefined), true, href);
   }
 });
 

@@ -24,14 +24,27 @@ function genPassword() {
 }
 
 export async function seedShop(adminUrl, offlineDir) {
-  const client = new pg.Client({
-    connectionString: adminUrl,
-    connectionTimeoutMillis: 10_000,
-    query_timeout: 45_000,
-    statement_timeout: 45_000,
-    lock_timeout: 10_000,
-  });
-  await client.connect();
+  // Database recovery (57P03) par ruk kar retry — launcher ki
+  // tarah seed bhi heal loop ki wajah na bane. Har retry par
+  // naya client (failed pg client dobara connect nahi hota).
+  let client = null;
+  for (let attempt = 0; ; attempt++) {
+    client = new pg.Client({
+      connectionString: adminUrl,
+      connectionTimeoutMillis: 10_000,
+      query_timeout: 45_000,
+      statement_timeout: 45_000,
+      lock_timeout: 10_000,
+    });
+    try { await client.connect(); break; }
+    catch (e) {
+      try { client.connection?.stream?.destroy(); } catch { /* gone */ }
+      const starting = e && (e.code === "57P03" || e.code === "ECONNREFUSED" ||
+        /database system is starting up/i.test(String(e.message || "")));
+      if (!starting || attempt >= 120) throw e;
+      await new Promise((r) => setTimeout(r, 1_000));
+    }
+  }
   try {
     const existing = await client.query(
       "SELECT id, slug FROM tenants WHERE slug IN ('cashcarry', 'offline-demo') ORDER BY slug LIMIT 1",
@@ -52,8 +65,10 @@ export async function seedShop(adminUrl, offlineDir) {
       // Rename to the live shop identity + branding settings;
       // accounts and data stay exactly as they are.
       await client.query(
-        `UPDATE tenants SET name = 'Alkareem Cash and Carry', slug = 'cashcarry'
-          WHERE id = $1 AND (name <> 'Alkareem Cash and Carry' OR slug <> 'cashcarry')`,
+        `UPDATE tenants SET name = 'Alkareem Cash and Carry', slug = 'cashcarry',
+                business_type = 'retail'
+          WHERE id = $1 AND (name <> 'Alkareem Cash and Carry' OR slug <> 'cashcarry'
+                OR business_type IS DISTINCT FROM 'retail')`,
         [tenantId],
       );
       await client.query(

@@ -78,6 +78,50 @@ export function coerceBusinessType(value: unknown): BusinessType {
   return isBusinessType(value) ? value : "restaurant";
 }
 
+/** Resolve a business type for NAV purposes: unknown stays null.
+ *  Coercing unknown to "restaurant" in the shell was the counter
+ *  sidebar leakage (owner Dec 18, 2026): a counter whose /api/me
+ *  had not answered (or whose boot cache predated the field)
+ *  rendered the restaurant core — GENERAL Home, SALES POS Till /
+ *  Orders, OPERATIONS Menu, STAFF Roster / Karigar Performance.
+ *  Unknown must fail closed (skeleton), never guess a suite. */
+export function resolveBusinessTypeOrNull(
+  value: unknown,
+): BusinessType | null {
+  return isBusinessType(value) ? value : null;
+}
+
+/** Restaurant/bakery nav a retail COUNTER login must never see,
+ *  whatever the tenant type, ticks or cache say (owner Dec 18,
+ *  2026 urgent client complaint: Roster / Karigar / restaurant
+ *  menu mixed into the counter sidebar). Permanent removal —
+ *  the shell checks this before every other gate. */
+export const COUNTER_FORBIDDEN_NAV_HREFS: ReadonlySet<string> = new Set([
+  "/till",
+  "/orders",
+  "/menu",
+  "/kds",
+  "/waiter",
+  "/rider",
+  "/delivery",
+  "/reservations",
+  "/self-orders",
+  "/staff/roster",
+  "/bakery/performance",
+  "/bakery/karkhana",
+  "/bakery/raw-materials",
+  "/bakery/production",
+  "/bakery/recipes",
+  "/bakery/sections",
+  "/bakery/demands",
+  "/bakery/my-section",
+  "/bakery/advance-orders",
+  "/demands",
+  "/my-section",
+  "/warehouse",
+  "/inventory",
+]);
+
 /** Feature keys that belong to the retail pack (035). */
 export const RETAIL_FEATURE_KEYS = [
   "retail_counter",
@@ -721,7 +765,15 @@ export function navHiddenByBusinessType(
   if (businessType === "bakery") return !isBakeryNavAllowed(href);
   if (businessType === "department_store")
     return !isDepartmentNavAllowed(href);
-  return false;
+  if (businessType === "restaurant" || businessType === "desi_restaurant")
+    return false;
+  // Unresolved business type: hide EVERYTHING (fail closed).
+  // The old fail-open here rendered the ungated restaurant core
+  // (Home / POS Till / Orders / Menu / Roster / Karigar
+  // Performance) on a retail counter whenever /api/me was slow
+  // or failed — owner Dec 18, 2026. The shell shows its skeleton
+  // and keeps retrying until the suite is known.
+  return true;
 }
 
 /**

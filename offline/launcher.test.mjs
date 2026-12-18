@@ -79,3 +79,12 @@ test("pg_hba loopback scram heal trust, bahar wali line same (v1.1.25 password a
   assert.ok(out.includes("0.0.0.0/0 scram-sha-256"));
   assert.equal(healLoopbackTrustHba(out).changed, false);
 });
+
+import { isDatabaseStartingError } from "./launcher.mjs";
+test("database recovery 57P03 retry, real errors throw", () => {
+  assert.equal(isDatabaseStartingError({ code: "57P03" }), true);
+  assert.equal(isDatabaseStartingError(new Error("database system is starting up")), true);
+  assert.equal(isDatabaseStartingError({ code: "ECONNREFUSED" }), true);
+  assert.equal(isDatabaseStartingError({ code: "28P01" }), false);
+  assert.equal(isDatabaseStartingError(new Error("boom")), false);
+});

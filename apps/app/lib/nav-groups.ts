@@ -277,7 +277,6 @@ export const RETAIL_NAV_GROUP_BY_HREF: Readonly<
   "/my-attendance": "staff",
   "/my-requests": "staff",
   "/staff": "staff",
-  "/staff/roster": "staff",
   // Shop Setup
   "/retail/branches": "setup",
   "/retail/users": "setup",

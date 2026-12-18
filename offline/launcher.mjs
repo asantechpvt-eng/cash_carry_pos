@@ -58,21 +58,44 @@ try {
   if (Number.isInteger(savedPort) && savedPort > 0) PG_PORT = savedPort;
 } catch { /* first run: default port */ }
 const PG_LIMITS =
-  "-c shared_buffers=64MB -c work_mem=4MB -c maintenance_work_mem=32MB " +
-  "-c effective_cache_size=256MB -c max_connections=30 " +
-  "-c checkpoint_timeout=5min -c max_wal_size=256MB -c wal_compression=on";
+  "-c shared_buffers=128MB -c work_mem=4MB -c maintenance_work_mem=64MB " +
+  "-c effective_cache_size=512MB -c max_connections=30 " +
+  "-c checkpoint_timeout=15min -c max_wal_size=1GB " +
+  "-c checkpoint_completion_target=0.9 -c wal_compression=on";
 
 const STARTED_AT = Date.now();
+let lastStatusMsg = "Starting database";
+function writeStartupStatus() {
+  try {
+    writeFileSync(join(HOME_DIR, "startup-status.json"),
+      JSON.stringify({ at: Date.now(), elapsedMs: Date.now() - STARTED_AT, msg: lastStatusMsg }));
+  } catch { /* status is best-effort */ }
+}
 function log(msg) {
   console.log(`[offline-pos] ${msg}`);
   // Desktop watchdog is file ko dekh kar samajhta hai ke launcher
   // progress kar raha hai (migrations chal rahi hain) — progress
   // wale launcher ko beech mein kill karna hi 5-minute loop tha:
   // heal database band karta, migration rollback, dobara shuru.
-  try {
-    writeFileSync(join(HOME_DIR, "startup-status.json"),
-      JSON.stringify({ at: Date.now(), elapsedMs: Date.now() - STARTED_AT, msg }));
-  } catch { /* status is best-effort */ }
+  lastStatusMsg = msg;
+  writeStartupStatus();
+}
+// Heartbeat (Dec 18 solid fix): a long migration / WAL recovery /
+// Next cold start prints no log line for a minute+, the status
+// file went stale, and the watchdog heal-killed a HEALTHY slow
+// start — database stop, migration rollback, repeat. Touch the
+// status every 5s for the whole boot so "alive and working" is
+// never mistaken for "stuck".
+let heartbeatTimer = null;
+export function startStartupHeartbeat() {
+  if (heartbeatTimer) return;
+  writeStartupStatus();
+  heartbeatTimer = setInterval(writeStartupStatus, 5_000);
+  heartbeatTimer.unref?.();
+}
+export function stopStartupHeartbeat() {
+  if (heartbeatTimer) clearInterval(heartbeatTimer);
+  heartbeatTimer = null;
 }
 function logPhase(name, since) {
   log(`Startup phase ${name}: ${Date.now() - since}ms (total ${Date.now() - STARTED_AT}ms)`);
@@ -333,16 +356,42 @@ async function databaseAnswersQuery() {
   }
 }
 
+// Database abhi recovery mein hai (power cut / Windows shutdown
+// ke baad WAL replay): TCP accept ho jata hai lekin query par
+// 57P03 "database system is starting up" aata hai. Pehle ye error
+// launcher ko gira deta tha, watchdog heal database band kar ke
+// dobara shuru karta tha — 20s ki recovery 1-3 minute ban jati
+// thi. Recovery par ruk kar retry karo, kabhi heal-kill nahi.
+export function isDatabaseStartingError(e) {
+  return !!e && (e.code === "57P03" || e.code === "ECONNREFUSED" ||
+    e.code === "08006" || e.code === "08001" ||
+    /database system is starting up/i.test(String(e.message || "")));
+}
 async function pgClient(db, opts = {}) {
   const { default: pg } = await import("pg");
-  const client = new pg.Client({
-    host: "127.0.0.1", port: PG_PORT, user: "postgres", database: db,
-    connectionTimeoutMillis: 10_000, query_timeout: 45_000,
-    statement_timeout: 45_000, lock_timeout: 10_000,
-    ...opts,
-  });
-  await client.connect();
-  return client;
+  const { retryUntilReadyMs = 0, ...clientOpts } = opts;
+  const deadline = Date.now() + retryUntilReadyMs;
+  let lastLogAt = 0;
+  for (;;) {
+    const client = new pg.Client({
+      host: "127.0.0.1", port: PG_PORT, user: "postgres", database: db,
+      connectionTimeoutMillis: 10_000, query_timeout: 45_000,
+      statement_timeout: 45_000, lock_timeout: 10_000,
+      ...clientOpts,
+    });
+    try {
+      await client.connect();
+      return client;
+    } catch (e) {
+      try { client.connection?.stream?.destroy(); } catch { /* gone */ }
+      if (!isDatabaseStartingError(e) || Date.now() >= deadline) throw e;
+      if (Date.now() - lastLogAt > 10_000) {
+        lastLogAt = Date.now();
+        log("Database is recovering after shutdown; waiting for it to finish. Shop data is safe.");
+      }
+      await new Promise((r) => setTimeout(r, 1_000));
+    }
+  }
 }
 
 // Build <=13 applied database files through psql.exe WITHOUT a
@@ -374,7 +423,7 @@ async function countIfTable(client, table, where = "") {
 }
 
 async function healPartialDatabase() {
-  const probe = await pgClient(DB_NAME);
+  const probe = await pgClient(DB_NAME, { retryUntilReadyMs: 180_000 });
   let facts;
   try {
     facts = {
@@ -390,7 +439,7 @@ async function healPartialDatabase() {
   }
   const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
   const backupName = `${DB_NAME}_backup_${stamp}`;
-  const admin = await pgClient("postgres");
+  const admin = await pgClient("postgres", { retryUntilReadyMs: 180_000 });
   try {
     await admin.query(
       "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND pid <> pg_backend_pid()",
@@ -410,16 +459,16 @@ async function applyMigrations(env, attempt = 0) {
   // database maujood hoti hai, seedha usi se connect karo.
   let client;
   try {
-    client = await pgClient(DB_NAME);
+    client = await pgClient(DB_NAME, { retryUntilReadyMs: 180_000 });
   } catch (e) {
     if (e.code !== "3D000") throw e; // database does not exist yet
-    const admin = await pgClient("postgres");
+    const admin = await pgClient("postgres", { retryUntilReadyMs: 180_000 });
     try {
       await admin.query(`CREATE DATABASE ${DB_NAME}`);
     } finally {
       await admin.end().catch(() => {});
     }
-    client = await pgClient(DB_NAME);
+    client = await pgClient(DB_NAME, { retryUntilReadyMs: 180_000 });
   }
   try {
     // Fast path: CREATE TABLE IF NOT EXISTS har start par DDL
@@ -447,6 +496,10 @@ async function applyMigrations(env, attempt = 0) {
     if (jobs.length) log(`Applying ${jobs.length} database files...`);
     let count = 0;
     for (const job of jobs) {
+      // Har file ka naam status mein: lambi migration par splash
+      // "Starting database" par atka nahi lagta, progress dikhta
+      // hai aur watchdog ko fresh status milta hai.
+      log(`Database update ${count + 1}/${jobs.length}: ${job.key}`);
       const sql = prepareMigrationSql(readFileSync(job.path, "utf8"), env.OFFLINE_DB_PASSWORD);
       try {
         await client.query("BEGIN");
@@ -465,7 +518,13 @@ async function applyMigrations(env, attempt = 0) {
         log(`Database files: ${count}/${jobs.length}`);
       }
     }
-    if (count) log(`Applied ${count} database files (schema up to date).`);
+    if (count) {
+      log(`Applied ${count} database files (schema up to date).`);
+      // Naye indexes/columns ke baad planner stats fresh karo,
+      // warna pehli dashboard/counter queries purane stats par
+      // slow plan chun leti hain aur autovacuum boot se ladta hai.
+      await client.query("ANALYZE").catch(() => {});
+    }
     // Keep the app role password in step with this PC's settings
     // file: if .env.local was ever regenerated (or the role came
     // from an older install), the POS would fail every database
@@ -500,6 +559,7 @@ async function applyMigrations(env, attempt = 0) {
 }
 
 export async function setupDatabase() {
+  startStartupHeartbeat();
   const foundBinDir = pgBinDir();
   if (!foundBinDir) {
     throw new Error(
@@ -753,6 +813,9 @@ async function main() {
     },
   });
   log(`Open the POS in the browser: http://127.0.0.1:${APP_PORT}`);
+  // Heartbeat chalta rehta hai: Next ka cold start bhi lamba ho
+  // sakta hai aur watchdog use beech mein kill na kare (300s
+  // hard cap phir bhi heal kar deta hai agar asal mein atka ho).
   // Daily backup in the background: once now if today's is missing,
   // then an hourly check so a computer left on overnight still gets
   // the new day's backup. Never blocks punching.
