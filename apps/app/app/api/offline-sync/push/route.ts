@@ -29,6 +29,7 @@ import {
   ensureSyncCustomer,
   receiveOfflineMoney,
 } from "@/lib/offline-money-sync";
+import { resolveOfflineSaleCashier } from "@/lib/offline-sale-cashier-guard";
 
 // Offline POS sync receiver (owner Dec 15, 2026: "or sync wala b").
 // A counter PC pushes queued offline bills here when internet is
@@ -181,6 +182,26 @@ export async function POST(req: Request) {
   }
 
   const payload = (body.payload ?? {}) as Record<string, unknown>;
+  // (Audit fix B, Dec 18) The bill's counter must be stamped
+  // and real: parseRetailSaleBody defaults a missing counter
+  // to 1 for the live till, but an offline bill with no counter
+  // stamp must park — never land in Counter 1's drawer by
+  // default.
+  if (
+    typeof payload.counterNo !== "number" ||
+    !Number.isInteger(payload.counterNo) ||
+    payload.counterNo < 1 ||
+    payload.counterNo > 99
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "This offline bill carries no valid counter stamp — bill parked for checking, it has not landed in any drawer",
+      },
+      { status: 422 },
+    );
+  }
   const billReturns = parseBillReturns(payload.billReturns);
   if (billReturns && "error" in billReturns) {
     return NextResponse.json({ ok: false, error: billReturns.error }, { status: 422 });
@@ -228,11 +249,14 @@ export async function POST(req: Request) {
   // payload's cashier id when that user exists on live (a
   // live-imported login keeps its UUID), else from the payload
   // counter's till identity, so cashier-wise reports and My
-  // Today never mix every offline bill into the owner. An
-  // unknown counter (user removed since) falls back to the
-  // pinned sync user — the bill is never lost. No live session
-  // gate: the bill was punched under the counter PC's own open
-  // session; stranding it here would lose a real sale.
+  // Today never mix every offline bill into the owner.
+  // (Audit fix B, Dec 18) The stamped cashier's till must match
+  // the payload counter (live queued-bill C7 rule) and an
+  // unknown counter parks with its reason — it never silently
+  // becomes the pinned owner cashier with a counter drawer.
+  // No live session gate: the bill was punched under the
+  // counter PC's own open session; stranding it here would
+  // lose a real sale.
   const outcome = await withTenant(tenantId, async (client) => {
     // Customer created offline (slice C): create-or-map by phone
     // before replay so a credit bill never parks whole. A mapped
@@ -248,37 +272,71 @@ export async function POST(req: Request) {
         payload.customerId = ensured;
       }
     }
-    let cashierId = userId;
-    let cashierResolved = false;
-    const stampedCashier =
+    const stampedCashierId =
       typeof payload.cashierUserId === "string" &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
         payload.cashierUserId,
       )
         ? payload.cashierUserId
         : null;
-    if (stampedCashier) {
-      const byId = await client.query(
-        `SELECT id FROM users WHERE tenant_id = $1 AND id = $2 LIMIT 1`,
-        [tenantId, stampedCashier],
+    let stampedCashier: {
+      id: string;
+      fullName: string | null;
+      tillCounterNo: number | null;
+    } | null = null;
+    if (stampedCashierId) {
+      const byId = await client.query<{
+        id: string;
+        full_name: string | null;
+        till_counter_no: number | null;
+      }>(
+        `SELECT id, full_name, till_counter_no FROM users
+          WHERE tenant_id = $1 AND id = $2 LIMIT 1`,
+        [tenantId, stampedCashierId],
       );
       if (byId.rows[0]) {
-        cashierId = byId.rows[0].id;
-        cashierResolved = true;
+        stampedCashier = {
+          id: byId.rows[0].id,
+          fullName: byId.rows[0].full_name ?? null,
+          tillCounterNo:
+            byId.rows[0].till_counter_no === null ||
+            byId.rows[0].till_counter_no === undefined
+              ? null
+              : Number(byId.rows[0].till_counter_no),
+        };
       }
     }
-    if (!cashierResolved) {
-      const tillUser = await client.query<{
-        id: string;
-        role_name: string | null;
-      }>(
-        `SELECT u.id, lower(r.name) AS role_name
-           FROM users u LEFT JOIN roles r ON r.id = u.role_id
-          WHERE u.tenant_id = $1 AND u.till_counter_no = $2
+    let tillUser: { id: string } | null = null;
+    if (!stampedCashier) {
+      const tillRes = await client.query<{ id: string }>(
+        `SELECT id FROM users
+          WHERE tenant_id = $1 AND till_counter_no = $2
           LIMIT 1`,
         [tenantId, parsed.counterNo],
       );
-      cashierId = tillUser.rows[0]?.id ?? userId;
+      tillUser = tillRes.rows[0] ? { id: tillRes.rows[0].id } : null;
+    }
+    const cashierDecision = resolveOfflineSaleCashier({
+      counterNo: parsed.counterNo,
+      stampedCashier,
+      tillUser,
+    });
+    let cashierId = cashierDecision.cashierId ?? null;
+    if (!cashierId && parsed.clientRef) {
+      // A re-push of a bill that already landed is a duplicate,
+      // not a new landing: a till change since it landed must
+      // not park it. The sale store returns duplicate:true.
+      const landed = await client.query<{ cashier_user_id: string }>(
+        `SELECT cashier_user_id FROM retail_sales WHERE client_ref = $1 LIMIT 1`,
+        [parsed.clientRef],
+      );
+      if (landed.rows[0]) cashierId = landed.rows[0].cashier_user_id;
+    }
+    if (!cashierId) {
+      return {
+        error: cashierDecision.error ?? "This offline bill is parked for checking",
+        status: cashierDecision.status ?? 422,
+      };
     }
 
     // Bill-referenced return lines: map the original bill by

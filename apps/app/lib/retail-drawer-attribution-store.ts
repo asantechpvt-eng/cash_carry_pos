@@ -60,6 +60,7 @@ export interface DrawerAttributionData {
     business_date: string;
     created_by_role?: string | null;
     till_counter_no?: number | null;
+    till_counter_stamped?: boolean;
     /** (Mixfix A1) Bill-return refund paid by this drawer for
      *  another day/counter's sale — cash only, no returns/net. */
     cash_only?: boolean;
@@ -176,6 +177,7 @@ export async function fetchDrawerAttribution(
     `SELECT e.amount_paisa, e.created_by, e.created_at, e.branch_id,
             e.expense_date::text AS business_date,
             COALESCE(e.till_counter_no, u.till_counter_no) AS till_counter_no,
+            (e.till_counter_no IS NOT NULL) AS till_counter_stamped,
             lower(r.name) AS created_by_role
        FROM expenses e
        LEFT JOIN users u ON u.id = e.created_by
@@ -192,6 +194,7 @@ export async function fetchDrawerAttribution(
       created_by: (r.created_by as string | null) ?? null,
       created_by_role: (r.created_by_role as string | null) ?? null,
       till_counter_no: r.till_counter_no === null || r.till_counter_no === undefined ? null : num(r.till_counter_no),
+      till_counter_stamped: r.till_counter_stamped === true,
       branch_id: (r.branch_id as string | null) ?? null,
       business_date: String(r.business_date).slice(0, 10),
       created_at: r.created_at ? new Date(r.created_at as string).toISOString() : null,
@@ -207,6 +210,7 @@ export async function fetchDrawerAttribution(
       `SELECT t.amount_paisa, t.created_by, t.created_at, t.branch_id,
               ${shiftDateSql("t.created_at", shift)}::text AS business_date,
               COALESCE(t.till_counter_no, u.till_counter_no) AS till_counter_no,
+              (t.till_counter_no IS NOT NULL) AS till_counter_stamped,
               lower(r.name) AS created_by_role
          FROM ${table} t
          LEFT JOIN users u ON u.id = t.created_by
@@ -224,6 +228,7 @@ export async function fetchDrawerAttribution(
         created_by: (r.created_by as string | null) ?? null,
         created_by_role: (r.created_by_role as string | null) ?? null,
         till_counter_no: r.till_counter_no === null || r.till_counter_no === undefined ? null : num(r.till_counter_no),
+      till_counter_stamped: r.till_counter_stamped === true,
         branch_id: (r.branch_id as string | null) ?? null,
         business_date: String(r.business_date).slice(0, 10),
         created_at: r.created_at ? new Date(r.created_at as string).toISOString() : null,
@@ -244,6 +249,7 @@ export async function fetchDrawerAttribution(
   // returns/net-sales already counted on the sale day.
   const mrRes = await client.query(
     `SELECT r.created_by, r.branch_id, u.full_name AS cashier_name, COALESCE(r.till_counter_no, u.till_counter_no) AS till_counter_no,
+            (r.till_counter_no IS NOT NULL) AS till_counter_stamped,
             lower(ro.name) AS created_by_role,
             r.total_paisa, r.refund_paisa, r.created_at,
             (r.sale_id IS NOT NULL) AS cash_only,
@@ -270,6 +276,7 @@ export async function fetchDrawerAttribution(
       created_by: (r.created_by as string | null) ?? null,
       created_by_role: (r.created_by_role as string | null) ?? null,
       till_counter_no: r.till_counter_no === null || r.till_counter_no === undefined ? null : num(r.till_counter_no),
+      till_counter_stamped: r.till_counter_stamped === true,
       branch_id: (r.branch_id as string | null) ?? null,
       business_date: businessDate,
       created_at: r.created_at ? new Date(r.created_at as string).toISOString() : null,
@@ -321,6 +328,7 @@ export async function fetchDrawerAttribution(
       business_date: businessDate,
       created_by_role: entry.created_by_role ?? null,
       till_counter_no: entry.till_counter_no ?? null,
+      till_counter_stamped: entry.till_counter_stamped === true,
       cash_only: r.cash_only === true,
     });
   }
@@ -369,6 +377,7 @@ export async function fetchDrawerAttribution(
         r.till_counter_no === null || r.till_counter_no === undefined
           ? null
           : num(r.till_counter_no),
+      till_counter_stamped: true,
       branch_id: entryBranchId,
       business_date: businessDate,
       created_at: r.created_at
@@ -386,6 +395,7 @@ export async function fetchDrawerAttribution(
       business_date: businessDate,
       created_by_role: entry.created_by_role ?? null,
       till_counter_no: entry.till_counter_no ?? null,
+      till_counter_stamped: entry.till_counter_stamped === true,
       cash_only: true,
     });
   }
@@ -412,6 +422,7 @@ export async function fetchDrawerAttribution(
         created_by: mr.cashier_user_id,
         created_by_role: mr.created_by_role ?? null,
         till_counter_no: mr.till_counter_no ?? null,
+        till_counter_stamped: mr.till_counter_stamped === true,
         business_date: mr.business_date,
       },
       scopedSessions,

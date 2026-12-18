@@ -193,6 +193,7 @@ export function resolveReportScope(args: {
     (Array.isArray(args.permissions)
       ? args.permissions.includes("branch_switch")
       : (args.permissions as ReadonlySet<string>).has("branch_switch"));
+  const counterSeat = role === "cashier" || role === "counter";
   if (role !== "owner" && !branchTicked) {
     const boundBranchId = args.userBranchId ?? args.mainBranchId ?? null;
     const requested = args.requestedBranchId ?? null;
@@ -209,9 +210,39 @@ export function resolveReportScope(args: {
       scope: {
         branchId: boundBranchId,
         counterNo,
-        cashierUserId: role === "cashier" || role === "counter" ? args.userId : null,
-        cashierScoped: role === "cashier" || role === "counter",
+        cashierUserId: counterSeat ? args.userId : null,
+        cashierScoped: counterSeat,
         branchLocked: true,
+      },
+    };
+  }
+  // (Audit fix B, Dec 18) The branch_switch tick is a BRANCH
+  // change only. A ticked counter/cashier may pick another
+  // branch, but stays cashier-scoped there — the tick must
+  // never widen them to the owner-like all-counters hisaab
+  // (dashboard / My Today / Counter History / daily summary /
+  // reports all read this scope). "All branches" would merge
+  // same-number counters across branches, so a counter seat
+  // views one branch at a time. Owner and supervisor scope is
+  // unchanged.
+  if (counterSeat) {
+    if (args.requestedAll === true) {
+      return {
+        error:
+          "Counter accounts can view one branch at a time — pick a branch",
+      };
+    }
+    return {
+      scope: {
+        branchId:
+          args.requestedBranchId ??
+          args.userBranchId ??
+          args.mainBranchId ??
+          null,
+        counterNo,
+        cashierUserId: args.userId,
+        cashierScoped: true,
+        branchLocked: false,
       },
     };
   }

@@ -54,6 +54,16 @@ export async function POST(
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "sales");
   if (moduleDenied) return moduleDenied;
+  // (Audit fix B, Dec 18) Role gate: ROLES was declared but
+  // never enforced, so any void_bill tick holder (salesman,
+  // accountant, purchaser...) could void and the cash refund
+  // charged THEIR paying drawer — a non-till user has no till,
+  // so the refund landed unattributed/wrong. Only till seats
+  // may ask (owner / supervisor / counter-cashier; requireRole
+  // treats counter and cashier as the same seat), the void_bill
+  // tick still applies, and the supervisor PIN still approves.
+  const roleDenied = await requireRole(session, [...ROLES]);
+  if (roleDenied) return roleDenied;
   const permDenied = await requirePermission(session, "void_bill");
   if (permDenied) return permDenied;
 
