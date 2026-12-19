@@ -1,0 +1,9 @@
+[offline-pos] Local database already running on port 55432; fast start.
+[offline-pos] Startup phase database: 88ms (total 93ms)
+[offline-pos] Checking database files...
+[offline-pos] Startup phase migrations: 28ms (total 121ms)
+[offline-pos] Database check complete.
+[offline-pos] Checking shop account and settings...
+[offline-pos] Startup phase shop-check: 54ms (total 182ms)
+[offline-pos] Shop check complete.
+[offline-pos] Setup complete. Database is running on this PC.

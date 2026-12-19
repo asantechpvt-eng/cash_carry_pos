@@ -1,0 +1,16 @@
+[offline-pos] Printer service ready on http://127.0.0.1:8080 (inside this app).
+[offline-pos] Local database already running on port 55432; fast start.
+[offline-pos] Startup phase database: 109ms (total 121ms)
+[offline-pos] Checking database files...
+[offline-pos] Startup phase migrations: 37ms (total 161ms)
+[offline-pos] Database check complete.
+[offline-pos] Checking shop account and settings...
+[offline-pos] Startup phase shop-check: 35ms (total 205ms)
+[offline-pos] Shop check complete.
+[offline-pos] Starting POS app (packaged version)...
+[offline-pos] Open the POS in the browser: http://127.0.0.1:3100
+▲ Next.js 16.4.0
+- Local:         http://localhost:3100
+- Network:       http://0.0.0.0:3100
+✓ Ready in 0ms
+✓ Running next.config took 27ms
