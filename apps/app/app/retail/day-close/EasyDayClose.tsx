@@ -248,7 +248,6 @@ export function EasySummary({
   saleTitle?: string;
 }) {
   const blind = easy.blind_close_enabled;
-  const heldPending = useHeldBillsPending(heldBillsPending);
   const paidLines: Array<{ label: string; paisa: number; cashFlow?: CashFlowDirection }> = [
     { label: "Cash", paisa: bucket.cash_paisa, cashFlow: "in" as const },
     { label: "Card", paisa: bucket.card_paisa },
@@ -542,6 +541,7 @@ export function DayCloseSteps({
   onOpenHeldBills?: () => void;
 }) {
   const blind = easy.blind_close_enabled;
+  const heldPending = useHeldBillsPending(heldBillsPending);
   const isPastDay =
     date !==
     new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date());
