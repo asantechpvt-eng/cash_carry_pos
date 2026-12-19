@@ -52,38 +52,76 @@ import { heldBillsShiftCloseMessage } from "@/lib/retail-held-receipts";
 
 /**
  * Owner Dec 19, 2026: koi bhi bill pending mein para ho to
- * Shift Close nahi hogi. The server enforces it (409); this
- * reads the pending count up front so the cashier sees why
- * before counting cash. `knownPending` is the counter's own
- * strip count (server + device-local holds) — the larger of
- * the two wins, so a local hold still waiting to sync blocks
- * here too. A failed read never blocks on its own: the server
- * guard still answers plainly on submit.
+ * Shift Close nahi hogi — jab tak owner Settings mein ye block
+ * band na kar de (252). The server enforces the setting (409
+ * while ON); this reads the pending count and the setting up
+ * front so the cashier sees why before counting cash.
+ * `knownPending` is the counter's own strip count (server +
+ * device-local holds) — the larger of the two wins, so a local
+ * hold still waiting to sync blocks here too while the setting
+ * is ON. A failed read never blocks on its own beyond the known
+ * strip count: the server guard still answers plainly on submit.
  */
-function useHeldBillsPending(knownPending?: number): number {
+function useHeldBillsPending(knownPending?: number): {
+  pending: number;
+  blocking: boolean;
+} {
   const [serverPending, setServerPending] = useState(0);
+  // Default ON until the server answers — the safe behaviour.
+  const [blockEnabled, setBlockEnabled] = useState(true);
   useEffect(() => {
     let live = true;
-    apiGet<{ holds: unknown[] }>("/api/retail/counter/holds")
+    apiGet<{ holds: unknown[]; block_close_with_held_bills?: boolean }>(
+      "/api/retail/counter/holds",
+    )
       .then((d) => {
-        if (live) setServerPending(Array.isArray(d.holds) ? d.holds.length : 0);
+        if (!live) return;
+        setServerPending(Array.isArray(d.holds) ? d.holds.length : 0);
+        if (typeof d.block_close_with_held_bills === "boolean") {
+          setBlockEnabled(d.block_close_with_held_bills);
+        }
       })
       .catch(() => {});
     return () => {
       live = false;
     };
   }, []);
-  return Math.max(serverPending, knownPending ?? 0);
+  const pending = Math.max(serverPending, knownPending ?? 0);
+  return { pending, blocking: blockEnabled && pending > 0 };
 }
 
 function HeldBillsBlockBanner({
   pending,
+  blocking,
   onOpenHeldBills,
 }: {
   pending: number;
+  blocking: boolean;
   onOpenHeldBills?: () => void;
 }) {
   if (pending <= 0) return null;
+  if (!blocking) {
+    // Owner setting OFF (252): close is allowed, held bills stay
+    // pending and safe — say so plainly, never silently.
+    return (
+      <div className="mb-3 rounded-xl border border-line bg-raised px-3 py-2">
+        <p className="text-sm font-semibold text-ink">
+          {pending === 1
+            ? "1 held bill is still pending. It will stay pending after this close — open it in the next session with Alt+T."
+            : `${pending} held bills are still pending. They will stay pending after this close — open them in the next session with Alt+T.`}
+        </p>
+        {onOpenHeldBills && (
+          <button
+            type="button"
+            className={`${btnGhostCls} mt-2`}
+            onClick={onOpenHeldBills}
+          >
+            Open held bills (Alt+T)
+          </button>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="mb-3 rounded-xl border border-red-500/30 bg-red-500/[0.06] px-3 py-2">
       <p className="text-sm font-semibold text-red-500">
@@ -541,7 +579,8 @@ export function DayCloseSteps({
   onOpenHeldBills?: () => void;
 }) {
   const blind = easy.blind_close_enabled;
-  const heldPending = useHeldBillsPending(heldBillsPending);
+  const { pending: heldPending, blocking: heldBlocking } =
+    useHeldBillsPending(heldBillsPending);
   const isPastDay =
     date !==
     new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date());
@@ -601,7 +640,7 @@ export function DayCloseSteps({
 
   async function closeDay() {
     setErr(null);
-    if (heldPending > 0) {
+    if (heldBlocking) {
       setErr(heldBillsShiftCloseMessage(heldPending));
       return;
     }
@@ -699,7 +738,7 @@ export function DayCloseSteps({
         </div>
       ) : (
         <div>
-          <HeldBillsBlockBanner pending={heldPending} onOpenHeldBills={onOpenHeldBills} />
+          <HeldBillsBlockBanner pending={heldPending} blocking={heldBlocking} onOpenHeldBills={onOpenHeldBills} />
           <ol className="flex flex-col gap-3">
             <li className="flex gap-3">
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-sm font-bold text-white">1</span>
@@ -796,7 +835,7 @@ export function DayCloseSteps({
                 <button
                   type="button"
                   className={btnCls}
-                  disabled={busy || heldPending > 0}
+                  disabled={busy || heldBlocking}
                   onClick={() => void closeDay()}
                 >
                   {busy ? "Closing…" : "Shift Close"}
@@ -1118,7 +1157,7 @@ export function CashDrawerNote({
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reveal, setReveal] = useState<DrawerNoteCount | null>(null);
-  const heldPending = useHeldBillsPending();
+  const { pending: heldPending, blocking: heldBlocking } = useHeldBillsPending();
   const [again, setAgain] = useState(false);
 
   const load = useCallback(async () => {
@@ -1218,7 +1257,7 @@ export function CashDrawerNote({
       setErr("Enter a valid opening float amount, or leave it empty.");
       return;
     }
-    if (counted && heldPending > 0) {
+    if (counted && heldBlocking) {
       setErr(heldBillsShiftCloseMessage(heldPending));
       return;
     }
@@ -1265,7 +1304,7 @@ export function CashDrawerNote({
         extra is green.
       </p>
       <div className="mt-3 max-w-xl">
-        <HeldBillsBlockBanner pending={heldPending} />
+        <HeldBillsBlockBanner pending={heldPending} blocking={heldBlocking} />
       </div>
 
       <div className="mt-4 flex flex-wrap items-end gap-3">
@@ -1467,7 +1506,7 @@ export function CashDrawerNote({
             <button
               type="button"
               className={btnCls}
-              disabled={busy || heldPending > 0}
+              disabled={busy || heldBlocking}
               onClick={() => void submit(true)}
             >
               {busy ? "Saving…" : blind ? "Submit Counted Cash" : "Save Drawer Note"}

@@ -294,6 +294,29 @@ async function retireLocalUserNameConflicts(client, tenantId, prepared, columns)
   }
 }
 
+/** Held-bill close block setting (252, owner Dec 19): tenant
+ *  settings pull in full on every sync, so an owner change made
+ *  on the offline main computer would silently revert to the
+ *  live value at the next sync. The newer change wins: when the
+ *  local settings row was updated after the incoming live row,
+ *  the local toggle (and its updated_at, so the next pull does
+ *  not revert it either) is preserved. A later live change has
+ *  a newer updated_at and arrives normally. Pure, guard-tested. */
+export function preserveNewerHeldCloseSetting(local, incoming) {
+  if (!local || !incoming) return incoming;
+  if (local.retail_block_close_with_held_bills === undefined) return incoming;
+  const localAt = Date.parse(local.updated_at ?? "");
+  const incomingAt = Date.parse(incoming.updated_at ?? "");
+  if (!Number.isFinite(localAt) || !Number.isFinite(incomingAt)) return incoming;
+  if (localAt <= incomingAt) return incoming;
+  return {
+    ...incoming,
+    retail_block_close_with_held_bills:
+      local.retail_block_close_with_held_bills,
+    updated_at: local.updated_at,
+  };
+}
+
 async function archiveTillConflicts(client, tenantId, prepared, columns) {
   if (!columns.has("till_counter_no")) return;
   for (const row of prepared) {
@@ -418,6 +441,21 @@ async function upsertBatch(client, spec, tenantId, rows, idMaps) {
   if (spec.table === "credit_transactions") {
     incoming = await dropLocalKhataMirrors(client, incoming);
     if (!incoming.length) return 0;
+  }
+  if (
+    spec.table === "tenant_settings" &&
+    columns.has("retail_block_close_with_held_bills")
+  ) {
+    const local = await client
+      .query(
+        `SELECT retail_block_close_with_held_bills, updated_at
+           FROM tenant_settings WHERE tenant_id = $1`,
+        [tenantId],
+      )
+      .catch(() => ({ rows: [] }));
+    incoming = incoming.map((row) =>
+      preserveNewerHeldCloseSetting(local.rows[0] ?? null, row),
+    );
   }
   let prepared = incoming.map((row) => rowValues(spec, row, columns, tenantId));
   if (spec.table === "users") {

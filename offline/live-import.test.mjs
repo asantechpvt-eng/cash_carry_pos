@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { importLiveData, IMPORT_TABLES, dedupeTillCounterNos, dedupeUserNames } from "./live-import.mjs";
+import { importLiveData, IMPORT_TABLES, dedupeTillCounterNos, dedupeUserNames, preserveNewerHeldCloseSetting } from "./live-import.mjs";
 
 const LOCAL_TENANT = "local-tenant";
 const LIVE_TENANT = "live-tenant";
@@ -273,4 +273,28 @@ test("same name user kabhi doosra active nahi: batch duplicate + local retire, h
   assert.ok(!db.updates.some((u) => u.params?.[0] === "local-waqas"));
   // Hisaab move wala koi update nahi: sales/session nahi chhere.
   assert.ok(!db.updates.some((u) => /UPDATE retail_(sales|cash_counts)/.test(u.sql)));
+});
+
+test("held-bill close setting: newer offline owner change survives sync, newer live change wins", () => {
+  const liveOld = {
+    retail_block_close_with_held_bills: true,
+    updated_at: "2026-12-19T10:00:00.000Z",
+  };
+  const localNewer = {
+    retail_block_close_with_held_bills: false,
+    updated_at: "2026-12-19T12:00:00.000Z",
+  };
+  const kept = preserveNewerHeldCloseSetting(localNewer, liveOld);
+  assert.equal(kept.retail_block_close_with_held_bills, false);
+  assert.equal(kept.updated_at, localNewer.updated_at);
+  const liveNewer = {
+    retail_block_close_with_held_bills: true,
+    updated_at: "2026-12-19T14:00:00.000Z",
+  };
+  assert.equal(
+    preserveNewerHeldCloseSetting(localNewer, liveNewer)
+      .retail_block_close_with_held_bills,
+    true,
+  );
+  assert.equal(preserveNewerHeldCloseSetting(null, liveOld), liveOld);
 });

@@ -65,12 +65,23 @@ export async function PATCH(req: Request) {
   }
   // (234) The opening-float lock is the owner's switch alone: a
   // supervisor may save the other cash settings, but only the
-  // owner can turn the last-close float on or off.
-  if (parsed.patch.retail_opening_float_from_last_close !== undefined) {
+  // owner can turn the last-close float on or off. (252) The
+  // held-bill close block is the owner's switch alone too —
+  // counter/supervisor can never allow a close over pending
+  // held bills, by UI or direct API.
+  if (
+    parsed.patch.retail_opening_float_from_last_close !== undefined ||
+    parsed.patch.retail_block_close_with_held_bills !== undefined
+  ) {
     const role = await sessionRole(session);
     if (role !== "owner") {
       return NextResponse.json(
-        { error: "Only the owner can change the opening float setting." },
+        {
+          error:
+            parsed.patch.retail_block_close_with_held_bills !== undefined
+              ? "Only the owner can change the held bill close setting."
+              : "Only the owner can change the opening float setting.",
+        },
         { status: 403 },
       );
     }
@@ -87,19 +98,23 @@ export async function PATCH(req: Request) {
       retail_default_float_paisa: patch.retail_default_float_paisa ?? cur.retail_default_float_paisa,
       retail_opening_float_from_last_close:
         patch.retail_opening_float_from_last_close ?? cur.retail_opening_float_from_last_close,
+      retail_block_close_with_held_bills:
+        patch.retail_block_close_with_held_bills ?? cur.retail_block_close_with_held_bills,
     };
     await client.query(
       `INSERT INTO tenant_settings
          (tenant_id, retail_cash_drawer_enabled, retail_idle_lock_minutes,
           retail_count_variance_threshold_paisa, retail_default_float_paisa,
-          retail_opening_float_from_last_close)
-       VALUES ($1, $2, $3, $4, $5, $6)
+          retail_opening_float_from_last_close,
+          retail_block_close_with_held_bills)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (tenant_id) DO UPDATE SET
          retail_cash_drawer_enabled = EXCLUDED.retail_cash_drawer_enabled,
          retail_idle_lock_minutes = EXCLUDED.retail_idle_lock_minutes,
          retail_count_variance_threshold_paisa = EXCLUDED.retail_count_variance_threshold_paisa,
          retail_default_float_paisa = EXCLUDED.retail_default_float_paisa,
          retail_opening_float_from_last_close = EXCLUDED.retail_opening_float_from_last_close,
+         retail_block_close_with_held_bills = EXCLUDED.retail_block_close_with_held_bills,
          updated_at = now()`,
       [
         session.tenantId,
@@ -108,6 +123,7 @@ export async function PATCH(req: Request) {
         values.retail_count_variance_threshold_paisa,
         values.retail_default_float_paisa,
         values.retail_opening_float_from_last_close,
+        values.retail_block_close_with_held_bills,
       ],
     );
     await audit(client, session, "retail.settings.cash.update", "tenant_settings", session.tenantId, { ...values });

@@ -5,6 +5,7 @@
 //   retail_count_variance_threshold_paisa bigint  NOT NULL DEFAULT 100000 (165)
 //   retail_default_float_paisa            bigint  NOT NULL DEFAULT 0     (165)
 //   retail_opening_float_from_last_close  boolean NOT NULL DEFAULT true  (235)
+//   retail_block_close_with_held_bills    boolean NOT NULL DEFAULT true  (252)
 // Defaults preserve pre-Phase-2 behaviour: the drawer never kicks
 // unless the owner switches it on (most shops have no drawer), the
 // till never auto-locks, and a stock count needs a supervisor PIN
@@ -12,6 +13,9 @@
 // (235) The opening float comes from the last close by default —
 // the next session opens only with the cash kept from the close.
 // The owner can switch that off in Settings; the default is ON.
+// (252) Pending held bills block Shift/Day Close by default; the
+// owner can switch that block off in Settings, and the held bills
+// then stay pending and safe across the close.
 
 export interface RetailCashSettings {
   retail_cash_drawer_enabled: boolean;
@@ -19,6 +23,7 @@ export interface RetailCashSettings {
   retail_count_variance_threshold_paisa: number;
   retail_default_float_paisa: number;
   retail_opening_float_from_last_close: boolean;
+  retail_block_close_with_held_bills: boolean;
 }
 
 export interface RetailCashSettingsRow {
@@ -27,12 +32,14 @@ export interface RetailCashSettingsRow {
   retail_count_variance_threshold_paisa?: string | number | null;
   retail_default_float_paisa?: string | number | null;
   retail_opening_float_from_last_close?: boolean | null;
+  retail_block_close_with_held_bills?: boolean | null;
 }
 
 export const IDLE_LOCK_MINUTES_DEFAULT = 0;
 export const COUNT_VARIANCE_THRESHOLD_PAISA_DEFAULT = 100000; // Rs 1,000
 export const DEFAULT_FLOAT_PAISA_DEFAULT = 0;
 export const OPENING_FLOAT_FROM_LAST_CLOSE_DEFAULT = true;
+export const BLOCK_CLOSE_WITH_HELD_BILLS_DEFAULT = true;
 
 function intOr(value: string | number | null | undefined, fallback: number, min: number, max: number): number {
   if (value === null || value === undefined) return fallback;
@@ -61,6 +68,12 @@ export function resolveRetailCashSettings(
       row?.retail_opening_float_from_last_close === null
         ? OPENING_FLOAT_FROM_LAST_CLOSE_DEFAULT
         : row.retail_opening_float_from_last_close === true,
+    // (252) Same opt-out rule: NULL (pre-migration row) reads ON.
+    retail_block_close_with_held_bills:
+      row?.retail_block_close_with_held_bills === undefined ||
+      row?.retail_block_close_with_held_bills === null
+        ? BLOCK_CLOSE_WITH_HELD_BILLS_DEFAULT
+        : row.retail_block_close_with_held_bills === true,
   };
 }
 
@@ -93,6 +106,7 @@ export function parseRetailCashPatch(
   const boolFields: [string, string, keyof RetailCashSettings][] = [
     ["retail_cash_drawer_enabled", "retailCashDrawerEnabled", "retail_cash_drawer_enabled"],
     ["retail_opening_float_from_last_close", "retailOpeningFloatFromLastClose", "retail_opening_float_from_last_close"],
+    ["retail_block_close_with_held_bills", "retailBlockCloseWithHeldBills", "retail_block_close_with_held_bills"],
   ];
   for (const [snake, camel, key] of boolFields) {
     const { present, value } = pick(body, snake, camel);

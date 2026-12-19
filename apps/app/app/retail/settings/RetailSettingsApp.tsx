@@ -969,6 +969,10 @@ function CashCard() {
   // send it when the owner actually changed it, so a supervisor
   // saving the other cash settings is never blocked by it.
   const [savedFloatFromLastClose, setSavedFloatFromLastClose] = useState(true);
+  // (252) Same owner-only rule for the held-bill close block:
+  // only send it when the owner actually changed it.
+  const [blockCloseHeldBills, setBlockCloseHeldBills] = useState(true);
+  const [savedBlockCloseHeldBills, setSavedBlockCloseHeldBills] = useState(true);
 
   const apply = useCallback((s: RetailCashSettings) => {
     setDrawerEnabled(s.retail_cash_drawer_enabled);
@@ -977,6 +981,8 @@ function CashCard() {
     setDefaultFloatRs(String(Math.round(s.retail_default_float_paisa / 100)));
     setFloatFromLastClose(s.retail_opening_float_from_last_close);
     setSavedFloatFromLastClose(s.retail_opening_float_from_last_close);
+    setBlockCloseHeldBills(s.retail_block_close_with_held_bills);
+    setSavedBlockCloseHeldBills(s.retail_block_close_with_held_bills);
   }, []);
 
   useEffect(() => {
@@ -1024,6 +1030,9 @@ function CashCard() {
           ...(floatFromLastClose !== savedFloatFromLastClose
             ? { retailOpeningFloatFromLastClose: floatFromLastClose }
             : {}),
+          ...(blockCloseHeldBills !== savedBlockCloseHeldBills
+            ? { retailBlockCloseWithHeldBills: blockCloseHeldBills }
+            : {}),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { settings?: RetailCashSettings; error?: string };
@@ -1038,7 +1047,7 @@ function CashCard() {
   }
 
   return (
-    <SettingsCard id="cash" title="Cash Handling" summary="Opening float and drawer">
+    <SettingsCard id="cash" title="Cash Handling" summary="Opening float, drawer and held bills">
       {!loaded ? (
         <p className="text-sm text-muted">Loading settings…</p>
       ) : (
@@ -1064,6 +1073,19 @@ function CashCard() {
                   (counted cash minus bank deposit) — the opening float field is locked to
                   that amount. Off: the cashier can write any opening float. Only the owner
                   can change this.
+                </span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-sm text-ink2">
+              <input type="checkbox" className="mt-0.5" checked={blockCloseHeldBills} onChange={(e) => setBlockCloseHeldBills(e.target.checked)} />
+              <span>
+                Block Shift/Day Close with pending held bills (owner only)
+                <span className="block text-xs text-muted">
+                  On: if any held bill is still pending, Shift Close and Day Close
+                  will not close — clear the held bills first with Alt+T (resume or
+                  discard). Off: the shift can close even with held bills pending;
+                  the held bills stay safe and can be opened in the next session
+                  with Alt+T. Only the owner can change this.
                 </span>
               </span>
             </label>

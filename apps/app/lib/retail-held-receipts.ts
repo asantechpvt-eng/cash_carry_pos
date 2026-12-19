@@ -421,11 +421,35 @@ export class HeldBillsPendingError extends Error {
 }
 
 /**
+ * (252, owner Dec 19, 2026) The held-bill close block is the
+ * owner's setting: "setting mn option ho hold bill k bgr b
+ * shift/day close krny ka ta k owner udr sy is feature ko on
+ * off kr sky". Default ON — a missing settings row or a NULL
+ * (pre-migration) value reads ON, never opt-in. Only an
+ * explicit owner OFF lets a close succeed with held bills
+ * still pending; the bills stay safe for the next session.
+ */
+export async function blockCloseWithHeldBillsEnabled(
+  client: PoolClient,
+  tenantId: string,
+): Promise<boolean> {
+  const res = await client.query(
+    `SELECT retail_block_close_with_held_bills
+       FROM tenant_settings WHERE tenant_id = $1`,
+    [tenantId],
+  );
+  const value = res.rows[0]?.retail_block_close_with_held_bills;
+  return value === undefined || value === null ? true : value === true;
+}
+
+/**
  * Shift Close guard (owner Dec 19, 2026). Takes the same
  * tenant advisory lock hold creation takes, inside the caller's
  * transaction, so a hold cannot slip in between the count and
  * the close commit. Throws HeldBillsPendingError (409) while
- * any held bill is pending; held bills are never auto-deleted.
+ * any held bill is pending and the owner setting (252) is ON;
+ * held bills are never auto-deleted. Setting OFF: the close
+ * succeeds and the held bills remain pending, untouched.
  */
 export async function assertNoHeldBillsForShiftClose(
   client: PoolClient,
@@ -435,6 +459,7 @@ export async function assertNoHeldBillsForShiftClose(
     "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
     [`retail-held-receipts:${tenantId}`],
   );
+  if (!(await blockCloseWithHeldBillsEnabled(client, tenantId))) return;
   const pending = await countHeldReceipts(client, tenantId);
   if (pending > 0) throw new HeldBillsPendingError(pending);
 }

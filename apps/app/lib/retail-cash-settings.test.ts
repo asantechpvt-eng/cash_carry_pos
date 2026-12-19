@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   COUNT_VARIANCE_THRESHOLD_PAISA_DEFAULT,
+  BLOCK_CLOSE_WITH_HELD_BILLS_DEFAULT,
   OPENING_FLOAT_FROM_LAST_CLOSE_DEFAULT,
   openingFloatLockedPaisa,
   parseRetailCashPatch,
@@ -24,6 +25,11 @@ test("resolve defaults: drawer off, no idle lock, Rs 1,000 threshold, no default
   // A pre-migration row (NULL flag) also reads ON, never opt-in.
   assert.equal(resolveRetailCashSettings({ retail_opening_float_from_last_close: null }).retail_opening_float_from_last_close, true);
   assert.equal(resolveRetailCashSettings({ retail_opening_float_from_last_close: false }).retail_opening_float_from_last_close, false);
+  // (252) Held-bill close block defaults ON; NULL reads ON.
+  assert.equal(BLOCK_CLOSE_WITH_HELD_BILLS_DEFAULT, true);
+  assert.equal(s.retail_block_close_with_held_bills, true);
+  assert.equal(resolveRetailCashSettings({ retail_block_close_with_held_bills: null }).retail_block_close_with_held_bills, true);
+  assert.equal(resolveRetailCashSettings({ retail_block_close_with_held_bills: false }).retail_block_close_with_held_bills, false);
 });
 
 test("(235) openingFloatLockedPaisa: locked to kept cash when ON, free when OFF or no close", () => {
@@ -82,6 +88,14 @@ test("parse patch accepts snake and camel keys, rejects bad types", () => {
   assert.ok("patch" in lockOn);
   if ("patch" in lockOn) assert.equal(lockOn.patch.retail_opening_float_from_last_close, false);
   assert.ok("error" in parseRetailCashPatch({ retail_opening_float_from_last_close: "yes" }));
+  // (252) The held-bill close block parses as a boolean, both spellings.
+  const blockOff = parseRetailCashPatch({ retailBlockCloseWithHeldBills: false });
+  assert.ok("patch" in blockOff);
+  if ("patch" in blockOff) assert.equal(blockOff.patch.retail_block_close_with_held_bills, false);
+  const blockOn = parseRetailCashPatch({ retail_block_close_with_held_bills: true });
+  assert.ok("patch" in blockOn);
+  if ("patch" in blockOn) assert.equal(blockOn.patch.retail_block_close_with_held_bills, true);
+  assert.ok("error" in parseRetailCashPatch({ retail_block_close_with_held_bills: "off" }));
   assert.ok("error" in parseRetailCashPatch({ retailIdleLockMinutes: 0.5 }));
   assert.ok("error" in parseRetailCashPatch({ retailIdleLockMinutes: 481 }));
   assert.ok("error" in parseRetailCashPatch({ retailCashDrawerEnabled: "yes" }));

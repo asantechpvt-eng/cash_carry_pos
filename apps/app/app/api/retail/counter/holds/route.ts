@@ -15,6 +15,7 @@ import {
 import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
 import {
+  blockCloseWithHeldBillsEnabled,
   createHeldReceipt,
   listHeldReceipts,
   parseHeldBill,
@@ -50,10 +51,24 @@ export async function GET() {
   if (!session) return unauthorized();
   const denied = await gates(session);
   if (denied) return denied;
-  const holds = await withTenant(session.tenantId, (client) =>
-    listHeldReceipts(client, session.tenantId),
+  const { holds, blockClose } = await withTenant(
+    session.tenantId,
+    async (client) => ({
+      holds: await listHeldReceipts(client, session.tenantId),
+      // (252) The close screens read the owner's held-bill
+      // close-block setting here — counters cannot read the
+      // cash settings route, and the UI must never block a
+      // close the owner has allowed (or allow one he blocked).
+      blockClose: await blockCloseWithHeldBillsEnabled(
+        client,
+        session.tenantId,
+      ),
+    }),
   );
-  return NextResponse.json({ holds });
+  return NextResponse.json({
+    holds,
+    block_close_with_held_bills: blockClose,
+  });
 }
 
 export async function POST(req: Request) {

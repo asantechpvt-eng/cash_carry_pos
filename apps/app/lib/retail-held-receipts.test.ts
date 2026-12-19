@@ -43,11 +43,29 @@ class FakeClient {
   holds: StoredHold[] = [];
   inserts = 0;
   locks = 0;
+  // (252) Owner held-bill close-block setting per tenant;
+  // absent = no settings row (reads ON, the safe default).
+  blockCloseSetting = new Map<string, boolean | null>();
 
   async query(sql: string, params: unknown[] = []) {
     if (sql.includes("pg_advisory_xact_lock")) {
       this.locks += 1;
       return { rows: [], rowCount: 1 };
+    }
+    if (sql.includes("FROM tenant_settings")) {
+      if (!this.blockCloseSetting.has(params[0] as string)) {
+        return { rows: [], rowCount: 0 };
+      }
+      return {
+        rows: [
+          {
+            retail_block_close_with_held_bills: this.blockCloseSetting.get(
+              params[0] as string,
+            ),
+          },
+        ],
+        rowCount: 1,
+      };
     }
     if (sql.includes("count(*)")) {
       const n = this.holds.filter((h) => h.tenant_id === params[0]).length;
@@ -795,6 +813,44 @@ test("shift close: 2 pending held bills block with count; cleared bills let it c
   );
 });
 
+test("owner setting OFF: close allowed with 2 pending, holds stay safe; ON again blocks", async () => {
+  const client = fake() as unknown as FakeClient;
+  const pool = client as unknown as PoolClient;
+  for (const id of ["bill-1", "bill-2"]) {
+    const out = await createHeldReceipt(pool, {
+      tenantId: TENANT,
+      branchId: null,
+      heldBy: USER,
+      deviceKey: "counter-a",
+      bill: fullBill(id),
+    });
+    assert.ok("hold" in out);
+  }
+  // Default (no settings row) blocks — safe behaviour.
+  await assert.rejects(assertNoHeldBillsForShiftClose(pool, TENANT));
+  // NULL (pre-migration) also blocks.
+  client.blockCloseSetting.set(TENANT, null);
+  await assert.rejects(assertNoHeldBillsForShiftClose(pool, TENANT));
+  // Owner turns the block OFF: close allowed, holds untouched.
+  client.blockCloseSetting.set(TENANT, false);
+  await assertNoHeldBillsForShiftClose(pool, TENANT);
+  assert.equal(await countHeldReceipts(pool, TENANT), 2);
+  assert.equal((await listHeldReceipts(pool, TENANT)).length, 2);
+  // Another tenant turning it OFF never unblocks this shop.
+  client.blockCloseSetting.set(TENANT, true);
+  client.blockCloseSetting.set(OTHER_TENANT, false);
+  await assert.rejects(
+    assertNoHeldBillsForShiftClose(pool, TENANT),
+    (err: unknown) =>
+      err instanceof HeldBillsPendingError && err.heldBillsPending === 2,
+  );
+  // Clear the holds, close allowed again with the block ON.
+  for (const hold of await listHeldReceipts(pool, TENANT)) {
+    assert.equal(await deleteHeldReceipt(pool, TENANT, hold.id), true);
+  }
+  await assertNoHeldBillsForShiftClose(pool, TENANT);
+});
+
 test("shift close wiring: guard at the submitCashCount chokepoint, both routes 409, UI banner + Alt+T", () => {
   const store = read("./retail-cash-counts-store.ts");
   assert.ok(
@@ -819,8 +875,35 @@ test("shift close wiring: guard at the submitCashCount chokepoint, both routes 4
   assert.ok(easy.includes("HeldBillsBlockBanner"), "Shift Close screen shows the pending count up front");
   assert.ok(easy.includes("Open held bills (Alt+T)"), "direct Alt+T path from the close popup");
   assert.ok(
-    easy.includes("disabled={busy || heldPending > 0}"),
-    "Shift Close / counted submit buttons stay disabled while bills are pending",
+    easy.includes("disabled={busy || heldBlocking}"),
+    "Shift Close / counted submit buttons stay disabled while the block is ON and bills are pending",
+  );
+  assert.ok(
+    easy.includes("block_close_with_held_bills"),
+    "close screens read the owner setting, never block an allowed close",
+  );
+  assert.ok(
+    easy.includes("will stay pending after this close"),
+    "setting OFF shows plainly that held bills stay pending and safe",
+  );
+  const settingsUi = read("../app/retail/settings/RetailSettingsApp.tsx");
+  assert.ok(
+    settingsUi.includes("Block Shift/Day Close with pending held bills (owner only)"),
+    "Settings toggle with the plain English name",
+  );
+  const cashRoute = read("../app/api/retail/settings/cash/route.ts");
+  assert.ok(
+    cashRoute.includes("Only the owner can change the held bill close setting."),
+    "counter/supervisor direct API change is refused 403",
+  );
+  const migration = read(
+    "../../../infra/db/init/252_retail_block_close_with_held_bills.sql",
+  );
+  assert.ok(
+    migration.includes(
+      "retail_block_close_with_held_bills boolean NOT NULL DEFAULT true",
+    ),
+    "migration 252 defaults the block ON",
   );
   const counter = read("../app/retail/counter/CounterApp.tsx");
   assert.ok(
