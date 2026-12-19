@@ -11051,6 +11051,11 @@ export default function CounterApp() {
           mode={dayClosePopup}
           counterNo={tillCounterNo}
           branchId={branchId}
+          heldBillsPending={held.length}
+          onOpenHeldBills={() => {
+            setDayClosePopup(null);
+            setRetrieveSignal((v) => v + 1);
+          }}
           onClose={() => {
             setDayClosePopup(null);
             void loadSession();

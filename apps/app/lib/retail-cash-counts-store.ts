@@ -31,6 +31,7 @@ import {
   voidRefundElsewhereSql,
 } from "@/lib/retail-drawer-attribution-store";
 import { drawerCounterKey } from "@/lib/retail-drawer-attribution";
+import { assertNoHeldBillsForShiftClose } from "@/lib/retail-held-receipts";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -264,6 +265,17 @@ export async function submitCashCount(
   // session's drawer; this backstop covers direct callers
   // (blind close) the same way. Float-only opens (counted null)
   // keep the old behaviour.
+  // (Owner Dec 19, 2026) Koi bhi bill pending mein para ho to
+  // Shift Close nahi hogi: a counted submit IS the shift close
+  // (easy close, blind close, pending-day settle and the drawer
+  // note all land here), so the guard lives at this one
+  // chokepoint — no close path or direct API call can bypass
+  // it. A float-only submit (session open) is not a close and
+  // stays allowed. Held bills are never auto-deleted; the
+  // cashier clears them first (Alt+T), then closes.
+  if (input.counted_cash_paisa !== null) {
+    await assertNoHeldBillsForShiftClose(client, tenantId);
+  }
   const branchId =
     input.counted_cash_paisa !== null && input.branch_id === null
       ? await resolveCloseBranchId(client, tenantId, input.business_date, input.counter_no)

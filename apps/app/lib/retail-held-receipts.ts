@@ -395,6 +395,50 @@ export async function countHeldReceipts(
   return Number(res.rows[0]?.n ?? 0);
 }
 
+/** Owner Dec 19, 2026: "koi bhi bill pending mein para ho to
+ *  shift close na ho sake" — ANY held bill still pending blocks
+ *  Shift Close. The cashier clears the held bills first
+ *  (Alt+T, resume or discard), then the shift can close. */
+export function heldBillsShiftCloseMessage(count: number): string {
+  return count === 1
+    ? "1 held bill is still pending. Clear it first (Alt+T — resume or discard), then close the shift."
+    : `${count} held bills are still pending. Clear them first (Alt+T — resume or discard), then close the shift.`;
+}
+
+export class HeldBillsPendingError extends Error {
+  readonly status = 409;
+  readonly heldBillsPending: number;
+  readonly payload: { error: string; held_bills_pending: number };
+  constructor(count: number) {
+    super(heldBillsShiftCloseMessage(count));
+    this.name = "HeldBillsPendingError";
+    this.heldBillsPending = count;
+    this.payload = {
+      error: heldBillsShiftCloseMessage(count),
+      held_bills_pending: count,
+    };
+  }
+}
+
+/**
+ * Shift Close guard (owner Dec 19, 2026). Takes the same
+ * tenant advisory lock hold creation takes, inside the caller's
+ * transaction, so a hold cannot slip in between the count and
+ * the close commit. Throws HeldBillsPendingError (409) while
+ * any held bill is pending; held bills are never auto-deleted.
+ */
+export async function assertNoHeldBillsForShiftClose(
+  client: PoolClient,
+  tenantId: string,
+): Promise<void> {
+  await client.query(
+    "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+    [`retail-held-receipts:${tenantId}`],
+  );
+  const pending = await countHeldReceipts(client, tenantId);
+  if (pending > 0) throw new HeldBillsPendingError(pending);
+}
+
 /** The row already holding this bill id, if any — the (181) dedup lookup. */
 async function findHeldReceiptByBill(
   client: PoolClient,

@@ -24,6 +24,7 @@ import {
   submitCashCount,
 } from "@/lib/retail-cash-counts-store";
 import { CashVarianceHitError } from "@/lib/retail-cash-variance-hit-store";
+import { HeldBillsPendingError } from "@/lib/retail-held-receipts";
 import { closeDisposition } from "@/lib/retail-day-close-easy";
 import {
   MoneyJournalError,
@@ -323,6 +324,9 @@ export async function POST(req: Request) {
     return NextResponse.json(outcome, { status: 201 });
   } catch (err) {
     if (err instanceof CashVarianceHitError) {
+      return NextResponse.json(err.payload, { status: err.status });
+    }
+    if (err instanceof HeldBillsPendingError) {
       return NextResponse.json(err.payload, { status: err.status });
     }
     if (err instanceof MoneyJournalError) {

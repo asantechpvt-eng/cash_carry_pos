@@ -730,3 +730,101 @@ test("api: holds routes gate like the counter route and enforce the cap server-s
     );
   }
 });
+
+// --- Shift Close block (owner Dec 19, 2026) ----------------------
+// "Koi bhi bill pending mein para ho to shift close na ho sake":
+// 2 held bills pending -> close refused 409 with the count;
+// clear them (resume/discard deletes the rows) -> close allowed.
+// The guard sits in submitCashCount, the one chokepoint the easy
+// close, blind close, pending-day settle and drawer note share.
+import {
+  HeldBillsPendingError,
+  assertNoHeldBillsForShiftClose,
+  heldBillsShiftCloseMessage,
+} from "./retail-held-receipts.ts";
+
+test("shift close: 2 pending held bills block with count; cleared bills let it close", async () => {
+  const client = fake();
+  for (const id of ["bill-1", "bill-2"]) {
+    const out = await createHeldReceipt(client, {
+      tenantId: TENANT,
+      branchId: null,
+      heldBy: USER,
+      deviceKey: "counter-a",
+      bill: fullBill(id),
+    });
+    assert.ok("hold" in out);
+  }
+  await assert.rejects(
+    assertNoHeldBillsForShiftClose(client, TENANT),
+    (err: unknown) => {
+      assert.ok(err instanceof HeldBillsPendingError);
+      assert.equal(err.status, 409);
+      assert.equal(err.heldBillsPending, 2);
+      assert.equal(
+        err.message,
+        "2 held bills are still pending. Clear them first (Alt+T — resume or discard), then close the shift.",
+      );
+      assert.deepEqual(err.payload, {
+        error: err.message,
+        held_bills_pending: 2,
+      });
+      return true;
+    },
+  );
+  // Blocked close never deletes the held bills.
+  assert.equal(await countHeldReceipts(client, TENANT), 2);
+  // Cashier clears both (resume/discard claim deletes the rows).
+  for (const hold of await listHeldReceipts(client, TENANT)) {
+    assert.equal(await deleteHeldReceipt(client, TENANT, hold.id), true);
+  }
+  await assertNoHeldBillsForShiftClose(client, TENANT);
+  // Another tenant's pending bill never blocks this shop.
+  const other = await createHeldReceipt(client, {
+    tenantId: OTHER_TENANT,
+    branchId: null,
+    heldBy: USER,
+    deviceKey: "counter-b",
+    bill: fullBill("bill-other"),
+  });
+  assert.ok("hold" in other);
+  await assertNoHeldBillsForShiftClose(client, TENANT);
+  assert.equal(
+    heldBillsShiftCloseMessage(1),
+    "1 held bill is still pending. Clear it first (Alt+T — resume or discard), then close the shift.",
+  );
+});
+
+test("shift close wiring: guard at the submitCashCount chokepoint, both routes 409, UI banner + Alt+T", () => {
+  const store = read("./retail-cash-counts-store.ts");
+  assert.ok(
+    store.includes("await assertNoHeldBillsForShiftClose(client, tenantId)"),
+    "counted submit (the shift close) must run the held-bills guard",
+  );
+  assert.ok(
+    store.includes("if (input.counted_cash_paisa !== null)"),
+    "float-only session open must stay allowed — only a counted close blocks",
+  );
+  for (const route of [
+    "../app/api/retail/day-close/close/route.ts",
+    "../app/api/retail/day-close/cash-counts/route.ts",
+  ]) {
+    const src = read(route);
+    assert.ok(
+      src.includes("err instanceof HeldBillsPendingError"),
+      `${route} must answer the guard as a plain 409, never a 500`,
+    );
+  }
+  const easy = read("../app/retail/day-close/EasyDayClose.tsx");
+  assert.ok(easy.includes("HeldBillsBlockBanner"), "Shift Close screen shows the pending count up front");
+  assert.ok(easy.includes("Open held bills (Alt+T)"), "direct Alt+T path from the close popup");
+  assert.ok(
+    easy.includes("disabled={busy || heldPending > 0}"),
+    "Shift Close / counted submit buttons stay disabled while bills are pending",
+  );
+  const counter = read("../app/retail/counter/CounterApp.tsx");
+  assert.ok(
+    counter.includes("heldBillsPending={held.length}"),
+    "till popup counts server + device-local holds",
+  );
+});

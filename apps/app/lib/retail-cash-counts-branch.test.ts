@@ -60,6 +60,8 @@ class FakeDb {
     const p = (params ?? []) as unknown[];
     // (Mixfix A7) Bucket advisory lock: no-op in the fake.
     if (s.includes("pg_advisory_xact_lock")) return this.q([]);
+    // (Dec 19) Held-bills Shift Close guard: no pending holds here.
+    if (s.includes("FROM retail_held_receipts")) return this.q([{ n: 0 }]);
     if (s.includes("UPDATE retail_cash_counts")) {
       const row = this.counts.find((c) => c.id === p[0]);
       assert.ok(row, "updated row exists");
