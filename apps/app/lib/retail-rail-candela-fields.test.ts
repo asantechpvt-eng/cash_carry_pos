@@ -408,7 +408,7 @@ test("F6/F8 figures: below Balance, digits only, no shift (owner Dec 2 ~22:27 + 
   // No layout shift: rows render for margin roles with the
   // figure invisible while F6/F8 are off.
   assert.ok(
-    classic.includes('${railProfitShown ? "" : " invisible"}') &&
+    classic.includes('${railProfitMode !== "hidden" ? "" : " invisible"}') &&
       classic.includes('railCostShown && selectedUnitCostPaisa !== null'),
     "Classic figures keep their rows while F6/F8 are off (invisible, not removed)",
   );
@@ -438,7 +438,7 @@ test("F6/F8 figures: below Balance, digits only, no shift (owner Dec 2 ~22:27 + 
   );
   assert.ok(
     counterApp.includes("{formatPaisaDigits(cardsSelectedUnitCostPaisa ?? 0)}") &&
-      counterApp.includes('${railProfitShown ? "" : " invisible"}') &&
+      counterApp.includes('${railProfitMode !== "hidden" ? "" : " invisible"}') &&
       counterApp.includes("railCostShown && cardsSelectedUnitCostPaisa !== null"),
     "Cards carries the same cost + profit digits with the same no-shift rows",
   );

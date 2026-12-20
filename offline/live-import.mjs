@@ -304,8 +304,6 @@ async function retireLocalUserNameConflicts(client, tenantId, prepared, columns)
  *  a newer updated_at and arrives normally. Pure, guard-tested. */
 const OWNER_TOGGLE_COLUMNS = [
   "retail_block_close_with_held_bills",
-  // (253, owner Dec 20) F8 profit scope — same newer-wins rule.
-  "retail_f8_all_items_profit_enabled",
 ];
 
 export function preserveNewerOwnerSettings(local, incoming) {
@@ -454,8 +452,7 @@ async function upsertBatch(client, spec, tenantId, rows, idMaps) {
   }
   if (
     spec.table === "tenant_settings" &&
-    (columns.has("retail_block_close_with_held_bills") ||
-      columns.has("retail_f8_all_items_profit_enabled"))
+    columns.has("retail_block_close_with_held_bills")
   ) {
     const toggleCols = OWNER_TOGGLE_COLUMNS.filter((col) =>
       columns.has(col),

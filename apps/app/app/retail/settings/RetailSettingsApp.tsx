@@ -794,12 +794,6 @@ function CounterBehaviourCard() {
   const [itemWiseSalesperson, setItemWiseSalesperson] = useState(false);
   const [separateLinePerScan, setSeparateLinePerScan] = useState(false);
   const [cashierBackdate, setCashierBackdate] = useState(true);
-  // (253, owner Dec 20) F8 profit scope is the owner's switch
-  // alone — only send it when the owner actually changed it, so
-  // a supervisor saving the other counter settings is never
-  // blocked by it.
-  const [f8AllItemsProfit, setF8AllItemsProfit] = useState(true);
-  const [savedF8AllItemsProfit, setSavedF8AllItemsProfit] = useState(true);
   // This system's counter number (per-device, localStorage — NOT a
   // tenant setting): system 1 shows Counter 1, system 2 Counter 2.
   const [deviceCounterNo, setDeviceCounterNo] = useState(1);
@@ -813,8 +807,6 @@ function CounterBehaviourCard() {
     setItemWiseSalesperson(s.retail_item_wise_salesperson_enabled);
     setSeparateLinePerScan(s.retail_separate_line_per_scan);
     setCashierBackdate(s.retail_cashier_backdate_enabled);
-    setF8AllItemsProfit(s.retail_f8_all_items_profit_enabled);
-    setSavedF8AllItemsProfit(s.retail_f8_all_items_profit_enabled);
   }, []);
 
   useEffect(() => {
@@ -852,9 +844,6 @@ function CounterBehaviourCard() {
           retailItemWiseSalespersonEnabled: itemWiseSalesperson,
           retailSeparateLinePerScan: separateLinePerScan,
           retailCashierBackdateEnabled: cashierBackdate,
-          ...(f8AllItemsProfit !== savedF8AllItemsProfit
-            ? { retailF8AllItemsProfitEnabled: f8AllItemsProfit }
-            : {}),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { settings?: RetailCounterSettings; error?: string };
@@ -901,13 +890,6 @@ function CounterBehaviourCard() {
               <span>
                 Separate line per scan
                 <span className="block text-xs text-muted">Every scan or add gets its own bill line instead of adding to the quantity of the same item already on the bill. When off, scanning the same item again increases its quantity on one line (the usual way).</span>
-              </span>
-            </label>
-            <label className="flex items-start gap-2 text-sm text-ink2">
-              <input type="checkbox" className="mt-0.5" checked={f8AllItemsProfit} onChange={(e) => setF8AllItemsProfit(e.target.checked)} aria-label="F8 shows profit of all bill items" />
-              <span>
-                F8 shows profit of all bill items (owner only)
-                <span className="block text-xs text-muted">When on (the default), pressing F8 on the counter shows the profit of all items on the bill together. When off, F8 shows only the selected item&apos;s profit. Only the owner can change this setting.</span>
               </span>
             </label>
             <label className="flex items-start gap-2 text-sm text-ink2">

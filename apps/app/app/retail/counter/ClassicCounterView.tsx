@@ -125,6 +125,7 @@
 // its minHeight.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { tillLabel } from "@/lib/retail-device-counter";
+import type { F8ProfitMode } from "@/lib/retail-f8-profit-cycle";
 import { useRouter } from "next/navigation";
 import { isAsanPrintRunning } from "@/lib/asanprint-client";
 import { saleMethodDisplayLabel } from "@/lib/retail-split";
@@ -404,14 +405,12 @@ interface ClassicCounterViewProps {
    *  lines at current cost — the dashboard rule), computed by
    *  CounterApp ONLY for owner/supervisor (canViewMargin); null
    *  for a cashier, whose catalog carries no cost at all.
-   *  `railProfitShown` is the F8 toggle — hidden by default,
+   *  `railProfitMode` is the F8 press cycle — hidden by default,
    *  reset on every fresh bill. */
   billProfitPaisa?: number | null;
-  railProfitShown?: boolean;
-  /** (253, owner Dec 20) F8 profit scope setting: OFF (default)
-   *  the rail figure is the SELECTED item's profit; ON it is the
-   *  profit of ALL bill items (billProfitPaisa). */
-  f8AllItemsProfit?: boolean;
+  /** (owner Dec 20) F8 press cycle: hidden -> selected item
+   *  profit -> profit of ALL bill items -> selected ... */
+  railProfitMode?: F8ProfitMode;
   /** (Nov 30 ~20:28, F6) Per-line cost readout in the grid —
    *  owner/supervisor only (cost_paisa is null for a cashier),
    *  hidden by default, reset on every fresh bill. */
@@ -1058,8 +1057,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     wholesaleApplied = false,
     customerPricesCount = 0,
     billProfitPaisa = null,
-    railProfitShown = false,
-    f8AllItemsProfit = false,
+    railProfitMode = "hidden",
     railCostShown = false,
     canViewCost = false,
     customerFocusSignal = 0,
@@ -5088,15 +5086,15 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                 </span>
                 <span
                   className={`tnum text-sm font-bold leading-none ${
-                    ((f8AllItemsProfit ? billProfitPaisa : selectedProfitPaisa) ?? 0) < 0 ? "text-red-300" : "text-emerald-200"
-                  }${railProfitShown ? "" : " invisible"}`}
+                    ((railProfitMode === "all" ? billProfitPaisa : selectedProfitPaisa) ?? 0) < 0 ? "text-red-300" : "text-emerald-200"
+                  }${railProfitMode !== "hidden" ? "" : " invisible"}`}
                   title={
-                    f8AllItemsProfit
-                      ? "Profit of all bill items (bill total minus item costs) — F8 hides it"
-                      : "Selected item profit (selected line total minus its cost) — F8 hides it"
+                    railProfitMode === "all"
+                      ? "Profit of all bill items (bill total minus item costs) — F8 shows selected item profit"
+                      : "Selected item profit (selected line total minus its cost) — F8 again shows profit of all bill items"
                   }
                 >
-                  {formatPaisaDigits((f8AllItemsProfit ? billProfitPaisa : selectedProfitPaisa) ?? 0)}
+                  {formatPaisaDigits((railProfitMode === "all" ? billProfitPaisa : selectedProfitPaisa) ?? 0)}
                 </span>
               </div>
             )}

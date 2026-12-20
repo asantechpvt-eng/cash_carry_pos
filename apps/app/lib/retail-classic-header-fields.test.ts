@@ -169,12 +169,12 @@ test("header-fields addendums: Auto is gone, F7/F8/F12 wired, profit gated", () 
   // its height while F8 is off so toggling never shifts the
   // rail. The Dec 1 in-band top-right placement is superseded.)
   assert.ok(
-    counterApp.includes("if (canViewMarginRef.current) setRailProfitShown((v) => !v);"),
+    counterApp.includes("if (canViewMarginRef.current) { setRailProfitMode((m) => nextF8ProfitMode(m));"),
     "F8 does nothing for a cashier (canViewMargin gate at the toggle)",
   );
   assert.ok(
     classic.includes("{billProfitPaisa !== null && (") &&
-      classic.includes('${railProfitShown ? "" : " invisible"}'),
+      classic.includes('${railProfitMode !== "hidden" ? "" : " invisible"}'),
     "the below-Balance figures block renders for margin roles only (null for cashier) and the profit figure is invisible — not removed — while F8 is off (no layout shift)",
   );
   assert.ok(

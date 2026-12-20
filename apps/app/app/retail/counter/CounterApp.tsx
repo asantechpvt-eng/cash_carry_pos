@@ -205,6 +205,7 @@ import {
   validateRailSplit,
 } from "@/lib/retail-split";
 import { grossProfitEstimatePaisa, selectedLineProfitPaisa } from "@/lib/retail-dashboard";
+import { nextF8ProfitMode, type F8ProfitMode } from "@/lib/retail-f8-profit-cycle";
 import {
   isCashOverPaid,
   isCashShortPaid,
@@ -1740,7 +1741,7 @@ export default function CounterApp() {
   // both the toggle and the figure (a cashier's catalog carries
   // cost_paisa: null from the server, so no cost data exists on a
   // cashier client at all).
-  const [railProfitShown, setRailProfitShown] = useState(false);
+  const [railProfitMode, setRailProfitMode] = useState<F8ProfitMode>("hidden");
   // F6 cost readout (Nov 30 ~20:28, owner order): per-line cost
   // in the Classic grid — owner/supervisor only, hidden by
   // default, reset on every fresh bill (mirrors F8 profit).
@@ -2979,7 +2980,7 @@ export default function CounterApp() {
       if (action === "toggle-profit") {
         // Owner/supervisor only (canViewMargin): for a cashier F8
         // does nothing — no cost data exists on their client.
-        if (canViewMarginRef.current) { setRailProfitShown((v) => !v); refreshCatalogRef.current(); }
+        if (canViewMarginRef.current) { setRailProfitMode((m) => nextF8ProfitMode(m)); refreshCatalogRef.current(); }
         return;
       }
       if (action === "delete-row-prompt") {
@@ -5286,7 +5287,7 @@ export default function CounterApp() {
   // cost_paisa: null, so the estimate would read the whole total
   // as profit. Never compute it for a role that may not see cost.
   // (Nov 30) The same estimate feeds the Classic rail's F8 profit
-  // readout (railProfitShown) — one figure everywhere, computed
+  // readout (railProfitMode) — one figure everywhere, computed
   // only for roles that may see cost.
   const billProfitPaisa = canViewMargin
     ? grossProfitEstimatePaisa(
@@ -5711,7 +5712,7 @@ export default function CounterApp() {
     // ticked) and the tender to Cash. The F8 profit readout
     // hides again below.
     clearCustomerRef.current();
-    setRailProfitShown(false);
+    setRailProfitMode("hidden");
     setRailCostShown(false);
     // (Nov 29) A cleared bill is a fresh bill — the walk-in
     // field shows its pre-filled default again.
@@ -6406,7 +6407,7 @@ export default function CounterApp() {
     setRateMode(bill.rateMode ?? "retail");
     // (Nov 30) A resumed bill is a fresh bill on screen — the F8
     // profit readout starts hidden again.
-    setRailProfitShown(false);
+    setRailProfitMode("hidden");
     setRailCostShown(false);
     // A tender switched off since the bill was held falls back to
     // cash rather than resuming onto a disabled method. An old
@@ -6800,7 +6801,7 @@ export default function CounterApp() {
     // defaults (Allowed OFF, % Age ticked) and the tender to
     // Cash. The F8 profit readout hides again below.
     clearCustomer();
-    setRailProfitShown(false);
+    setRailProfitMode("hidden");
     setRailCostShown(false);
     // (Nov 29) The next fresh bill starts with the walk-in
     // field pre-filled again.
@@ -7228,7 +7229,7 @@ export default function CounterApp() {
     // the queued bill's customer never stays attached to the
     // next bill. The F8 profit readout hides again below.
     clearCustomer();
-    setRailProfitShown(false);
+    setRailProfitMode("hidden");
     setRailCostShown(false);
     setDiscountInput("");
     // (190, Candela completion T7) Same coupon reset as afterSale.
@@ -9289,8 +9290,7 @@ export default function CounterApp() {
           onRateModeChange={userChangeRateMode}
           rateFocusSignal={rateFocusSignal}
           billProfitPaisa={billProfitPaisa}
-          railProfitShown={railProfitShown}
-          f8AllItemsProfit={counterSettings.retail_f8_all_items_profit_enabled}
+          railProfitMode={railProfitMode}
           railCostShown={railCostShown}
           canViewCost={canViewMargin}
           customerFocusSignal={customerFocusSignal}
@@ -10620,15 +10620,15 @@ export default function CounterApp() {
                 </span>
                 <span
                   className={`tnum text-sm font-bold leading-none ${
-                    ((counterSettings.retail_f8_all_items_profit_enabled ? billProfitPaisa : cardsSelectedProfitPaisa) ?? 0) < 0 ? "text-red-300" : "text-emerald-300"
-                  }${railProfitShown ? "" : " invisible"}`}
+                    ((railProfitMode === "all" ? billProfitPaisa : cardsSelectedProfitPaisa) ?? 0) < 0 ? "text-red-300" : "text-emerald-300"
+                  }${railProfitMode !== "hidden" ? "" : " invisible"}`}
                   title={
-                    counterSettings.retail_f8_all_items_profit_enabled
-                      ? "Profit of all bill items (bill total minus item costs) — F8 hides it"
-                      : "Selected item profit (selected line total minus its cost) — F8 hides it"
+                    railProfitMode === "all"
+                      ? "Profit of all bill items (bill total minus item costs) — F8 shows selected item profit"
+                      : "Selected item profit (selected line total minus its cost) — F8 again shows profit of all bill items"
                   }
                 >
-                  {formatPaisaDigits((counterSettings.retail_f8_all_items_profit_enabled ? billProfitPaisa : cardsSelectedProfitPaisa) ?? 0)}
+                  {formatPaisaDigits((railProfitMode === "all" ? billProfitPaisa : cardsSelectedProfitPaisa) ?? 0)}
                 </span>
               </div>
             )}

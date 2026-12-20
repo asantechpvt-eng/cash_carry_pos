@@ -8,7 +8,6 @@ import {
   requireFeature,
   requireRole,
   requireSession,
-  sessionRole,
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
@@ -65,18 +64,6 @@ export async function PATCH(req: Request) {
   if (retailCounterPatchIsEmpty(parsed.patch)) {
     return badRequest("Provide at least one setting to update");
   }
-  // (253, owner Dec 20) The F8 profit scope is the owner's switch
-  // alone: a supervisor may save the other counter settings, but
-  // only the owner can change what F8 shows — by UI or direct API.
-  if (parsed.patch.retail_f8_all_items_profit_enabled !== undefined) {
-    const role = await sessionRole(session);
-    if (role !== "owner") {
-      return NextResponse.json(
-        { error: "Only the owner can change the F8 profit setting." },
-        { status: 403 },
-      );
-    }
-  }
   const patch = parsed.patch;
   const settings = await withTenant(session.tenantId, async (client) => {
     const current = await client.query(`SELECT ${COUNTER_SETTINGS_COLS} FROM tenant_settings WHERE tenant_id = $1`, [session.tenantId]);
@@ -95,8 +82,6 @@ export async function PATCH(req: Request) {
         patch.retail_separate_line_per_scan ?? cur.retail_separate_line_per_scan,
       retail_cashier_backdate_enabled:
         patch.retail_cashier_backdate_enabled ?? cur.retail_cashier_backdate_enabled,
-      retail_f8_all_items_profit_enabled:
-        patch.retail_f8_all_items_profit_enabled ?? cur.retail_f8_all_items_profit_enabled,
     };
     // A default salesperson must be one of this tenant's own
     // (RLS confines the lookup; a foreign or deleted id is a
@@ -114,8 +99,8 @@ export async function PATCH(req: Request) {
          (tenant_id, retail_cashier_price_edit_enabled, retail_negative_stock_mode,
           retail_auto_hold_on_new_enabled, retail_default_salesperson_id,
           retail_item_wise_salesperson_enabled, retail_separate_line_per_scan,
-          retail_cashier_backdate_enabled, retail_f8_all_items_profit_enabled)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          retail_cashier_backdate_enabled)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        ON CONFLICT (tenant_id) DO UPDATE SET
          retail_cashier_price_edit_enabled = EXCLUDED.retail_cashier_price_edit_enabled,
          retail_negative_stock_mode = EXCLUDED.retail_negative_stock_mode,
@@ -124,13 +109,11 @@ export async function PATCH(req: Request) {
          retail_item_wise_salesperson_enabled = EXCLUDED.retail_item_wise_salesperson_enabled,
          retail_separate_line_per_scan = EXCLUDED.retail_separate_line_per_scan,
          retail_cashier_backdate_enabled = EXCLUDED.retail_cashier_backdate_enabled,
-         retail_f8_all_items_profit_enabled = EXCLUDED.retail_f8_all_items_profit_enabled,
          updated_at = now()`,
       [session.tenantId, values.retail_cashier_price_edit_enabled, values.retail_negative_stock_mode,
        values.retail_auto_hold_on_new_enabled, values.retail_default_salesperson_id,
        values.retail_item_wise_salesperson_enabled, values.retail_separate_line_per_scan,
-       values.retail_cashier_backdate_enabled,
-       values.retail_f8_all_items_profit_enabled],
+       values.retail_cashier_backdate_enabled],
     );
     await audit(client, session, "retail.settings.counter.update", "tenant_settings", session.tenantId, { ...values });
     return readResolved(client, session.tenantId);
