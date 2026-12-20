@@ -7,6 +7,7 @@ import {
   buildPrintJob,
   isVirtualPrinter,
   pickRealPrinter,
+  printJobLogLine,
   startPrinter,
 } from "./printer.mjs";
 
@@ -52,6 +53,29 @@ test("print job: ESC @ head, text, feeds + GS V 0 cut tail", () => {
   assert.deepEqual([...job.subarray(-7)], [0x0a, 0x0a, 0x0a, 0x0a, 0x1d, 0x56, 0x00]);
   const noCut = buildPrintJob("HELLO", false);
   assert.ok(!noCut.includes(Buffer.from([0x1d, 0x56, 0x00])));
+});
+
+test("smooth print (owner Dec 20): one job buffer, logo right after ESC @, timing log line", () => {
+  // The whole slip is ONE buffer sent in one WritePrinter
+  // call — no chunk writes, no sleeps between parts. The
+  // logo raster sits immediately after ESC @, text after it,
+  // cut at the end; nothing in between can pause the feed.
+  const logo = Buffer.from([0x1d, 0x76, 0x30, 0x03, 1, 0, 1, 0, 0xff]);
+  const job = buildPrintJob("HELLO\n", true, logo.toString("base64"));
+  assert.deepEqual([...job.subarray(0, 2)], [0x1b, 0x40]);
+  assert.deepEqual([...job.subarray(2, 2 + logo.length)], [...logo]);
+  assert.equal(job.subarray(2 + logo.length, 2 + logo.length + 6).toString(), "HELLO\n");
+  assert.deepEqual([...job.subarray(-7)], [0x0a, 0x0a, 0x0a, 0x0a, 0x1d, 0x56, 0x00]);
+  assert.equal(job.length, 2 + logo.length + 6 + 7);
+  // Timing/size log line format (saboot, andaza nahi).
+  assert.equal(
+    printJobLogLine({ printer: "POS-80", bytes: 3925, logoBytes: 1925, ms: 42, ok: true }),
+    "[printer] slip printer=POS-80 bytes=3925 logo=1925 spoolMs=42 ok=true",
+  );
+  assert.match(
+    printJobLogLine({ printer: "POS-80", bytes: 3925, ms: 9000, ok: false, error: "print-timeout-unknown" }),
+    /ok=false error=print-timeout-unknown$/,
+  );
 });
 
 test("embedded printer protocol against mock CUPS", { skip: process.platform === "win32" ? "mock CUPS shell scripts are POSIX-only; Windows print path is smoke-tested in the exe workflow" : false }, async () => {

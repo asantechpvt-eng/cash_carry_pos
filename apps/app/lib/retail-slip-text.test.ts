@@ -204,14 +204,33 @@ test("slip logo (owner Dec 15): Alkareem logo instead of name, branch details be
   assert.doesNotMatch(html, />Alkareem Cash and Carry</);
   assert.match(html, /Chona wala road, Hasilpur, 62F/);
   assert.match(html, /03218852041, 03014862590/);
-  // Raster is a GS v 0 command, 53 bytes/row x 191 rows
-  // (owner Dec 15 01:29: logo chota — 272 dots + 152-dot pad).
+  // Raster is a GS v 0 command (owner Dec 15 01:29: logo
+  // chota — 272 dots + 152-dot pad). Smooth print (owner
+  // Dec 20: slip atak atak kar nikalti hai): half resolution
+  // m=3 (double width + double height) with blank rows
+  // cropped — same printed size/position, data 10,131 ->
+  // 1,925 bytes so the job fits the POS-80 buffer and feeds
+  // in one go. Never grow this back to full resolution.
   assert.match(html, /width:160px/);
   const raster = Buffer.from(ALKAREEM_SLIP_LOGO_RASTER_BASE64, "base64");
-  assert.deepEqual([...raster.subarray(0, 4)], [0x1d, 0x76, 0x30, 0x00]);
-  assert.equal(raster[4] + raster[5] * 256, 53);
-  assert.equal(raster[6] + raster[7] * 256, 191);
-  assert.equal(raster.length, 8 + 53 * 191);
+  assert.deepEqual([...raster.subarray(0, 4)], [0x1d, 0x76, 0x30, 0x03]);
+  assert.equal(raster[4] + raster[5] * 256, 27);
+  assert.equal(raster[6] + raster[7] * 256, 71);
+  assert.equal(raster.length, 8 + 27 * 71);
+  assert.ok(raster.length < 2_500, "logo raster stays small for smooth feed");
+  // Printed size unchanged: 27 bytes x 8 x 2 = 432 dots wide
+  // (152 pad + 272 logo + guard), 71 x 2 = 142 dots tall.
+  assert.equal(27 * 8 * 2, 432);
+  // No blank feed rows at top/bottom (was 28 + 26 blank).
+  const rowBytes = 27;
+  const blankRow = (i: number) =>
+    raster.subarray(8 + i * rowBytes, 8 + (i + 1) * rowBytes).every((b) => b === 0);
+  let blankTop = 0;
+  while (blankTop < 71 && blankRow(blankTop)) blankTop++;
+  let blankBottom = 0;
+  while (blankBottom < 71 && blankRow(70 - blankBottom)) blankBottom++;
+  assert.ok(blankTop <= 2, `blank top rows ${blankTop}`);
+  assert.ok(blankBottom <= 2, `blank bottom rows ${blankBottom}`);
   // Text slip with logo: name line skipped, branch details stay.
   const data = retailReceiptToReceiptData(
     shapeRetailReceipt(

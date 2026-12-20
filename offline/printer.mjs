@@ -213,6 +213,15 @@ export function printText(printer, text, cut = true, env = process.env, opts = {
   return job;
 }
 
+/** One log line per slip (owner Dec 20, 2026: slip atak atak
+ *  kar nikalti hai — agli dafa andaza nahi, saboot): job size
+ *  and how long the spooler took to accept it. A small job
+ *  spooling fast but paper still stopping points at the
+ *  printer head/power; a slow spool points at the PC/port. */
+export function printJobLogLine({ printer, bytes, logoBytes = 0, ms, ok, error }) {
+  return `[printer] slip printer=${printer} bytes=${bytes} logo=${logoBytes} spoolMs=${ms} ok=${ok}${error ? ` error=${error}` : ""}`;
+}
+
 async function printTextOnce(printer, text, cut, env, opts) {
   const known = await listPrinters(env);
   // Fast path: configured real printer already known — no
@@ -222,6 +231,7 @@ async function printTextOnce(printer, text, cut, env, opts) {
     : pickRealPrinter(printer, known, await defaultPrinter(env));
   if (!used) { invalidatePrinterCache(); return { ok: false, error: "no-real-printer-found" }; }
   const job = buildPrintJob(text, cut, opts.logoRasterBase64);
+  const spoolStartedAt = Date.now();
   const result = IS_WINDOWS && !env.OFFLINE_LP
     ? await printRawWindows(used, job, env)
     : await new Promise((resolve) => {
@@ -236,6 +246,18 @@ async function printTextOnce(printer, text, cut, env, opts) {
         child.stdin.end(job);
       });
   if (!result.ok) invalidatePrinterCache();
+  try {
+    console.log(printJobLogLine({
+      printer: used,
+      bytes: job.length,
+      logoBytes: opts.logoRasterBase64
+        ? Buffer.from(String(opts.logoRasterBase64), "base64").length
+        : 0,
+      ms: Date.now() - spoolStartedAt,
+      ok: result.ok,
+      error: result.ok ? null : result.error,
+    }));
+  } catch { /* logging never blocks a slip */ }
   return result;
 }
 
