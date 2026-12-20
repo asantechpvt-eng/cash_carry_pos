@@ -8,7 +8,8 @@
 //   retail_item_wise_salesperson_enabled boolean NOT NULL DEFAULT false (188, Candela D3/I3)
 //   retail_separate_line_per_scan      boolean NOT NULL DEFAULT false (190, Candela D13)
 //   retail_cashier_backdate_enabled    boolean NOT NULL DEFAULT true  (190, Candela O3)
-//   retail_f8_all_items_profit_enabled boolean NOT NULL DEFAULT false (253, owner Dec 20)
+//   retail_f8_all_items_profit_enabled boolean NULL (253, owner Dec 20;
+//     254: unset/NULL = ON by default, explicit false = OFF)
 // Defaults preserve pre-T4/T5/T7 behaviour exactly: cashiers may
 // edit rates (the product's Allow Price Change flag is the only
 // gate), negative stock hard-blocks in the sale store, Clear
@@ -33,9 +34,10 @@ export interface RetailCounterSettings {
   retail_item_wise_salesperson_enabled: boolean;
   retail_separate_line_per_scan: boolean;
   retail_cashier_backdate_enabled: boolean;
-  /** (253, owner Dec 20) F8 profit scope: OFF (default) = the
-   *  SELECTED item's profit, ON = profit of ALL bill items.
-   *  Owner-only switch in Settings. */
+  /** (253/254, owner Dec 20) F8 profit scope: ON (default) =
+   *  profit of ALL bill items together, OFF = the SELECTED
+   *  item's profit. Owner-only switch in Settings; only an
+   *  explicit saved OFF reads OFF. */
   retail_f8_all_items_profit_enabled: boolean;
 }
 
@@ -70,8 +72,9 @@ export function resolveRetailCounterSettings(
     retail_item_wise_salesperson_enabled: row?.retail_item_wise_salesperson_enabled === true,
     retail_separate_line_per_scan: row?.retail_separate_line_per_scan === true,
     retail_cashier_backdate_enabled: row?.retail_cashier_backdate_enabled !== false,
-    // (253) Default OFF preserves the selected-item F8 profit.
-    retail_f8_all_items_profit_enabled: row?.retail_f8_all_items_profit_enabled === true,
+    // (254, owner Dec 20) Default ON: F8 shows all bill items'
+    // profit together. Only an explicit saved false reads OFF.
+    retail_f8_all_items_profit_enabled: row?.retail_f8_all_items_profit_enabled !== false,
   };
 }
 

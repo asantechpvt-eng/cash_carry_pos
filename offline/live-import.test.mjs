@@ -323,4 +323,21 @@ test("F8 profit setting: newer offline owner change survives sync, newer live ch
       .retail_f8_all_items_profit_enabled,
     false,
   );
+  // (254) Explicit saved OFF on the offline main is newer than a
+  // live unset (NULL = default ON): OFF survives the pull.
+  const localExplicitOff = {
+    retail_block_close_with_held_bills: true,
+    retail_f8_all_items_profit_enabled: false,
+    updated_at: "2026-12-20T16:00:00.000Z",
+  };
+  const liveUnset = {
+    retail_block_close_with_held_bills: true,
+    retail_f8_all_items_profit_enabled: null,
+    updated_at: "2026-12-20T15:00:00.000Z",
+  };
+  assert.equal(
+    preserveNewerOwnerSettings(localExplicitOff, liveUnset)
+      .retail_f8_all_items_profit_enabled,
+    false,
+  );
 });

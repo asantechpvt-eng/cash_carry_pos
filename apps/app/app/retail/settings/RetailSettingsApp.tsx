@@ -798,8 +798,8 @@ function CounterBehaviourCard() {
   // alone — only send it when the owner actually changed it, so
   // a supervisor saving the other counter settings is never
   // blocked by it.
-  const [f8AllItemsProfit, setF8AllItemsProfit] = useState(false);
-  const [savedF8AllItemsProfit, setSavedF8AllItemsProfit] = useState(false);
+  const [f8AllItemsProfit, setF8AllItemsProfit] = useState(true);
+  const [savedF8AllItemsProfit, setSavedF8AllItemsProfit] = useState(true);
   // This system's counter number (per-device, localStorage — NOT a
   // tenant setting): system 1 shows Counter 1, system 2 Counter 2.
   const [deviceCounterNo, setDeviceCounterNo] = useState(1);
@@ -907,7 +907,7 @@ function CounterBehaviourCard() {
               <input type="checkbox" className="mt-0.5" checked={f8AllItemsProfit} onChange={(e) => setF8AllItemsProfit(e.target.checked)} aria-label="F8 shows profit of all bill items" />
               <span>
                 F8 shows profit of all bill items (owner only)
-                <span className="block text-xs text-muted">When on, pressing F8 on the counter shows the profit of all items on the bill together. When off, F8 shows only the selected item&apos;s profit. Only the owner can change this setting.</span>
+                <span className="block text-xs text-muted">When on (the default), pressing F8 on the counter shows the profit of all items on the bill together. When off, F8 shows only the selected item&apos;s profit. Only the owner can change this setting.</span>
               </span>
             </label>
             <label className="flex items-start gap-2 text-sm text-ink2">

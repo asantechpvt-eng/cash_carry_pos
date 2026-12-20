@@ -1,6 +1,7 @@
-// Tests for the F8 profit scope setting (253, owner Dec 20, 2026):
-// Settings owner ON/OFF — OFF (default) F8 = selected item profit,
-// ON F8 = profit of ALL bill items. Figures use the existing
+// Tests for the F8 profit scope setting (253/254, owner Dec 20, 2026):
+// Settings owner ON/OFF — ON (default) F8 = profit of ALL bill
+// items together, explicit OFF F8 = selected item profit.
+// Figures use the existing
 // locked helpers (selectedLineProfitPaisa / grossProfitEstimatePaisa);
 // no formula changes.
 import { test } from "node:test";
@@ -15,20 +16,25 @@ import {
   selectedLineProfitPaisa,
 } from "./retail-dashboard.ts";
 
-test("default OFF preserves selected-item F8; stored ON reads ON; NULL reads OFF", () => {
+test("default ON = all bill items; NULL reads ON; explicit saved OFF stays OFF", () => {
   assert.equal(
     resolveRetailCounterSettings(null).retail_f8_all_items_profit_enabled,
-    false,
+    true,
   );
   assert.equal(
     resolveRetailCounterSettings({ retail_f8_all_items_profit_enabled: null })
       .retail_f8_all_items_profit_enabled,
-    false,
+    true,
   );
   assert.equal(
     resolveRetailCounterSettings({ retail_f8_all_items_profit_enabled: true })
       .retail_f8_all_items_profit_enabled,
     true,
+  );
+  assert.equal(
+    resolveRetailCounterSettings({ retail_f8_all_items_profit_enabled: false })
+      .retail_f8_all_items_profit_enabled,
+    false,
   );
 });
 
@@ -89,18 +95,28 @@ test("exact figures: qty + nested factor + adjustment in bill profit", () => {
   assert.equal(selected, 20000);
 });
 
-test("wiring pins: migration default OFF, owner-only 403, Settings label, both tills switch figure", () => {
+test("wiring pins: migration 254 default ON, owner-only 403, Settings label, both tills switch figure", () => {
   const mig = readFileSync(
     new URL(
-      "../../../infra/db/init/253_retail_f8_all_items_profit.sql",
+      "../../../infra/db/init/254_retail_f8_default_all_items.sql",
       import.meta.url,
     ),
     "utf8",
   );
   assert.match(
     mig,
-    /retail_f8_all_items_profit_enabled boolean NOT NULL DEFAULT false/,
-    "migration 253 defaults F8 scope OFF",
+    /ALTER COLUMN retail_f8_all_items_profit_enabled DROP NOT NULL/,
+    "migration 254 makes unset (NULL) possible",
+  );
+  assert.match(
+    mig,
+    /ALTER COLUMN retail_f8_all_items_profit_enabled SET DEFAULT true/,
+    "migration 254 defaults F8 scope ON",
+  );
+  assert.match(
+    mig,
+    /SET retail_f8_all_items_profit_enabled = NULL/,
+    "migration 254 turns the old 253 default rows into unset = ON",
   );
   const route = readFileSync(
     new URL("../app/api/retail/settings/counter/route.ts", import.meta.url),
@@ -113,6 +129,7 @@ test("wiring pins: migration default OFF, owner-only 403, Settings label, both t
     "utf8",
   );
   assert.match(settings, /F8 shows profit of all bill items \(owner only\)/);
+  assert.match(settings, /When on \(the default\)/);
   const classic = readFileSync(
     new URL("../app/retail/counter/ClassicCounterView.tsx", import.meta.url),
     "utf8",
