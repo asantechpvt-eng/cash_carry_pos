@@ -1,6 +1,6 @@
-// F8 press cycle (owner Dec 20, 2026 13:28 PKT): first F8 =
-// selected item profit, second F8 = all cart items profit
-// together, further presses cycle selected/all. Supersedes the
+// F8 press cycle (owner Dec 20, 2026 13:28 + 15:18 PKT):
+// first F8 = selected item profit, second F8 = all cart items
+// profit together, third F8 = hidden. Supersedes the
 // Settings toggle + default of the same day. Figures use the
 // existing locked helpers; no formula changes.
 import { test } from "node:test";
@@ -12,15 +12,15 @@ import {
   selectedLineProfitPaisa,
 } from "./retail-dashboard.ts";
 
-test("press sequence: hidden -> selected -> all -> selected -> all", () => {
+test("press sequence: hidden -> selected -> all -> hidden -> selected", () => {
   let mode = nextF8ProfitMode("hidden");
   assert.equal(mode, "selected");
   mode = nextF8ProfitMode(mode);
   assert.equal(mode, "all");
   mode = nextF8ProfitMode(mode);
-  assert.equal(mode, "selected");
+  assert.equal(mode, "hidden");
   mode = nextF8ProfitMode(mode);
-  assert.equal(mode, "all");
+  assert.equal(mode, "selected");
 });
 
 test("exact figures: selected item vs all cart items (owner Dec 19 photo bill)", () => {

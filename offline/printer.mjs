@@ -292,8 +292,9 @@ public class RawPrinter {
       if (StartDocPrinter(handle, 1, info) == 0)
         throw new Exception("StartDocPrinter failed: " + Marshal.GetLastWin32Error());
       try {
-        if (!StartPagePrinter(handle))
-          throw new Exception("StartPagePrinter failed: " + Marshal.GetLastWin32Error());
+        // RAW datatype: no StartPage/EndPage (smooth print
+        // Dec 20) — page calls make some POS-80 drivers pause
+        // and poll status mid-job; old software sends one doc.
         IntPtr buf = Marshal.AllocCoTaskMem(data.Length);
         try {
           Marshal.Copy(data, 0, buf, data.Length);
@@ -301,7 +302,6 @@ public class RawPrinter {
           if (!WritePrinter(handle, buf, data.Length, out written) || written != data.Length)
             throw new Exception("WritePrinter failed: " + Marshal.GetLastWin32Error());
         } finally { Marshal.FreeCoTaskMem(buf); }
-        EndPagePrinter(handle);
       } finally { EndDocPrinter(handle); }
     } finally { ClosePrinter(handle); }
   }

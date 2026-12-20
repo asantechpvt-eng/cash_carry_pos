@@ -122,7 +122,13 @@ export function retailReceiptText(
   // Owner Dec 15 10:01: NO RETURN font chota — bold off for
   // this line only (Font B regular reads smaller/lighter than
   // the bold body), centred, then bold back on.
-  out.push("\x1bE\x00" + center("NO RETURN OR EXCHANGE WITHOUT BILL", width) + "\x1bE\x01");
+  // Smooth print round 2 (owner Dec 20 15:19: slip abhi bhi
+  // ruk ruk kar aati hai): ESC E emphasized bold on cheap
+  // POS-80 clones is a double-strike pass per line — whole-slip
+  // bold feeds stop-start, puranay software ki normal slip
+  // smooth nikalti thi. Bold stays on header/title/NET/payment/
+  // footer; info/items/breakdown body prints normal Font B.
+  out.push("\x1bE\x00" + center("NO RETURN OR EXCHANGE WITHOUT BILL", width));
   if (receipt.header) {
     for (const line of receipt.header.split("\n")) {
       for (const w of wrap(line, width)) out.push(center(w, width));
@@ -305,16 +311,17 @@ export function retailReceiptText(
   // magnification does not change char width, so the 44-char
   // line still fits with margins); reset right after.
   out.push(
-    "\x1bM\x00\x1d!\x01" +
+    "\x1bE\x01\x1bM\x00\x1d!\x01" +
       row(
         receipt.is_return ? "REFUND" : "NET AMOUNT",
         `Rs ${money(receipt.grand_total_paisa)}`,
         receipt.paper_width_mm === 58 ? 31 : 47,
       ) +
-      "\x1d!\x00\x1bM\x01",
+      "\x1d!\x00\x1bM\x01\x1bE\x00",
   );
 
-  // Payment block.
+  // Payment block (bold — money lines stay prominent).
+  if (!opts.bill) out.push("\x1bE\x01");
   if (!opts.bill) {
     if (receipt.is_return) {
       if ((receipt.refund_paisa ?? 0) > 0) {
@@ -381,6 +388,7 @@ export function retailReceiptText(
   if (receipt.additional_note) {
     for (const w of wrap(`Additional comments: ${receipt.additional_note}`, width)) out.push(w);
   }
+  out.push("\x1bE\x01");
   out.push(
     center(
       opts.bill
@@ -395,8 +403,8 @@ export function retailReceiptText(
   // dots (4 on 80mm, 7 on 58mm) so the 63/41-char Font B
   // grid spans the printable area — side space minimal,
   // both edges safe from cut. ESC M 1 = Font B, ESC E 1 = bold
-  // (owner Dec 15 01:29 bold/clear; Font B bold stays clear
-  // at 9x17 and the title/NET lines switch to Font A).
+  // (owner Dec 15 01:29 bold/clear header; body bold off
+  // Dec 20 smooth print — see NO RETURN line note).
   const marginDots = receipt.paper_width_mm === 58 ? 7 : 4;
   const boldPrefix =
     `\x1dL${String.fromCharCode(marginDots)}\x00` + "\x1bM\x01\x1bE\x01";

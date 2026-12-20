@@ -224,15 +224,30 @@ export async function sendPrinterTestPrint(input: {
 }): Promise<"sent" | "not-connected" | "failed"> {
   const printer = input.printer.trim();
   if (!printer) return "failed";
+  // Smooth-print diagnostic (owner Dec 20: slip ruk ruk kar
+  // aati hai): one test slip, three labelled sections — normal
+  // text, bold text, logo — so the owner can see exactly which
+  // section stutters on his POS-80. No blank tail (Dec 15).
+  const normal = Array.from({ length: 8 }, (_, i) =>
+    `Normal line ${i + 1} - ITEM NAME        100.00`).join("\n");
+  const bold = Array.from({ length: 8 }, (_, i) =>
+    `Bold line ${i + 1} - ITEM NAME          100.00`).join("\n");
+  const logo = isAlkareemShopName(input.shopName ?? "");
   const text =
     `${input.shopName?.trim() || "AsanTech Retail POS"}\n` +
     `TEST PRINT - ${input.roleLabel}\n` +
     `Printer: ${printer}\n` +
-    // No blank tail, like the bill slip (owner Dec 15 16:00
-    // bottom space khatam); agent feed clears the cutter.
+    `--- NORMAL TEXT ---\n${normal}\n` +
+    `\x1bE\x01--- BOLD TEXT ---\n${bold}\n\x1bE\x00` +
+    (logo ? `--- LOGO ABOVE ---\n` : "") +
     `Direct printing is working.\n`;
   try {
-    const sent = await printViaAsanPrint(printer, "\x1dL\x04\x00\x1bM\x01\x1bE\x01" + text, null, `test-${Date.now()}`);
+    const sent = await printViaAsanPrint(
+      printer,
+      "\x1dL\x04\x00\x1bM\x01\x1bE\x00" + text,
+      logo ? ALKAREEM_SLIP_LOGO_RASTER_BASE64 : null,
+      `test-${Date.now()}`,
+    );
     if (sent.ok) return "sent";
     if (sent.error !== "unreachable") return "failed";
   } catch {

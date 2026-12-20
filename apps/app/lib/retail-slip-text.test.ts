@@ -204,33 +204,20 @@ test("slip logo (owner Dec 15): Alkareem logo instead of name, branch details be
   assert.doesNotMatch(html, />Alkareem Cash and Carry</);
   assert.match(html, /Chona wala road, Hasilpur, 62F/);
   assert.match(html, /03218852041, 03014862590/);
-  // Raster is a GS v 0 command (owner Dec 15 01:29: logo
-  // chota — 272 dots + 152-dot pad). Smooth print (owner
-  // Dec 20: slip atak atak kar nikalti hai): half resolution
-  // m=3 (double width + double height) with blank rows
-  // cropped — same printed size/position, data 10,131 ->
-  // 1,925 bytes so the job fits the POS-80 buffer and feeds
-  // in one go. Never grow this back to full resolution.
+  // Raster: ESC a centre + GS v 0 m=1 (double width only,
+  // native height) + ESC a reset. Smooth print round 2
+  // (owner Dec 20 15:19: 1.1.112 par bhi slip rukti hai):
+  // m=3 firmware scaling hata diya, pad bytes khatam, printed
+  // logo wohi size/position (~226x139 dots), data 2,099 bytes.
   assert.match(html, /width:160px/);
   const raster = Buffer.from(ALKAREEM_SLIP_LOGO_RASTER_BASE64, "base64");
-  assert.deepEqual([...raster.subarray(0, 4)], [0x1d, 0x76, 0x30, 0x03]);
-  assert.equal(raster[4] + raster[5] * 256, 27);
-  assert.equal(raster[6] + raster[7] * 256, 71);
-  assert.equal(raster.length, 8 + 27 * 71);
+  assert.deepEqual([...raster.subarray(0, 3)], [0x1b, 0x61, 0x01]);
+  assert.deepEqual([...raster.subarray(3, 7)], [0x1d, 0x76, 0x30, 0x01]);
+  assert.equal(raster[7] + raster[8] * 256, 15);
+  assert.equal(raster[9] + raster[10] * 256, 139);
+  assert.equal(raster.length, 3 + 8 + 15 * 139 + 3);
   assert.ok(raster.length < 2_500, "logo raster stays small for smooth feed");
-  // Printed size unchanged: 27 bytes x 8 x 2 = 432 dots wide
-  // (152 pad + 272 logo + guard), 71 x 2 = 142 dots tall.
-  assert.equal(27 * 8 * 2, 432);
-  // No blank feed rows at top/bottom (was 28 + 26 blank).
-  const rowBytes = 27;
-  const blankRow = (i: number) =>
-    raster.subarray(8 + i * rowBytes, 8 + (i + 1) * rowBytes).every((b) => b === 0);
-  let blankTop = 0;
-  while (blankTop < 71 && blankRow(blankTop)) blankTop++;
-  let blankBottom = 0;
-  while (blankBottom < 71 && blankRow(70 - blankBottom)) blankBottom++;
-  assert.ok(blankTop <= 2, `blank top rows ${blankTop}`);
-  assert.ok(blankBottom <= 2, `blank bottom rows ${blankBottom}`);
+  assert.deepEqual([...raster.subarray(raster.length - 3)], [0x1b, 0x61, 0x00]);
   // Text slip with logo: name line skipped, branch details stay.
   const data = retailReceiptToReceiptData(
     shapeRetailReceipt(
@@ -253,7 +240,7 @@ test("text slip premium grid (owner Dec 15 03:55): full width, two-column info, 
   );
   const lines = text
     .replace(/\x1dL\x04\x00\x1bM\x01\x1bE\x01/, "")
-    .replace(/\x1bM[\x00\x01]/g, "")
+    .replace(/\x1b[ME][\x00\x01]/g, "")
     .replace(/\x1d![\x00\x01]/g, "")
     .split("\n");
   // Rules span the full 63-char grid (right space gone).
@@ -289,8 +276,11 @@ test("info box premium alignment + NO RETURN smaller (owner Dec 15 10:01)", () =
     retailReceiptToReceiptData(shapeRetailReceipt(sale({}))),
     { bill: false },
   );
-  // NO RETURN bold off (smaller/lighter), bold restored after.
-  assert.match(text, /\x1bE\x00\s*NO RETURN OR EXCHANGE WITHOUT BILL\s*\x1bE\x01/);
+  // NO RETURN bold off; body stays normal (smooth print
+  // Dec 20 round 2), bold returns only for NET/payment/footer.
+  assert.match(text, /\x1bE\x00\s*NO RETURN OR EXCHANGE WITHOUT BILL/);
+  assert.doesNotMatch(text, /NO RETURN OR EXCHANGE WITHOUT BILL\s*\x1bE\x01/);
+  assert.match(text, /\x1bE\x01\x1bM\x00\x1d!\x01NET AMOUNT/);
   const lines = text.replace(/[\x1b\x1d][\s\S]/g, "").split("\n");
   const inv = lines.find((l) => l.includes("INVOICE #")) ?? "";
   const cust = lines.find((l) => l.includes("CUST NAME")) ?? "";

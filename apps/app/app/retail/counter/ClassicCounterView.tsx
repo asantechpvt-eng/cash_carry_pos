@@ -409,7 +409,7 @@ interface ClassicCounterViewProps {
    *  reset on every fresh bill. */
   billProfitPaisa?: number | null;
   /** (owner Dec 20) F8 press cycle: hidden -> selected item
-   *  profit -> profit of ALL bill items -> selected ... */
+   *  profit -> profit of ALL bill items -> hidden ... */
   railProfitMode?: F8ProfitMode;
   /** (Nov 30 ~20:28, F6) Per-line cost readout in the grid —
    *  owner/supervisor only (cost_paisa is null for a cashier),
