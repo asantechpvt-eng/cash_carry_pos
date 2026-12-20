@@ -302,19 +302,29 @@ async function retireLocalUserNameConflicts(client, tenantId, prepared, columns)
  *  the local toggle (and its updated_at, so the next pull does
  *  not revert it either) is preserved. A later live change has
  *  a newer updated_at and arrives normally. Pure, guard-tested. */
-export function preserveNewerHeldCloseSetting(local, incoming) {
+const OWNER_TOGGLE_COLUMNS = [
+  "retail_block_close_with_held_bills",
+  // (253, owner Dec 20) F8 profit scope — same newer-wins rule.
+  "retail_f8_all_items_profit_enabled",
+];
+
+export function preserveNewerOwnerSettings(local, incoming) {
   if (!local || !incoming) return incoming;
-  if (local.retail_block_close_with_held_bills === undefined) return incoming;
+  const present = OWNER_TOGGLE_COLUMNS.filter(
+    (col) => local[col] !== undefined,
+  );
+  if (!present.length) return incoming;
   const localAt = Date.parse(local.updated_at ?? "");
   const incomingAt = Date.parse(incoming.updated_at ?? "");
   if (!Number.isFinite(localAt) || !Number.isFinite(incomingAt)) return incoming;
   if (localAt <= incomingAt) return incoming;
-  return {
-    ...incoming,
-    retail_block_close_with_held_bills:
-      local.retail_block_close_with_held_bills,
-    updated_at: local.updated_at,
-  };
+  const kept = { ...incoming, updated_at: local.updated_at };
+  for (const col of present) kept[col] = local[col];
+  return kept;
+}
+
+export function preserveNewerHeldCloseSetting(local, incoming) {
+  return preserveNewerOwnerSettings(local, incoming);
 }
 
 async function archiveTillConflicts(client, tenantId, prepared, columns) {
@@ -444,17 +454,21 @@ async function upsertBatch(client, spec, tenantId, rows, idMaps) {
   }
   if (
     spec.table === "tenant_settings" &&
-    columns.has("retail_block_close_with_held_bills")
+    (columns.has("retail_block_close_with_held_bills") ||
+      columns.has("retail_f8_all_items_profit_enabled"))
   ) {
+    const toggleCols = OWNER_TOGGLE_COLUMNS.filter((col) =>
+      columns.has(col),
+    );
     const local = await client
       .query(
-        `SELECT retail_block_close_with_held_bills, updated_at
+        `SELECT ${toggleCols.join(", ")}, updated_at
            FROM tenant_settings WHERE tenant_id = $1`,
         [tenantId],
       )
       .catch(() => ({ rows: [] }));
     incoming = incoming.map((row) =>
-      preserveNewerHeldCloseSetting(local.rows[0] ?? null, row),
+      preserveNewerOwnerSettings(local.rows[0] ?? null, row),
     );
   }
   let prepared = incoming.map((row) => rowValues(spec, row, columns, tenantId));

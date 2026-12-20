@@ -9290,6 +9290,7 @@ export default function CounterApp() {
           rateFocusSignal={rateFocusSignal}
           billProfitPaisa={billProfitPaisa}
           railProfitShown={railProfitShown}
+          f8AllItemsProfit={counterSettings.retail_f8_all_items_profit_enabled}
           railCostShown={railCostShown}
           canViewCost={canViewMargin}
           customerFocusSignal={customerFocusSignal}
@@ -10619,11 +10620,15 @@ export default function CounterApp() {
                 </span>
                 <span
                   className={`tnum text-sm font-bold leading-none ${
-                    (cardsSelectedProfitPaisa ?? 0) < 0 ? "text-red-300" : "text-emerald-300"
+                    ((counterSettings.retail_f8_all_items_profit_enabled ? billProfitPaisa : cardsSelectedProfitPaisa) ?? 0) < 0 ? "text-red-300" : "text-emerald-300"
                   }${railProfitShown ? "" : " invisible"}`}
-                  title="Selected item profit (selected line total minus its cost) — F8 hides it"
+                  title={
+                    counterSettings.retail_f8_all_items_profit_enabled
+                      ? "Profit of all bill items (bill total minus item costs) — F8 hides it"
+                      : "Selected item profit (selected line total minus its cost) — F8 hides it"
+                  }
                 >
-                  {formatPaisaDigits(cardsSelectedProfitPaisa ?? 0)}
+                  {formatPaisaDigits((counterSettings.retail_f8_all_items_profit_enabled ? billProfitPaisa : cardsSelectedProfitPaisa) ?? 0)}
                 </span>
               </div>
             )}

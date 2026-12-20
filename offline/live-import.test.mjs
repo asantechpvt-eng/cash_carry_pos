@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { importLiveData, IMPORT_TABLES, dedupeTillCounterNos, dedupeUserNames, preserveNewerHeldCloseSetting } from "./live-import.mjs";
+import { importLiveData, IMPORT_TABLES, dedupeTillCounterNos, dedupeUserNames, preserveNewerHeldCloseSetting, preserveNewerOwnerSettings } from "./live-import.mjs";
 
 const LOCAL_TENANT = "local-tenant";
 const LIVE_TENANT = "live-tenant";
@@ -297,4 +297,30 @@ test("held-bill close setting: newer offline owner change survives sync, newer l
     true,
   );
   assert.equal(preserveNewerHeldCloseSetting(null, liveOld), liveOld);
+});
+
+test("F8 profit setting: newer offline owner change survives sync, newer live change wins", () => {
+  const liveOld = {
+    retail_block_close_with_held_bills: true,
+    retail_f8_all_items_profit_enabled: false,
+    updated_at: "2026-12-20T10:00:00.000Z",
+  };
+  const localNewer = {
+    retail_block_close_with_held_bills: true,
+    retail_f8_all_items_profit_enabled: true,
+    updated_at: "2026-12-20T12:00:00.000Z",
+  };
+  const kept = preserveNewerOwnerSettings(localNewer, liveOld);
+  assert.equal(kept.retail_f8_all_items_profit_enabled, true);
+  assert.equal(kept.updated_at, localNewer.updated_at);
+  const liveNewer = {
+    retail_block_close_with_held_bills: true,
+    retail_f8_all_items_profit_enabled: false,
+    updated_at: "2026-12-20T14:00:00.000Z",
+  };
+  assert.equal(
+    preserveNewerOwnerSettings(localNewer, liveNewer)
+      .retail_f8_all_items_profit_enabled,
+    false,
+  );
 });

@@ -8,6 +8,7 @@
 //   retail_item_wise_salesperson_enabled boolean NOT NULL DEFAULT false (188, Candela D3/I3)
 //   retail_separate_line_per_scan      boolean NOT NULL DEFAULT false (190, Candela D13)
 //   retail_cashier_backdate_enabled    boolean NOT NULL DEFAULT true  (190, Candela O3)
+//   retail_f8_all_items_profit_enabled boolean NOT NULL DEFAULT false (253, owner Dec 20)
 // Defaults preserve pre-T4/T5/T7 behaviour exactly: cashiers may
 // edit rates (the product's Allow Price Change flag is the only
 // gate), negative stock hard-blocks in the sale store, Clear
@@ -32,6 +33,10 @@ export interface RetailCounterSettings {
   retail_item_wise_salesperson_enabled: boolean;
   retail_separate_line_per_scan: boolean;
   retail_cashier_backdate_enabled: boolean;
+  /** (253, owner Dec 20) F8 profit scope: OFF (default) = the
+   *  SELECTED item's profit, ON = profit of ALL bill items.
+   *  Owner-only switch in Settings. */
+  retail_f8_all_items_profit_enabled: boolean;
 }
 
 export interface RetailCounterSettingsRow {
@@ -42,6 +47,7 @@ export interface RetailCounterSettingsRow {
   retail_item_wise_salesperson_enabled?: boolean | null;
   retail_separate_line_per_scan?: boolean | null;
   retail_cashier_backdate_enabled?: boolean | null;
+  retail_f8_all_items_profit_enabled?: boolean | null;
 }
 
 const UUID_RE =
@@ -64,6 +70,8 @@ export function resolveRetailCounterSettings(
     retail_item_wise_salesperson_enabled: row?.retail_item_wise_salesperson_enabled === true,
     retail_separate_line_per_scan: row?.retail_separate_line_per_scan === true,
     retail_cashier_backdate_enabled: row?.retail_cashier_backdate_enabled !== false,
+    // (253) Default OFF preserves the selected-item F8 profit.
+    retail_f8_all_items_profit_enabled: row?.retail_f8_all_items_profit_enabled === true,
   };
 }
 
@@ -148,6 +156,7 @@ export function parseRetailCounterPatch(
     ["retail_item_wise_salesperson_enabled", "retailItemWiseSalespersonEnabled", "retail_item_wise_salesperson_enabled"],
     ["retail_separate_line_per_scan", "retailSeparateLinePerScan", "retail_separate_line_per_scan"],
     ["retail_cashier_backdate_enabled", "retailCashierBackdateEnabled", "retail_cashier_backdate_enabled"],
+    ["retail_f8_all_items_profit_enabled", "retailF8AllItemsProfitEnabled", "retail_f8_all_items_profit_enabled"],
   ];
   for (const [snake, camel, key] of boolFields) {
     const { present, value } = pick(body, snake, camel);

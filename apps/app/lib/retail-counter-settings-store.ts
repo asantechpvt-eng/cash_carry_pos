@@ -10,7 +10,7 @@ import {
 } from "@/lib/retail-counter-settings";
 
 export const COUNTER_SETTINGS_COLS =
-  "retail_cashier_price_edit_enabled, retail_negative_stock_mode, retail_auto_hold_on_new_enabled, retail_default_salesperson_id, retail_item_wise_salesperson_enabled, retail_separate_line_per_scan, retail_cashier_backdate_enabled";
+  "retail_cashier_price_edit_enabled, retail_negative_stock_mode, retail_auto_hold_on_new_enabled, retail_default_salesperson_id, retail_item_wise_salesperson_enabled, retail_separate_line_per_scan, retail_cashier_backdate_enabled, retail_f8_all_items_profit_enabled";
 
 export async function fetchRetailCounterSettings(client: PoolClient): Promise<RetailCounterSettings> {
   const res = await client.query(
