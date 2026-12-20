@@ -10,6 +10,7 @@ import {
   requireFeature,
   requireRole,
   requireSession,
+  sessionRole,
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
@@ -80,11 +81,11 @@ export async function PUT(
             "This is a record-only staff member with no login — permissions do not apply",
         };
       }
-      if (session.role === "supervisor" && targetRole === "owner") {
+      if ((await sessionRole(session)) === "supervisor" && targetRole === "owner") {
         return { forbidden: true as const };
       }
       const grantError = validatePermissionGrant({
-        actorRole: session.role,
+        actorRole: (await sessionRole(session)),
         actorEffective,
         targetRole,
         ticks: parsed.ticks,

@@ -10,6 +10,7 @@ import {
   requireFeature,
   requireRole,
   requireSession,
+  sessionRole,
   unauthorized,
   type SessionClaims,
 } from "@/lib/api";
@@ -88,6 +89,7 @@ async function tenantBusinessType(session: SessionClaims) {
 // branches for the add form and the roles THIS actor may create.
 export async function GET() {
   const session = await requireSession();
+  const actorRole = session ? await sessionRole(session) : null;
   if (!session) return unauthorized();
   const denied = await gates(session);
   if (denied) return denied;
@@ -128,9 +130,9 @@ export async function GET() {
     // their own branch in the add form — new staff they add belong
     // to that branch. The owner sees every branch.
     let visibleBranches = branches.rows;
-    if (session.role !== "owner") {
+    if (actorRole !== "owner") {
       const lock = await fetchActorBranchLock(
-        client, session.tenantId, session.userId, session.role);
+        client, session.tenantId, session.userId, actorRole);
       visibleBranches = branches.rows.filter((b) => b.id === lock.boundBranchId);
     }
     // No-bakery sweep: the karigar role exists only for a bakery
@@ -165,13 +167,13 @@ export async function GET() {
   return NextResponse.json({
     users: data.users,
     branches: data.branches,
-    myRole: session.role,
+    myRole: actorRole,
     myUserId: session.userId,
     myPermissions: await fetchMyPermissions(session),
     // Roles THIS actor may register (retail staff matrix): the owner
     // every retail role; the supervisor every retail role except owner.
     creatableRoles: retailMatrixRolesForBusinessType(data.businessType).filter((r) =>
-      canRetailActorCreateRole(session.role, r),
+      canRetailActorCreateRole(actorRole, r),
     ).map((r) => ({ role: r, label: RETAIL_MATRIX_ROLE_LABELS[r] })),
   });
 }
@@ -181,6 +183,7 @@ export async function GET() {
 // exactly like every other account on the platform.
 export async function POST(req: Request) {
   const session = await requireSession();
+  const actorRole = session ? await sessionRole(session) : null;
   if (!session) return unauthorized();
   const denied = await gates(session);
   if (denied) return denied;
@@ -203,9 +206,9 @@ export async function POST(req: Request) {
     }
     // Branch lock (owner Dec 8, 2026): same rule as a login account —
     // a non-owner can only place staff in their own branch.
-    if (session.role !== "owner") {
+    if (actorRole !== "owner") {
       const lock = await withTenant(session.tenantId, (client) =>
-        fetchActorBranchLock(client, session.tenantId, session.userId, session.role));
+        fetchActorBranchLock(client, session.tenantId, session.userId, actorRole));
       const refused = branchLockRefused(lock, parsed.branchId);
       if (refused) return forbidden(refused);
     }
@@ -222,9 +225,9 @@ export async function POST(req: Request) {
             [branch],
           );
           if (b.rowCount === 0) return { badBranch: true as const };
-        } else if (session.role !== "owner") {
+        } else if (actorRole !== "owner") {
           const lock = await fetchActorBranchLock(
-            client, session.tenantId, session.userId, session.role);
+            client, session.tenantId, session.userId, actorRole);
           branch = lock.boundBranchId;
         } else {
           const b = await client.query(
@@ -278,9 +281,9 @@ export async function POST(req: Request) {
     }
   }
 
-  if (!parsed.role || !canRetailActorCreateRole(session.role, parsed.role)) {
+  if (!parsed.role || !canRetailActorCreateRole(actorRole, parsed.role)) {
     return forbidden(
-      session.role === "supervisor" && parsed.role === "owner"
+      actorRole === "supervisor" && parsed.role === "owner"
         ? "Managers cannot add an owner account"
         : "You cannot add users with this role",
     );
@@ -312,9 +315,9 @@ export async function POST(req: Request) {
   }
   // Branch lock: a non-owner adding staff can only place them in
   // their own branch (absent = their branch, enforced below).
-  if (session.role !== "owner") {
+  if (actorRole !== "owner") {
     const lock = await withTenant(session.tenantId, (client) =>
-      fetchActorBranchLock(client, session.tenantId, session.userId, session.role));
+      fetchActorBranchLock(client, session.tenantId, session.userId, actorRole));
     const refused = branchLockRefused(lock, parsed.branchId);
     if (refused) return forbidden(refused);
   }
@@ -327,7 +330,7 @@ export async function POST(req: Request) {
     const parsedTicks = parsePermissionTicks(body.permissions);
     if ("error" in parsedTicks) return badRequest(parsedTicks.error);
     const grantError = validatePermissionGrant({
-      actorRole: session.role,
+      actorRole: actorRole,
       actorEffective: await fetchMyPermissions(session),
       targetRole: parsed.role,
       ticks: parsedTicks.ticks,
@@ -358,9 +361,9 @@ export async function POST(req: Request) {
           [branch],
         );
         if (b.rowCount === 0) return { badBranch: true as const };
-      } else if (session.role !== "owner") {
+      } else if (actorRole !== "owner") {
         const lock = await fetchActorBranchLock(
-          client, session.tenantId, session.userId, session.role);
+          client, session.tenantId, session.userId, actorRole);
         branch = lock.boundBranchId;
       } else {
         const b = await client.query(
@@ -410,7 +413,7 @@ export async function POST(req: Request) {
         email: parsed.email,
         role: parsed.role,
         pin_set: parsed.pin !== null,
-        created_by_role: session.role,
+        created_by_role: actorRole,
         till_counter_no: tillCounterNo,
         ...(ticks !== null ? { permissions: ticks } : {}),
         surface: "retail_users",

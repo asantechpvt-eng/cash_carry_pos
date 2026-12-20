@@ -10,6 +10,7 @@ import {
   requireFeature,
   requireRole,
   requireSession,
+  sessionRole,
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
@@ -57,7 +58,7 @@ export async function PATCH(
         [userId],
       );
       if (target.rowCount === 0) return "missing" as const;
-      if (!canRetailActorManageMember(session.role, target.rows[0].role_name)) {
+      if (!canRetailActorManageMember((await sessionRole(session)), target.rows[0].role_name)) {
         return "denied" as const;
       }
       // Rename se bhi same-name duplicate nahi banega (owner Dec 19).
@@ -111,7 +112,7 @@ export async function DELETE(
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "users");
   if (moduleDenied) return moduleDenied;
-  if (session.role !== "owner") {
+  if ((await sessionRole(session)) !== "owner") {
     return forbidden("Only the owner can delete a user");
   }
   const permDenied = await requirePermission(session, "users_manage");

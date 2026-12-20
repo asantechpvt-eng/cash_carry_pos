@@ -109,7 +109,7 @@ export function canRoleEditPrice(
   settings: Pick<RetailCounterSettings, "retail_cashier_price_edit_enabled">,
 ): boolean {
   if (role === "owner" || role === "supervisor") return true;
-  if (role === "cashier") return settings.retail_cashier_price_edit_enabled;
+  if (role === "cashier" || role === "counter") return settings.retail_cashier_price_edit_enabled;
   return false;
 }
 
@@ -128,7 +128,7 @@ export function canRoleBackdate(
   settings: Pick<RetailCounterSettings, "retail_cashier_backdate_enabled">,
 ): boolean {
   if (role === "owner" || role === "supervisor") return true;
-  if (role === "cashier") return settings.retail_cashier_backdate_enabled;
+  if (role === "cashier" || role === "counter") return settings.retail_cashier_backdate_enabled;
   return false;
 }
 

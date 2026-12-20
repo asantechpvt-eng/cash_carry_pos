@@ -345,6 +345,12 @@ interface ClassicCounterViewProps {
   canDiscount?: boolean;
   canHold?: boolean;
   canReturn?: boolean;
+  /** Per-user ticks (Dec 21): Void buttons hide without the
+   *  void_bill tick; Add customer hides without customers_manage.
+   *  Absent = allowed (older callers); CounterApp always passes
+   *  the fail-closed canDo verdict. */
+  canVoid?: boolean;
+  canAddCustomer?: boolean;
   /** (187, Candela completion T4 — Candela O5) The tenant's
    *  negative-stock mode: in "warn" the On Hand readout flags
    *  red when the bill needs more than is on hand. */
@@ -1039,6 +1045,8 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     canDiscount = true,
     canHold = true,
     canReturn = true,
+    canVoid = true,
+    canAddCustomer = true,
     negativeStockMode = "block",
     itemWiseSalesperson = false,
     onSetLineSalesperson,
@@ -1446,6 +1454,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
   // row in that list.
   const [customerHighlight, setCustomerHighlight] = useState(0);
   const openCustomerForm = (nameOverride?: string) => {
+    if (!canAddCustomer) return;
     setCustomerFormInitialName((nameOverride ?? customerQuery).trim());
     setCustomerFormOpen(true);
   };
@@ -2187,6 +2196,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
   useEffect(() => {
     if (retrieveSignal === prevRetrieveSignalRef.current) return;
     prevRetrieveSignalRef.current = retrieveSignal;
+    if (!canHold && openPanel !== "held") return;
     if (billSearchOpen || recentBillsOpen || customerFormOpen || deleteRowOpen || productListOpen) return;
     if (openPanel !== null && openPanel !== "held") return;
     togglePanel("held");
@@ -2200,6 +2210,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
   useEffect(() => {
     if (returnSignal === prevReturnSignalRef.current) return;
     prevReturnSignalRef.current = returnSignal;
+    if (!canReturn) return;
     if (billSearchOpen || recentBillsOpen || customerFormOpen || deleteRowOpen || productListOpen) return;
     if (openPanel !== null && openPanel !== "return") return;
     openReturnPanel();
@@ -2825,6 +2836,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     }
   };
   const openReturnPanel = () => {
+    if (!canReturn && openPanel !== "return") return;
     const opening = openPanel !== "return";
     togglePanel("return");
     if (opening) {
@@ -2837,7 +2849,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     }
   };
   const submitVoid = async () => {
-    if (!voidTarget || voidPin.trim() === "" || voidReason.trim() === "") return;
+    if (!canVoid || !voidTarget || voidPin.trim() === "" || voidReason.trim() === "") return;
     setVoidBusy(true);
     setVoidError(null);
     try {
@@ -3204,6 +3216,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                 }}
                 aria-label="Search customers by name or phone"
               />
+              {canAddCustomer && (
               <button
                 type="button"
                 className="shrink-0 font-semibold text-muted underline-offset-2 hover:text-ink hover:underline"
@@ -3211,6 +3224,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
               >
                 + Add customer
               </button>
+              )}
             </span>
           )}
           {customerNoMatch && !selectedCustomer && (
@@ -4066,7 +4080,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                             ? "No discount on this product"
                             : "Discount on this line in rupees — empty means no discount"
                         }
-                        disabled={product?.not_for_discount === true}
+                        disabled={product?.not_for_discount === true || !canDiscount}
                         className="tnum h-[22px] w-full rounded-lg border border-line bg-panel px-2 text-right text-sm font-semibold text-ink outline-none disabled:opacity-40"
                       />
                     </label>
@@ -4084,7 +4098,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                               ? "No discount on this product"
                               : "Discount per unit in rupees — the line discount becomes U.Dist × qty"
                           }
-                          disabled={product?.not_for_discount === true}
+                          disabled={product?.not_for_discount === true || !canDiscount}
                           className="tnum h-[22px] w-full rounded-lg border border-line bg-panel px-2 text-right text-sm font-semibold text-ink outline-none disabled:opacity-40"
                         />
                       </label>
@@ -4110,7 +4124,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                               ? "No discount on this product"
                               : undefined
                           }
-                          disabled={product?.not_for_discount === true}
+                          disabled={product?.not_for_discount === true || !canDiscount}
                         />
                       </label>
                     )}
@@ -5429,7 +5443,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
               Alt+G
             </kbd>
           </button>
-          <button type="button" className={barBtn} onClick={() => togglePanel("held")} aria-pressed={openPanel === "held"} title="Retrieve a held bill (Alt+T)">
+          <button type="button" className={barBtn} disabled={!canHold} onClick={() => togglePanel("held")} aria-pressed={openPanel === "held"} title="Retrieve a held bill (Alt+T)">
             Retrieve{" "}
             <kbd className="hidden rounded border border-line bg-inset px-0.5 text-[9px] font-bold min-[1700px]:inline">
               Alt+T
@@ -5787,6 +5801,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                               <button
                                 type="button"
                                 className={panelBtn}
+                                disabled={!canHold}
                                 onClick={() => {
                                   onResumeHeld(bill);
                                   setOpenPanel(null);
@@ -5797,6 +5812,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                               <button
                                 type="button"
                                 className={panelBtn}
+                                disabled={!canHold}
                                 onClick={() => onDiscardHeld(bill)}
                               >
                                 Discard
@@ -5869,7 +5885,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                   reverses the whole bill. The open bill above stays
                   exactly as it is.
                 </p>
-                {onOpenManualReturn && (
+                {canReturn && onOpenManualReturn && (
                   <button
                     type="button"
                     className={`${panelBtn} mt-2`}
@@ -5960,6 +5976,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                             </span>
                           ) : (
                             <>
+                              {canReturn && (
                               <button
                                 type="button"
                                 className={panelBtn}
@@ -5968,7 +5985,8 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                               >
                                 Return
                               </button>
-                              {onAddReturnToBill && (
+                              )}
+                              {canReturn && onAddReturnToBill && (
                                 <button
                                   type="button"
                                   className={panelBtn}
@@ -5978,6 +5996,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                                   Add to bill
                                 </button>
                               )}
+                              {canVoid && (
                               <button
                                 type="button"
                                 className={panelBtn}
@@ -5990,6 +6009,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                               >
                                 Void
                               </button>
+                              )}
                             </>
                           )}
                         </span>
@@ -5997,7 +6017,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                     );
                   })}
                 </ul>
-                {voidTarget && (
+                {canVoid && voidTarget && (
                   <div className="mt-2 rounded-[5px] border border-line bg-inset/40 p-2">
                     <p className="font-semibold text-ink">
                       Void bill {saleBillRef(voidTarget.id)} (
@@ -6152,6 +6172,8 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           existing surfaces. */}
       {recentBillsOpen && (
         <RecentBillsScreen
+          canReturn={canReturn}
+          canVoid={canVoid}
           onClose={() => setRecentBillsOpen(false)}
           onReprintSale={onReprintSale}
           onA4Sale={onA4Sale}
@@ -6328,7 +6350,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           untouched. Same fields as the Customers page form; the new
           customer is selected on the bill as soon as it is created. */}
       <AddCustomerPopup
-        open={customerFormOpen}
+        open={customerFormOpen && canAddCustomer}
         initialName={customerFormInitialName}
         canSetCredit={canSetCredit}
         customerTypes={customerTypes}

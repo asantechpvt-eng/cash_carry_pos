@@ -61,7 +61,7 @@ export function canSwitchBranch(
   const ticked = Array.isArray(permissions)
     ? permissions.includes("branch_switch")
     : (permissions as ReadonlySet<string>).has("branch_switch");
-  return ticked && ["supervisor","cashier","counter","salesman","stock_keeper","karigar","accountant","purchaser"].includes((role ?? "").toLowerCase());
+  return ticked && ["supervisor","salesman","stock_keeper","karigar","accountant","purchaser"].includes((role ?? "").toLowerCase());
 }
 
 /**

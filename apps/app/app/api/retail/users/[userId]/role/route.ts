@@ -10,6 +10,7 @@ import {
   requireFeature,
   requireRole,
   requireSession,
+  sessionRole,
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
@@ -59,7 +60,7 @@ export async function PUT(
     );
   }
   const newRole = body.role;
-  if (session.role === "supervisor" && newRole === "owner") {
+  if ((await sessionRole(session)) === "supervisor" && newRole === "owner") {
     return forbidden("Managers cannot promote anyone to owner");
   }
   // No-bakery sweep: the karigar role exists only for a bakery
@@ -81,7 +82,7 @@ export async function PUT(
       );
       if (target.rowCount === 0) return null;
       const from = target.rows[0].role_name;
-      if (session.role === "supervisor" && from === "owner") {
+      if ((await sessionRole(session)) === "supervisor" && from === "owner") {
         return "owner-target" as const;
       }
       if (from === newRole) return { from, to: newRole, changed: false };

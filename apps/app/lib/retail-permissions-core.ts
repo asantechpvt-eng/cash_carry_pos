@@ -284,7 +284,7 @@ export function presetPermissionsForRole(
     case "cashier":
       return [
         "sell", "discount", "price_change", "hold_bills", "returns",
-        "credit_sale", "customers_manage",
+        "void_bill", "credit_sale", "customers_manage",
         "day_close", "expenses", "supplier_payment", "customer_receipt",
       ];
     case "salesman":
@@ -342,9 +342,13 @@ export function effectivePermissions(
   // individual report is ticked, reports_view grants them all;
   // once the owner ticks specific reports (the Dec 15 breakdown),
   // that narrower set wins exactly as ticked.
+  // (Dec 21 audit) Explicit stored report rows win exactly:
+  // ticking reports_view on the Dashboard tab must not silently
+  // grant all 51 reports the owner left unticked in the matrix.
   if (
     effective.includes("reports_view") &&
-    !effective.some((k) => k.startsWith("report:"))
+    !effective.some((k) => k.startsWith("report:")) &&
+    !rows.some((r) => r.permission.startsWith("report:"))
   ) {
     for (const key of REPORT_PERMISSION_KEYS) {
       if (roleCanHoldPermission(role, key) && !effective.includes(key)) {

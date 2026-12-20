@@ -10,6 +10,7 @@ import {
   requireFeature,
   requireRole,
   requireSession,
+  sessionRole,
   unauthorized,
 } from "@/lib/api";
 import { isValidPinFormat } from "@/lib/pin";
@@ -61,7 +62,7 @@ export async function PUT(
         [userId],
       );
       if (target.rowCount === 0) return "missing" as const;
-      if (!canRetailActorManageMember(session.role, target.rows[0].role_name)) {
+      if (!canRetailActorManageMember((await sessionRole(session)), target.rows[0].role_name)) {
         return "denied" as const;
       }
       await client.query(

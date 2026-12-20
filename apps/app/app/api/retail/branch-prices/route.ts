@@ -46,6 +46,8 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, ["owner", "supervisor", "cashier"]);
   if (denied) return denied;
+  const permDenied = await requirePermission(session, "products_manage");
+  if (permDenied) return permDenied;
   const branchId = new URL(req.url).searchParams.get("branchId");
   if (!branchId || !UUID_RE.test(branchId)) return badRequest("branchId must be a valid id");
 const branchRole = await sessionRole(session);
@@ -87,7 +89,7 @@ export async function PUT(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, ["owner", "supervisor", "cashier", "salesman"]);
   if (denied) return denied;
-  const permDenied = await requirePermission(session, "price_change");
+  const permDenied = await requirePermission(session, "products_manage");
   if (permDenied) return permDenied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");

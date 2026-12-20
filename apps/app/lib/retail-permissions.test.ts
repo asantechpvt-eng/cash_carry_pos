@@ -43,7 +43,7 @@ test("existing users keep today's access: no rows = legacy role set", () => {
   // exactly where an unticked counter sits.
   assert.deepEqual(
     [...presetPermissionsForRole("counter")].sort(),
-    cashier.filter((k) => k !== "void_bill").sort(),
+    cashier.sort(),
   );
   // Supervisor today: everything except owner-only settings and
   // the owner-default Sync popup + Branch change (owner Dec 16).
@@ -80,7 +80,7 @@ test("stored rows decide; ceiling-locked ticks never count", () => {
 test("presets are sensible starting ticks inside the ceiling", () => {
   const cashier = presetPermissionsForRole("cashier");
   assert.ok(cashier.includes("sell"));
-  assert.ok(!cashier.includes("void_bill"));
+  assert.ok(cashier.includes("void_bill")); // till har cheez (owner Dec 21)
   assert.ok(!cashier.includes("reports_view"));
   for (const role of ["supervisor", "cashier", "salesman", "stock_keeper", "accountant", "purchaser", "karigar"]) {
     const preset = presetPermissionsForRole(role);
@@ -259,14 +259,14 @@ test("full breakdown: one tick per hub report, counter none by default", () => {
   assert.equal(sup.filter((k) => k.startsWith("report:")).length, allReports().length);
 });
 
-test("reports_view alone grants report ticks; specific ticks narrow (Dec 15 audit)", () => {
+test("reports_view explicit rows grant no reports; specific ticks exact (Dec 21 audit)", () => {
   const rows = (ticked: string[]) =>
     RETAIL_PERMISSION_KEYS.map((permission) => ({
       permission,
       allowed: ticked.includes(permission),
     }));
   const alone = effectivePermissions("counter", rows(["sell", "reports_view"]));
-  assert.ok(alone.includes("report:sales-by-day"));
+  assert.ok(!alone.some((k) => k.startsWith("report:")));
   const narrowed = effectivePermissions(
     "counter",
     rows(["sell", "reports_view", "report:expenses"]),

@@ -128,6 +128,12 @@ const rowBtn =
   "rounded-[5px] border border-line bg-panel px-1.5 py-0.5 text-xs font-semibold text-ink2 transition hover:bg-raised hover:text-ink active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 min-h-7";
 
 export function RecentBillsScreen(props: {
+  /** Per-user ticks (Dec 21): Return / Add to bill / Return
+   *  without a bill hide without the returns tick, Void hides
+   *  without void_bill. Absent = allowed (older callers);
+   *  CounterApp/Classic always pass the fail-closed verdict. */
+  canReturn?: boolean;
+  canVoid?: boolean;
   onClose: () => void;
   /** The counter's reprint handler — always a DUPLICATE copy. */
   onReprintSale: (saleId: string) => void;
@@ -334,7 +340,7 @@ export function RecentBillsScreen(props: {
           >
             {busy ? "Loading…" : "Refresh"}
           </button>
-          {props.onOpenManualReturn && (
+          {props.canReturn !== false && props.onOpenManualReturn && (
             <button
               type="button"
               className={`${rowBtn} shrink-0 px-3`}
@@ -539,6 +545,7 @@ export function RecentBillsScreen(props: {
                     )}
                     {selected.status !== "void" && (
                       <>
+                        {props.canReturn !== false && (
                         <button
                           type="button"
                           className={rowBtn}
@@ -547,7 +554,8 @@ export function RecentBillsScreen(props: {
                         >
                           Return
                         </button>
-                        {props.onAddReturnToBill && (
+                        )}
+                        {props.canReturn !== false && props.onAddReturnToBill && (
                           <button
                             type="button"
                             className={rowBtn}
@@ -557,6 +565,7 @@ export function RecentBillsScreen(props: {
                             Add to bill
                           </button>
                         )}
+                        {props.canVoid !== false && (
                         <button
                           type="button"
                           className={rowBtn}
@@ -565,6 +574,7 @@ export function RecentBillsScreen(props: {
                         >
                           Void
                         </button>
+                        )}
                         {/* (WhatsApp bill, owner Dec 8) One-click
                             bill share — wa.me only, the cashier
                             sends it himself. Hidden for void

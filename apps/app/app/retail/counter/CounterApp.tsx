@@ -1061,6 +1061,7 @@ export default function CounterApp() {
     }
   };
   const changeDiscountMode = (mode: BillDiscountMode) => {
+    if (!canDo("discount")) return;
     if (mode === "percent" && !customerDiscountAllowed) return;
     setDiscountMode(mode);
   };
@@ -1160,6 +1161,9 @@ export default function CounterApp() {
   const [myPermissions, setMyPermissions] = useState<string[] | null>(null);
   const canDo = (key: string) =>
     myPermissions !== null && myPermissions.includes(key);
+  const myPermissionsRef = useRef<string[] | null>(null);
+  myPermissionsRef.current = myPermissions;
+  const canAddCustomer = canDo("customers_manage");
   // Branch lock: only the owner can switch branch at the counter.
   const [canSwitchBranch, setCanSwitchBranch] = useState(false);
   const [checkoutNote, setCheckoutNote] = useState("");
@@ -3015,6 +3019,7 @@ export default function CounterApp() {
         return;
       }
       if (action === "open-retrieve") {
+        if (!myPermissionsRef.current?.includes("hold_bills")) return;
         // Alt+T (Nov 30): ClassicCounterView toggles the
         // held-bills (Retrieve) panel on this signal — the same
         // open path as the Retrieve function-bar button.
@@ -3031,6 +3036,7 @@ export default function CounterApp() {
         return;
       }
       if (action === "open-return") {
+        if (!myPermissionsRef.current?.includes("returns")) return;
         // Alt+R (Dec 1, Candela completion T6): Classic opens
         // the Sales Return panel on this signal; Cards opens
         // Recent Bills — the same surfaces the Return buttons
@@ -3125,13 +3131,13 @@ export default function CounterApp() {
     const input = cardsCustomerSearchRef.current;
     if (input) {
       if (document.activeElement === input) {
-        setCardsCustomerFormOpen(true);
+        if (canAddCustomer) setCardsCustomerFormOpen(true);
       } else {
         input.focus();
         input.select();
       }
     } else if (document.activeElement === cardsCustomerClearRef.current) {
-      setCardsCustomerFormOpen(true);
+      if (canAddCustomer) setCardsCustomerFormOpen(true);
     } else {
       cardsCustomerClearRef.current?.focus();
     }
@@ -3288,6 +3294,7 @@ export default function CounterApp() {
   // Alt+T (Cards): toggle the Retrieve (held bills) popup.
   useEffect(() => {
     if (!retrieveSignal || isClassic) return;
+    if (!canDo("hold_bills") && !cardsRetrieveOpen) return;
     if (checkoutOpen) return;
     if (
       cardsProductListOpen ||
@@ -3350,6 +3357,7 @@ export default function CounterApp() {
   // rules as Classic's Return-panel void (reason + supervisor
   // PIN; stock returned server-side, so refresh the catalog).
   const submitCardsVoid = async () => {
+    if (!canDo("void_bill")) return;
     if (!cardsVoidTarget || cardsVoidPin.trim() === "" || cardsVoidReason.trim() === "")
       return;
     setCardsVoidBusy(true);
@@ -5482,6 +5490,7 @@ export default function CounterApp() {
   // (170, Candela C2) A Not For Discount line takes no Dis% at all
   // — the box refuses the value and says why.
   const setLineDiscountPercent = (key: string, input: string): boolean => {
+    if (!canDo("discount")) return false;
     const line = lines.find((l) => l.key === key);
     const product = line ? productById.get(line.productId) : undefined;
     if (product?.not_for_discount === true) {
@@ -5530,6 +5539,7 @@ export default function CounterApp() {
   // blanks the line), and a Not For Discount line refuses with
   // the same notice as the Dis% box.
   const setLineUnitDiscount = (key: string, input: string): boolean => {
+    if (!canDo("discount")) return false;
     const line = lines.find((l) => l.key === key);
     const product = line ? productById.get(line.productId) : undefined;
     if (product?.not_for_discount === true) {
@@ -5829,6 +5839,7 @@ export default function CounterApp() {
   // was the Udhaar chip's, not the cashier's explicit UNPAID in
   // the modal, so it must not survive the switch.
   const changeCheckoutMethod = (m: CounterTender) => {
+    if (m === "udhaar" && !canDo("credit_sale")) return;
     // (Dec 3, Candela per-bill ticks) The Credit pick is gated
     // by the bill's "Allowed" tick: OFF = no credit path, with
     // a clear notice (chip, F1 and the modal's method pick all
@@ -6301,6 +6312,7 @@ export default function CounterApp() {
   };
 
   const resumeHeld = async (bill: HeldBill) => {
+    if (!canDo("hold_bills")) return;
     if (
       lines.length > 0 &&
       !window.confirm(
@@ -6419,7 +6431,18 @@ export default function CounterApp() {
     // on the first modal open). A held bill whose stored status is
     // UNPAID under any other tender carries the same intent.
     const heldTender = bill.tender ?? "cash";
-    if (heldTender === "udhaar") {
+    if (!canDo("credit_sale")) {
+      // No credit_sale tick: a held credit bill resumes as a
+      // plain cash bill — the credit tender/intent never arms.
+      setCheckoutMethod(
+        resolveResumeTender(
+          heldTender === "udhaar" ? "cash" : heldTender,
+          enabledCounterTenders(paymentSettings),
+        ),
+      );
+      setCheckoutStatus("paid");
+      resumedCreditRef.current = false;
+    } else if (heldTender === "udhaar") {
       setCheckoutMethod("cash");
       setCheckoutStatus("unpaid");
       resumedCreditRef.current = true;
@@ -6464,6 +6487,7 @@ export default function CounterApp() {
   };
 
   const discardHeld = async (bill: HeldBill) => {
+    if (!canDo("hold_bills")) return;
     // (181) Claim first, like resume: the DELETE is what removes
     // the server row. "gone" is fine — the hold is already gone,
     // which is what discarding wanted. A failed claim refuses and
@@ -8087,6 +8111,7 @@ export default function CounterApp() {
     sale: RetailSaleSummaryRow,
     mode: "return" | "mixed" = "return",
   ) => {
+    if (!canDo("returns")) return;
     if (sale.status === "void") return;
     setErrorMsg(null);
     setReturnLoading(true);
@@ -8647,8 +8672,13 @@ export default function CounterApp() {
    *  dropdown is gone: its options live on as chips, and the
    *  Cards/List view never used this list. */
   const offeredTenders = useMemo(
-    () => enabledCounterTenders(paymentSettings),
-    [paymentSettings],
+    () =>
+      enabledCounterTenders(paymentSettings).filter(
+        (t) => t !== "udhaar" || canDo("credit_sale"),
+      ),
+    // canDo reads myPermissions — the list re-derives when ticks land.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [paymentSettings, myPermissions],
   );
   offeredTendersRef.current = offeredTenders;
 
@@ -8964,6 +8994,7 @@ export default function CounterApp() {
               Payment
             </button>
             )}
+            {canDo("day_close") && (
             <button
               type="button"
               className="shrink-0 rounded-xl border border-line bg-panel px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-semibold text-muted shadow-sm transition hover:text-ink active:scale-[0.97]"
@@ -8973,6 +9004,8 @@ export default function CounterApp() {
             >
               My Today
             </button>
+            )}
+            {canDo("day_close") && (
             <button
               type="button"
               className="shrink-0 rounded-xl border border-line bg-panel px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-semibold text-muted shadow-sm transition hover:text-ink active:scale-[0.97]"
@@ -8982,6 +9015,7 @@ export default function CounterApp() {
             >
               Shift Close
             </button>
+            )}
           </>
         )}
         {/* Branch ek jagah (owner Dec 16): header pill only,
@@ -9216,8 +9250,8 @@ export default function CounterApp() {
           cards/list layout below is untouched. */}
       {isClassic ? (
         <ClassicCounterView
-          onOpenDayClose={() => setDayClosePopup("close")}
-          onOpenMyToday={() => setDayClosePopup("today")}
+          onOpenDayClose={canDo("day_close") ? () => setDayClosePopup("close") : undefined}
+          onOpenMyToday={canDo("day_close") ? () => setDayClosePopup("today") : undefined}
           onOpenTillExpense={canDo("expenses") ? () => setTillMoneyPopup("expense") : undefined}
           onOpenTillReceiving={canDo("expenses") ? () => setTillMoneyPopup("receiving") : undefined}
           onOpenTillOwnerOut={canDo("expenses") ? () => setTillMoneyPopup("owner_out") : undefined}
@@ -9274,6 +9308,8 @@ export default function CounterApp() {
           canDiscount={canDo("discount")}
           canHold={canDo("hold_bills")}
           canReturn={canDo("returns")}
+          canVoid={canDo("void_bill")}
+          canAddCustomer={canDo("customers_manage")}
           negativeStockMode={counterSettings.retail_negative_stock_mode}
           itemWiseSalesperson={counterSettings.retail_item_wise_salesperson_enabled}
           onSetLineSalesperson={setLineSalesperson}
@@ -9378,10 +9414,10 @@ export default function CounterApp() {
           onRemoveCoupon={removeCoupon}
           onShowBatches={setBatchPopupProductId}
           onShowCreditInfo={() => setCreditInfoOpen(true)}
-          creditAllowed={creditAllowed}
-          onCreditAllowedChange={changeCreditAllowed}
+          creditAllowed={creditAllowed && canDo("credit_sale")}
+          onCreditAllowedChange={canDo("credit_sale") ? changeCreditAllowed : undefined}
           customerDiscountAllowed={customerDiscountAllowed && canDo("discount")}
-          onCustomerDiscountAllowedChange={changeCustomerDiscountAllowed}
+          onCustomerDiscountAllowedChange={canDo("discount") ? changeCustomerDiscountAllowed : undefined}
           customerDiscountPercent={customerDiscountPercentRaw}
           printBalance={printBalance}
           onPrintBalanceChange={setPrintBalance}
@@ -9627,6 +9663,7 @@ export default function CounterApp() {
                   onChange={(e) => setCustomerQuery(e.target.value)}
                   aria-label="Search customers by name or phone"
                 />
+                {canDo("customers_manage") && (
                 <button
                   type="button"
                   className="mt-1.5 text-xs font-semibold text-muted underline-offset-2 hover:text-ink hover:underline"
@@ -9634,6 +9671,7 @@ export default function CounterApp() {
                 >
                   + Add customer
                 </button>
+                )}
                 {customerNoMatch && (
                   <p className="absolute inset-x-0 top-full z-20 mt-1 rounded-xl border border-line bg-panel px-2 py-1.5 text-xs text-muted shadow-xl">
                     No customer found
@@ -9900,7 +9938,7 @@ export default function CounterApp() {
                                 ? "No discount on this product"
                                 : "Line discount in percent — empty means no discount"
                             }
-                            disabled={productById.get(line.productId)?.not_for_discount === true}
+                            disabled={productById.get(line.productId)?.not_for_discount === true || !canDo("discount")}
                           />
                         </label>
                         {/* U.Dist (Dec 1, Candela completion T3):
@@ -9935,7 +9973,7 @@ export default function CounterApp() {
                                 ? "No discount on this product"
                                 : "Discount per unit in rupees — empty means no discount"
                             }
-                            disabled={productById.get(line.productId)?.not_for_discount === true}
+                            disabled={productById.get(line.productId)?.not_for_discount === true || !canDo("discount")}
                             className="tnum h-8 w-16 rounded-lg border border-line bg-panel px-2 text-center text-xs font-semibold text-ink outline-none disabled:opacity-40"
                           />
                         </label>
@@ -10152,6 +10190,7 @@ export default function CounterApp() {
                 <input
                   type="checkbox"
                   checked={creditAllowed}
+                  disabled={!canDo("credit_sale")}
                   onChange={(e) => changeCreditAllowed(e.target.checked)}
                   aria-label="Allowed (this bill may be sold on credit)"
                 />
@@ -10163,7 +10202,8 @@ export default function CounterApp() {
               >
                 <input
                   type="checkbox"
-                  checked={customerDiscountAllowed}
+                  checked={customerDiscountAllowed && canDo("discount")}
+                  disabled={!canDo("discount")}
                   onChange={(e) =>
                     changeCustomerDiscountAllowed(e.target.checked)
                   }
@@ -10337,6 +10377,7 @@ export default function CounterApp() {
                   inputMode="decimal"
                   placeholder="0"
                   value={discountInput}
+                  readOnly={!canDo("discount")}
                   disabled={discountMode === "percent" && !customerDiscountAllowed}
                   onChange={(e) => changeDiscountInputChecked(e.target.value)}
                   onKeyDown={(e) => {
@@ -10925,10 +10966,10 @@ export default function CounterApp() {
                     })}
                     {bill.pendingSync ? " · pending sync" : ""}
                   </span>
-                  <button type="button" className={btnGhostCls} onClick={() => resumeHeld(bill)}>
+                  <button type="button" className={btnGhostCls} disabled={!canDo("hold_bills")} onClick={() => resumeHeld(bill)}>
                     Resume
                   </button>
-                  <button type="button" className={btnGhostCls} onClick={() => discardHeld(bill)}>
+                  <button type="button" className={btnGhostCls} disabled={!canDo("hold_bills")} onClick={() => discardHeld(bill)}>
                     Discard
                   </button>
                 </li>
@@ -11260,6 +11301,7 @@ export default function CounterApp() {
                       <button
                         type="button"
                         className={btnGhostCls}
+                        disabled={!canDo("hold_bills")}
                         onClick={() => {
                           setCardsRetrieveOpen(false);
                           resumeHeld(bill);
@@ -11270,6 +11312,7 @@ export default function CounterApp() {
                       <button
                         type="button"
                         className={btnGhostCls}
+                        disabled={!canDo("hold_bills")}
                         onClick={() => discardHeld(bill)}
                       >
                         Discard
@@ -11289,6 +11332,8 @@ export default function CounterApp() {
           Classic's Return-panel void). */}
       {!isClassic && cardsRecentBillsOpen && (
         <RecentBillsScreen
+          canReturn={canDo("returns")}
+          canVoid={canDo("void_bill")}
           onClose={() => setCardsRecentBillsOpen(false)}
           onReprintSale={reprintSale}
           onA4Sale={openA4ForSale}
@@ -11317,7 +11362,7 @@ export default function CounterApp() {
       {/* Void bill (Cards, from Recent Bills): reason +
           supervisor PIN — the same form Classic's Return panel
           runs, same POST. */}
-      {!isClassic && cardsVoidTarget && (
+      {!isClassic && cardsVoidTarget && canDo("void_bill") && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay"
           role="dialog"
@@ -11831,7 +11876,7 @@ export default function CounterApp() {
           Classic Sales Return panel's Return button. (189) In
           mixed mode the same form adds the lines to the open
           bill instead of recording a standalone return. */}
-      {returnTarget && (
+      {returnTarget && canDo("returns") && (
         <ReturnModal
           billRef={returnTarget.billRef}
           totalPaisa={returnTarget.totalPaisa}
@@ -11861,7 +11906,7 @@ export default function CounterApp() {
           actually paid for one piece; the server's own
           resolution), so the default never trips the price-edit
           gates; a changed rate rides them, mirrored here. */}
-      {manualReturnOpen && (
+      {manualReturnOpen && canDo("returns") && (
         <ManualReturnModal
           products={products}
           fetchRemoteProducts={searchCounterProductsWithRates}
@@ -11888,7 +11933,7 @@ export default function CounterApp() {
       {/* Add customer (185, Candela completion T2) — the Cards
           view's entry to the SAME popup Classic uses. */}
       <AddCustomerPopup
-        open={cardsCustomerFormOpen}
+        open={cardsCustomerFormOpen && canDo("customers_manage")}
         initialName={customerQuery.trim()}
         canSetCredit={canViewMargin}
         customerTypes={customerTypes}
