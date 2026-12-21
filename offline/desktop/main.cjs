@@ -134,6 +134,7 @@ const DATA_DIR = join(app.getPath("appData"), "CashCarryOfflinePOS");
 const LOG_FILE = join(DATA_DIR, "offline-pos.log");
 
 let launcher = null;
+let counterPrinter = null;
 let mainWindow = null;
 let quitting = false;
 // No role until one is read/chosen: setup state must never look
@@ -603,6 +604,10 @@ async function healStartupProcesses(reason) {
       await runCommand(pgCtl, ["-D", pgData, "-m", "immediate", "stop"], 15_000);
     }
   }
+  if (counterPrinter && counterPrinter.pid) {
+    killProcessTree(counterPrinter.pid);
+    counterPrinter = null;
+  }
   if (launcher && launcher.pid) {
     killProcessTree(launcher.pid);
     launcher = null;
@@ -696,6 +701,36 @@ function startLauncher() {
   });
 }
 
+// Counter printer service (owner Dec 21, 2026: counter screen
+// "AsanPrint is not running, Printer not connected POS-80"):
+// the embedded printer service only started inside the MAIN
+// launcher, so a counter PC never had one and its slips could
+// not print. The counter now starts the same embedded service
+// itself on boot and restarts it if it ever exits — no
+// separate printer app, ever.
+function startCounterPrinter() {
+  if (counterPrinter) return;
+  const printerPath = join(RES, "offline", "printer.mjs");
+  counterPrinter = spawn(process.execPath, [printerPath], {
+    cwd: DATA_DIR,
+    env: {
+      ...process.env,
+      ELECTRON_RUN_AS_NODE: "1",
+      OFFLINE_PRINTER_PORT: String(PRINTER_PORT),
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
+  });
+  counterPrinter.stdout.on("data", (d) => log(String(d).trimEnd()));
+  counterPrinter.stderr.on("data", (d) => log(String(d).trimEnd()));
+  counterPrinter.on("exit", (code) => {
+    log(`Counter printer service exited with code ${code}; restarting.`);
+    counterPrinter = null;
+    if (!quitting) setTimeout(startCounterPrinter, 3_000).unref?.();
+  });
+  log("Counter printer service starting inside this app.");
+}
+
 function stopAll() {
   quitting = true;
   stopCounterLoop();
@@ -709,6 +744,10 @@ function stopAll() {
       timeout: 30_000,
       windowsHide: true,
     });
+  }
+  if (counterPrinter && counterPrinter.pid) {
+    killProcessTree(counterPrinter.pid);
+    counterPrinter = null;
   }
   if (launcher && launcher.pid) {
     killProcessTree(launcher.pid);
@@ -887,13 +926,11 @@ ipcMain.handle("offline:license-open-data-folder", (event) => {
   return true;
 });
 ipcMain.handle("offline:check-updates", () => {
-  // Counter: take the update from the main computer over the LAN
-  // first (no internet needed); internet feed only as fallback.
+  // Counter: update sirf main computer se LAN par, main ke
+  // update ke baad. Feed se kabhi nahi (owner Dec 21, 2026).
   if (currentRole === "counter" && lastFoundMain &&
       compareVersions(lastFoundMain.version, VERSION) > 0) {
-    void lanUpdateFromMain(lastFoundMain).then((started) => {
-      if (!started) checkForUpdates(true);
-    });
+    void lanUpdateFromMain(lastFoundMain);
     return true;
   }
   checkForUpdates(true);
@@ -1063,6 +1100,11 @@ function installUpdateSilently() {
 }
 ipcMain.handle("offline:update-status", () => updateState);
 function checkForUpdates(manual) {
+  // Counter kabhi feed se update nahi lega (owner Dec 21, 2026:
+  // "counter system par thodi der baad update khud hone lag
+  // jati hai, main system se update nahi kiya tha abhi").
+  // Pehle MAIN update hoga, phir counter main se LAN par lega.
+  if (currentRole === "counter") return;
   if (manual) updateInstallArmed = true;
   if (manual && updateState.status === "ready" && autoUpdater && app.isPackaged) {
     installUpdateSilently();
@@ -2006,6 +2048,7 @@ function loadUrlTimeout(win, url, timeoutMs = 12_000) {
 }
 
 async function bootCounter(cfg) {
+  startCounterPrinter();
   // Ek hi counter loop zinda rahega: purana cancel, naya
   // generation token is loop ki pehchan hai (audit Dec 18).
   stopCounterLoop();
@@ -2263,8 +2306,8 @@ async function bootCounter(cfg) {
   };
   await loadUrlTimeout(mainWindow, mainServerLoadingHtml(), 5_000).catch(() => {});
   if (loopStale()) return;
-  checkForUpdates(false);
-  scheduleFeedUpdateRecheck();
+  // No feed check on a counter: update sirf main computer se,
+  // main ke update ke baad (owner Dec 21, 2026).
   // Independent tick: ek check hang ho jaye to loop bhi nahi
   // rukta; watchdog stale check saaf kar ke khud reconnect/update
   // karta hai, Retry dabane ki zaroorat nahi. Timer module-level

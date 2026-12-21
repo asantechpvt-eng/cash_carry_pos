@@ -76,7 +76,7 @@ const BASE_PERMISSIONS: readonly PermissionDef[] = [
   { key: "labels", group: "stock", label: "Print labels", meaning: "Print price / barcode labels and use label templates.", roles: ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "purchaser"], legacyRoles: ["owner", "supervisor"] },
   // Reports
   { key: "reports_view", group: "reports", label: "See reports", meaning: "Open Reports and the dashboard figures.", roles: ["owner", "supervisor", "cashier", "accountant"], legacyRoles: SENIOR },
-  { key: "profit_view", group: "reports", label: "See profit", meaning: "Profit reports and bill margin (F8). Owner / Manager only.", roles: ["owner", "supervisor", "accountant"], legacyRoles: SENIOR },
+  { key: "profit_view", group: "reports", label: "F6 cost / F8 profit", meaning: "See cost with F6 and profit with F8 at the counter, and profit reports. Counter gets it by default (owner Dec 21); untick to switch F6/F8 off.", roles: ["owner", "supervisor", "accountant", "cashier"], legacyRoles: ["owner", "supervisor", "cashier"] },
   // (Mix audit Dec 17, B1) Counter legacy export access removed:
   // a counter user with no report ticks could download every
   // report file. The owner may still tick Export for a counter
@@ -301,7 +301,7 @@ export function presetPermissionsForRole(
     case "cashier":
       return [
         "sell", "discount", "price_change", "hold_bills", "returns",
-        "void_bill", "credit_sale", "customers_manage",
+        "void_bill", "credit_sale", "customers_manage", "profit_view",
         "day_close", "expenses", "supplier_payment", "customer_receipt",
       ];
     case "salesman":

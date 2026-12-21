@@ -479,8 +479,10 @@ export async function GET(req: Request) {
     // false (the server transaction still enforces below-cost +
     // price-lock from its own catalog read). `role` was resolved
     // above for the branch check and is reused here.
-    const canViewMargin =
-      (role === "owner" || role === "supervisor") && profitTick;
+    // Owner Dec 21, 2026: counter ko till par har access — F6
+    // cost + F8 profit bhi. The profit_view tick is the gate
+    // (counter default ON, owner untick in Users bands it).
+    const canViewMargin = profitTick;
     const gatedProducts = canViewMargin
       ? productsWithMarkdown
       : productsWithMarkdown.map((p) => ({ ...p, cost_paisa: null }));

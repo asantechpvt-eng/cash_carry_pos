@@ -221,9 +221,9 @@ export async function sendPrinterTestPrint(input: {
   printer: string;
   roleLabel: string;
   shopName?: string | null;
-}): Promise<"sent" | "not-connected" | "failed"> {
+}) : Promise<{ outcome: "sent" | "not-connected" | "failed"; reason?: string }> {
   const printer = input.printer.trim();
-  if (!printer) return "failed";
+  if (!printer) return { outcome: "failed", reason: "No printer name is set." };
   // Smooth-print diagnostic (owner Dec 20: slip ruk ruk kar
   // aati hai): one test slip, three labelled sections — normal
   // text, bold text, logo — so the owner can see exactly which
@@ -248,8 +248,18 @@ export async function sendPrinterTestPrint(input: {
       logo ? ALKAREEM_SLIP_LOGO_RASTER_BASE64 : null,
       `test-${Date.now()}`,
     );
-    if (sent.ok) return "sent";
-    if (sent.error !== "unreachable") return "failed";
+    if (sent.ok) return { outcome: "sent" };
+    if (sent.error !== "unreachable") {
+      // Plain English reason (owner Dec 21: AsanPrint running,
+      // POS-80 set, sirf "Test print failed" aya — wajah nahi).
+      const reason =
+        sent.error === "no-real-printer-found"
+          ? `Printer "${printer}" was not found on this PC. Open Windows Settings, Printers, and check the exact printer name, then write that name here.`
+          : sent.error?.includes("timeout")
+            ? `Printer "${printer}" did not answer. Check the printer is switched on, has paper, and is not showing an error light, then test again.`
+            : `Windows could not print to "${printer}" (${sent.error ?? "unknown error"}). Check the printer is on and ready, then test again.`;
+      return { outcome: "failed", reason };
+    }
   } catch {
     // fall through to QZ
   }
@@ -259,10 +269,12 @@ export async function sendPrinterTestPrint(input: {
         `<!doctype html><html><body style="font-family:monospace">` +
         text.replaceAll("\n", "<br/>") +
         `</body></html>`;
-      return (await qzPrintHtml(printer, html)) ? "sent" : "failed";
+      return (await qzPrintHtml(printer, html))
+        ? { outcome: "sent" }
+        : { outcome: "failed", reason: `QZ Tray could not print to "${printer}". Check the printer is on and ready.` };
     }
   } catch {
     // not connected
   }
-  return "not-connected";
+  return { outcome: "not-connected" };
 }

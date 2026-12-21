@@ -105,7 +105,8 @@ export const OFFLINE_SYNC_TABLES: OfflineSyncTable[] = [
   { table: "retail_label_templates", pk: ["id"], delta: "updated_at" },
   { table: "retail_receipt_designs", pk: ["tenant_id", "kind"], delta: "updated_at" },
   { table: "loyalty_settings", pk: ["tenant_id"], delta: "updated_at" },
-  { table: "printer_settings", pk: ["id"], delta: "updated_at" },
+  // printer_settings excluded: per-PC device setting, sync
+  // must never overwrite the locally set POS-80 name.
   { table: "tenant_settings", pk: ["tenant_id"], delta: "updated_at" },
   { table: "retail_role_permissions", pk: ["tenant_id", "role", "module"], delta: "updated_at" },
   { table: "retail_user_permissions", pk: ["tenant_id", "user_id", "permission"], delta: "updated_at" },

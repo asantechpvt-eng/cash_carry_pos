@@ -32,10 +32,12 @@ test("existing users keep today's access: no rows = legacy role set", () => {
   // supplier screens, prices, settings, users. The owner ticks
   // a screen in Users to give it.
   const cashier = effectivePermissions("counter", []);
-  for (const k of ["sell", "discount", "price_change", "hold_bills", "returns", "void_bill", "credit_sale", "customers_manage", "day_close", "customer_receipt", "expenses", "supplier_payment"]) {
+  // profit_view included: F6 cost + F8 profit at the counter
+  // (owner Dec 21, 2026 supersedes profit-hidden).
+  for (const k of ["sell", "discount", "price_change", "hold_bills", "returns", "void_bill", "credit_sale", "customers_manage", "day_close", "customer_receipt", "expenses", "supplier_payment", "profit_view"]) {
     assert.ok(cashier.includes(k), `counter default has ${k}`);
   }
-  for (const k of ["reports_view", "profit_view", "delete_product", "users_manage", "settings_manage", "stock_view", "purchase", "products_manage", "labels", "banks_manage", "accounts_view", "export_data", "sync_popup", "branch_switch"]) {
+  for (const k of ["reports_view", "delete_product", "users_manage", "settings_manage", "stock_view", "purchase", "products_manage", "labels", "banks_manage", "accounts_view", "export_data", "sync_popup", "branch_switch"]) {
     assert.ok(!cashier.includes(k), `counter default lacks ${k}`);
   }
   assert.equal(cashier.filter((k) => k.startsWith("report:")).length, 0);
@@ -73,7 +75,7 @@ test("stored rows decide; ceiling-locked ticks never count", () => {
   assert.ok(!eff.includes("discount"));
   assert.ok(eff.includes("reports_view")); // owner may tick reports for a cashier
   assert.ok(!eff.includes("delete_product")); // ceiling: owner/supervisor
-  assert.ok(!eff.includes("profit_view")); // ceiling: owner/supervisor/accountant
+  assert.ok(eff.includes("profit_view")); // counter F6/F8 (owner Dec 21)
   assert.ok(eff.includes("sell")); // no row -> legacy
 });
 

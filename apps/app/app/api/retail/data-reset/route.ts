@@ -102,6 +102,15 @@ export async function POST(req: Request) {
     console.error("data-reset failed", err);
     const mapped = pgErrorResponse(err);
     if (mapped) return mapped;
-    throw err;
+    // The reset runs in one transaction, so a failure clears
+    // nothing — say so in plain English instead of a raw 500
+    // (owner Dec 21, 2026: "Request failed (500)").
+    return NextResponse.json(
+      {
+        error:
+          "Data reset could not finish. No data was cleared. Please try again.",
+      },
+      { status: 500 },
+    );
   }
 }

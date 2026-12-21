@@ -96,6 +96,7 @@ import {
 import { formatPaisa } from "@/lib/money";
 import {
   RESET_CATEGORIES,
+  ZERO_START_CATEGORIES,
   RESET_DEPENDENCIES,
   expandResetCategories,
 } from "@/lib/retail-data-reset";
@@ -1221,7 +1222,7 @@ function PrintersCard() {
     }
     setTesting(roleLabel);
     try {
-      const outcome = await sendPrinterTestPrint({ printer, roleLabel });
+      const { outcome, reason } = await sendPrinterTestPrint({ printer, roleLabel });
       if (outcome === "sent") {
         setNotice(`Test print sent to ${printer.trim()}. Check the printer.`);
       } else if (outcome === "not-connected") {
@@ -1230,7 +1231,8 @@ function PrintersCard() {
         );
       } else {
         setError(
-          `Test print failed for ${printer.trim()}. Check the printer is on, has paper, and the name matches Windows exactly.`,
+          reason ??
+            `Test print failed for ${printer.trim()}. Check the printer is on, has paper, and the name matches Windows exactly.`,
         );
       }
       void checkStatus();
@@ -2975,6 +2977,17 @@ function DataResetCard() {
               type="button"
               className={btnGhostCls}
               onClick={() => {
+                setSelected(new Set(ZERO_START_CATEGORIES));
+                setBranchId("");
+                setScopeType("all");
+              }}
+            >
+              Zero start (keep Products + Stock)
+            </button>
+            <button
+              type="button"
+              className={btnGhostCls}
+              onClick={() => {
                 setSelected(new Set(RESET_CATEGORIES.map((c) => c.key)));
                 setBranchId("");
                 setScopeType("all");
@@ -2991,7 +3004,7 @@ function DataResetCard() {
             </button>
             {selected.size > 0 && (
               <span className="text-sm font-medium text-ink2">
-                {previewTotal.toLocaleString()} record(s) will be deleted
+                {previewTotal.toLocaleString()} main record(s) will be deleted, with their lines
               </span>
             )}
           </div>

@@ -57,6 +57,12 @@ export async function POST(req: Request) {
     console.error("data-reset restore failed", err);
     const mapped = pgErrorResponse(err);
     if (mapped) return mapped;
-    throw err;
+    return NextResponse.json(
+      {
+        error:
+          "Data restore could not finish. Nothing was changed. Please try again.",
+      },
+      { status: 500 },
+    );
   }
 }

@@ -65,6 +65,12 @@ export function isVirtualPrinter(name) {
 export function pickRealPrinter(requested, known, defaultName) {
   const real = (known || []).filter((n) => n && !isVirtualPrinter(n));
   if (requested && real.includes(requested)) return requested;
+  // Windows names are case-insensitive in practice: "POS-80"
+  // set in Settings must match a "pos-80" queue exactly.
+  const ci = requested
+    ? real.find((n) => n.toLowerCase() === String(requested).trim().toLowerCase())
+    : null;
+  if (ci) return ci;
   const thermal = real.find((n) => /pos|80|thermal|receipt|slip/i.test(n));
   if (thermal) return thermal;
   if (defaultName && real.includes(defaultName)) return defaultName;

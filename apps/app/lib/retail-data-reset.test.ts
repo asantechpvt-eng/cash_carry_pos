@@ -24,6 +24,7 @@ import {
   DATA_RESET_ROLES,
   MASTER_TABLES_NEVER_RESET,
   RESET_CATEGORIES,
+  ZERO_START_CATEGORIES,
   parseDataResetBody,
 } from "./retail-data-reset.ts";
 import {
@@ -665,7 +666,7 @@ test("reset: range-scoped sales wipe, masters + credit intact, restore brings ro
   assert.ok("error" in again && again.status === 404);
 });
 
-test("reset: posted GRN quantities are reversed out of stock, clamped at 0", async () => {
+test("reset: GRN reset never changes stock quantities (owner Dec 21 zero-start)", async () => {
   const db = new FakeDb();
   db.tables.stock_batches.push({
     id: BATCH1,
@@ -708,8 +709,9 @@ test("reset: posted GRN quantities are reversed out of stock, clamped at 0", asy
   });
   assert.equal(db.tables.retail_grns.length, 0);
   assert.equal(db.tables.retail_grn_items.length, 0);
-  // 15 on hand − 10 from the deleted GRN = 5 (the pre-existing pile).
-  assert.equal(num(db.tables.stock_batches[0].qty_on_hand), 5);
+  // Stock unticked = quantities stay exactly (15), even though
+  // the deleted GRN had brought 10 of them in.
+  assert.equal(num(db.tables.stock_batches[0].qty_on_hand), 15);
   assert.equal(result.stockShortfall, 0);
 
   const restored = await restoreLastReset(client, session());
@@ -915,8 +917,10 @@ test("reset: sales only — products, stock, customers stay exact", async () => 
     expiry_date: null, qty_on_hand: 7,
   });
   const counts = await fetchResetCounts(db.asClient(), { type: "all" }, null);
-  assert.equal(counts.sales, 3);
-  assert.equal(counts.products, 2); // product + its batch
+  // Badge = primary records only (owner Dec 21: "Products
+  // 75046" was products + barcodes + units + batches).
+  assert.equal(counts.sales, 1);
+  assert.equal(counts.products, 1);
   await runDataReset(db.asClient(), session(), {
     categories: ["sales"],
     scope: { type: "all" },
@@ -983,4 +987,36 @@ test("reset: fresh start (all ticks) zeroes every category, restore works", asyn
   assert.equal(db.tables.suppliers.length, 1);
   assert.equal(db.tables.retail_sales.length, 1);
   assert.equal(num(db.tables.stock_batches[0].qty_on_hand), 7);
+});
+
+test("migration 256 grants pos_app DELETE on khata_reminders (Dec 21 live 500)", async () => {
+  // Owner Dec 21, 2026: live Data Reset died with 42501
+  // "permission denied for table khata_reminders" because
+  // migration 203 granted only SELECT, INSERT. The reset
+  // DELETEs this table (Customers + Credit tick), so the
+  // grant must exist in the migration chain forever.
+  const { readFileSync } = await import("node:fs");
+  const sql = readFileSync(
+    new URL(
+      "../../../infra/db/init/256_retail_data_reset_khata_reminders_grant.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(sql, /GRANT UPDATE, DELETE ON khata_reminders TO pos_app/);
+  const credit = RESET_CATEGORIES.find((c) => c.key === "credit")!;
+  assert.ok(credit.tables.some((t) => t.table === "khata_reminders"));
+});
+
+
+test("zero-start preset keeps Products + Stock, clears everything else", () => {
+  assert.ok(!ZERO_START_CATEGORIES.includes("products"));
+  assert.ok(!ZERO_START_CATEGORIES.includes("stock"));
+  for (const key of [
+    "credit", "supplier", "sales", "purchase_returns", "grns",
+    "expenses", "cash", "loyalty", "held", "audit",
+  ] as const) {
+    assert.ok(ZERO_START_CATEGORIES.includes(key), key);
+  }
+  assert.equal(ZERO_START_CATEGORIES.length, RESET_CATEGORIES.length - 2);
 });

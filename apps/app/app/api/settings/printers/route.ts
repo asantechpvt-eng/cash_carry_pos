@@ -29,13 +29,13 @@ export async function GET(req: Request) {
   const row = await withTenant(session.tenantId, async (client) => {
     if (branchId) {
       const own = await client.query(
-        `SELECT ${COLS} FROM printer_settings WHERE branch_id = $1`,
+        `SELECT ${COLS} FROM printer_settings WHERE branch_id = $1 ORDER BY (invoice_printer IS NULL), updated_at DESC`,
         [branchId],
       );
       if (own.rowCount && own.rowCount > 0) return { ...own.rows[0], scope: "branch" };
     }
     const fallback = await client.query(
-      `SELECT ${COLS} FROM printer_settings WHERE branch_id IS NULL`,
+      `SELECT ${COLS} FROM printer_settings WHERE branch_id IS NULL ORDER BY (invoice_printer IS NULL), updated_at DESC`,
     );
     if (fallback.rowCount && fallback.rowCount > 0) {
       return { ...fallback.rows[0], scope: "tenant" };
@@ -103,7 +103,7 @@ export async function PUT(req: Request) {
       label_printer: string | null;
       report_printer: string | null;
     }>(
-      "SELECT id FROM printer_settings WHERE branch_id IS NOT DISTINCT FROM $1",
+      "SELECT id, label_printer, report_printer FROM printer_settings WHERE branch_id IS NOT DISTINCT FROM $1 ORDER BY (invoice_printer IS NULL), updated_at DESC",
       [branchId],
     );
     let res;

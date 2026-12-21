@@ -19,12 +19,10 @@
 // Category side-effects (see lib/retail-data-reset.ts):
 //   * stock: batch quantities zeroed (rows kept — sale batch
 //     records RESTRICT-reference them).
-//   * grns: posted GRN quantities are subtracted back out of
-//     stock_batches by the same (product, batch_no, expiry) key
-//     posting merged on, clamped at 0; any shortfall (stock
-//     already sold) is recorded in the audit details. Batch cost
-//     (weighted average) is left as-is — quantities are what the
-//     reset owns.
+//   * grns: purchase records only — stock quantities are never
+//     changed by a GRN reset (owner Dec 21, 2026 zero-start:
+//     Products + Stock preserved, everything else 0). Only the
+//     Stock tick zeroes quantities.
 //   * expenses: each expense's journal is reversed (mirror entry,
 //     ledger nets to zero — journal lines cannot be deleted, a
 //     deferred trigger protects them) and only the expense rows
@@ -33,7 +31,6 @@
 import type { PoolClient } from "pg";
 import { audit, type SessionClaims } from "./api.ts";
 import { insertJournalEntry, isFailure } from "./accounting.ts";
-import { NO_BATCH } from "./retail-stock.ts";
 import {
   RESET_CATEGORIES,
   describeScope,
@@ -165,7 +162,16 @@ async function insertRows(
     const params: unknown[] = [];
     const tuples = part.map((row) => {
       const placeholders = cols.map((col) => {
-        params.push(row[col] ?? null);
+        const value = row[col] ?? null;
+        // JSON/JSONB columns (e.g. retail_sales.split_legs, an
+        // array): node-pg would send a JS array as a Postgres
+        // array literal, which is invalid JSON and killed the
+        // whole restore (staging drive Dec 21, 2026).
+        params.push(
+          value !== null && typeof value === "object" && !(value instanceof Date)
+            ? JSON.stringify(value)
+            : value,
+        );
         return `$${params.length}`;
       });
       return `(${placeholders.join(", ")})`;
@@ -240,7 +246,7 @@ export async function runDataReset(
   // Stock quantities the reset is about to change (zeroing and/or
   // GRN reversal) — captured before any UPDATE.
   let batchQtyBefore: BatchQtyRecord[] = [];
-  if (categories.includes("stock") || categories.includes("grns")) {
+  if (categories.includes("stock")) {
     const res = await client.query(
       `SELECT id, qty_on_hand::text AS qty_on_hand FROM stock_batches WHERE qty_on_hand <> 0`,
     );
@@ -302,61 +308,10 @@ export async function runDataReset(
   // ---- 2. Side-effects. ----
   let stockShortfall = 0;
 
-  // GRN reversal: subtract posted GRN quantities back out of the
-  // batches they merged into (same key as postGrn), clamped at 0.
-  if (categories.includes("grns") && !categories.includes("stock")) {
-    const postedGrnIds = new Set(
-      (payload["retail_grns"] ?? [])
-        .filter((g) => g.status === "posted")
-        .map((g) => String(g.id)),
-    );
-    const perBatchKey = new Map<
-      string,
-      { productId: string; batchNo: string; expiry: string | null; qty: number }
-    >();
-    for (const item of payload["retail_grn_items"] ?? []) {
-      if (!postedGrnIds.has(String(item.grn_id))) continue;
-      const batchNo = (item.batch_no as string | null)?.trim() || NO_BATCH;
-      const expiry = dateText(item.expiry_date);
-      const key = `${item.product_id}|${batchNo}|${expiry ?? ""}`;
-      const existing = perBatchKey.get(key);
-      if (existing) existing.qty += num(item.qty);
-      else
-        perBatchKey.set(key, {
-          productId: String(item.product_id),
-          batchNo,
-          expiry,
-          qty: num(item.qty),
-        });
-    }
-    for (const plan of perBatchKey.values()) {
-      let remaining = plan.qty;
-      const piles = await client.query(
-        `SELECT id, qty_on_hand FROM stock_batches
-          WHERE product_id = $1 AND batch_no = $2
-            AND expiry_date IS NOT DISTINCT FROM $3::date
-          ORDER BY qty_on_hand DESC
-          FOR UPDATE`,
-        [plan.productId, plan.batchNo, plan.expiry],
-      );
-      for (const pile of piles.rows) {
-        if (remaining <= 0) break;
-        const onHand = num(pile.qty_on_hand);
-        const take = Math.min(onHand, remaining);
-        if (take > 0) {
-          await client.query(
-            `UPDATE stock_batches SET qty_on_hand = qty_on_hand - $1, updated_at = now() WHERE id = $2`,
-            [take, pile.id],
-          );
-          remaining -= take;
-        }
-      }
-      stockShortfall += remaining;
-    }
-  }
+  // No GRN stock reversal: unticked Stock quantities stay
+  // exactly as they are (owner Dec 21, 2026 zero-start).
 
-  // Stock zeroing (after reversal, so a both-selected reset simply
-  // ends at zero everywhere).
+  // Stock zeroing — only when the Stock tick is selected.
   if (categories.includes("stock")) {
     if (branchId) {
       await client.query(
@@ -543,10 +498,18 @@ export async function restoreLastReset(
       await client.query("SAVEPOINT data_reset_restore");
       try {
         restoredCounts[table] = await insertRows(client, table, rows);
+        console.error("data-reset restore inserted", table, restoredCounts[table], "of", rows.length);
         await client.query("RELEASE SAVEPOINT data_reset_restore");
         pending.delete(table);
         progressed = true;
       } catch (err) {
+        console.error(
+          "data-reset restore retry",
+          table,
+          (err as { code?: string })?.code,
+          (err as { constraint?: string })?.constraint,
+          (err as Error)?.message,
+        );
         await client.query("ROLLBACK TO SAVEPOINT data_reset_restore");
         await client.query("RELEASE SAVEPOINT data_reset_restore");
         if (pass === 6) throw err;
@@ -584,7 +547,11 @@ export async function restoreLastReset(
 }
 
 /** Preview counts per category for the tick list — same scope and
- *  branch predicates as the reset itself, ids only. */
+ *  branch predicates as the reset itself, ids only. The badge
+ *  number is the category's PRIMARY record count (first table:
+ *  products, customers, bills, GRNs...), not every child row —
+ *  owner Dec 21, 2026 read "Products 75046" as duplicate
+ *  products when it was products + barcodes + units + batches. */
 export async function fetchResetCounts(
   client: PoolClient,
   scope: ResetScope,
@@ -614,7 +581,7 @@ export async function fetchResetCounts(
       const existing = idsByTable[step.table] ?? [];
       const seen = new Set(existing);
       idsByTable[step.table] = [...existing, ...ids.filter((id) => !seen.has(id))];
-      total += ids.length;
+      if (step === category.tables[0]) total += ids.length;
     }
     counts[category.key] = total;
   }

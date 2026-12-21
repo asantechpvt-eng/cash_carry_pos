@@ -76,7 +76,8 @@ export const IMPORT_TABLES = [
   { table: "retail_label_templates", pk: ["id"] },
   { table: "retail_receipt_designs", pk: ["tenant_id", "kind"] },
   { table: "loyalty_settings", pk: ["tenant_id"] },
-  { table: "printer_settings", pk: ["id"] },
+  // printer_settings is per-PC (owner Dec 21: printer set tha,
+  // ab nahi chal raha) — never import it over the local name.
   // Settings always pull in full (owner Dec 16: out-of-stock
   // popup offline nahi aya — retail_negative_stock_mode must
   // match live on every sync, not only when updated_at moves).
@@ -576,6 +577,26 @@ export async function importLiveData({ client, fetchPage, log = () => {}, pageSi
       await client.query("BEGIN");
       try {
         count += await upsertBatch(client, spec, localTenantId, page.rows ?? [], idMaps);
+        // Ledger full-snapshot reconcile (owner Dec 21, 2026:
+        // offline reset ke baad suppliers ka record 0 nahi hua):
+        // rows deleted on live (e.g. Data Reset) must also leave
+        // the offline ledger, or the old balance stays forever.
+        // Pull only runs after the outbox push completes, so a
+        // local row missing from live here is a live deletion,
+        // never an unpushed offline entry.
+        if (
+          spec.fullSnapshot &&
+          done &&
+          (spec.table === "credit_transactions" ||
+            spec.table === "supplier_transactions")
+        ) {
+          await client.query(
+            `DELETE FROM ${spec.table}
+              WHERE tenant_id = $1
+                AND NOT (id::text = ANY($2::text[]))`,
+            [localTenantId, snapshotIds],
+          );
+        }
         if (spec.fullSnapshot && done && spec.table === "stock_batches") {
           await client.query(
             `DELETE FROM stock_batches

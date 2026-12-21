@@ -22,8 +22,10 @@
 // Category side-effects handled by the store:
 //   * stock — zeroes stock_batches.qty_on_hand (batch rows stay
 //     unless Products is also ticked, which deletes them);
-//   * grns — deleting a POSTED GRN reverses its quantities out of
-//     stock_batches (subtract, clamped at 0, shortfall audited);
+//   * grns — purchase records only; stock quantities are NEVER
+//     changed by a GRN reset (owner Dec 21, 2026: Products aur
+//     Stock delete nahi, baaki data 0 — unticked Stock stays
+//     exactly as it is; tick Stock to zero quantities);
 //   * expenses — journal entries are reversed, never deleted.
 
 /** Roles allowed to run / restore a data reset. Owner order
@@ -146,11 +148,16 @@ export const RESET_CATEGORIES: ResetCategory[] = [
   {
     key: "grns",
     label: "Purchases / GRNs",
-    hint: "Goods Received Notes and their lines. Posted GRN quantities are taken back out of stock.",
+    hint: "Goods Received Notes, purchase orders and branch stock transfers with their lines. Stock quantities stay exactly as they are — tick Stock to zero them.",
     tables: [
+      { table: "retail_purchase_orders", dateColumn: "created_at", dateKind: "timestamptz", branchColumn: "branch_id" },
+      { table: "retail_purchase_order_items", parentColumn: "po_id", parentTable: "retail_purchase_orders" },
       { table: "retail_grns", dateColumn: "created_at", dateKind: "timestamptz", branchColumn: "branch_id" },
       { table: "retail_grn_items", parentColumn: "grn_id", parentTable: "retail_grns" },
       { table: "retail_grn_vendor_benefits", parentColumn: "grn_id", parentTable: "retail_grns" },
+      { table: "stock_transfers", dateColumn: "created_at", dateKind: "timestamptz" },
+      { table: "stock_transfer_items", parentColumn: "transfer_id", parentTable: "stock_transfers" },
+      { table: "stock_transfer_batches", parentColumn: "transfer_item_id", parentTable: "stock_transfer_items" },
     ],
   },
   {
@@ -185,11 +192,12 @@ export const RESET_CATEGORIES: ResetCategory[] = [
   {
     key: "cash",
     label: "Day Close / Sessions",
-    hint: "Cash counts, safe drops, bank deposits and counter sessions.",
+    hint: "Cash counts, safe drops, bank deposits, counter sessions and closed months.",
     tables: [
       { table: "retail_cash_counts", dateColumn: "business_date", dateKind: "date", branchColumn: "branch_id" },
       { table: "retail_cash_movements", dateColumn: "business_date", dateKind: "date", branchColumn: "branch_id" },
       { table: "till_sessions", dateColumn: "opened_at", dateKind: "timestamptz", branchColumn: "branch_id" },
+      { table: "retail_closed_months", dateColumn: "closed_at", dateKind: "timestamptz" },
     ],
   },
   {
@@ -217,6 +225,17 @@ export const RESET_CATEGORIES: ResetCategory[] = [
     ],
   },
 ];
+
+/** Owner Dec 21, 2026 zero-start: "Products aur Stock delete
+ *  nahi karne, baaki data 0 karna hai taake Cash & Carry walay 0
+ *  se kaam start kar saken." Every category except Products and
+ *  Stock Quantities — customers, suppliers, sales, purchases,
+ *  returns, expenses/receiving/Head Office, day close/sessions,
+ *  loyalty, held receipts and audit all clear; products, stock
+ *  quantities/value, users, settings and branches stay. */
+export const ZERO_START_CATEGORIES: ResetCategoryKey[] = RESET_CATEGORIES
+  .map((c) => c.key)
+  .filter((key) => key !== "products" && key !== "stock");
 
 const CATEGORY_BY_KEY = new Map(RESET_CATEGORIES.map((c) => [c.key, c]));
 
