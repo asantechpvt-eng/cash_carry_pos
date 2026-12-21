@@ -1081,11 +1081,11 @@ function CashCard() {
               <span>
                 Block Shift/Day Close with pending held bills (owner only)
                 <span className="block text-xs text-muted">
-                  On: if any held bill is still pending, Shift Close and Day Close
-                  will not close — clear the held bills first with Alt+T (resume or
-                  discard). Off: the shift can close even with held bills pending;
-                  the held bills stay safe and can be opened in the next session
-                  with Alt+T. Only the owner can change this.
+                  Off (default): the shift can close even with held bills pending;
+                  the held bills stay safe and can be opened any later day with
+                  Alt+T (resume or discard). On: if any held bill is still
+                  pending, Shift Close and Day Close will not close — clear the
+                  held bills first. Only the owner can change this.
                 </span>
               </span>
             </label>

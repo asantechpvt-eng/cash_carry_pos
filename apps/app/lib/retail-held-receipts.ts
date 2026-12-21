@@ -421,13 +421,12 @@ export class HeldBillsPendingError extends Error {
 }
 
 /**
- * (252, owner Dec 19, 2026) The held-bill close block is the
- * owner's setting: "setting mn option ho hold bill k bgr b
- * shift/day close krny ka ta k owner udr sy is feature ko on
- * off kr sky". Default ON — a missing settings row or a NULL
- * (pre-migration) value reads ON, never opt-in. Only an
- * explicit owner OFF lets a close succeed with held bills
- * still pending; the bills stay safe for the next session.
+ * (252/255, owner Dec 19 + Dec 21, 2026) The held-bill close
+ * block is the owner's setting. Default OFF (255): a missing
+ * settings row or a NULL (never set) value reads OFF, so the
+ * shift closes with held bills still pending and the bills
+ * stay safe to clear any later day with Alt+T. Only an
+ * explicit owner ON in Settings blocks the close.
  */
 export async function blockCloseWithHeldBillsEnabled(
   client: PoolClient,
@@ -439,7 +438,7 @@ export async function blockCloseWithHeldBillsEnabled(
     [tenantId],
   );
   const value = res.rows[0]?.retail_block_close_with_held_bills;
-  return value === undefined || value === null ? true : value === true;
+  return value === true;
 }
 
 /**
@@ -447,9 +446,10 @@ export async function blockCloseWithHeldBillsEnabled(
  * tenant advisory lock hold creation takes, inside the caller's
  * transaction, so a hold cannot slip in between the count and
  * the close commit. Throws HeldBillsPendingError (409) while
- * any held bill is pending and the owner setting (252) is ON;
- * held bills are never auto-deleted. Setting OFF: the close
- * succeeds and the held bills remain pending, untouched.
+ * any held bill is pending and the owner setting is ON
+ * (default OFF since 255); held bills are never auto-deleted.
+ * Setting OFF: the close succeeds and the held bills remain
+ * pending, untouched, clearable any later day.
  */
 export async function assertNoHeldBillsForShiftClose(
   client: PoolClient,

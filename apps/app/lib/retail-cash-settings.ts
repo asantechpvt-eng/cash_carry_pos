@@ -5,7 +5,7 @@
 //   retail_count_variance_threshold_paisa bigint  NOT NULL DEFAULT 100000 (165)
 //   retail_default_float_paisa            bigint  NOT NULL DEFAULT 0     (165)
 //   retail_opening_float_from_last_close  boolean NOT NULL DEFAULT true  (235)
-//   retail_block_close_with_held_bills    boolean NOT NULL DEFAULT true  (252)
+//   retail_block_close_with_held_bills    boolean DEFAULT false         (255)
 // Defaults preserve pre-Phase-2 behaviour: the drawer never kicks
 // unless the owner switches it on (most shops have no drawer), the
 // till never auto-locks, and a stock count needs a supervisor PIN
@@ -13,9 +13,10 @@
 // (235) The opening float comes from the last close by default —
 // the next session opens only with the cash kept from the close.
 // The owner can switch that off in Settings; the default is ON.
-// (252) Pending held bills block Shift/Day Close by default; the
-// owner can switch that block off in Settings, and the held bills
-// then stay pending and safe across the close.
+// (255, owner Dec 21) Pending held bills do NOT block Shift/Day
+// Close by default: the shift closes and the held bills stay
+// pending and safe, clearable any later day with Alt+T. The
+// owner can switch the block ON in Settings if wanted.
 
 export interface RetailCashSettings {
   retail_cash_drawer_enabled: boolean;
@@ -39,7 +40,7 @@ export const IDLE_LOCK_MINUTES_DEFAULT = 0;
 export const COUNT_VARIANCE_THRESHOLD_PAISA_DEFAULT = 100000; // Rs 1,000
 export const DEFAULT_FLOAT_PAISA_DEFAULT = 0;
 export const OPENING_FLOAT_FROM_LAST_CLOSE_DEFAULT = true;
-export const BLOCK_CLOSE_WITH_HELD_BILLS_DEFAULT = true;
+export const BLOCK_CLOSE_WITH_HELD_BILLS_DEFAULT = false;
 
 function intOr(value: string | number | null | undefined, fallback: number, min: number, max: number): number {
   if (value === null || value === undefined) return fallback;
@@ -68,7 +69,7 @@ export function resolveRetailCashSettings(
       row?.retail_opening_float_from_last_close === null
         ? OPENING_FLOAT_FROM_LAST_CLOSE_DEFAULT
         : row.retail_opening_float_from_last_close === true,
-    // (252) Same opt-out rule: NULL (pre-migration row) reads ON.
+    // (255) NULL (never set) reads OFF — close is allowed.
     retail_block_close_with_held_bills:
       row?.retail_block_close_with_held_bills === undefined ||
       row?.retail_block_close_with_held_bills === null

@@ -25,11 +25,13 @@ test("resolve defaults: drawer off, no idle lock, Rs 1,000 threshold, no default
   // A pre-migration row (NULL flag) also reads ON, never opt-in.
   assert.equal(resolveRetailCashSettings({ retail_opening_float_from_last_close: null }).retail_opening_float_from_last_close, true);
   assert.equal(resolveRetailCashSettings({ retail_opening_float_from_last_close: false }).retail_opening_float_from_last_close, false);
-  // (252) Held-bill close block defaults ON; NULL reads ON.
-  assert.equal(BLOCK_CLOSE_WITH_HELD_BILLS_DEFAULT, true);
-  assert.equal(s.retail_block_close_with_held_bills, true);
-  assert.equal(resolveRetailCashSettings({ retail_block_close_with_held_bills: null }).retail_block_close_with_held_bills, true);
+  // (255) Held-bill close block defaults OFF; NULL reads OFF,
+  // only an explicit owner ON blocks the close.
+  assert.equal(BLOCK_CLOSE_WITH_HELD_BILLS_DEFAULT, false);
+  assert.equal(s.retail_block_close_with_held_bills, false);
+  assert.equal(resolveRetailCashSettings({ retail_block_close_with_held_bills: null }).retail_block_close_with_held_bills, false);
   assert.equal(resolveRetailCashSettings({ retail_block_close_with_held_bills: false }).retail_block_close_with_held_bills, false);
+  assert.equal(resolveRetailCashSettings({ retail_block_close_with_held_bills: true }).retail_block_close_with_held_bills, true);
 });
 
 test("(235) openingFloatLockedPaisa: locked to kept cash when ON, free when OFF or no close", () => {

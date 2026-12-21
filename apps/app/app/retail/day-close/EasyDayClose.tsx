@@ -67,8 +67,10 @@ function useHeldBillsPending(knownPending?: number): {
   blocking: boolean;
 } {
   const [serverPending, setServerPending] = useState(0);
-  // Default ON until the server answers — the safe behaviour.
-  const [blockEnabled, setBlockEnabled] = useState(true);
+  // Default OFF (255, owner Dec 21) until the server answers:
+  // held bills do not block the close unless the owner switched
+  // the block ON in Settings. The server guard is authoritative.
+  const [blockEnabled, setBlockEnabled] = useState(false);
   useEffect(() => {
     let live = true;
     apiGet<{ holds: unknown[]; block_close_with_held_bills?: boolean }>(

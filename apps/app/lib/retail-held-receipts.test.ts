@@ -44,7 +44,7 @@ class FakeClient {
   inserts = 0;
   locks = 0;
   // (252) Owner held-bill close-block setting per tenant;
-  // absent = no settings row (reads ON, the safe default).
+  // absent = no settings row (reads OFF since 255: close allowed).
   blockCloseSetting = new Map<string, boolean | null>();
 
   async query(sql: string, params: unknown[] = []) {
@@ -762,7 +762,9 @@ import {
 } from "./retail-held-receipts.ts";
 
 test("shift close: 2 pending held bills block with count; cleared bills let it close", async () => {
-  const client = fake();
+  const client = fake() as unknown as FakeClient;
+  // Owner switched the block ON in Settings (default is OFF, 255).
+  client.blockCloseSetting.set(TENANT, true);
   for (const id of ["bill-1", "bill-2"]) {
     const out = await createHeldReceipt(client, {
       tenantId: TENANT,
@@ -826,11 +828,13 @@ test("owner setting OFF: close allowed with 2 pending, holds stay safe; ON again
     });
     assert.ok("hold" in out);
   }
-  // Default (no settings row) blocks — safe behaviour.
-  await assert.rejects(assertNoHeldBillsForShiftClose(pool, TENANT));
-  // NULL (pre-migration) also blocks.
+  // Default (no settings row) allows the close (255); holds stay.
+  await assertNoHeldBillsForShiftClose(pool, TENANT);
+  assert.equal(await countHeldReceipts(pool, TENANT), 2);
+  // NULL (never set) also allows.
   client.blockCloseSetting.set(TENANT, null);
-  await assert.rejects(assertNoHeldBillsForShiftClose(pool, TENANT));
+  await assertNoHeldBillsForShiftClose(pool, TENANT);
+  assert.equal(await countHeldReceipts(pool, TENANT), 2);
   // Owner turns the block OFF: close allowed, holds untouched.
   client.blockCloseSetting.set(TENANT, false);
   await assertNoHeldBillsForShiftClose(pool, TENANT);
@@ -897,13 +901,11 @@ test("shift close wiring: guard at the submitCashCount chokepoint, both routes 4
     "counter/supervisor direct API change is refused 403",
   );
   const migration = read(
-    "../../../infra/db/init/252_retail_block_close_with_held_bills.sql",
+    "../../../infra/db/init/255_retail_hold_close_allow_default.sql",
   );
   assert.ok(
-    migration.includes(
-      "retail_block_close_with_held_bills boolean NOT NULL DEFAULT true",
-    ),
-    "migration 252 defaults the block ON",
+    migration.includes("SET DEFAULT false"),
+    "migration 255 defaults the block OFF (close allowed)",
   );
   const counter = read("../app/retail/counter/CounterApp.tsx");
   assert.ok(
