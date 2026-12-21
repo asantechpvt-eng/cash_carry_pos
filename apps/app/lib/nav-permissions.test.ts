@@ -20,8 +20,6 @@ const ADMIN_SCREENS = [
   "/retail/top-selling",
   "/retail/manual-profits",
   "/retail/accounts/transactions",
-  "/retail/suppliers",
-  "/retail/ledgers/suppliers",
   "/retail/h-office",
   "/retail/products",
   "/retail/categories",
@@ -54,7 +52,7 @@ test("till action ticks never open admin screens", () => {
   // Pay supplier from till, type a rate, void own bill, bank
   // select, Head Office till button — actions, not screens.
   const actions = ["sell", "supplier_payment", "price_change", "void_bill", "banks_manage", "expenses", "stock_view", "labels"];
-  for (const href of ["/retail/suppliers", "/retail/ledgers/suppliers", "/retail/prices", "/retail/sales", "/retail/settings", "/retail/h-office", "/retail/products", "/retail/purchases"]) {
+  for (const href of ["/retail/prices", "/retail/sales", "/retail/settings", "/retail/h-office", "/retail/products", "/retail/purchases"]) {
     assert.equal(navEntryTicked(href, actions), false, `${href} closed on action ticks`);
   }
 });
@@ -83,4 +81,20 @@ test("fail-closed pins: stale role claim, null ticks, till canDo", async () => {
   assert.ok(perms.includes("if (!role || !isRetailMatrixRole(role)) return [];"));
   const counter = readFileSync(new URL("../app/retail/counter/CounterApp.tsx", import.meta.url), "utf8");
   assert.ok(counter.includes("myPermissions !== null && myPermissions.includes(key)"));
+});
+
+test("counter five money screens open by default, untick bands (Dec 21)", () => {
+  const five = ["/retail/expenses", "/retail/customers", "/retail/credit", "/retail/suppliers", "/retail/ledgers/suppliers"];
+  for (const ticks of [effectivePermissions("counter", []), presetPermissionsForRole("counter")]) {
+    for (const href of five) assert.ok(navEntryTicked(href, ticks), `${href} open for counter`);
+  }
+  const base = presetPermissionsForRole("counter");
+  const noSupplier = base.filter((k) => k !== "supplier_payment");
+  assert.equal(navEntryTicked("/retail/suppliers", noSupplier), false);
+  assert.equal(navEntryTicked("/retail/ledgers/suppliers", noSupplier), false);
+  const noExpenses = base.filter((k) => k !== "expenses");
+  assert.equal(navEntryTicked("/retail/expenses", noExpenses), false);
+  assert.equal(navEntryTicked("/retail/expenses", ["export_data"]), false);
+  const noCustomer = base.filter((k) => k !== "customers_manage");
+  assert.equal(navEntryTicked("/retail/customers", noCustomer), false);
 });

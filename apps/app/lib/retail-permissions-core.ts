@@ -147,36 +147,43 @@ export interface PermissionTab {
   label: string;
   href: string;
   inner: readonly string[];
+  /** Ticks that actually show this tab in the sidebar (nav gate).
+   *  Inner work ticks alone (e.g. discount on Sale And Return,
+   *  labels on Stock) do not open the tab — main tick ON must
+   *  match the sidebar exactly (matrix audit Dec 21, 2026).
+   *  Defaults to inner when every inner tick opens the tab. */
+  main?: readonly string[];
 }
 
 export const PERMISSION_TABS: readonly PermissionTab[] = [
-  { key: "counter", label: "Sale And Return", href: "/retail/counter", inner: ["sell", "discount", "price_change", "hold_bills", "returns", "void_bill", "credit_sale"] },
-  { key: "dashboard", label: "Retail Dashboard", href: "/retail/dashboard", inner: ["reports_view", "profit_view"] },
+  { key: "counter", label: "Sale And Return", href: "/retail/counter", inner: ["sell", "discount", "price_change", "hold_bills", "returns", "void_bill", "credit_sale"], main: ["sell"] },
+  { key: "dashboard", label: "Retail Dashboard", href: "/retail/dashboard", inner: ["reports_view", "profit_view"], main: ["reports_view"] },
   { key: "shift-close", label: "Shift Close", href: "/retail/day-close", inner: ["day_close"] },
   { key: "day-close", label: "Day Close", href: "/retail/owner-day-close", inner: ["reports_view"] },
-  { key: "reports", label: "Reports", href: "/retail/reports", inner: [...REPORT_PERMISSION_KEYS, "profit_view", "export_data"] },
+  { key: "reports", label: "Reports", href: "/retail/reports", inner: ["reports_view", ...REPORT_PERMISSION_KEYS, "profit_view", "export_data"], main: ["reports_view", ...REPORT_PERMISSION_KEYS] },
   { key: "promotion", label: "Promotion", href: "/retail/schemes", inner: ["promotions_manage"] },
-  { key: "expenses", label: "Expenses", href: "/retail/expenses", inner: ["expenses", "export_data"] },
-  { key: "sales", label: "Sales", href: "/retail/sales", inner: ["reports_view", "export_data", "void_bill"] },
+  { key: "expenses", label: "Expenses", href: "/retail/expenses", inner: ["expenses"] },
+  { key: "sales", label: "Sales", href: "/retail/sales", inner: ["reports_view", "export_data", "void_bill"], main: ["reports_view", "export_data"] },
   { key: "top-selling", label: "Top Selling", href: "/retail/top-selling", inner: ["reports_view"] },
   { key: "other-income", label: "Other Income", href: "/retail/manual-profits", inner: ["profit_view", "accounts_view"] },
   { key: "account-transactions", label: "Account Transactions", href: "/retail/accounts/transactions", inner: ["accounts_view", "export_data"] },
-  { key: "customer", label: "Customer Ledger", href: "/retail/credit", inner: ["customers_manage", "customer_receipt", "credit_sale"] },
+  { key: "customer", label: "Customer", href: "/retail/customers", inner: ["customers_manage"] },
+  { key: "customer-ledger", label: "Customer Ledger", href: "/retail/credit", inner: ["customer_receipt", "credit_sale"] },
   { key: "supplier-vendor", label: "Supplier Ledger", href: "/retail/ledgers/suppliers", inner: ["supplier_payment", "purchase"] },
-  { key: "head-office", label: "Head Office", href: "/retail/h-office", inner: ["expenses", "reports_view"] },
+  { key: "head-office", label: "Head Office", href: "/retail/h-office", inner: ["reports_view"] },
   { key: "supplier", label: "Supplier", href: "/retail/suppliers", inner: ["purchase", "supplier_payment"] },
-  { key: "products", label: "Product Definition", href: "/retail/products", inner: ["products_manage", "delete_product", "labels", "stock_view"] },
+  { key: "products", label: "Product Definition", href: "/retail/products", inner: ["products_manage", "delete_product", "labels", "stock_view"], main: ["products_manage", "delete_product"] },
   { key: "categories", label: "Categories", href: "/retail/categories", inner: ["products_manage"] },
-  { key: "prices", label: "Product Price", href: "/retail/prices", inner: ["price_change", "products_manage"] },
-  { key: "branch-prices", label: "Branch Prices", href: "/retail/branch-prices", inner: ["price_change"] },
-  { key: "stock", label: "Stock", href: "/retail/stock", inner: ["stock_view", "stock_adjust", "labels", "export_data"] },
-  { key: "grn", label: "Goods Received Note", href: "/retail/purchases", inner: ["purchase", "stock_view", "labels"] },
-  { key: "purchase-return", label: "Purchase Return", href: "/retail/purchase-returns", inner: ["purchase", "stock_view"] },
-  { key: "transfers", label: "Transfers", href: "/retail/transfers", inner: ["stock_view", "stock_adjust"] },
+  { key: "prices", label: "Product Price", href: "/retail/prices", inner: ["products_manage"] },
+  { key: "branch-prices", label: "Branch Prices", href: "/retail/branch-prices", inner: ["products_manage"] },
+  { key: "stock", label: "Stock", href: "/retail/stock", inner: ["stock_view", "stock_adjust", "labels", "export_data"], main: ["stock_view", "stock_adjust"] },
+  { key: "grn", label: "Goods Received Note", href: "/retail/purchases", inner: ["purchase", "stock_view", "labels"], main: ["purchase"] },
+  { key: "purchase-return", label: "Purchase Return", href: "/retail/purchase-returns", inner: ["purchase", "stock_view"], main: ["purchase"] },
+  { key: "transfers", label: "Transfers", href: "/retail/transfers", inner: ["stock_view", "stock_adjust"], main: ["stock_adjust"] },
   { key: "payroll", label: "Payroll & HR", href: "/payroll", inner: ["payroll_manage"] },
   { key: "branches", label: "Branches", href: "/retail/branches", inner: ["branches_manage"] },
   { key: "departments", label: "Departments", href: "/retail/departments", inner: ["branches_manage"] },
-  { key: "settings", label: "Settings", href: "/retail/settings", inner: ["settings_manage", "banks_manage", "branches_manage"] },
+  { key: "settings", label: "Settings", href: "/retail/settings", inner: ["settings_manage", "banks_manage", "branches_manage"], main: ["settings_manage"] },
   { key: "users", label: "Users", href: "/retail/users", inner: ["users_manage"] },
   // Sync (owner Dec 16): its own matrix column so the tick is easy
   // to find; href is the Settings page that carries the Offline
@@ -194,9 +201,18 @@ export function tabTickedInner(tab: PermissionTab, ticks: readonly string[]): st
   return tab.inner.filter((k) => ticks.includes(k));
 }
 
-/** Main tick state: ON when any inner option is ticked. */
+/** Main tick state: ON when a tick that shows the tab in the
+ *  sidebar is held (tab.main, default every inner tick). */
 export function tabMainOn(tab: PermissionTab, ticks: readonly string[]): boolean {
-  return tabTickedInner(tab, ticks).length > 0;
+  return (tab.main ?? tab.inner).some((k) => ticks.includes(k));
+}
+
+/** Will this tab show in the sidebar with these inner ticks? */
+export function tabShowsInSidebar(
+  tab: PermissionTab,
+  innerTicks: readonly string[],
+): boolean {
+  return (tab.main ?? tab.inner).some((k) => innerTicks.includes(k));
 }
 
 /** Other tabs that share an inner tick (shown in the popup). */

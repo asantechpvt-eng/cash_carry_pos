@@ -31,7 +31,7 @@ export const NAV_PERMISSIONS: Record<string, readonly string[]> = {
   "/retail/schemes": ["promotions_manage"],
   "/retail/credit": ["customer_receipt", "credit_sale"],
   "/retail/credit/reminders": ["customers_manage", "customer_receipt", "credit_sale"],
-  "/retail/expenses": ["expenses", "export_data"],
+  "/retail/expenses": ["expenses"],
   // Sales list = report data. void_bill is a till action (void own
   // bill), never a key to every bill + profit on the Sales screen.
   "/retail/sales": ["reports_view", "export_data"],
@@ -39,15 +39,16 @@ export const NAV_PERMISSIONS: Record<string, readonly string[]> = {
   "/retail/manual-profits": ["profit_view", "accounts_view"],
   "/retail/accounts/transactions": ["accounts_view", "export_data"],
   "/retail/ledgers/customers": ["customer_receipt", "credit_sale"],
-  "/retail/customers": ["customers_manage", "customer_receipt"],
-  // Supplier screens need the Purchase screen tick. Paying a
-  // supplier from the till Payment button (supplier_payment)
-  // must not open the Supplier directory / ledger screens.
-  "/retail/ledgers/suppliers": ["purchase"],
+  "/retail/customers": ["customers_manage"],
+  // Supplier + Supplier Ledger (owner Dec 21, 2026): counter ko
+  // access deni hai — the supplier_payment tick every counter
+  // holds opens both screens (view/search/pay); purchase also
+  // opens them. Untick both = screens band, API 403.
+  "/retail/ledgers/suppliers": ["supplier_payment", "purchase"],
   // Head Office ledger screen is owner hisaab. The till Head
   // Office button (expenses tick) must not open the screen.
   "/retail/h-office": ["reports_view"],
-  "/retail/suppliers": ["purchase"],
+  "/retail/suppliers": ["supplier_payment", "purchase"],
   "/payroll": ["payroll_manage"],
   // Product Definition needs products_manage. Seeing stock on the
   // till (stock_view) or printing a label must not open it.

@@ -106,7 +106,7 @@ export async function GET(req: Request) {
   if (!session) return unauthorized();
   const denied = await gates(session, "reports", REPORT_ROLES);
   if (denied) return denied;
-  const permDenied = await requirePermission(session, "reports_view");
+  const permDenied = await requirePermission(session, "report:missed-sales");
   if (permDenied) return permDenied;
 
   const params = new URL(req.url).searchParams;

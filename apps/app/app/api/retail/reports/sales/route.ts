@@ -12,7 +12,7 @@ import {
   sessionRole,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
-import { requirePermission } from "@/lib/retail-permissions";
+import { requireAnyPermission } from "@/lib/retail-permissions";
 import {
   branchLockRefused,
   fetchActorBranchLock,
@@ -96,7 +96,12 @@ export async function GET(req: Request) {
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "reports");
   if (moduleDenied) return moduleDenied;
-  const permDenied = await requirePermission(session, "report:sales-by-day");
+  const permDenied = await requireAnyPermission(session, [
+    "report:sales-by-day",
+    ...(new URL(req.url).searchParams.get("groupBy") === "branch"
+      ? ["report:store-sales-summary"]
+      : []),
+  ]);
   if (permDenied) return permDenied;
 
   const params = new URL(req.url).searchParams;

@@ -357,6 +357,12 @@ export async function GET(req: Request, { params }: Ctx) {
   if (denied) return denied;
   const permDenied = await requirePermission(session, "export_data");
   if (permDenied) return permDenied;
+  // Downloads from the hub Exports card also need its own tick
+  // (matrix audit Dec 21) — screen exports do not.
+  if (url.searchParams.get("via") === "exports") {
+    const exportsDenied = await requirePermission(session, "report:exports");
+    if (exportsDenied) return exportsDenied;
+  }
   // (Mix audit Dec 17, B1) The file carries the screen's rows, so
   // it needs the screen's tick too — export_data alone let a
   // counter user download every report. Builder downloads also

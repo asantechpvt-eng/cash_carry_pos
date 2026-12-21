@@ -32,6 +32,7 @@ import {
   presetPermissionsForRole,
   roleCanHoldPermission,
   tabMainOn,
+  tabShowsInSidebar,
   tabTickedInner,
   tabsSharingTick,
   type PermissionTab,
@@ -1165,9 +1166,9 @@ export default function UsersApp() {
                 </div>
                 <p className="mb-2 text-[11px] leading-tight text-muted">
                   Ticked = access, unticked = no access.{" "}
-                  {tabPopup.draftInner.length === 0
-                    ? `${tab.label} will not show in ${u.full_name}'s sidebar.`
-                    : `${tab.label} will show in ${u.full_name}'s sidebar with only the ticked work open.`}
+                  {tabShowsInSidebar(tab, tabPopup.draftInner)
+                    ? `${tab.label} will show in ${u.full_name}'s sidebar with only the ticked work open.`
+                    : `${tab.label} will not show in ${u.full_name}'s sidebar.`}
                 </p>
                 {tabPopup.step === "ticks" ? (
                   <>
@@ -1229,7 +1230,14 @@ export default function UsersApp() {
                                 })
                               }
                             />
-                            <span className="min-w-0 text-xs font-medium leading-tight">{d.label}</span>
+                            <span className="min-w-0 text-xs font-medium leading-tight">
+                              {d.label}
+                              {shared.length > 0 && (
+                                <span className="block text-[10px] font-normal text-muted">
+                                  Also in: {shared.join(", ")}
+                                </span>
+                              )}
+                            </span>
                           </label>
                         );
                       })}
@@ -1260,9 +1268,9 @@ export default function UsersApp() {
                       <p className="font-semibold">Save summary</p>
                       <p>
                         {tab.label} for {u.full_name}:{" "}
-                        {tabPopup.draftInner.length === 0
-                          ? "main tick OFF — tab will not show in the sidebar."
-                          : `main tick ON — ${tabPopup.draftInner.length} inner option(s) ticked: ${tabPopup.draftInner.map(labelOf).join(", ")}.`}
+                        {tabShowsInSidebar(tab, tabPopup.draftInner)
+                          ? `main tick ON — tab will show in the sidebar. ${tabPopup.draftInner.length} inner option(s) ticked: ${tabPopup.draftInner.map(labelOf).join(", ")}.`
+                          : `main tick OFF — tab will not show in the sidebar.${tabPopup.draftInner.length > 0 ? ` ${tabPopup.draftInner.length} inner option(s) still ticked: ${tabPopup.draftInner.map(labelOf).join(", ")}.` : ""}`}
                       </p>
                       {given.length > 0 && (
                         <p className="text-emerald-700">
@@ -1272,6 +1280,21 @@ export default function UsersApp() {
                       {removed.length > 0 && (
                         <p className="text-red-600">
                           Removed: {removed.map(labelOf).join(", ")}
+                        </p>
+                      )}
+                      {[...given, ...removed].some(
+                        (k) => tabsSharingTick(k, tab.key).length > 0,
+                      ) && (
+                        <p className="text-amber-700">
+                          Note:{" "}
+                          {[...given, ...removed]
+                            .filter((k) => tabsSharingTick(k, tab.key).length > 0)
+                            .map(
+                              (k) =>
+                                `${labelOf(k)} also affects ${tabsSharingTick(k, tab.key).join(", ")}`,
+                            )
+                            .join("; ")}
+                          .
                         </p>
                       )}
                       {given.length === 0 && removed.length === 0 && (

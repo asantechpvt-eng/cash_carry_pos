@@ -212,7 +212,9 @@ export async function GET(req: Request) {
   // needs the reports tick.
   const permDenied = isChain
     ? await requireAnyPermission(session, ["sell", "reports_view"])
-    : await requirePermission(session, "reports_view");
+    : searchParams.get("ch_from")
+      ? await requireAnyPermission(session, ["reports_view", "report:counter-sessions"])
+      : await requirePermission(session, "reports_view");
   if (permDenied) return permDenied;
 
   if (

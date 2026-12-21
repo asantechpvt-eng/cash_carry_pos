@@ -617,6 +617,8 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
                       <td className="whitespace-nowrap py-3 text-right">
                         {voided ? (
                           <span className="text-xs text-faint">Voided</span>
+                        ) : !data?.is_owner ? (
+                          <span className="text-xs text-faint">—</span>
                         ) : (
                           <span className="inline-flex gap-1.5">
                             <button

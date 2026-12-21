@@ -42,7 +42,7 @@ async function gate(session: NonNullable<Awaited<ReturnType<typeof requireSessio
   if (featureDenied) return featureDenied;
   const moduleDenied = await requireRetailModule(session, "reports");
   if (moduleDenied) return moduleDenied;
-  return requirePermissions(session, ["reports_view", "profit_view"]);
+  return requirePermissions(session, ["reports_view", "profit_view", "report:manual-profits"]);
 }
 
 export async function GET(req: Request) {

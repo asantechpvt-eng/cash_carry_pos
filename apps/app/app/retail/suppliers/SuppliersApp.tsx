@@ -89,6 +89,19 @@ export default function SuppliersApp() {
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  // Add supplier needs the Purchase tick (server 403s without
+  // it); a counter with only Pay supplier views/searches here
+  // and pays from Supplier Ledger (owner Dec 21, 2026).
+  const [canAddSupplier, setCanAddSupplier] = useState(false);
+  useEffect(() => {
+    void fetch("/api/retail/roles/my-permissions")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const ticks: string[] = d?.permissions ?? d?.ticks ?? [];
+        setCanAddSupplier(ticks.includes("purchase"));
+      })
+      .catch(() => {});
+  }, []);
 
   // Supplier ageing (167, Phase 1) — how old the payable is, per
   // supplier. Buckets always sum to the ledger's remaining balance.
@@ -269,9 +282,11 @@ export default function SuppliersApp() {
         back="sidebar"
         tone="light"
         actions={
-          <button type="button" className={btnCls} onClick={() => setShowForm((v) => !v)}>
-            {showForm ? "Close form" : "+ Add supplier"}
-          </button>
+          canAddSupplier ? (
+            <button type="button" className={btnCls} onClick={() => setShowForm((v) => !v)}>
+              {showForm ? "Close form" : "+ Add supplier"}
+            </button>
+          ) : undefined
         }
       />
 

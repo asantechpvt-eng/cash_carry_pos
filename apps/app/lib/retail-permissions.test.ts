@@ -222,7 +222,7 @@ test("sale payload needs: discount / price / credit / returns detected", () => {
   );
 });
 
-test("permission breakdown: every tick is in a tab, main tick = any inner", () => {
+test("permission breakdown: every tick is in a tab, main tick = sidebar tick", () => {
   const covered = new Set(PERMISSION_TABS.flatMap((t) => t.inner));
   for (const key of RETAIL_PERMISSION_KEYS) assert.ok(covered.has(key), key);
   for (const tab of PERMISSION_TABS) {
@@ -232,6 +232,18 @@ test("permission breakdown: every tick is in a tab, main tick = any inner", () =
   const stock = PERMISSION_TABS.find((t) => t.label === "Stock")!;
   assert.equal(tabMainOn(stock, ["sell"]), false);
   assert.equal(tabMainOn(stock, ["sell", "stock_view"]), true);
+  // Inner work alone never shows the tab (matrix audit Dec 21):
+  // labels on Stock, discount on Sale, expenses on Head Office.
+  assert.equal(tabMainOn(stock, ["labels", "export_data"]), false);
+  const counterTab = PERMISSION_TABS.find((t) => t.key === "counter")!;
+  assert.equal(tabMainOn(counterTab, ["discount", "void_bill"]), false);
+  assert.equal(tabMainOn(counterTab, ["sell"]), true);
+  const headOffice = PERMISSION_TABS.find((t) => t.key === "head-office")!;
+  assert.equal(tabMainOn(headOffice, ["expenses"]), false);
+  // Five counter money screens are their own matrix tabs.
+  for (const label of ["Expenses", "Customer", "Customer Ledger", "Supplier", "Supplier Ledger"]) {
+    assert.ok(PERMISSION_TABS.some((t) => t.label === label), label);
+  }
   // Popup save replaces only that tab's inner ticks.
   assert.deepEqual(
     applyTabTicks(["sell", "stock_view", "labels", "expenses"], stock, ["stock_adjust"]).sort(),

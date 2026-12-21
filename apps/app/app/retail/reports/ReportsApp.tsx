@@ -2129,8 +2129,8 @@ function ExportsCard() {
   const [to, setTo] = useState("");
   const salesQuery = from || to ? `?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString()}` : "";
   const salesHref = (format: string) =>
-    `/api/retail/exports/sales${salesQuery}${salesQuery ? "&" : "?"}format=${format}`;
-  const kindHref = (kind: string, format: string) => `/api/retail/exports/${kind}?format=${format}`;
+    `/api/retail/exports/sales${salesQuery}${salesQuery ? "&" : "?"}format=${format}&via=exports`;
+  const kindHref = (kind: string, format: string) => `/api/retail/exports/${kind}?format=${format}&via=exports`;
   const kinds: { kind: string; label: string }[] = [
     { kind: "sales", label: "Sales (per bill)" },
     { kind: "stock-health", label: "Stock Health" },
@@ -8627,10 +8627,11 @@ export default function ReportsApp() {
   }, []);
 
   const active = findReport(searchParams.get("report"));
-  const activeVisible = active ? reportVisibleToRole(active, role) && (myPerms === null || role === "owner" || myPerms.includes(`report:${active.id}`)) : false;
+  const activeVisible = active ? reportVisibleToRole(active, role) && (role === "owner" || (myPerms !== null && myPerms.includes(`report:${active.id}`))) : false;
   const groups = useMemo(() => {
     const g = searchReportGroups(query, role);
-    if (myPerms === null || role === "owner") return g;
+    if (role === "owner") return g;
+    if (myPerms === null) return [];
     return g.map((grp) => ({ ...grp, reports: grp.reports.filter((r) => myPerms.includes(`report:${r.id}`)) })).filter((grp) => grp.reports.length > 0);
   }, [query, role, myPerms]);
   const searching = query.trim().length > 0;

@@ -28,7 +28,7 @@ export async function GET(req: Request) {
   if (moduleDenied) return moduleDenied;
   const denied = await requireRole(session, ["owner", "supervisor", "cashier", "salesman", "accountant"]);
   if (denied) return denied;
-  const permDenied = await requireAnyPermission(session, ["customer_receipt", "credit_sale"]);
+  const permDenied = await requireAnyPermission(session, ["customer_receipt", "credit_sale", "report:customer-ledgers"]);
   if (permDenied) return permDenied;
 
   const branch = await resolveBoundBranch(
