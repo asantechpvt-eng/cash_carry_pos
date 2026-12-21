@@ -46,4 +46,15 @@ describe("detectLang", () => {
   it("classifies Urdu-script questions as Urdu", () => {
     assert.equal(detectLang("ڈائیلاگ کب کھلتا ہے؟"), "ur");
   });
+
+  // Retail English-only guard (owner Dec 21, 2026): retail-facts and
+  // the explain route reject a model phrasing unless detectLang says
+  // English — the model mirrored a Roman question on Demo Cash &
+  // Carry ("Aaj ki sale Rs 14,910 hai.") despite the system prompt.
+  it("flags a Roman Urdu model answer as non-English, English answer as English", () => {
+    assert.equal(detectLang("Aaj ki sale Rs 14,910 hai."), "roman");
+    assert.equal(detectLang("Stock theek hai — koi product low level par nahi hai."), "roman");
+    assert.equal(detectLang("Today's sales: Rs 14,910 across 6 bills."), "en");
+    assert.equal(detectLang("Stock is fine — no product is at its low-stock level."), "en");
+  });
 });

@@ -19,6 +19,7 @@ import {
 } from "@/lib/ai/provider";
 import { answerFiguresAreFaithful } from "@/lib/ai/facts";
 import { fetchBusinessType, isRetailTenant } from "@/lib/ai/retail-facts";
+import { detectLang } from "@/lib/ai/lang";
 
 // POST /api/ai/explain { id } — ask the model to phrase ONE alert in
 // plain words. The client sends only the alert's stable id; the
@@ -75,6 +76,9 @@ export async function POST(req: Request) {
       if (
         text &&
         text.length <= 1200 &&
+        // Retail is English only: a Roman Urdu/Urdu model phrasing
+        // falls back to the alert's English template detail.
+        (!isRetail || detectLang(text) === "en") &&
         answerFiguresAreFaithful(text, allowedFacts)
       ) {
         return NextResponse.json({ explanation: text, source: "model" });

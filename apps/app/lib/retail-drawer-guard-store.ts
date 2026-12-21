@@ -98,7 +98,7 @@ export async function closedDrawerBucketError(
   );
   if (!res.rowCount) return null;
   const counterNo = Number(res.rows[0].counter_no);
-  return `Counter ${counterNo} session for ${args.businessDate} is already closed. Re-open the session from Shift Close first, then make this change so the drawer hisaab stays exact.`;
+  return `Counter ${counterNo} session for ${args.businessDate} is already closed. Re-open the session from Shift Close first, then make this change so the drawer figures stay exact.`;
 }
 
 /**

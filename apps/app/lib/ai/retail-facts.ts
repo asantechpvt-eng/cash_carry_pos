@@ -35,7 +35,7 @@ import {
   findRetailMenuHint,
   retailGuidanceText,
 } from "@/lib/ai/retail-guidance";
-import type { Lang } from "@/lib/ai/lang";
+import { detectLang, type Lang } from "@/lib/ai/lang";
 import type { AiCard, AskResult, RoleBrief } from "@/lib/ai/facts";
 
 const fmt = formatPaisa;
@@ -608,7 +608,11 @@ export async function answerRetailQuestion(
           content: `FIGURES (the only facts you may use):\n${modelFacts}\n\nQUESTION: ${question}`,
         },
       ]);
-      if (text && text.length <= 1500 && police(text, modelFacts)) {
+      // English only (owner Dec 21, 2026): the model sometimes
+      // mirrors a Roman Urdu question despite the system prompt
+      // ("Aaj ki sale Rs ... hai") — a non-English phrasing is
+      // rejected and the English template below ships instead.
+      if (text && text.length <= 1500 && detectLang(text) === "en" && police(text, modelFacts)) {
         return {
           answer: text,
           source: "model",
