@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  DEMO_OWNER_USERNAME,
   DEMO_POWERED_BY,
   DEMO_SHOP_NAME,
+  demoConcurrentSessionsAllowed,
   demoPoweredBy,
   demoShopName,
   demoShopNameOr,
@@ -45,4 +47,21 @@ test("demo mode on: only the demo name shows", () => {
     assert.equal(demoShopNameOr("Alkareem Cash and Carry", "x"), DEMO_SHOP_NAME);
     assert.equal(demoPoweredBy("Powered by asanaipos.com"), DEMO_POWERED_BY);
   });
+});
+
+test("demo shared login: concurrent demo1 sessions only in demo mode", () => {
+  // Live: one account, one active login (unchanged).
+  withDemo(false, () => {
+    assert.equal(demoConcurrentSessionsAllowed(), false);
+  });
+  // Demo: every prospect signs in as demo1 — nobody is refused
+  // or kicked by another visitor (lib/active-session.ts).
+  withDemo(true, () => {
+    assert.equal(demoConcurrentSessionsAllowed(), true);
+  });
+});
+
+test("demo login username is plain demo1, no @ (owner Dec 21)", () => {
+  assert.equal(DEMO_OWNER_USERNAME, "demo1");
+  assert.ok(!DEMO_OWNER_USERNAME.includes("@"));
 });

@@ -16,6 +16,15 @@
 // are grandfathered until logout/expiry so nobody working right now
 // is locked out mid-shift; /api/me claims the account for such a
 // token on its next call when the account is free.
+//
+// DEMO_MODE exemption (owner Dec 21, 2026): the marketing demo has
+// ONE shared login (demo1) for every prospect, so single-login
+// would block the second visitor. When demoConcurrentSessions-
+// Allowed() is true, claim/still-held/release below are all
+// pass-throughs — many visitors use demo1 at once, nobody is
+// refused or kicked, and one logout affects nobody else. The
+// demo stack is its own database/tenant; with DEMO_MODE off this
+// file behaves exactly as live.
 
 import type { PoolClient } from "pg";
 import { withTenant } from "@asantech/db";
@@ -23,6 +32,7 @@ import {
   STALE_AFTER_MINUTES,
   type ActiveSessionSource,
 } from "./active-session-core";
+import { demoConcurrentSessionsAllowed } from "./demo-mode.ts";
 
 export {
   SINGLE_LOGIN_MESSAGE,
@@ -60,6 +70,8 @@ export async function claimActiveSession(
     deviceLabel?: string | null;
   },
 ): Promise<boolean> {
+  // Demo shared login: claim nothing, refuse nobody (see header).
+  if (demoConcurrentSessionsAllowed()) return true;
   const { rows } = await client.query<{ session_id: string }>(
     `INSERT INTO user_active_sessions
        (user_id, tenant_id, session_id, source, device_label, created_at, last_seen_at)
@@ -95,6 +107,7 @@ export async function claimActiveSessionForTenant(args: {
   source: ActiveSessionSource;
   deviceLabel?: string | null;
 }): Promise<boolean> {
+  if (demoConcurrentSessionsAllowed()) return true;
   return withTenant(args.tenantId, (client) =>
     claimActiveSession(client, args),
   );
@@ -111,6 +124,8 @@ export async function activeSessionStillHeld(args: {
   userId: string;
   sessionId: string;
 }): Promise<boolean> {
+  // Demo shared login: no visitor's token is ever kicked by another.
+  if (demoConcurrentSessionsAllowed()) return true;
   return withTenant(args.tenantId, async (client) => {
     const { rows } = await client.query<{ held: boolean }>(
       `UPDATE user_active_sessions
@@ -136,6 +151,8 @@ export async function releaseActiveSession(args: {
   userId: string;
   sessionId: string;
 }): Promise<void> {
+  // Demo shared login: one visitor's logout releases nothing.
+  if (demoConcurrentSessionsAllowed()) return;
   await withTenant(args.tenantId, async (client) => {
     await client.query(
       `DELETE FROM user_active_sessions

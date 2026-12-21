@@ -3,7 +3,6 @@ import { withTenant } from "@asantech/db";
 import { audit } from "@/lib/api";
 import { buildModulePlan } from "@/lib/module-csv-server";
 import { moduleFromParam, ownerGate, readCsvUpload } from "../../shared";
-import { demoGuard } from "@/lib/demo-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -17,8 +16,6 @@ export async function POST(
   req: Request,
   { params }: { params: Promise<{ module: string }> },
 ) {
-  const demoBlockedRes = demoGuard();
-  if (demoBlockedRes) return demoBlockedRes;
   const module = moduleFromParam((await params).module);
   if (!module) return NextResponse.json({ error: "Unknown module" }, { status: 404 });
   const gate = await ownerGate();

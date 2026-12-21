@@ -25,7 +25,6 @@ import {
   runDataReset,
   tryDataResetLock,
 } from "@/lib/retail-data-reset-store";
-import { demoGuard } from "@/lib/demo-guard";
 
 // /api/retail/data-reset (183, owner order Nov 29; tick options
 // Dec 14) — Settings → Data Reset. Owner only + owner PIN. GET
@@ -77,8 +76,6 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const demoBlockedRes = demoGuard();
-  if (demoBlockedRes) return demoBlockedRes;
   const { session, denied } = await gate();
   if (denied) return denied;
   const body = await readJson(req);

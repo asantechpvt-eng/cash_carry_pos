@@ -13,10 +13,17 @@
 // "Demo Cash & Carry" and platform branding (AsanTech / AsanAI /
 // asanaipos.com / Alkareem) is replaced by neutral demo wording on
 // the retail surfaces (login, sidebar, slip, reports, exports).
-// Safeguard rule: server routes that could lock the next visitor
-// out or destroy the demo (password/PIN change, user delete,
-// Data Reset, backup restore, sync, branch change) refuse with
-// 403 DEMO_MODE — see demoBlocked().
+// Access rule (owner Dec 21, 2026: "owner account bnana owner pas
+// to full access hoti h"): demo1 is a proper OWNER with FULL
+// access — every screen/feature exactly like a real owner (till,
+// reports, finance, settings, users, Data Reset, sync/license,
+// own password/PIN change). NOTHING tenant-side is blocked or
+// hidden in demo mode; this flag drives branding + concurrent
+// shared-login sessions only. The one protection is the nightly
+// auto-reset (scripts/reset-demo-retail.sh re-runs the seed:
+// fresh sample data, demo1 credentials restored from env,
+// prospect-created users/data removed). Platform-admin remains
+// separate — demo users hold no platform session.
 
 export const DEMO_SHOP_NAME = "Demo Cash & Carry";
 export const DEMO_TAGLINE = "Demo Store • Sample Data";
@@ -24,6 +31,9 @@ export const DEMO_POWERED_BY = "Demo store — sample data only";
 /** Neutral demo accent (blue) — never the AK red/gold. */
 export const DEMO_BRAND_COLOR = "#2563eb";
 export const DEMO_TENANT_SLUG = "demo-retail";
+/** The ONE demo login (owner Dec 21, 2026): plain username, owner
+ *  role. Password/PIN are env-only at seed time — never in git. */
+export const DEMO_OWNER_USERNAME = "demo1";
 
 export function isDemoMode(): boolean {
   return (
@@ -57,13 +67,14 @@ export function demoPoweredBy(real: string): string {
   return isDemoMode() ? DEMO_POWERED_BY : real;
 }
 
-export const DEMO_BLOCKED_MESSAGE =
-  "This is a demo store. This setting is locked in the demo so the next visitor gets the same demo. The demo resets every night.";
-
-/** Server safeguard: true when the action must be refused.
- *  Routes answer 403 { error: DEMO_BLOCKED_MESSAGE, code:
- *  "DEMO_MODE" } — see demoBlockedResponse in lib/demo-guard.ts
- *  (kept separate so this module stays client-safe). */
-export function demoBlocked(): boolean {
+/** Shared-login exemption (owner Dec 21, 2026): every prospect
+ *  signs in as the same demo1 account, so the live
+ *  one-account-one-login rule (lib/active-session.ts) would refuse
+ *  the second visitor for up to 30 minutes. In demo mode only,
+ *  concurrent sessions of the demo account are allowed: login
+ *  claims nothing, no token is kicked by another visitor, and one
+ *  visitor's logout releases nothing for the others. Flag off =
+ *  exact live single-login behaviour. */
+export function demoConcurrentSessionsAllowed(): boolean {
   return isDemoMode();
 }

@@ -6,6 +6,7 @@
 //
 //   DATABASE_URL=postgres://…/asantech_pos_demo_cashcarry \
 //   DEMO_SEED_CONFIRM=demo-retail \
+//   DEMO_OWNER_PASSWORD=… DEMO_PIN=… \
 //   node scripts/seed-demo-retail.mjs
 //
 // Safety rails:
@@ -16,23 +17,27 @@
 //   * Connect as a role that can delete/provision tenants (the
 //     same superuser/pos role scripts/seed.mjs uses).
 //
-// Demo logins are PUBLIC marketing credentials (also in the prep
-// report) — they are intentionally simple and the demo resets
-// nightly. They can be overridden by env at deploy time:
-//   DEMO_OWNER_PASSWORD / DEMO_COUNTER_PASSWORD /
-//   DEMO_SUPERVISOR_PASSWORD / DEMO_PIN
-// Defaults: password "demo1234", PIN "1234" for all three users.
-//   Owner      owner@demo.local
-//   Counter 1  counter1@demo.local
-//   Supervisor supervisor@demo.local
+// ONE demo login only (owner Dec 21, 2026: "filhal owner account
+// bna do bsss"): username "demo1", role owner — no counter or
+// supervisor login users. The plain username is stored as-is in
+// users.email (Cash & Carry usernames have no @); login typed
+// exactly "demo1" resolves through auth_lookup's exact match
+// (migration 251) and the login form is a plain text Username
+// field. The password and PIN are owner-chosen marketing
+// credentials supplied ONLY by env at deploy/seed time
+// (DEMO_OWNER_PASSWORD / DEMO_PIN, from the root-only server
+// .env) — there are NO defaults in git, and the seed refuses to
+// run without them. Re-running the seed (nightly reset) deletes
+// and rebuilds the tenant, so it also restores these credentials.
 //
 // What it seeds: tenant "Demo Cash & Carry" (business_type retail,
 // so ONLY retail screens exist — no restaurant/Menu/Roster/Karigar),
 // one "Main Branch" (no address/phone), neutral blue branding,
 // 72 generic products with barcodes/cost/retail/wholesale/stock,
-// 8 generic customers, 6 generic suppliers, Owner + Counter 1 +
-// Supervisor, and 6 sample sales today whose totals tie exactly
-// (subtotal − discount = total; stock deducted via sale batches).
+// 8 generic customers, 6 generic suppliers, the single Owner
+// login (till 99), and 6 sample sales today on the owner till
+// whose totals tie exactly (subtotal − discount = total; stock
+// deducted via sale batches).
 
 import bcrypt from "bcryptjs";
 import { Client } from "pg";
@@ -64,33 +69,30 @@ if (!dbName.includes("demo") && process.env.DEMO_SEED_ALLOW_ANY_DB !== "1") {
   process.exit(1);
 }
 
-const PIN = process.env.DEMO_PIN || "1234";
-const USERS = [
-  {
-    key: "owner",
-    name: "Owner",
-    email: "owner@demo.local",
-    role: "owner",
-    till: 99,
-    password: process.env.DEMO_OWNER_PASSWORD || "demo1234",
-  },
-  {
-    key: "counter",
-    name: "Counter 1",
-    email: "counter1@demo.local",
-    role: "counter",
-    till: 1,
-    password: process.env.DEMO_COUNTER_PASSWORD || "demo1234",
-  },
-  {
-    key: "supervisor",
-    name: "Supervisor",
-    email: "supervisor@demo.local",
-    role: "supervisor",
-    till: 89,
-    password: process.env.DEMO_SUPERVISOR_PASSWORD || "demo1234",
-  },
-];
+// Env-only credentials, fail closed before any DB connection:
+// no literal password/PIN defaults exist in this repo.
+const OWNER_PASSWORD = process.env.DEMO_OWNER_PASSWORD;
+const PIN = process.env.DEMO_PIN;
+if (!OWNER_PASSWORD || OWNER_PASSWORD.length < 4) {
+  console.error(
+    "Refusing: set DEMO_OWNER_PASSWORD (owner-chosen, root-only server .env).",
+  );
+  process.exit(1);
+}
+if (!PIN || !/^\d{4,6}$/.test(PIN)) {
+  console.error(
+    "Refusing: set DEMO_PIN to a 4-6 digit PIN (owner-chosen, root-only server .env).",
+  );
+  process.exit(1);
+}
+const OWNER = {
+  name: "Owner",
+  // Plain username, no @ — stored in users.email exactly as typed
+  // at login (see header). Owner till identity is 99.
+  username: "demo1",
+  role: "owner",
+  till: 99,
+};
 
 // Generic catalogue: [name, category, unit, retail Rs, stock qty].
 // Cost = 82% of retail, wholesale = 92% of retail (rounded to Rs).
@@ -215,14 +217,13 @@ try {
   // Idempotent reset: drop the previous demo tenant (cascade).
   await client.query("DELETE FROM tenants WHERE slug = $1", [SLUG]);
 
-  const owner = USERS[0];
-  const ownerHash = await bcrypt.hash(owner.password, 10);
+  const ownerHash = await bcrypt.hash(OWNER_PASSWORD, 10);
   const pinHash = await bcrypt.hash(PIN, 10);
   const provisioned = await client.query(
     `SELECT tenant_id, branch_id, owner_user_id
        FROM provision_tenant($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
     [
-      SHOP_NAME, SLUG, "Demo", 0, owner.name, owner.email,
+      SHOP_NAME, SLUG, "Demo", 0, OWNER.name, OWNER.username,
       ownerHash, pinHash, "retail",
     ],
   );
@@ -264,44 +265,14 @@ try {
     );
   }
 
-  // Users: owner came from provisioning; add Counter 1 + Supervisor
-  // with the same shape the retail Users route creates (role row
-  // find-or-create, credentials, till identity).
+  // The ONLY login user: the provisioned owner (demo1). Stamp the
+  // owner till identity (99) so till/My Today/drawer attribution
+  // for demo1's own punching ties from the first login. No counter
+  // or supervisor login users are created (owner Dec 21).
   await client.query(
     "UPDATE users SET till_counter_no = $2 WHERE id = $1",
-    [ownerUserId, owner.till],
+    [ownerUserId, OWNER.till],
   );
-  const userIds = { owner: ownerUserId };
-  for (const u of USERS.slice(1)) {
-    const role = await client.query(
-      `INSERT INTO roles (tenant_id, name, permissions)
-       VALUES ($1, $2, '{}'::jsonb)
-       ON CONFLICT DO NOTHING RETURNING id`,
-      [tenantId, u.role],
-    );
-    let roleId = role.rows[0]?.id;
-    if (!roleId) {
-      const found = await client.query(
-        "SELECT id FROM roles WHERE tenant_id = $1 AND name = $2",
-        [tenantId, u.role],
-      );
-      roleId = found.rows[0].id;
-    }
-    const user = await client.query(
-      `INSERT INTO users (tenant_id, branch_id, role_id, full_name, email, till_counter_no)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-      [tenantId, branchId, roleId, u.name, u.email, u.till],
-    );
-    userIds[u.key] = user.rows[0].id;
-    await client.query(
-      `INSERT INTO user_credentials (user_id, tenant_id, password_hash, pin_hash)
-       VALUES ($1, $2, $3, $4)`,
-      [
-        user.rows[0].id, tenantId,
-        await bcrypt.hash(u.password, 10), pinHash,
-      ],
-    );
-  }
 
   // Products + opening stock batches (Main Store location).
   const store = await client.query(
@@ -358,7 +329,8 @@ try {
     );
   }
 
-  // Sample sales today: [hoursAgo, customerIdx|null, method,
+  // Sample sales today on the owner till (counter_no 99, cashier
+  // demo1 — the only login): [hoursAgo, customerIdx|null, method,
   // discountRs, [[productIdx, qty], …]]. Totals tie exactly.
   const SALES = [
     [5, 0, "cash", 0, [[0, 1], [4, 2], [9, 1]]],
@@ -386,13 +358,13 @@ try {
           amount_received_paisa, rate_type, subtotal_paisa,
           discount_paisa, total_paisa, given_paisa, change_paisa,
           sale_date, created_at, updated_at)
-       VALUES ($1,$2,$3,1,$4,$5,'completed',$6,'paid',$7,'retail',
+       VALUES ($1,$2,$3,99,$4,$5,'completed',$6,'paid',$7,'retail',
                $8,$9,$10,$7,0,CURRENT_DATE,
                now() - ($11 || ' hours')::interval,
                now() - ($11 || ' hours')::interval)
        RETURNING id`,
       [
-        s + 1, tenantId, branchId, userIds.counter,
+        s + 1, tenantId, branchId, ownerUserId,
         custIdx === null ? null : customerIds[custIdx],
         method, total, subtotal, discount, total, String(hoursAgo),
       ],
@@ -431,9 +403,8 @@ try {
         slug: SLUG,
         tenantId,
         branch: "Main Branch",
-        users: USERS.map((u) => ({
-          name: u.name, email: u.email, role: u.role,
-        })),
+        // Username/role only — never the password or PIN.
+        users: [{ name: OWNER.name, username: OWNER.username, role: OWNER.role }],
         products: products.length,
         customers: CUSTOMERS.length,
         suppliers: SUPPLIERS.length,

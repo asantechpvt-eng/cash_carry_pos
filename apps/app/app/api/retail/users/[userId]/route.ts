@@ -23,7 +23,6 @@ import {
 import { retailUserNameTaken } from "@/lib/retail-user-name-store";
 import { ATTENDANCE_MANAGER_ROLES } from "@/lib/staff-attendance";
 import { pgErrorResponse } from "@/lib/pg-errors";
-import { demoGuard } from "@/lib/demo-guard";
 
 // PATCH /api/retail/users/[userId] — edit a user's name + phone
 // (owner order, Dec 3 2026). Role, PIN, password and active status
@@ -34,8 +33,6 @@ export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ userId: string }> },
 ) {
-  const demoBlockedRes = demoGuard();
-  if (demoBlockedRes) return demoBlockedRes;
   const session = await requireSession();
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "retail_catalog");
@@ -109,8 +106,6 @@ export async function DELETE(
   _req: Request,
   { params }: { params: Promise<{ userId: string }> },
 ) {
-  const demoBlockedRes = demoGuard();
-  if (demoBlockedRes) return demoBlockedRes;
   const session = await requireSession();
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "retail_catalog");

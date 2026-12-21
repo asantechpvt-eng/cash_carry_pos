@@ -26,7 +26,6 @@ import {
   validatePermissionGrant,
 } from "@/lib/retail-permissions-core";
 import { pgErrorResponse } from "@/lib/pg-errors";
-import { demoGuard } from "@/lib/demo-guard";
 
 // PUT /api/retail/users/[userId]/permissions — save a user's
 // permission ticks (owner Dec 9, 2026, Nimbus copy 3/5). Body:
@@ -41,8 +40,6 @@ export async function PUT(
   req: Request,
   { params }: { params: Promise<{ userId: string }> },
 ) {
-  const demoBlockedRes = demoGuard();
-  if (demoBlockedRes) return demoBlockedRes;
   const session = await requireSession();
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "retail_catalog");

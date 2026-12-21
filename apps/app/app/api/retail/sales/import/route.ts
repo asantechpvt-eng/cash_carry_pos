@@ -15,7 +15,6 @@ import { parseSalesImportCsv } from "@/lib/retail-sales-import";
 import { importSalesBills } from "@/lib/retail-sales-import-store";
 import { todayInKarachi } from "@/lib/retail-sale";
 import { pgErrorResponse } from "@/lib/pg-errors";
-import { demoGuard } from "@/lib/demo-guard";
 
 // POST /api/retail/sales/import (190, Candela completion T7 —
 // Candela O2 "Load Sales CSV"). Body: { csv: string,
@@ -28,8 +27,6 @@ import { demoGuard } from "@/lib/demo-guard";
 const WRITE_ROLES = ["owner", "supervisor"] as const;
 
 export async function POST(req: Request) {
-  const demoBlockedRes = demoGuard();
-  if (demoBlockedRes) return demoBlockedRes;
   const session = await requireSession();
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "retail_catalog");

@@ -11,9 +11,11 @@
 # (blocks in the prep report), ollama/piper (phrasing/voice only).
 #
 # DEMO_MODE=1 + NEXT_PUBLIC_DEMO_MODE=1 (build arg, baked into the
-# client bundle) switch on demo branding + safeguards
-# (apps/app/lib/demo-mode.ts). No offline-sync env, no feed, no
-# license: sync routes refuse in demo mode.
+# client bundle) switch on demo branding + concurrent shared-login
+# sessions ONLY (apps/app/lib/demo-mode.ts). demo1 is a proper
+# owner with full access — nothing tenant-side is blocked; the
+# nightly reset (scripts/reset-demo-retail.sh) is the protection.
+# No offline feed is published from this stack.
 #
 # Deploy (coordinator, after VPS disk cleanup):
 #   docker compose -p demo-retail-pos -f docker-compose.demo-retail.yml up -d
@@ -22,6 +24,9 @@
 #   NEXT_PUBLIC_REALTIME_URL=https://demo-retail-realtime.asanaipos.com
 #   DEMO_DATABASE_URL / DEMO_DATABASE_URL_APP / DEMO_AUTH_SECRET /
 #   DEMO_REALTIME_PUBLISH_KEY
+#   plus seed/reset-only (read by scripts/reset-demo-retail.sh,
+#   not passed to the app container): DEMO_SEED_DATABASE_URL /
+#   DEMO_OWNER_PASSWORD / DEMO_PIN (owner-chosen demo1 creds)
 
 services:
   demo-retail-app:

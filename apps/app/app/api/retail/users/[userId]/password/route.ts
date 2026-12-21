@@ -18,7 +18,6 @@ import { requirePermission } from "@/lib/retail-permissions";
 import { canRetailActorManageMember } from "@/lib/retail-users";
 import { ATTENDANCE_MANAGER_ROLES } from "@/lib/staff-attendance";
 import { pgErrorResponse } from "@/lib/pg-errors";
-import { demoGuard } from "@/lib/demo-guard";
 
 // PUT /api/retail/users/[userId]/password — reset a retail user's
 // login password (owner order, Dec 3 2026). The password twin of
@@ -31,8 +30,6 @@ export async function PUT(
   req: Request,
   { params }: { params: Promise<{ userId: string }> },
 ) {
-  const demoBlockedRes = demoGuard();
-  if (demoBlockedRes) return demoBlockedRes;
   const session = await requireSession();
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "retail_catalog");

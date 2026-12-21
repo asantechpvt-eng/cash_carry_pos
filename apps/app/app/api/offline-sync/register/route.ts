@@ -10,7 +10,6 @@ import {
   decideSyncDeviceLock,
   parseOfflineSyncRegistration,
 } from "@/lib/offline-sync-registration";
-import { demoGuard } from "@/lib/demo-guard";
 
 // Token-free secure registration (owner Dec 16, 2026). The owner
 // signs in once in the offline app's header Sync popup with the
@@ -42,8 +41,6 @@ function rateLimited(key: string): boolean {
 }
 
 export async function POST(req: Request) {
-  const demoBlockedRes = demoGuard();
-  if (demoBlockedRes) return demoBlockedRes;
   const parsed = parseOfflineSyncRegistration(
     await req.json().catch(() => null),
   );

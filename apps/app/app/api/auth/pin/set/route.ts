@@ -9,7 +9,6 @@ import {
 } from "@/lib/auth";
 import { audit } from "@/lib/api";
 import { isValidPinFormat } from "@/lib/pin";
-import { demoGuard } from "@/lib/demo-guard";
 
 // POST /api/auth/pin/set — set or change the CALLER'S OWN PIN.
 // Body: { pin, currentPin?, password? }
@@ -29,8 +28,6 @@ import { demoGuard } from "@/lib/demo-guard";
 // ownership, exactly the assurance the PIN step itself provides), so a
 // first-time owner lands in an unlocked session.
 export async function POST(req: Request) {
-  const demoBlockedRes = demoGuard();
-  if (demoBlockedRes) return demoBlockedRes;
   const session = await readSession();
   if (!session) {
     return NextResponse.json({ error: "Not signed in" }, { status: 401 });

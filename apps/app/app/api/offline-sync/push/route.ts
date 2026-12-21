@@ -40,7 +40,6 @@ import {
   receiveOfflineMoney,
 } from "@/lib/offline-money-sync";
 import { resolveOfflineSaleCashier } from "@/lib/offline-sale-cashier-guard";
-import { demoGuard } from "@/lib/demo-guard";
 
 // Offline POS sync receiver (owner Dec 15, 2026: "or sync wala b").
 // A counter PC pushes queued offline bills here when internet is
@@ -105,8 +104,6 @@ interface SyncReturnLine {
 }
 
 export async function POST(req: Request) {
-  const demoBlockedRes = demoGuard();
-  if (demoBlockedRes) return demoBlockedRes;
   if (!(await deviceAuthorized(req))) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
