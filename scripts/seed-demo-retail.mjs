@@ -215,7 +215,22 @@ try {
   await client.query("BEGIN");
 
   // Idempotent reset: drop the previous demo tenant (cascade).
+  // audit_log is append-only (trigger audit_log_immutable, migration
+  // 165) and its FK cascade would abort the tenant delete once any
+  // demo visitor has generated audit rows — so clear ONLY this demo
+  // tenant's audit rows first, trigger disabled inside this same
+  // transaction (rollback re-enables it; seed connects as pos).
+  await client.query(
+    "ALTER TABLE audit_log DISABLE TRIGGER audit_log_immutable",
+  );
+  await client.query(
+    "DELETE FROM audit_log WHERE tenant_id IN (SELECT id FROM tenants WHERE slug = $1)",
+    [SLUG],
+  );
   await client.query("DELETE FROM tenants WHERE slug = $1", [SLUG]);
+  await client.query(
+    "ALTER TABLE audit_log ENABLE TRIGGER audit_log_immutable",
+  );
 
   const ownerHash = await bcrypt.hash(OWNER_PASSWORD, 10);
   const pinHash = await bcrypt.hash(PIN, 10);
