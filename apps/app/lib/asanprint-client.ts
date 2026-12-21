@@ -25,20 +25,19 @@
 
 export const ASANPRINT_BASE_URL = "http://localhost:8080";
 
-/** Where the printer service lives for THIS page (Dec 15 retest):
- *  on the live website it is AsanPrint on this PC (localhost); in
- *  the offline POS a counter loads the page from the main
- *  computer, and the printer service runs on THAT computer — so a
- *  private-LAN / .local page host targets the same host on :8080,
- *  never the counter's own localhost (which has no printer). */
-export function asanPrintBaseUrl(hostname: string): string {
-  const h = hostname.toLowerCase();
-  const lan =
-    h.endsWith(".local") ||
-    /^10\./.test(h) ||
-    /^192\.168\./.test(h) ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(h);
-  return lan ? `http://${h}:8080` : ASANPRINT_BASE_URL;
+/** Where the printer service lives for THIS page (owner Dec 21,
+ *  2026: main installed, 2 counters connected, counter printers
+ *  dead): ALWAYS this PC's own embedded printer service on
+ *  localhost. A counter loads the POS page from the main
+ *  computer over the LAN, but its POS-80 is plugged into the
+ *  counter PC and the counter app starts the service locally —
+ *  targeting the page host sent every counter slip to the MAIN
+ *  computer's :8080 (firewall-dropped / wrong printer), so the
+ *  screen said "AsanPrint is not running" while the local
+ *  service was up. The hostname is accepted only so callers and
+ *  tests can pin that LAN hosts still resolve to localhost. */
+export function asanPrintBaseUrl(_hostname: string): string {
+  return ASANPRINT_BASE_URL;
 }
 
 function printerBaseUrl(): string {

@@ -6135,7 +6135,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                     >
                       {printerInfo?.asanPrint
                         ? "AsanPrint is running — bills print directly, no dialog."
-                        : "AsanPrint is not running on this PC — bills use QZ Tray or the browser dialog. Set printers in System Configuration → Printers."}
+                        : "Printer service is not answering on this PC — close and reopen this POS app, then check System Configuration → Printers."}
                     </p>
                     <a
                       href="/retail/settings"

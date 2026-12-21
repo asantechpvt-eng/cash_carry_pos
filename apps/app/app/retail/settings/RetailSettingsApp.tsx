@@ -1227,7 +1227,7 @@ function PrintersCard() {
         setNotice(`Test print sent to ${printer.trim()}. Check the printer.`);
       } else if (outcome === "not-connected") {
         setError(
-          "Printer not connected on this PC — AsanPrint is not running and QZ Tray was not found. Start AsanPrint on this PC, then test again. Printing still works through the browser dialog meanwhile.",
+          "Printer service is not answering on this PC. Close and reopen this POS app on this PC — the printer service starts inside the app — then test again.",
         );
       } else {
         setError(
@@ -1250,8 +1250,8 @@ function PrintersCard() {
         : "Not found on this PC — check the name matches Windows exactly.";
     }
     return asanPrint
-      ? "AsanPrint is running on this PC."
-      : "AsanPrint is not running on this PC.";
+      ? "Printer service is running inside this app on this PC."
+      : "Printer service is not answering on this PC — close and reopen this POS app.";
   };
 
   const fields: {
@@ -1291,10 +1291,10 @@ function PrintersCard() {
       ) : (
         <form onKeyDown={handleEnterToNextField} onSubmit={onSave} className="space-y-5">
           <p className="text-sm leading-relaxed text-muted">
-            Write each printer name exactly as Windows shows it on the counter PC.
-            Bills print directly with no dialog when AsanPrint is running on that PC
-            (QZ Tray is the second path); if neither is available, the browser print
-            dialog opens instead and the sale is never blocked.
+            Write each printer name exactly as Windows shows it on this PC.
+            Each counter prints on its own printer: the printer service runs
+            inside this POS app on this PC, so bills print directly with no
+            dialog and no separate printer app.
           </p>
           <p
             role="status"
@@ -1305,10 +1305,10 @@ function PrintersCard() {
             }`}
           >
             {asanPrint === null
-              ? "Checking this PC for AsanPrint…"
+              ? "Checking the printer service inside this app…"
               : asanPrint
-                ? `AsanPrint is running on this PC${pcPrinters && pcPrinters.length > 0 ? ` — printers found: ${pcPrinters.join(", ")}` : ""}.`
-                : `AsanPrint is not running on this PC${qz ? " — QZ Tray was found and will be used" : " and QZ Tray was not found"}. Start AsanPrint on the counter PC for direct bill printing.`}
+                ? `Printer service is running inside this app on this PC${pcPrinters && pcPrinters.length > 0 ? ` — printers found: ${pcPrinters.join(", ")}` : ""}.`
+                : `Printer service is not answering on this PC. Close and reopen this POS app on this PC — it starts inside the app — then press Check this PC again.`}
           </p>
           <div className="grid gap-5 lg:grid-cols-3">
             {fields.map((f) => (

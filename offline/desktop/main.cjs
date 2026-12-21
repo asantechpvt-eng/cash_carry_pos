@@ -708,10 +708,39 @@ function startLauncher() {
 // not print. The counter now starts the same embedded service
 // itself on boot and restarts it if it ever exits — no
 // separate printer app, ever.
+let counterPrinterWatchdog = null;
+function counterPrinterAnswers() {
+  return new Promise((resolve) => {
+    const req = http.get(
+      { host: "127.0.0.1", port: PRINTER_PORT, path: "/status", timeout: 1_500 },
+      (res) => { res.resume(); resolve(res.statusCode === 200); },
+    );
+    req.on("timeout", () => { req.destroy(); resolve(false); });
+    req.on("error", () => resolve(false));
+  });
+}
 function startCounterPrinter() {
+  // Watchdog (owner Dec 21: counter printer dead after connect):
+  // the local service must answer on THIS PC's localhost. If a
+  // healthy service already answers (e.g. left by the previous
+  // app run), do not spawn a second one into a port-busy crash
+  // loop; if it ever stops answering, start it again.
+  if (!counterPrinterWatchdog) {
+    counterPrinterWatchdog = setInterval(() => {
+      if (quitting || counterPrinter) return;
+      void counterPrinterAnswers().then((ok) => {
+        if (!ok && !quitting && !counterPrinter) startCounterPrinter();
+      });
+    }, 15_000);
+    counterPrinterWatchdog.unref?.();
+  }
   if (counterPrinter) return;
   const printerPath = join(RES, "offline", "printer.mjs");
-  counterPrinter = spawn(process.execPath, [printerPath], {
+  if (!existsSync(printerPath)) {
+    log(`Counter printer service file missing: ${printerPath}`);
+    return;
+  }
+  const child = spawn(process.execPath, [printerPath], {
     cwd: DATA_DIR,
     env: {
       ...process.env,
@@ -721,12 +750,25 @@ function startCounterPrinter() {
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   });
-  counterPrinter.stdout.on("data", (d) => log(String(d).trimEnd()));
-  counterPrinter.stderr.on("data", (d) => log(String(d).trimEnd()));
-  counterPrinter.on("exit", (code) => {
-    log(`Counter printer service exited with code ${code}; restarting.`);
-    counterPrinter = null;
-    if (!quitting) setTimeout(startCounterPrinter, 3_000).unref?.();
+  counterPrinter = child;
+  child.stdout.on("data", (d) => log(String(d).trimEnd()));
+  child.stderr.on("data", (d) => log(String(d).trimEnd()));
+  child.on("error", (e) => {
+    log(`Counter printer service could not start: ${e.message}`);
+    if (counterPrinter === child) counterPrinter = null;
+  });
+  child.on("exit", (code) => {
+    log(`Counter printer service exited with code ${code}.`);
+    if (counterPrinter === child) counterPrinter = null;
+    if (!quitting) {
+      // Port already held by a healthy service = fine, watchdog
+      // keeps watch; otherwise restart in 3s.
+      setTimeout(() => {
+        void counterPrinterAnswers().then((ok) => {
+          if (!ok && !quitting && !counterPrinter) startCounterPrinter();
+        });
+      }, 3_000).unref?.();
+    }
   });
   log("Counter printer service starting inside this app.");
 }
