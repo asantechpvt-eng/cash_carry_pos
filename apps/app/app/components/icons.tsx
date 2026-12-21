@@ -2,6 +2,7 @@
 // 1.8 stroke, currentColor. No external assets. Used by the app shell,
 // the home module grid and the designed empty states.
 import type { SVGProps } from "react";
+import { DEMO_SHOP_NAME, DEMO_TAGLINE, isDemoMode } from "@/lib/demo-mode";
 
 type P = SVGProps<SVGSVGElement>;
 
@@ -280,7 +281,7 @@ export function BrandMark({ className = "h-9 w-9" }: { className?: string }) {
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src="/brand/asan-pos-icon-color.svg"
+      src={isDemoMode() ? "/branding/demo-logo.svg" : "/brand/asan-pos-icon-color.svg"}
       alt=""
       aria-hidden="true"
       className={`shrink-0 ${className}`}
@@ -296,6 +297,20 @@ export function BrandMark({ className = "h-9 w-9" }: { className?: string }) {
     helpers in globals.css swap them. Height h-14 keeps the lockup
     ~143px wide, meeting the brand minimum of 140px. */
 export function AsanLogo({ className = "h-14 w-auto" }: { className?: string }) {
+  if (isDemoMode()) {
+    return (
+      <span className="inline-flex items-center justify-center">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/branding/demo-logo.svg"
+          alt={DEMO_SHOP_NAME}
+          width={512}
+          height={512}
+          className={className}
+        />
+      </span>
+    );
+  }
   return (
     <span className="inline-flex items-center justify-center">
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -361,6 +376,10 @@ export function BrandLockup({
           <span className="block text-[15px] font-bold tracking-tight text-ink">
             {brand.title}
           </span>
+        ) : isDemoMode() ? (
+          <span className="block text-[15px] font-bold tracking-tight text-ink">
+            {DEMO_SHOP_NAME}
+          </span>
         ) : (
           <span className="block text-[15px] font-bold tracking-tight text-ink">
             AsanTech <span className="text-gradient-brand">POS</span>
@@ -368,7 +387,7 @@ export function BrandLockup({
         )}
         {!compact && (
           <span className="block text-[11px] font-medium tracking-wide text-faint">
-            {brand ? brand.subtitle : "Point of Sale"}
+            {brand ? brand.subtitle : isDemoMode() ? DEMO_TAGLINE : "Point of Sale"}
           </span>
         )}
       </span>
