@@ -226,7 +226,7 @@ export default function ColorSchemeCard() {
       setDraft(scheme);
       setSavedCustom(data.saved);
       applyScheme(scheme);
-      setNotice("Color scheme saved. It is now used on every screen.");
+      setNotice("Theme saved. It is now used on every screen.");
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "The color scheme could not be saved.",
@@ -250,7 +250,7 @@ export default function ColorSchemeCard() {
       setDraft(scheme);
       setSavedCustom(data.saved);
       applyScheme(null);
-      setNotice("Color scheme reset to the default Alkareem look.");
+      setNotice("Theme reset to the default Alkareem Soft theme.");
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "The color scheme could not be reset.",
@@ -261,16 +261,17 @@ export default function ColorSchemeCard() {
   }
 
   return (
-    <SettingsCard id="color-scheme" title="Color Scheme — Light & Dark" summary="Light and dark colors">
+    <SettingsCard id="color-scheme" title="Themes" summary="Choose a soft theme (owner only)">
       {!loaded ? (
         <p className="text-sm text-muted">Loading color scheme…</p>
       ) : (
         <div className="space-y-4">
           <p className="text-sm text-muted">
-            Build your own colors for light mode and dark mode. The
-            default is the current Alkareem green look — change nothing
-            and everything stays as it is. A saved scheme applies to
-            every screen, in both modes.
+            Pick a soft theme below, then press Save theme. Only the
+            owner can change the theme. It applies to every screen —
+            sidebar, till, dashboard, reports and login — in light
+            mode with black text. Dark mode does not override the
+            selected theme.
           </p>
           {error ? (
             <ErrorBox error={error} onDismiss={() => setError(null)} />
@@ -292,31 +293,76 @@ export default function ColorSchemeCard() {
 
           <div>
             <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
-              Presets
+              Themes ({COLOR_SCHEME_PRESETS.length})
             </div>
-            <div className="flex flex-wrap gap-2">
-              {COLOR_SCHEME_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => {
-                    setDraft(preset.scheme);
-                    setNotice(null);
-                    setError(null);
-                  }}
-                  className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-medium ${
-                    activePreset?.id === preset.id
-                      ? "border-transparent bg-grad-primary shadow-sm"
-                      : "border-line bg-inset text-ink hover:border-line2"
-                  }`}
-                >
-                  <span
-                    className="h-3.5 w-3.5 rounded-full ring-1 ring-inset ring-black/20"
-                    style={{ backgroundColor: preset.scheme.light.primary }}
-                  />
-                  {preset.label}
-                </button>
-              ))}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+              {COLOR_SCHEME_PRESETS.map((preset) => {
+                const selected = activePreset?.id === preset.id;
+                const light = preset.scheme.light;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => {
+                      setDraft(preset.scheme);
+                      setNotice(null);
+                      setError(null);
+                    }}
+                    className={`overflow-hidden rounded-xl border text-left ${
+                      selected
+                        ? "border-transparent ring-2 ring-[var(--brand-solid)]"
+                        : "border-line hover:border-line2"
+                    }`}
+                    style={{ backgroundColor: light.background }}
+                  >
+                    <span className="flex h-14">
+                      <span
+                        className="w-4 shrink-0"
+                        style={{ backgroundColor: light.primary }}
+                      />
+                      <span className="min-w-0 flex-1 p-1.5">
+                        <span
+                          className="block rounded-md border px-1.5 py-1"
+                          style={{
+                            backgroundColor: light.surface,
+                            borderColor: light.accent,
+                          }}
+                        >
+                          <span
+                            className="block truncate text-[11px] font-bold"
+                            style={{ color: light.text }}
+                          >
+                            Sample bill
+                          </span>
+                          <span
+                            className="block text-[10px] font-semibold"
+                            style={{ color: light.text }}
+                          >
+                            Cash+ Rs 1,000
+                          </span>
+                        </span>
+                        <span
+                          className="mt-1 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold"
+                          style={{
+                            backgroundColor: light.buttonBg,
+                            color: light.buttonText,
+                          }}
+                        >
+                          Save
+                        </span>
+                      </span>
+                    </span>
+                    <span
+                      className="flex items-center justify-between gap-1 px-2 py-1.5 text-xs font-semibold"
+                      style={{ color: light.text }}
+                    >
+                      <span className="truncate">{preset.label}</span>
+                      {selected ? <span aria-hidden="true">✓</span> : null}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -365,9 +411,9 @@ export default function ColorSchemeCard() {
             <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
               Live preview
             </div>
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid gap-3">
               <ModePreview title="Light mode" mode="light" draft={draft} />
-              <ModePreview title="Dark mode" mode="dark" draft={draft} />
+              
             </div>
           </div>
 
@@ -378,7 +424,7 @@ export default function ColorSchemeCard() {
               disabled={busy || !dirty}
               className={btnCls}
             >
-              {busy ? "Saving…" : "Save color scheme"}
+              {busy ? "Saving…" : "Save theme"}
             </button>
             <button
               type="button"
@@ -390,11 +436,11 @@ export default function ColorSchemeCard() {
             </button>
             {savedCustom ? (
               <span className="text-xs text-muted">
-                A custom scheme is saved.
+                A theme is saved.
               </span>
             ) : (
               <span className="text-xs text-muted">
-                Using the default Alkareem look.
+                Using the default Alkareem Soft theme.
               </span>
             )}
           </div>

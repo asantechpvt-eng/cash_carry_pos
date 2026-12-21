@@ -299,3 +299,24 @@ test("held-bill close setting: newer offline owner change survives sync, newer l
   assert.equal(preserveNewerHeldCloseSetting(null, liveOld), liveOld);
 });
 
+
+test("theme: newer offline owner theme survives sync, newer live theme wins", () => {
+  const liveOld = {
+    color_scheme: { light: { primary: "#9c4a44" } },
+    updated_at: "2026-12-21T10:00:00.000Z",
+  };
+  const localNewer = {
+    color_scheme: { light: { primary: "#4a6396" } },
+    updated_at: "2026-12-21T12:00:00.000Z",
+  };
+  const kept = preserveNewerOwnerSettings(localNewer, liveOld);
+  assert.deepEqual(kept.color_scheme, localNewer.color_scheme);
+  const liveNewer = {
+    color_scheme: { light: { primary: "#3f7d74" } },
+    updated_at: "2026-12-21T14:00:00.000Z",
+  };
+  assert.deepEqual(
+    preserveNewerOwnerSettings(localNewer, liveNewer).color_scheme,
+    liveNewer.color_scheme,
+  );
+});

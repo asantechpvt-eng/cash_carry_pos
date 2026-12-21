@@ -26,7 +26,9 @@ import {
 // #rrggbb fields per mode. NULL = no custom scheme (the current
 // Alkareem look).
 //
-// Owner only, behind requireFeature("retail_catalog") (which runs
+// Owner only (owner order 21 Dec 2026: themes owner select kare;
+// counter/supervisor change kare to 403, settings tick ho tab bhi),
+// behind requireFeature("retail_catalog") (which runs
 // the 035 business-type gate first, so a restaurant tenant is a
 // 403). GET reads the resolved scheme (defaults filled) plus
 // whether a custom scheme is saved. PATCH is a single-field
@@ -39,6 +41,8 @@ export async function GET() {
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "retail_catalog");
   if (featureDenied) return featureDenied;
+  const roleDenied = await requireRole(session, ["owner"]);
+  if (roleDenied) return roleDenied;
   const moduleDenied = await requireRetailModule(session, "settings");
   if (moduleDenied) return moduleDenied;
   const permDenied = await requirePermission(session, "settings_manage");
@@ -61,6 +65,8 @@ export async function PATCH(req: Request) {
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "retail_catalog");
   if (featureDenied) return featureDenied;
+  const roleDenied = await requireRole(session, ["owner"]);
+  if (roleDenied) return roleDenied;
   const moduleDenied = await requireRetailModule(session, "settings");
   if (moduleDenied) return moduleDenied;
   const permDenied = await requirePermission(session, "settings_manage");

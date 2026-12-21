@@ -30,6 +30,10 @@ import {
 } from "@/lib/tenant-branding";
 import { brandThemeVars } from "@/lib/brand-theme";
 import {
+  loadCachedColorScheme,
+  resolveColorSchemeVars,
+} from "@/lib/color-scheme";
+import {
   capturePinVerifier,
   clearLocalUnlock,
   deviceStorage as pinStorage,
@@ -477,9 +481,23 @@ export default function LoginPage() {
     }
     link.type = "image/png";
     link.href = branding.iconSrc;
+    // Owner Dec 21: Cash & Carry login bhi light theme, black text.
+    if (branding.slug === "cashcarry") {
+      document.documentElement.dataset.theme = "light";
+    }
     const mode =
       document.documentElement.dataset.theme === "light" ? "light" : "dark";
-    const vars = brandThemeVars(branding.color, mode);
+    // Owner theme (Dec 21): login bhi wohi theme dikhaye jo owner
+    // ne Settings mein select ki — device cache se, warna brand.
+    const cachedScheme = loadCachedColorScheme(deviceStorage, branding.slug);
+    const vars =
+      resolveColorSchemeVars({
+        businessType: "retail",
+        colorScheme: cachedScheme,
+        brandColor: branding.color,
+        mode,
+        tenantSlug: branding.slug,
+      }) ?? brandThemeVars(branding.color, mode);
     if (vars) {
       const root = document.documentElement;
       for (const [name, value] of Object.entries(vars)) {

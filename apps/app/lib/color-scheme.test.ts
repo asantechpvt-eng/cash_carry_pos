@@ -184,7 +184,7 @@ test("resolve: the default scheme reproduces the Alkareem tokens", () => {
   assert.equal(light["--color-accent"], "#8a4038");
   assert.equal(light["--color-app"], "#f4f1ec");
   assert.equal(light["--color-panel"], "#ffffff");
-  assert.equal(light["--color-ink"], "#2b2624");
+  assert.equal(light["--color-ink"], "#161311");
 });
 
 test("resolve: a custom primary repaints the brand derivation per mode", () => {
@@ -332,4 +332,37 @@ test("changed event name is stable", () => {
     COLOR_SCHEME_CHANGED_EVENT,
     "asantech:color-scheme-changed",
   );
+});
+
+test("themes: at least 10 soft themes, black text, Cash+ green kept", () => {
+  assert.ok(COLOR_SCHEME_PRESETS.length >= 10, "atleast 10 themes");
+  const ids = new Set(COLOR_SCHEME_PRESETS.map((p) => p.id));
+  assert.equal(ids.size, COLOR_SCHEME_PRESETS.length, "unique theme ids");
+  for (const preset of COLOR_SCHEME_PRESETS) {
+    // Owner Dec 21: text black kro, off white na hon — light text
+    // near-black, contrast on bg/surface strong.
+    assert.ok(
+      contrastRatio(preset.scheme.light.text, "#ffffff") >= 12,
+      `${preset.id} light text near-black`,
+    );
+    assert.ok(
+      contrastRatio(preset.scheme.light.text, preset.scheme.light.background) >= 10,
+      `${preset.id} light text clear on background`,
+    );
+    // Cash+ success stays soft green in both modes.
+    assert.equal(preset.scheme.light.success, "#2e7d5b", preset.id);
+    assert.equal(preset.scheme.dark.success, "#3d9970", preset.id);
+    const vars = resolveColorSchemeVars({
+      businessType: "retail",
+      colorScheme: preset.scheme,
+      mode: "light",
+      tenantSlug: "cashcarry",
+    });
+    assert.ok(vars);
+    assert.equal(vars["--color-ink"], preset.scheme.light.text);
+    assert.ok(
+      contrastRatio(vars["--color-muted"], preset.scheme.light.surface) >= 7,
+      `${preset.id} secondary text dark readable`,
+    );
+  }
 });

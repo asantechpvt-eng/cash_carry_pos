@@ -305,6 +305,10 @@ async function retireLocalUserNameConflicts(client, tenantId, prepared, columns)
  *  a newer updated_at and arrives normally. Pure, guard-tested. */
 const OWNER_TOGGLE_COLUMNS = [
   "retail_block_close_with_held_bills",
+  // Theme (owner Dec 21): owner ne offline main par theme select
+  // ki ho to sync use live ki purani theme se revert na kare;
+  // newer change jeet-ta hai, live change offline aa jata hai.
+  "color_scheme",
 ];
 
 export function preserveNewerOwnerSettings(local, incoming) {
@@ -453,7 +457,7 @@ async function upsertBatch(client, spec, tenantId, rows, idMaps) {
   }
   if (
     spec.table === "tenant_settings" &&
-    columns.has("retail_block_close_with_held_bills")
+    OWNER_TOGGLE_COLUMNS.some((col) => columns.has(col))
   ) {
     const toggleCols = OWNER_TOGGLE_COLUMNS.filter((col) =>
       columns.has(col),

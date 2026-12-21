@@ -104,7 +104,7 @@ export const DEFAULT_COLOR_SCHEME: FullColorScheme = {
     success: "#2e7d5b",
     background: "#f4f1ec",
     surface: "#ffffff",
-    text: "#2b2624",
+    text: "#161311",
   },
   dark: {
     primary: "#9c4a44",
@@ -374,7 +374,7 @@ export function resolveColorSchemeVars(input: {
   vars["--color-panel"] = surface;
   vars["--color-raised"] = surface;
   vars["--color-ink"] = text;
-  vars["--color-ink2"] = `color-mix(in oklab, ${text} 72%, ${surface} 28%)`;
+  vars["--color-ink2"] = `color-mix(in oklab, ${text} 88%, ${surface} 12%)`;
   if (isAlkareem) {
     // Neutral AK surface tokens: the CSS defaults for inset/lines/
     // muted text are mint-green tinted, so without these the
@@ -391,8 +391,8 @@ export function resolveColorSchemeVars(input: {
             "--color-line": "#e3ddd3",
             "--color-line2": "#d5ccbd",
             "--color-line3": "#b8ab97",
-            "--color-muted": "#6f655e",
-            "--color-faint": "#8a7d74",
+            "--color-muted": "#453d37",
+            "--color-faint": "#5d534c",
             "--color-shimmer": "#ece5da",
           }
         : {
@@ -421,13 +421,28 @@ export const COLOR_SCHEME_VAR_NAMES: readonly string[] = Object.keys(
   }) ?? {},
 );
 
-/** Ready presets — full schemes, both modes. Every preset keeps
- *  the standard backgrounds/surfaces/text and only moves the brand
- *  colours, so no preset can wash the UI out. */
+/** Ready themes — full schemes, both modes (owner order 21 Dec
+ *  2026: "setting mein themes banao taake apne hisaab se owner
+ *  theme select kar sake, atleast 10 themes hon"). Every theme is
+ *  soft and eye-friendly: a muted primary used only in small
+ *  accents, a light near-neutral tinted ground, white-ish
+ *  surfaces and dark readable text. No saturated colour fills a
+ *  large area in any theme. Success stays the soft Cash+ green
+ *  and Cash- keeps its red text + minus in every theme (the
+ *  semantic red is never a theme field). */
 export interface ColorSchemePreset {
   id: string;
   label: string;
   scheme: Record<ColorSchemeMode, Record<ColorSchemeField, string>>;
+}
+
+interface ThemeTints {
+  lightBg: string;
+  lightSurface: string;
+  lightText: string;
+  darkBg: string;
+  darkSurface: string;
+  darkText: string;
 }
 
 function preset(
@@ -436,6 +451,7 @@ function preset(
   primary: string,
   accentLight: string,
   accentDark: string,
+  tints: ThemeTints,
 ): ColorSchemePreset {
   const buttonText = onAccentColor(primary);
   return {
@@ -448,6 +464,9 @@ function preset(
         buttonBg: primary,
         buttonText,
         accent: accentLight,
+        background: tints.lightBg,
+        surface: tints.lightSurface,
+        text: tints.lightText,
       },
       dark: {
         ...DEFAULT_COLOR_SCHEME.dark,
@@ -455,6 +474,9 @@ function preset(
         buttonBg: primary,
         buttonText,
         accent: accentDark,
+        background: tints.darkBg,
+        surface: tints.darkSurface,
+        text: tints.darkText,
       },
     },
   };
@@ -466,11 +488,50 @@ export const COLOR_SCHEME_PRESETS: ColorSchemePreset[] = [
     label: "Alkareem Soft (default)",
     scheme: DEFAULT_COLOR_SCHEME,
   },
-  preset("royal-blue", "Soft Blue", "#4a6396", "#425a87", "#93a9cc"),
-  preset("gold", "Soft Gold", "#9a6b3f", "#8a5f36", "#c9a86a"),
-  preset("teal", "Soft Teal", "#3f7d74", "#356b63", "#8fbdb4"),
-  preset("violet", "Soft Violet", "#6f5b9e", "#62508c", "#b3a6d4"),
-  preset("crimson", "Soft Crimson", "#9c4a52", "#8a4049", "#c98a92"),
+  preset("royal-blue", "Soft Blue", "#4a6396", "#425a87", "#93a9cc", {
+    lightBg: "#eef1f6", lightSurface: "#ffffff", lightText: "#12161d",
+    darkBg: "#14181f", darkSurface: "#1d232e", darkText: "#e9edf4",
+  }),
+  preset("gold", "Soft Gold", "#9a6b3f", "#8a5f36", "#c9a86a", {
+    lightBg: "#f6f1e7", lightSurface: "#fffdf8", lightText: "#1a140d",
+    darkBg: "#1a1712", darkSurface: "#242019", darkText: "#f3ecdd",
+  }),
+  preset("teal", "Soft Teal", "#3f7d74", "#356b63", "#8fbdb4", {
+    lightBg: "#ecf3f1", lightSurface: "#ffffff", lightText: "#101a18",
+    darkBg: "#121a19", darkSurface: "#1b2624", darkText: "#e6f0ed",
+  }),
+  preset("violet", "Soft Violet", "#6f5b9e", "#62508c", "#b3a6d4", {
+    lightBg: "#f1eff6", lightSurface: "#ffffff", lightText: "#16131f",
+    darkBg: "#17151f", darkSurface: "#211e2c", darkText: "#edeaf5",
+  }),
+  preset("crimson", "Soft Crimson", "#9c4a52", "#8a4049", "#c98a92", {
+    lightBg: "#f6eeee", lightSurface: "#fffafa", lightText: "#1d1213",
+    darkBg: "#1b1516", darkSurface: "#261e1f", darkText: "#f4e9ea",
+  }),
+  preset("sage", "Soft Sage", "#5d7a52", "#4f6a45", "#a3bd97", {
+    lightBg: "#eff3ec", lightSurface: "#ffffff", lightText: "#141a10",
+    darkBg: "#151a13", darkSurface: "#1f261c", darkText: "#ebf1e6",
+  }),
+  preset("slate", "Soft Slate", "#55606e", "#49525f", "#9aa7b5", {
+    lightBg: "#eff1f3", lightSurface: "#ffffff", lightText: "#13171b",
+    darkBg: "#15181c", darkSurface: "#1f242a", darkText: "#e9edf1",
+  }),
+  preset("rose", "Soft Rose", "#a05c6e", "#8d4f60", "#cfa0ad", {
+    lightBg: "#f7eff1", lightSurface: "#fffafb", lightText: "#1e1215",
+    darkBg: "#1c1518", darkSurface: "#281e22", darkText: "#f5e9ec",
+  }),
+  preset("sand", "Soft Sand", "#8a6d4a", "#785e3e", "#c4a97e", {
+    lightBg: "#f5f0e6", lightSurface: "#fffdf7", lightText: "#1a150d",
+    darkBg: "#191611", darkSurface: "#23201a", darkText: "#f2ecdf",
+  }),
+  preset("sky", "Soft Sky", "#446d89", "#3a5f78", "#97bcd4", {
+    lightBg: "#edf3f7", lightSurface: "#ffffff", lightText: "#111a20",
+    darkBg: "#121a20", darkSurface: "#1b262e", darkText: "#e7f0f5",
+  }),
+  preset("plum", "Soft Plum", "#7d5570", "#6c4961", "#bd9bb0", {
+    lightBg: "#f4eff2", lightSurface: "#fffafd", lightText: "#1a1419",
+    darkBg: "#1a1519", darkSurface: "#251e24", darkText: "#f2eaf0",
+  }),
 ];
 
 // ---- On-device cache (offline boot, same pattern as the brand

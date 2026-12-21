@@ -120,7 +120,7 @@ import {
   writeSidebarNavScroll,
 } from "@/lib/sidebar-scroll";
 import { buildSidebarInnerEntries } from "@/lib/sidebar-inner-entries";
-import { currentTheme } from "@/lib/theme";
+import { currentTheme, THEME_STORAGE_KEY } from "@/lib/theme";
 import {
   loadCachedBrandColor,
   readTillSnapshotBrandColor,
@@ -1178,6 +1178,19 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // empty space under it. Restaurant/Desi/platform surfaces
   // never set this — their header stays byte-identical.
   const retailCompact = isRetailFamilyBusinessType(me?.businessType);
+  // Owner Dec 21: Cash & Carry themes are light soft backgrounds
+  // with black text — dark dashboard / off-white text nahi. Retail
+  // hamesha light mode mein rahega; purana dark toggle owner ki
+  // selected light theme ko override nahi karega.
+  useEffect(() => {
+    if (!retailCompact) return;
+    document.documentElement.dataset.theme = "light";
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, "light");
+    } catch {
+      /* attribute still applies for this page */
+    }
+  }, [retailCompact]);
   // Phase 4 (168): the caller's denied role-matrix modules, fetched
   // with the identity (retail family, non-owner only). Empty until
   // the fetch returns — the sidebar hiding is cosmetic only; the
@@ -3013,7 +3026,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       />
                     </span>
                   ))}
-                  <ThemeToggle />
+                  {retailCompact ? null : <ThemeToggle />}
                   <NotificationCenter businessType={me?.businessType} />
                   {/* Connectivity pill (layout batch Nov 18 2026, KKR
                       aaf165e9): the counter's Online indicator lives
