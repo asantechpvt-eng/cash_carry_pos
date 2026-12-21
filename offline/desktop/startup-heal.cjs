@@ -60,4 +60,17 @@ function healPlan({ dbAnswering }) {
   return { stopDatabase: !dbAnswering, restartLauncher: true };
 }
 
-module.exports = { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup, healPlan };
+// Fast open (owner Dec 21, 58s): POS app ab database ke saath
+// parallel load hoti hai, health jawab database ready honay se
+// pehle bhi aa sakta hai. Window tabhi khule jab launcher
+// database+seed complete karke "POS ready to open" likhe —
+// login aadhi-tayyar database par kabhi nahi. Status purana
+// (pichli run ka) ho to ready nahi mana jayega.
+function launcherReadyToOpen(status, bootStartedAt) {
+  if (!status || typeof status.msg !== "string") return false;
+  if (!/POS ready to open|Open the POS in the browser/.test(status.msg)) return false;
+  const at = Number(status.at || 0);
+  return Number.isFinite(at) && at >= Number(bootStartedAt || 0) - 10_000;
+}
+
+module.exports = { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup, healPlan, launcherReadyToOpen };

@@ -33,7 +33,7 @@ const {
   FEED_UPDATE_RECHECK_MS, createLoopGeneration,
   isLanUpdateSafeMoment, sweepDue,
 } = require("./counter-loop.cjs");
-const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup, healPlan } = require("./startup-heal.cjs");
+const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup, healPlan, launcherReadyToOpen } = require("./startup-heal.cjs");
 const { randomUUID } = require("node:crypto");
 const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./license.cjs");
 const {
@@ -524,6 +524,21 @@ function waitForApp(timeoutMs = 75_000, onProgress = null) {
           lastStatus = res.statusCode;
           res.resume();
           if (res.statusCode && res.statusCode < 500) {
+            // POS app database ke saath parallel load hoti hai:
+            // health pehle aa jaye to bhi window database+seed
+            // ready honay par hi khule (launcher status). 90s se
+            // zyada kabhi splash par nahi rukna.
+            if (launcher && elapsed < 90_000) {
+              let ready = false;
+              try {
+                const st = JSON.parse(readFileSync(join(DATA_DIR, "startup-status.json"), "utf8"));
+                ready = launcherReadyToOpen(st, BOOT_STARTED_AT);
+              } catch { /* status abhi nahi */ }
+              if (!ready) {
+                setTimeout(tryOnce, 250);
+                return;
+              }
+            }
             settled = true;
             return resolve();
           }

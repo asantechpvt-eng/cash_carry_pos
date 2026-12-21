@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { STARTUP_ARG, loginItemSettings, ensureAutoLaunch, ensureWindowsShortcuts } = require("./startup.cjs");
-const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup, healPlan } = require("./startup-heal.cjs");
+const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup, healPlan, launcherReadyToOpen } = require("./startup-heal.cjs");
 
 test("Windows packaged app registers visible startup auto-launch", () => {
   assert.deepEqual(loginItemSettings({
@@ -263,4 +263,21 @@ test("heal healthy database band nahi karta, sirf POS restart (74s loop)", () =>
   // ANALYZE boot ke raste mein nahi, background mein.
   assert.doesNotMatch(launcher, /await client\.query\("ANALYZE"\)/);
   assert.match(launcher, /Database statistics refreshed in the background/);
+});
+
+test("fast open: POS app database ke saath parallel, window ready par (58s cold start)", () => {
+  const boot = 1_000_000;
+  assert.equal(launcherReadyToOpen({ msg: "POS ready to open.", at: boot + 5000 }, boot), true);
+  assert.equal(launcherReadyToOpen({ msg: "Starting database", at: boot + 5000 }, boot), false);
+  assert.equal(launcherReadyToOpen({ msg: "POS ready to open.", at: boot - 60_000 }, boot), false);
+  assert.equal(launcherReadyToOpen(null, boot), false);
+  const launcher = readFileSync(join(__dirname, "..", "launcher.mjs"), "utf8");
+  // App spawn database setup se PEHLE (parallel), ready log seed ke baad.
+  const spawnAt = launcher.indexOf("app = spawnApp(earlyEnv)");
+  const setupAt = launcher.indexOf("await setupDatabase()");
+  const readyAt = launcher.indexOf('log("POS ready to open.")');
+  assert.ok(spawnAt > 0 && setupAt > spawnAt && readyAt > setupAt);
+  assert.match(launcher, /checkpoint_timeout=5min -c max_wal_size=256MB/);
+  const main = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  assert.match(main, /launcherReadyToOpen\(st, BOOT_STARTED_AT\)/);
 });

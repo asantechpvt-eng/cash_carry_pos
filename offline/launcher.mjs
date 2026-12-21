@@ -60,7 +60,9 @@ try {
 const PG_LIMITS =
   "-c shared_buffers=128MB -c work_mem=4MB -c maintenance_work_mem=64MB " +
   "-c effective_cache_size=512MB -c max_connections=30 " +
-  "-c checkpoint_timeout=15min -c max_wal_size=1GB " +
+  // Chhota checkpoint/WAL: system band honay ke baad cold start
+  // par WAL replay kam, database jaldi ready (owner Dec 21, 58s).
+  "-c checkpoint_timeout=5min -c max_wal_size=256MB " +
   "-c checkpoint_completion_target=0.9 -c wal_compression=on";
 
 const STARTED_AT = Date.now();
@@ -748,6 +750,7 @@ async function dailyBackup(binDir) {
 
 async function main() {
   const mode = process.argv[2] || "start";
+  startStartupHeartbeat();
   // Printer database se independent hai: setup/seed ke sath
   // parallel start, POS khulne ke raste mein sequential nahi.
   const printerPromise = mode === "setup" ? null : startPrinter({
@@ -763,14 +766,148 @@ async function main() {
       log(`Printer service port ${PRINTER_PORT} is busy (${e.code || e.message}); continuing without starting a second one.`);
       return { close() {} };
     });
-  const { binDir, env } = await setupDatabase();
-  const urls = databaseUrls(env);
-  const { seedShop } = await import("./seed.mjs");
-  log("Checking shop account and settings...");
-  const seedPhaseAt = Date.now();
-  await seedShop(urls.admin, process.env.OFFLINE_SEED_DIR || HERE);
-  logPhase("shop-check", seedPhaseAt);
-  log("Shop check complete.");
+  let printer = { close() {} };
+  if (printerPromise) printerPromise.then((p) => { printer = p; });
+
+  // Fast open (owner Dec 21, 58s cold start): pehle sab sequential
+  // tha — database start, migrations, seed, PHIR POS app (Next)
+  // cold load. System on karne par dono cold cheezein ek ke baad
+  // ek chalti theen aur splash "Starting database" par 58s rukta
+  // tha. Ab POS app database ke SAATH parallel start hoti hai:
+  // uska module load / health jawab database start ke doran hi ho
+  // jata hai. Desktop window tabhi khulta hai jab launcher
+  // "POS ready to open" likhe (database + seed complete), is liye
+  // login kabhi aadhi-tayyar database par nahi khulta.
+  const earlyEnv = loadOrCreateEnv();
+  let app = null;
+  let appSpawnedPgPort = null;
+  let appExitedEarly = false;
+  let readyToOpen = false;
+  let stopping = false;
+  let binDirForStop = null;
+
+  const spawnApp = (env) => {
+    const urls = databaseUrls(env);
+    // Two layouts: the repo (apps/app + node_modules/next) and the
+    // packaged folder (app/apps/app/server.js, Next standalone).
+    const standaloneServer = process.env.OFFLINE_APP_SERVER || join(ROOT, "app", "apps", "app", "server.js");
+    const appDir = join(ROOT, "apps", "app");
+    const built = existsSync(join(appDir, ".next", "BUILD_ID"));
+    const nextBin = join(ROOT, "node_modules", "next", "dist", "bin", "next");
+    let appArgs;
+    let appCwd = appDir;
+    if (existsSync(standaloneServer)) {
+      appArgs = [standaloneServer];
+      appCwd = dirname(standaloneServer);
+      log("Starting POS app (packaged version)...");
+    } else if (built) {
+      appArgs = [nextBin, "start", "-p", String(APP_PORT), "-H", APP_HOST];
+      log("Starting POS app (built version)...");
+    } else {
+      appArgs = [nextBin, "dev", "-p", String(APP_PORT), "-H", APP_HOST];
+      log("Starting POS app (dev version, first start is slower)...");
+    }
+    appSpawnedPgPort = PG_PORT;
+    appExitedEarly = false;
+    const child = spawn(process.env.OFFLINE_NODE || process.execPath, appArgs, {
+      cwd: appCwd,
+      windowsHide: true,
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        DATABASE_URL_APP: urls.app,
+        DATABASE_URL: urls.app,
+        AUTH_SECRET: env.AUTH_SECRET,
+        COOKIE_SECURE: "false",
+        OFFLINE_POS: "1",
+        OFFLINE_HOME_DIR: HOME_DIR,
+        OFFLINE_BACKUP_FOLDER: backupRoot(HOME_DIR),
+        OFFLINE_COUNTERS_FOLDER: countersRoot(HOME_DIR),
+        OFFLINE_BACKUP_STATUS_FILE: backupStatusFile(HOME_DIR),
+        PORT: String(APP_PORT),
+        HOSTNAME: APP_HOST, // loopback behind the counter gate in the desktop app
+        // The offline POS must never call the live server.
+        NEXT_PUBLIC_OFFLINE_POS: "1",
+        ELECTRON_RUN_AS_NODE: "1",
+        NODE_OPTIONS: "--max-old-space-size=768",
+      },
+    });
+    child.on("exit", async (code) => {
+      if (stopping || child !== app) return;
+      if (!readyToOpen) {
+        // Database tayyar honay se pehle POS app band ho jaye to
+        // database setup na girao — ready honay par dobara start
+        // ho jayegi (neeche respawn check).
+        appExitedEarly = true;
+        log(`POS app exited early with code ${code}; it will restart when the database is ready.`);
+        return;
+      }
+      // Update overlap: purani POS app port par healthy serve kar
+      // rahi ho to nayi copy EADDRINUSE se band hoti hai. Database
+      // band kar ke healthy POS ko bhi na girao; launcher zinda rakho.
+      const healthy = await new Promise((resolveProbe) => {
+        const req = http.get(
+          { host: "127.0.0.1", port: APP_PORT, path: "/login", timeout: 3000 },
+          (res) => { res.resume(); resolveProbe(res.statusCode < 500); },
+        );
+        req.on("error", () => resolveProbe(false));
+        req.on("timeout", () => { req.destroy(); resolveProbe(false); });
+      }).catch(() => false);
+      if (healthy) {
+        log(`POS app copy exited (${code}) but the POS already open on port ${APP_PORT} is healthy; keeping database running.`);
+        return;
+      }
+      log(`POS app exited with code ${code}; startup watchdog will heal/relaunch.`);
+      stop(code ?? 1);
+    });
+    return child;
+  };
+
+  const stop = (code = 0) => {
+    if (stopping) return;
+    stopping = true;
+    log("Stopping POS app, printer and database...");
+    if (app && app.pid) {
+      if (IS_WINDOWS) spawnSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { windowsHide: true });
+      else app.kill("SIGTERM");
+    }
+    try { printer.close(); } catch { /* already closed */ }
+    setTimeout(() => {
+      if (binDirForStop) {
+        runPg(binDirForStop, "pg_ctl", ["-D", PGDATA, "-m", "fast", "stop"], { allowFail: true });
+      }
+      process.exit(code);
+    }, 800);
+  };
+  process.on("SIGINT", () => stop(0));
+  process.on("SIGTERM", () => stop(0));
+
+  if (mode !== "setup") {
+    app = spawnApp(earlyEnv);
+    log(`POS app loading in parallel with the database (port ${APP_PORT}).`);
+  }
+
+  let binDir; let env;
+  try {
+    ({ binDir, env } = await setupDatabase());
+    binDirForStop = binDir;
+    const urls = databaseUrls(env);
+    const { seedShop } = await import("./seed.mjs");
+    log("Checking shop account and settings...");
+    const seedPhaseAt = Date.now();
+    await seedShop(urls.admin, process.env.OFFLINE_SEED_DIR || HERE);
+    logPhase("shop-check", seedPhaseAt);
+    log("Shop check complete.");
+  } catch (e) {
+    // Parallel POS app orphan na reh jaye: setup fail ho to app
+    // band karke error upar, watchdog saaf relaunch karega.
+    if (app && app.pid) {
+      if (IS_WINDOWS) spawnSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { windowsHide: true });
+      else app.kill("SIGTERM");
+    }
+    try { printer.close(); } catch { /* already closed */ }
+    throw e;
+  }
   recordMainStatus(HOME_DIR, { hostname: hostname() || null, ownerReady: false });
   if (mode === "setup") {
     await dailyBackup(binDir);
@@ -778,53 +915,19 @@ async function main() {
     return;
   }
 
-  // Printer port busy (e.g. an older printer service still running)
-  // must never stop the POS from starting: log and continue, the
-  // existing service on that port answers the same protocol.
-  const printer = await printerPromise;
-
-  // Two layouts: the repo (apps/app + node_modules/next) and the
-  // packaged folder (app/apps/app/server.js, Next standalone).
-  const standaloneServer = process.env.OFFLINE_APP_SERVER || join(ROOT, "app", "apps", "app", "server.js");
-  const appDir = join(ROOT, "apps", "app");
-  const built = existsSync(join(appDir, ".next", "BUILD_ID"));
-  const nextBin = join(ROOT, "node_modules", "next", "dist", "bin", "next");
-  let appArgs;
-  let appCwd = appDir;
-  if (existsSync(standaloneServer)) {
-    appArgs = [standaloneServer];
-    appCwd = dirname(standaloneServer);
-    log("Starting POS app (packaged version)...");
-  } else if (built) {
-    appArgs = [nextBin, "start", "-p", String(APP_PORT), "-H", APP_HOST];
-    log("Starting POS app (built version)...");
-  } else {
-    appArgs = [nextBin, "dev", "-p", String(APP_PORT), "-H", APP_HOST];
-    log("Starting POS app (dev version, first start is slower)...");
+  // Database port badla ho (purana port busy tha) ya POS app
+  // early band ho gayi ho to sahi settings ke saath dobara start.
+  if (!app || appExitedEarly || appSpawnedPgPort !== PG_PORT) {
+    if (app && app.pid && !appExitedEarly) {
+      log(`Database port changed to ${PG_PORT}; restarting POS app with the right settings.`);
+      if (IS_WINDOWS) spawnSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { windowsHide: true });
+      else app.kill("SIGTERM");
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    app = spawnApp(env);
   }
-  const app = spawn(process.env.OFFLINE_NODE || process.execPath, appArgs, {
-    cwd: appCwd,
-    windowsHide: true,
-    stdio: "inherit",
-    env: {
-      ...process.env,
-      DATABASE_URL_APP: urls.app,
-      DATABASE_URL: urls.app,
-      AUTH_SECRET: env.AUTH_SECRET,
-      COOKIE_SECURE: "false",
-      OFFLINE_POS: "1",
-      OFFLINE_HOME_DIR: HOME_DIR,
-      OFFLINE_BACKUP_FOLDER: backupRoot(HOME_DIR),
-      OFFLINE_COUNTERS_FOLDER: countersRoot(HOME_DIR),
-      OFFLINE_BACKUP_STATUS_FILE: backupStatusFile(HOME_DIR),
-      PORT: String(APP_PORT),
-      HOSTNAME: APP_HOST, // loopback behind the counter gate in the desktop app
-      // The offline POS must never call the live server.
-      NEXT_PUBLIC_OFFLINE_POS: "1",
-      ELECTRON_RUN_AS_NODE: "1",
-      NODE_OPTIONS: "--max-old-space-size=512",
-    },
-  });
+  readyToOpen = true;
+  log("POS ready to open.");
   log(`Open the POS in the browser: http://127.0.0.1:${APP_PORT}`);
   // Heartbeat chalta rehta hai: Next ka cold start bhi lamba ho
   // sakta hai aur watchdog use beech mein kill na kare (300s
@@ -837,42 +940,6 @@ async function main() {
   setTimeout(() => { void dailyBackup(binDir); }, 180_000).unref?.();
   const backupTimer = setInterval(() => { void dailyBackup(binDir); }, 60 * 60 * 1000);
   backupTimer.unref?.();
-
-  let stopping = false;
-  const stop = (code = 0) => {
-    if (stopping) return;
-    stopping = true;
-    log("Stopping POS app, printer and database...");
-    if (IS_WINDOWS) spawnSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { windowsHide: true });
-    else app.kill("SIGTERM");
-    printer.close();
-    setTimeout(() => {
-      runPg(binDir, "pg_ctl", ["-D", PGDATA, "-m", "fast", "stop"], { allowFail: true });
-      process.exit(code);
-    }, 800);
-  };
-  process.on("SIGINT", () => stop(0));
-  process.on("SIGTERM", () => stop(0));
-  app.on("exit", async (code) => {
-    if (stopping) return;
-    // Update overlap: purani POS app port par healthy serve kar
-    // rahi ho to nayi copy EADDRINUSE se band hoti hai. Database
-    // band kar ke healthy POS ko bhi na girao; launcher zinda rakho.
-    const healthy = await new Promise((resolveProbe) => {
-      const req = http.get(
-        { host: "127.0.0.1", port: APP_PORT, path: "/login", timeout: 3000 },
-        (res) => { res.resume(); resolveProbe(res.statusCode < 500); },
-      );
-      req.on("error", () => resolveProbe(false));
-      req.on("timeout", () => { req.destroy(); resolveProbe(false); });
-    }).catch(() => false);
-    if (healthy) {
-      log(`POS app copy exited (${code}) but the POS already open on port ${APP_PORT} is healthy; keeping database running.`);
-      return;
-    }
-    log(`POS app exited with code ${code}; startup watchdog will heal/relaunch.`);
-    stop(code ?? 1);
-  });
 }
 
 import { pathToFileURL } from "node:url";
