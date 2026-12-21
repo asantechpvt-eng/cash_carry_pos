@@ -364,5 +364,23 @@ test("themes: at least 10 soft themes, black text, Cash+ green kept", () => {
       contrastRatio(vars["--color-muted"], preset.scheme.light.surface) >= 7,
       `${preset.id} secondary text dark readable`,
     );
+    // Owner Dec 21: dark mode icon restored — every theme's dark
+    // palette is soft and readable (same theme, dark version).
+    const darkVars = resolveColorSchemeVars({
+      businessType: "retail",
+      colorScheme: preset.scheme,
+      mode: "dark",
+      tenantSlug: "cashcarry",
+    });
+    assert.ok(darkVars);
+    assert.equal(darkVars["--color-ink"], preset.scheme.dark.text);
+    assert.ok(
+      contrastRatio(preset.scheme.dark.text, preset.scheme.dark.surface) >= 10,
+      `${preset.id} dark text clear on surface`,
+    );
+    assert.ok(
+      contrastRatio(darkVars["--color-muted"], preset.scheme.dark.surface) >= 4.5,
+      `${preset.id} dark secondary text readable`,
+    );
   }
 });

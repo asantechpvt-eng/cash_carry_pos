@@ -269,9 +269,9 @@ export default function ColorSchemeCard() {
           <p className="text-sm text-muted">
             Pick a soft theme below, then press Save theme. Only the
             owner can change the theme. It applies to every screen —
-            sidebar, till, dashboard, reports and login — in light
-            mode with black text. Dark mode does not override the
-            selected theme.
+            sidebar, till, dashboard, reports and login. Light mode
+            keeps black text; the moon icon in the top bar switches
+            your own screen to the same theme in soft dark mode.
           </p>
           {error ? (
             <ErrorBox error={error} onDismiss={() => setError(null)} />
@@ -411,9 +411,9 @@ export default function ColorSchemeCard() {
             <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
               Live preview
             </div>
-            <div className="grid gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <ModePreview title="Light mode" mode="light" draft={draft} />
-              
+              <ModePreview title="Dark mode" mode="dark" draft={draft} />
             </div>
           </div>
 

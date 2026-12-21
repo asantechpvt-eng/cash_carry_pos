@@ -9,11 +9,17 @@
 import { IconMoon, IconSun } from "./icons";
 import { toggleTheme } from "@/lib/theme";
 
-export default function ThemeToggle() {
+export default function ThemeToggle({
+  storageKey,
+}: {
+  /** Retail per-user preference key; absent = per-browser. */
+  storageKey?: string;
+} = {}) {
   return (
     <button
       type="button"
-      onClick={toggleTheme}
+      data-theme-toggle
+      onClick={() => toggleTheme(storageKey)}
       title="Switch light / dark theme"
       aria-label="Switch light or dark theme"
       className="flex h-10 w-10 items-center justify-center rounded-full border border-line bg-raised/70 text-muted shadow-sm transition brand-hover-border hover:text-ink max-[1100px]:h-11 max-[1100px]:w-11"

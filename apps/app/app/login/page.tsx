@@ -34,6 +34,11 @@ import {
   resolveColorSchemeVars,
 } from "@/lib/color-scheme";
 import {
+  applyTheme,
+  resolveRetailTheme,
+  RETAIL_THEME_LAST_KEY,
+} from "@/lib/theme";
+import {
   capturePinVerifier,
   clearLocalUnlock,
   deviceStorage as pinStorage,
@@ -481,9 +486,17 @@ export default function LoginPage() {
     }
     link.type = "image/png";
     link.href = branding.iconSrc;
-    // Owner Dec 21: Cash & Carry login bhi light theme, black text.
+    // Owner Dec 21: Cash & Carry login opens in the mode the last
+    // user on this device chose (light with black text by
+    // default, dark only if they switched the header icon).
     if (branding.slug === "cashcarry") {
-      document.documentElement.dataset.theme = "light";
+      let stored: string | null = null;
+      try {
+        stored = window.localStorage.getItem(RETAIL_THEME_LAST_KEY);
+      } catch {
+        /* storage blocked — light default applies */
+      }
+      applyTheme(resolveRetailTheme(stored));
     }
     const mode =
       document.documentElement.dataset.theme === "light" ? "light" : "dark";

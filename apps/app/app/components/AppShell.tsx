@@ -120,7 +120,12 @@ import {
   writeSidebarNavScroll,
 } from "@/lib/sidebar-scroll";
 import { buildSidebarInnerEntries } from "@/lib/sidebar-inner-entries";
-import { currentTheme, THEME_STORAGE_KEY } from "@/lib/theme";
+import {
+  applyTheme,
+  currentTheme,
+  resolveRetailTheme,
+  retailThemeStorageKey,
+} from "@/lib/theme";
 import {
   loadCachedBrandColor,
   readTillSnapshotBrandColor,
@@ -1178,19 +1183,25 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // empty space under it. Restaurant/Desi/platform surfaces
   // never set this — their header stays byte-identical.
   const retailCompact = isRetailFamilyBusinessType(me?.businessType);
-  // Owner Dec 21: Cash & Carry themes are light soft backgrounds
-  // with black text — dark dashboard / off-white text nahi. Retail
-  // hamesha light mode mein rahega; purana dark toggle owner ki
-  // selected light theme ko override nahi karega.
+  // Owner Dec 21: Settings themes are soft with black text in
+  // light mode, AND the header dark mode icon stays ("dark mode
+  // bhi lagana tha"). Light/dark is each user's own choice on
+  // this device (light by default); dark shows the owner-selected
+  // theme's soft dark palette, light returns to that theme with
+  // black text. Toggling never changes the owner's theme.
+  const retailThemeKey = retailCompact
+    ? retailThemeStorageKey(me?.tenant?.slug, me?.user?.email)
+    : undefined;
   useEffect(() => {
-    if (!retailCompact) return;
-    document.documentElement.dataset.theme = "light";
+    if (!retailCompact || !retailThemeKey) return;
+    let stored: string | null = null;
     try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, "light");
+      stored = window.localStorage.getItem(retailThemeKey);
     } catch {
-      /* attribute still applies for this page */
+      /* storage blocked — light default applies */
     }
-  }, [retailCompact]);
+    applyTheme(resolveRetailTheme(stored));
+  }, [retailCompact, retailThemeKey]);
   // Phase 4 (168): the caller's denied role-matrix modules, fetched
   // with the identity (retail family, non-owner only). Empty until
   // the fetch returns — the sidebar hiding is cosmetic only; the
@@ -3026,7 +3037,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       />
                     </span>
                   ))}
-                  {retailCompact ? null : <ThemeToggle />}
+                  <ThemeToggle storageKey={retailThemeKey} />
                   <NotificationCenter businessType={me?.businessType} />
                   {/* Connectivity pill (layout batch Nov 18 2026, KKR
                       aaf165e9): the counter's Online indicator lives
