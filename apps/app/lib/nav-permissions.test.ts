@@ -13,7 +13,8 @@ import {
 
 const ADMIN_SCREENS = [
   "/retail/dashboard",
-  "/retail/owner-day-close",
+  // owner-day-close: nav tick is day_close (counter holds it for
+  // Shift Close); AppShell hard-blocks cashier/counter there.
   "/retail/counter-history",
   "/retail/reports",
   "/retail/sales",

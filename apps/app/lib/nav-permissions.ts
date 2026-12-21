@@ -26,7 +26,7 @@ export const NAV_PERMISSIONS: Record<string, readonly string[]> = {
   "/retail/counter-history": ["reports_view"],
   // Owner Day Close is owner/supervisor only: a cashier's day_close
   // tick (session + own Shift Close) must not open it.
-  "/retail/owner-day-close": ["reports_view"],
+  "/retail/owner-day-close": ["day_close"],
   "/retail/reports": ["reports_view", ...REPORT_PERMISSION_KEYS],
   "/retail/schemes": ["promotions_manage"],
   "/retail/credit": ["customer_receipt", "credit_sale"],
@@ -34,10 +34,10 @@ export const NAV_PERMISSIONS: Record<string, readonly string[]> = {
   "/retail/expenses": ["expenses"],
   // Sales list = report data. void_bill is a till action (void own
   // bill), never a key to every bill + profit on the Sales screen.
-  "/retail/sales": ["reports_view", "export_data"],
-  "/retail/top-selling": ["reports_view"],
-  "/retail/manual-profits": ["profit_view", "accounts_view"],
-  "/retail/accounts/transactions": ["accounts_view", "export_data"],
+  "/retail/sales": ["reports_view"],
+  "/retail/top-selling": ["report:top-selling"],
+  "/retail/manual-profits": ["profit_view"],
+  "/retail/accounts/transactions": ["accounts_view"],
   "/retail/ledgers/customers": ["customer_receipt", "credit_sale"],
   "/retail/customers": ["customers_manage"],
   // Supplier + Supplier Ledger (owner Dec 21, 2026): counter ko
@@ -60,11 +60,11 @@ export const NAV_PERMISSIONS: Record<string, readonly string[]> = {
   // (price_change) must not open shop-wide price control.
   "/retail/prices": ["products_manage"],
   "/retail/branch-prices": ["products_manage"],
-  "/retail/stock": ["stock_view", "stock_adjust"],
+  "/retail/stock": ["stock_view"],
   // Purchase screens need the purchase tick, not stock_view/labels.
   "/retail/purchases": ["purchase"],
   "/retail/purchase-returns": ["purchase"],
-  "/retail/transfers": ["stock_adjust"],
+  "/retail/transfers": ["stock_view", "stock_adjust"],
   // Settings needs settings_manage. Bank accounts for till
   // payments (banks_manage) must not open Settings.
   "/retail/settings": ["settings_manage"],

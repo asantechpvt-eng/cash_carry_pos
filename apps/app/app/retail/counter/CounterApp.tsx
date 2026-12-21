@@ -1479,7 +1479,7 @@ export default function CounterApp() {
   const [counterSettings, setCounterSettings] = useState<RetailCounterSettings>(() =>
     resolveRetailCounterSettings(null),
   );
-  const [canEditPrice, setCanEditPrice] = useState(true);
+  const [canEditPrice, setCanEditPrice] = useState(false);
   // (190, Candela completion T7) Gift coupons (J24): the active
   // list from the counter payload (preview only — the sale
   // transaction re-evaluates the typed code), the typed input,
@@ -4906,6 +4906,10 @@ export default function CounterApp() {
   // the server's own rule); an unknown code applies nothing and
   // says so under the field.
   const applyCoupon = useCallback(() => {
+    if (!(myPermissionsRef.current ?? []).includes("discount")) {
+      setCouponNote("Discount is not ticked for you.");
+      return;
+    }
     const code = normalizeCouponCode(couponInput);
     if (!code) {
       setCouponNote("Enter a coupon code first.");
@@ -5106,6 +5110,7 @@ export default function CounterApp() {
   };
   const changeAdjustmentInputChecked = (value: string) => {
     const proposed = parseReceiptAdjustmentPaisa(value) ?? 0;
+    if (proposed < 0 && !canDo("discount")) return;
     if (blockBelowCost(discountBelowCost({ adjustmentPaisa: proposed })))
       return;
     setReceiptAdjustmentInput(value);
@@ -8723,6 +8728,13 @@ export default function CounterApp() {
     );
   }
 
+  if (myPermissions !== null && !canDo("sell")) {
+    return (
+      <div className="retail-neat p-6 text-sm">
+        Make sales is not ticked for you. Ask the owner to tick it in Users.
+      </div>
+    );
+  }
   return (
     <div
       className={
@@ -8963,6 +8975,9 @@ export default function CounterApp() {
             >
               Expense
             </button>
+            </>
+            )}
+            {(canDo("expenses") || canDo("customer_receipt")) && (
             <button
               type="button"
               className="shrink-0 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-emerald-300 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
@@ -8972,6 +8987,8 @@ export default function CounterApp() {
             >
               Receiving
             </button>
+            )}
+            {canDo("expenses") && (
             <button
               type="button"
               className="shrink-0 rounded-xl border border-rose-500/40 bg-rose-500/10 px-2 py-2 text-[11px] min-[1400px]:px-3 min-[1400px]:text-xs font-bold text-rose-300 shadow-sm transition hover:brightness-110 active:scale-[0.97]"
@@ -8981,7 +8998,6 @@ export default function CounterApp() {
             >
               Head Office
             </button>
-            </>
             )}
             {canDo("supplier_payment") && (
             <button
@@ -9253,7 +9269,7 @@ export default function CounterApp() {
           onOpenDayClose={canDo("day_close") ? () => setDayClosePopup("close") : undefined}
           onOpenMyToday={canDo("day_close") ? () => setDayClosePopup("today") : undefined}
           onOpenTillExpense={canDo("expenses") ? () => setTillMoneyPopup("expense") : undefined}
-          onOpenTillReceiving={canDo("expenses") ? () => setTillMoneyPopup("receiving") : undefined}
+          onOpenTillReceiving={canDo("expenses") || canDo("customer_receipt") ? () => setTillMoneyPopup("receiving") : undefined}
           onOpenTillOwnerOut={canDo("expenses") ? () => setTillMoneyPopup("owner_out") : undefined}
           onOpenTillPayment={canDo("supplier_payment") ? () => setTillMoneyPopup("supplier_payment") : undefined}
           entryRef={classicEntryRef}
@@ -11127,6 +11143,8 @@ export default function CounterApp() {
       )}
       {tillMoneyPopup && (
         <TillMoneyPopup
+          canCustomerReceipt={canDo("customer_receipt")}
+          canGeneralReceiving={canDo("expenses")}
           mode={tillMoneyPopup}
           branchId={branchId}
           branchName={branches.find((b) => b.id === branchId)?.name ?? "Branch"}

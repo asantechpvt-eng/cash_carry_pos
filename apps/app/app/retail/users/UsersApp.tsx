@@ -1186,7 +1186,15 @@ export default function UsersApp() {
                         type="button"
                         className={btnGhostCls}
                         onClick={() =>
-                          setTabPopup({ ...tabPopup, draftInner: [...available] })
+                          setTabPopup({
+                            ...tabPopup,
+                            draftInner: [
+                              ...new Set([
+                                ...tabPopup.draftInner,
+                                ...defs.map((d) => d.key).filter((k) => available.includes(k)),
+                              ]),
+                            ],
+                          })
                         }
                       >
                         Select All
@@ -1194,12 +1202,21 @@ export default function UsersApp() {
                       <button
                         type="button"
                         className={btnGhostCls}
-                        onClick={() => setTabPopup({ ...tabPopup, draftInner: [] })}
+                        onClick={() =>
+                          setTabPopup({
+                            ...tabPopup,
+                            draftInner: tabPopup.draftInner.filter(
+                              (k) =>
+                                !defs.some((d) => d.key === k) ||
+                                (!isOwner && !myPermissions.includes(k)),
+                            ),
+                          })
+                        }
                       >
                         Clear All
                       </button>
                       <span className="text-xs text-muted">
-                        {tabPopup.draftInner.length} of {tab.inner.length} ticked
+                        {tabPopup.draftInner.filter((k) => roleCanHoldPermission(u.role_name, k)).length} of {tab.inner.filter((k) => roleCanHoldPermission(u.role_name, k)).length} ticked
                       </span>
                     </div>
                     <div className="grid min-h-0 grid-cols-2 gap-1 overflow-y-auto pr-0.5 md:grid-cols-3 xl:grid-cols-4">

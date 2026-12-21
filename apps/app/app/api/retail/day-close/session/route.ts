@@ -12,7 +12,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
-import { requirePermission } from "@/lib/retail-permissions";
+import { requireAnyPermission, requirePermission } from "@/lib/retail-permissions";
 import {
   fetchReportScopeMeta,
   resolveReportScope,
@@ -63,7 +63,7 @@ import { counterSeatMismatch, pickTillCounterNo } from "@/lib/retail-device-coun
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 
-async function gates() {
+async function gates(read = false) {
   const session = await requireSession();
   if (!session) return { denied: unauthorized() } as const;
   const featureDenied = await requireFeature(session, "retail_counter");
@@ -72,7 +72,11 @@ async function gates() {
   if (moduleDenied) return { denied: moduleDenied } as const;
   const denied = await requireRole(session, ["owner", "supervisor", "cashier"]);
   if (denied) return { denied } as const;
-  const permDenied = await requirePermission(session, "day_close");
+  // Read state must not kill the till when day_close is unticked
+  // (matrix audit Dec 21): sell tick reads, open/reopen stays day_close.
+  const permDenied = read
+    ? await requireAnyPermission(session, ["day_close", "sell"])
+    : await requirePermission(session, "day_close");
   if (permDenied) return { denied: permDenied } as const;
   return { session } as const;
 }
@@ -131,7 +135,7 @@ async function resolveSessionBranchId(
 }
 
 export async function GET(req: Request) {
-  const g = await gates();
+  const g = await gates(true);
   if ("denied" in g) return g.denied;
   const session = g.session;
   const params = new URL(req.url).searchParams;

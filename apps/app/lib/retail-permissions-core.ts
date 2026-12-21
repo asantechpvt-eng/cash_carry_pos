@@ -107,7 +107,7 @@ const BASE_PERMISSIONS: readonly PermissionDef[] = [
   // Counter bilkul nahi — a counter/staff user sees only their
   // own branch pill, no dropdown, and the server refuses any
   // other branch. Tick to give a role branch switching.
-  { key: "branch_switch", group: "admin", label: "Change branch", meaning: "Switch between Branch 1, Branch 2 and All branches from the header. Owner only by default — tick to give another role access.", roles: ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "karigar", "accountant", "purchaser"], legacyRoles: ["owner"] },
+  { key: "branch_switch", group: "admin", label: "Change branch", meaning: "Switch between Branch 1, Branch 2 and All branches from the header. Owner only by default — tick to give another role access.", roles: ["owner", "supervisor", "salesman", "stock_keeper", "karigar", "accountant", "purchaser"], legacyRoles: ["owner"] },
 ] as const;
 
 
@@ -159,14 +159,15 @@ export const PERMISSION_TABS: readonly PermissionTab[] = [
   { key: "counter", label: "Sale And Return", href: "/retail/counter", inner: ["sell", "discount", "price_change", "hold_bills", "returns", "void_bill", "credit_sale"], main: ["sell"] },
   { key: "dashboard", label: "Retail Dashboard", href: "/retail/dashboard", inner: ["reports_view", "profit_view"], main: ["reports_view"] },
   { key: "shift-close", label: "Shift Close", href: "/retail/day-close", inner: ["day_close"] },
-  { key: "day-close", label: "Day Close", href: "/retail/owner-day-close", inner: ["reports_view"] },
+  { key: "day-close", label: "Day Close", href: "/retail/owner-day-close", inner: ["day_close"] },
+  { key: "counter-history", label: "Counter History", href: "/retail/counter-history", inner: ["reports_view"] },
   { key: "reports", label: "Reports", href: "/retail/reports", inner: ["reports_view", ...REPORT_PERMISSION_KEYS, "profit_view", "export_data"], main: ["reports_view", ...REPORT_PERMISSION_KEYS] },
   { key: "promotion", label: "Promotion", href: "/retail/schemes", inner: ["promotions_manage"] },
   { key: "expenses", label: "Expenses", href: "/retail/expenses", inner: ["expenses"] },
-  { key: "sales", label: "Sales", href: "/retail/sales", inner: ["reports_view", "export_data", "void_bill"], main: ["reports_view", "export_data"] },
-  { key: "top-selling", label: "Top Selling", href: "/retail/top-selling", inner: ["reports_view"] },
-  { key: "other-income", label: "Other Income", href: "/retail/manual-profits", inner: ["profit_view", "accounts_view"] },
-  { key: "account-transactions", label: "Account Transactions", href: "/retail/accounts/transactions", inner: ["accounts_view", "export_data"] },
+  { key: "sales", label: "Sales", href: "/retail/sales", inner: ["reports_view", "export_data", "void_bill"], main: ["reports_view"] },
+  { key: "top-selling", label: "Top Selling", href: "/retail/top-selling", inner: ["report:top-selling"] },
+  { key: "other-income", label: "Other Income", href: "/retail/manual-profits", inner: ["reports_view", "profit_view", "report:manual-profits"], main: ["profit_view"] },
+  { key: "account-transactions", label: "Account Transactions", href: "/retail/accounts/transactions", inner: ["accounts_view", "export_data"], main: ["accounts_view"] },
   { key: "customer", label: "Customer", href: "/retail/customers", inner: ["customers_manage"] },
   { key: "customer-ledger", label: "Customer Ledger", href: "/retail/credit", inner: ["customer_receipt", "credit_sale"] },
   { key: "supplier-vendor", label: "Supplier Ledger", href: "/retail/ledgers/suppliers", inner: ["supplier_payment", "purchase"] },
@@ -176,14 +177,14 @@ export const PERMISSION_TABS: readonly PermissionTab[] = [
   { key: "categories", label: "Categories", href: "/retail/categories", inner: ["products_manage"] },
   { key: "prices", label: "Product Price", href: "/retail/prices", inner: ["products_manage"] },
   { key: "branch-prices", label: "Branch Prices", href: "/retail/branch-prices", inner: ["products_manage"] },
-  { key: "stock", label: "Stock", href: "/retail/stock", inner: ["stock_view", "stock_adjust", "labels", "export_data"], main: ["stock_view", "stock_adjust"] },
+  { key: "stock", label: "Stock", href: "/retail/stock", inner: ["stock_view", "stock_adjust", "labels", "export_data"], main: ["stock_view"] },
   { key: "grn", label: "Goods Received Note", href: "/retail/purchases", inner: ["purchase", "stock_view", "labels"], main: ["purchase"] },
   { key: "purchase-return", label: "Purchase Return", href: "/retail/purchase-returns", inner: ["purchase", "stock_view"], main: ["purchase"] },
-  { key: "transfers", label: "Transfers", href: "/retail/transfers", inner: ["stock_view", "stock_adjust"], main: ["stock_adjust"] },
+  { key: "transfers", label: "Transfers", href: "/retail/transfers", inner: ["stock_view", "stock_adjust"] },
   { key: "payroll", label: "Payroll & HR", href: "/payroll", inner: ["payroll_manage"] },
   { key: "branches", label: "Branches", href: "/retail/branches", inner: ["branches_manage"] },
   { key: "departments", label: "Departments", href: "/retail/departments", inner: ["branches_manage"] },
-  { key: "settings", label: "Settings", href: "/retail/settings", inner: ["settings_manage", "banks_manage", "branches_manage"], main: ["settings_manage"] },
+  { key: "settings", label: "System Configuration", href: "/retail/settings", inner: ["settings_manage", "banks_manage", "branches_manage"], main: ["settings_manage"] },
   { key: "users", label: "Users", href: "/retail/users", inner: ["users_manage"] },
   // Sync (owner Dec 16): its own matrix column so the tick is easy
   // to find; href is the Settings page that carries the Offline

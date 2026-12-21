@@ -46,6 +46,8 @@ export default function TillMoneyPopup({
   branchId,
   branchName,
   counterNo,
+  canCustomerReceipt = true,
+  canGeneralReceiving = true,
   onClose,
   onSaved,
 }: {
@@ -53,6 +55,8 @@ export default function TillMoneyPopup({
   branchId: string;
   branchName: string;
   counterNo: number;
+  canCustomerReceipt?: boolean;
+  canGeneralReceiving?: boolean;
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
@@ -79,6 +83,8 @@ export default function TillMoneyPopup({
   }
   return (
     <ReceivingPopup
+      canCustomerReceipt={canCustomerReceipt}
+      canGeneralReceiving={canGeneralReceiving}
       direction={mode}
       branchId={branchId}
       branchName={branchName}
@@ -209,6 +215,8 @@ interface PopupCustomer {
 }
 
 function ReceivingPopup({
+  canCustomerReceipt = true,
+  canGeneralReceiving = true,
   direction,
   branchId,
   branchName,
@@ -216,6 +224,8 @@ function ReceivingPopup({
   onClose,
   onSaved,
 }: {
+  canCustomerReceipt?: boolean;
+  canGeneralReceiving?: boolean;
   direction: "receiving" | "owner_out";
   branchId: string;
   branchName: string;
@@ -252,7 +262,7 @@ function ReceivingPopup({
   // (227, owner Dec 10 ~04:55) Customer ki receiving yahin se:
   // customer select karo, khata kam hoga, paisa method mein
   // jayega, slip bhi yahin se print hogi.
-  const [source, setSource] = useState<"general" | "customer">("general");
+  const [source, setSource] = useState<"general" | "customer">(canGeneralReceiving ? "general" : "customer");
   const [customers, setCustomers] = useState<PopupCustomer[] | null>(null);
   const [custQuery, setCustQuery] = useState("");
   const [customer, setCustomer] = useState<PopupCustomer | null>(null);
@@ -530,6 +540,7 @@ function ReceivingPopup({
             <>
               <CompactField label="Receiving from">
                 <div className="mt-1 flex rounded-lg border border-line bg-inset p-1">
+                  {canGeneralReceiving && (
                   <button
                     type="button"
                     onClick={() => setSource("general")}
@@ -542,6 +553,8 @@ function ReceivingPopup({
                   >
                     General
                   </button>
+                  )}
+                  {canCustomerReceipt && (
                   <button
                     type="button"
                     onClick={() => setSource("customer")}
@@ -554,6 +567,7 @@ function ReceivingPopup({
                   >
                     Customer
                   </button>
+                  )}
                 </div>
               </CompactField>
               {source === "customer" ? (
