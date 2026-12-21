@@ -82,41 +82,48 @@ export type FullColorScheme = Record<
 >;
 
 /**
- * The Alkareem look, field for field — AK logo red/gold (owner
- * order 16 Dec 2026: "color scheme poori AK logo red/gold live+
- * offline, green sirf Cash+"; red #c1272d / gold #c88632 sampled
- * from the AK logo, lib/tenant-branding.ts). It is the "Reset to
- * default" target and the base every preset and every partial save
- * merges onto. Success stays green — Cash+ sense only.
+ * The Alkareem look, field for field — SOFT premium AK (owner
+ * order 21 Dec 2026: "colorscheme theek nahi, aankhon mein parta
+ * hai, color bohat zyada hai, aisi banao ke aankhon mein colors na
+ * paren"). The AK red/gold identity stays, but muted and only in
+ * small accents (buttons, active item, icons): a desaturated brick
+ * primary on a light neutral warm-grey ground, white surfaces,
+ * charcoal ink. No saturated colour fills a large area. It is the
+ * "Reset to default" target and the base every preset and every
+ * partial save merges onto. Success stays a soft green — Cash+
+ * sense only; Cash- keeps its red text + minus.
+ * Contrast (WCAG): white on brick button 6.0:1, ink on background
+ * 13.3:1, ink on surface 14.9:1, dark ink on dark surface 14.3:1.
  */
 export const DEFAULT_COLOR_SCHEME: FullColorScheme = {
   light: {
-    primary: "#c1272d",
-    buttonBg: "#c1272d",
+    primary: "#9c4a44",
+    buttonBg: "#9c4a44",
     buttonText: "#ffffff",
-    accent: "#a31621",
-    success: "#10b981",
-    background: "#fbf3ec",
+    accent: "#8a4038",
+    success: "#2e7d5b",
+    background: "#f4f1ec",
     surface: "#ffffff",
-    text: "#2a1414",
+    text: "#2b2624",
   },
   dark: {
-    primary: "#c1272d",
-    buttonBg: "#c1272d",
+    primary: "#9c4a44",
+    buttonBg: "#9c4a44",
     buttonText: "#ffffff",
-    accent: "#e0a83c",
-    success: "#10b981",
-    background: "#140d0d",
-    surface: "#211414",
-    text: "#f7ecec",
+    accent: "#c9a86a",
+    success: "#3d9970",
+    background: "#171615",
+    surface: "#201e1c",
+    text: "#f2ede8",
   },
 };
 
-/** The shared Pill's green text step (ui.tsx) — the emerald-300
- *  literal both themes carry today. Used literally whenever the
+/** The shared Pill's green text step (ui.tsx) — a soft green
+ *  (owner Dec 21 eye-friendly scheme; was bright emerald-300).
+ *  Used literally whenever the
  *  success colour is the default, so a default scheme never shifts
  *  a pill; any other success colour gets a guarded text step. */
-export const DEFAULT_SUCCESS_TEXT = "#6ee7b7";
+export const DEFAULT_SUCCESS_TEXT = "#7fbfa3";
 
 /** The dark ink used on a light button (the onAccentColor flip). */
 const DARK_BUTTON_INK = "#14231a";
@@ -283,9 +290,13 @@ export function resolveColorSchemeVars(input: {
   // colour is the AK red, so a partial scheme never regresses the
   // Alkareem look.
   // The pre-16-Dec Alkareem green never repaints the brand again,
-  // wherever it still sits (saved scheme, brand colour, cache).
+  // wherever it still sits (saved scheme, brand colour, cache) —
+  // and neither does the saturated 16-Dec AK red (#c1272d): owner
+  // Dec 21 found it too much colour on the eyes, so a saved copy
+  // of the old default softens to the muted brick automatically.
   const akRemap = (hex: string): string =>
-    isAlkareem && hex.trim().toLowerCase() === "#1fa84a"
+    isAlkareem &&
+    ["#1fa84a", "#c1272d"].includes(hex.trim().toLowerCase())
       ? defaults.primary
       : hex;
   const primaryResolved = akRemap(
@@ -316,7 +327,11 @@ export function resolveColorSchemeVars(input: {
   const successRaw = get("success");
   const successText =
     successRaw === defaults.success
-      ? DEFAULT_SUCCESS_TEXT
+      ? // Mode-aware soft green text: deep enough to read on a pale
+        // tint in light mode (5.0:1), soft on dark panels.
+        input.mode === "light"
+        ? "#2e7d5b"
+        : DEFAULT_SUCCESS_TEXT
       : guardTextOnSurface(successRaw, surface, 3.0);
   const buttonTextRaw = get("buttonText");
   let buttonText = buttonTextRaw;
@@ -361,29 +376,33 @@ export function resolveColorSchemeVars(input: {
   vars["--color-ink"] = text;
   vars["--color-ink2"] = `color-mix(in oklab, ${text} 72%, ${surface} 28%)`;
   if (isAlkareem) {
-    // Warm AK surface tokens: the CSS defaults for inset/lines/
+    // Neutral AK surface tokens: the CSS defaults for inset/lines/
     // muted text are mint-green tinted, so without these the
-    // borders and quiet text stayed green under the red/gold
-    // brand (owner: poora software AK, green sirf Cash+).
+    // borders and quiet text stayed green under the AK brand
+    // (owner: green sirf Cash+; Dec 21: colour aankhon mein na pare,
+    // so these are near-neutral warm greys, not cream/orange).
     const warm =
       input.mode === "light"
         ? {
-            "--color-inset": "#f7e8dc",
-            "--color-line": "#ecd9c8",
-            "--color-line2": "#e2c6ab",
-            "--color-line3": "#cfa87e",
-            "--color-muted": "#7a5a52",
-            "--color-faint": "#a07a6d",
-            "--color-shimmer": "#f3e2d2",
+            // Neutral warm-grey (Dec 21 soft scheme): hairlines and
+            // quiet text carry almost no colour, so panels separate
+            // by tone, not by tint. Muted text 5.7:1 on white.
+            "--color-inset": "#efeae3",
+            "--color-line": "#e3ddd3",
+            "--color-line2": "#d5ccbd",
+            "--color-line3": "#b8ab97",
+            "--color-muted": "#6f655e",
+            "--color-faint": "#8a7d74",
+            "--color-shimmer": "#ece5da",
           }
         : {
-            "--color-inset": "#1a1010",
-            "--color-line": "#3d2424",
-            "--color-line2": "#54302c",
-            "--color-line3": "#6e4238",
-            "--color-muted": "#c4a294",
-            "--color-faint": "#9c7a6a",
-            "--color-shimmer": "#2c1a18",
+            "--color-inset": "#1a1817",
+            "--color-line": "#332f2c",
+            "--color-line2": "#453f3a",
+            "--color-line3": "#5c534c",
+            "--color-muted": "#b8a99e",
+            "--color-faint": "#97887c",
+            "--color-shimmer": "#2a2724",
           };
     Object.assign(vars, warm);
   }
@@ -444,14 +463,14 @@ function preset(
 export const COLOR_SCHEME_PRESETS: ColorSchemePreset[] = [
   {
     id: "alkareem",
-    label: "Alkareem Red/Gold (default)",
+    label: "Alkareem Soft (default)",
     scheme: DEFAULT_COLOR_SCHEME,
   },
-  preset("royal-blue", "Royal Blue", "#1d4ed8", "#1d4ed8", "#60a5fa"),
-  preset("gold", "Gold Premium", "#b45309", "#b45309", "#f59e0b"),
-  preset("teal", "Teal", "#0f766e", "#0f766e", "#2dd4bf"),
-  preset("violet", "Violet", "#7c3aed", "#7c3aed", "#a78bfa"),
-  preset("crimson", "Crimson", "#c8102e", "#c8102e", "#fb7185"),
+  preset("royal-blue", "Soft Blue", "#4a6396", "#425a87", "#93a9cc"),
+  preset("gold", "Soft Gold", "#9a6b3f", "#8a5f36", "#c9a86a"),
+  preset("teal", "Soft Teal", "#3f7d74", "#356b63", "#8fbdb4"),
+  preset("violet", "Soft Violet", "#6f5b9e", "#62508c", "#b3a6d4"),
+  preset("crimson", "Soft Crimson", "#9c4a52", "#8a4049", "#c98a92"),
 ];
 
 // ---- On-device cache (offline boot, same pattern as the brand

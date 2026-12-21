@@ -564,8 +564,8 @@ function DailySalesLineChart({ daily }: { daily: XonaDailyPoint[] }) {
       >
         <defs>
           <linearGradient id="retail-daily-sales-area" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#34d399" stopOpacity="0.28" />
-            <stop offset="100%" stopColor="#34d399" stopOpacity="0" />
+            <stop offset="0%" stopColor="#5da88a" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="#5da88a" stopOpacity="0" />
           </linearGradient>
         </defs>
         {[0, 0.25, 0.5, 0.75, 1].map((f) => (
@@ -590,7 +590,7 @@ function DailySalesLineChart({ daily }: { daily: XonaDailyPoint[] }) {
         <path
           d={profitPath}
           fill="none"
-          stroke="#fbbf24"
+          stroke="#c9a86a"
           strokeWidth={2}
           strokeLinejoin="round"
           strokeLinecap="round"
@@ -598,7 +598,7 @@ function DailySalesLineChart({ daily }: { daily: XonaDailyPoint[] }) {
         <path
           d={salesPath}
           fill="none"
-          stroke="#34d399"
+          stroke="#5da88a"
           strokeWidth={2.5}
           strokeLinejoin="round"
           strokeLinecap="round"
@@ -610,7 +610,7 @@ function DailySalesLineChart({ daily }: { daily: XonaDailyPoint[] }) {
           textAnchor="end"
           fontSize={10}
           fontWeight={700}
-          fill="#34d399"
+          fill="#5da88a"
         >
           {formatPaisa(points[last].sales_paisa)}
         </text>
@@ -620,16 +620,16 @@ function DailySalesLineChart({ daily }: { daily: XonaDailyPoint[] }) {
           textAnchor="end"
           fontSize={10}
           fontWeight={700}
-          fill="#fbbf24"
+          fill="#c9a86a"
         >
           {fmtProfit(points[last].profit_paisa)}
         </text>
         {points.map((p, i) => (
           <g key={p.date}>
-            <circle cx={x(i)} cy={y(p.profit_paisa ?? 0)} r={3} fill="#fbbf24">
+            <circle cx={x(i)} cy={y(p.profit_paisa ?? 0)} r={3} fill="#c9a86a">
               <title>{`${p.date} profit (estimate): ${fmtProfit(p.profit_paisa)}`}</title>
             </circle>
-            <circle cx={x(i)} cy={y(p.sales_paisa)} r={3.5} fill="#34d399">
+            <circle cx={x(i)} cy={y(p.sales_paisa)} r={3.5} fill="#5da88a">
               <title>{`${p.date}: sales ${formatPaisa(p.sales_paisa)} · profit (estimate) ${fmtProfit(p.profit_paisa)} · ${p.bills} bills`}</title>
             </circle>
             {i % 2 === 0 && (
@@ -1085,25 +1085,25 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
       {error && !data && !loading && (() => {
         const permissionDenied = /permission|See reports|not allowed/i.test(error);
         return (
-        <div className="mx-auto mt-8 max-w-md rounded-3xl border border-[#d4a017]/50 bg-[#fffaf0] p-6 text-center shadow-xl">
-          <p className="text-base font-black text-[#641414]">{permissionDenied ? "Dashboard is not allowed for this account" : "Dashboard could not load"}</p>
+        <div className="mx-auto mt-8 max-w-md rounded-3xl border border-[#bfa06f]/50 bg-[#faf8f5] p-6 text-center shadow-xl">
+          <p className="text-base font-black text-[#5d3a36]">{permissionDenied ? "Dashboard is not allowed for this account" : "Dashboard could not load"}</p>
           <p className="mt-2 text-sm font-medium text-[#5c4633]">{permissionDenied ? "Ask the owner to tick Dashboard / See reports for you in Users. Your shop data is safe." : "Your shop data is safe."}</p>
           <div className="mt-5 flex flex-wrap justify-center gap-2">
             {permissionDenied ? (
               <>
-                <button type="button" className="rounded-xl bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-4 py-2.5 text-sm font-black text-white ring-1 ring-[#d4a017]/70" onClick={() => { window.location.href = "/retail/counter"; }}>
+                <button type="button" className="rounded-xl bg-gradient-to-r from-[#7d423c] to-[#9c554d] px-4 py-2.5 text-sm font-black text-white ring-1 ring-[#bfa06f]/70" onClick={() => { window.location.href = "/retail/counter"; }}>
                   Go to Sale
                 </button>
-                <button type="button" className="rounded-xl border border-[#d9c48f] bg-white px-4 py-2.5 text-sm font-extrabold text-[#641414]" onClick={() => { window.location.href = "/retail/day-close"; }}>
+                <button type="button" className="rounded-xl border border-[#ddd3c4] bg-white px-4 py-2.5 text-sm font-extrabold text-[#5d3a36]" onClick={() => { window.location.href = "/retail/day-close"; }}>
                   Shift Close
                 </button>
               </>
             ) : (
               <>
-                <button type="button" className="rounded-xl bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-4 py-2.5 text-sm font-black text-white ring-1 ring-[#d4a017]/70" onClick={() => { setBranch("all"); setReloadKey((k) => k + 1); }}>
+                <button type="button" className="rounded-xl bg-gradient-to-r from-[#7d423c] to-[#9c554d] px-4 py-2.5 text-sm font-black text-white ring-1 ring-[#bfa06f]/70" onClick={() => { setBranch("all"); setReloadKey((k) => k + 1); }}>
                   Open Branch 1 / All
                 </button>
-                <button type="button" className="rounded-xl border border-[#d9c48f] bg-white px-4 py-2.5 text-sm font-extrabold text-[#641414]" onClick={() => window.history.back()}>
+                <button type="button" className="rounded-xl border border-[#ddd3c4] bg-white px-4 py-2.5 text-sm font-extrabold text-[#5d3a36]" onClick={() => window.history.back()}>
                   Back
                 </button>
               </>
@@ -1202,7 +1202,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
         const connectedSystemsSection = (
           <>
             <section className="overflow-hidden rounded-2xl border border-amber-500/40 bg-panel shadow-sm" aria-label="Connected systems">
-              <div className="h-1 bg-gradient-to-r from-red-700 via-red-600 to-amber-400" aria-hidden="true" />
+              <div className="h-1 bg-gradient-to-r from-[#7d423c] via-[#9c4a44] to-[#c9a86a]" aria-hidden="true" />
               <div className="p-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-sm font-black text-ink">Connected Systems</h2>
@@ -1352,7 +1352,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                   className="w-full max-w-md overflow-hidden rounded-2xl border border-amber-500/40 bg-panel shadow-xl"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div className="h-1 bg-gradient-to-r from-red-700 via-red-600 to-amber-400" aria-hidden="true" />
+                  <div className="h-1 bg-gradient-to-r from-[#7d423c] via-[#9c4a44] to-[#c9a86a]" aria-hidden="true" />
                   <div className="p-4">
                     <h2 className="text-base font-black text-ink">Disconnect {disconnectTarget.name}?</h2>
                     <p className="mt-1.5 text-sm font-medium text-muted">

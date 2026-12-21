@@ -17,8 +17,8 @@ test("cashcarry resolves to the Alkareem branding", () => {
   assert.equal(b.tagline, "Quality Products • Best Prices");
   assert.equal(b.logoSrc, "/branding/alkareem-logo.png");
   assert.equal(b.iconSrc, "/branding/alkareem-icon-192.png");
-  assert.equal(b.color, "#c1272d"); // AK red (owner Dec 16)
-  assert.equal(b.gold, "#c88632");
+  assert.equal(b.color, "#9c4a44"); // soft AK brick (owner Dec 21)
+  assert.equal(b.gold, "#b08d57"); // soft gold
 });
 
 test("slug matching trims and lowercases", () => {
@@ -74,9 +74,11 @@ test("non-tenant public hostnames resolve to null", () => {
   }
 });
 
-test("AK remap: old Alkareem green paints red/gold, other colours respected", () => {
-  assert.equal(akBrandColor("cashcarry", "#1fa84a"), "#c1272d");
-  assert.equal(akBrandColor("cashcarry", "#1FA84A"), "#c1272d");
+test("AK remap: old green + saturated red paint soft, other colours respected", () => {
+  assert.equal(akBrandColor("cashcarry", "#1fa84a"), "#9c4a44");
+  assert.equal(akBrandColor("cashcarry", "#1FA84A"), "#9c4a44");
+  // Owner Dec 21: the saturated 16-Dec red softens wherever saved.
+  assert.equal(akBrandColor("cashcarry", "#c1272d"), "#9c4a44");
   assert.equal(akBrandColor("cashcarry", "#1d4ed8"), "#1d4ed8");
   assert.equal(akBrandColor("cashcarry", null), null);
   assert.equal(akBrandColor("bakery-demo", "#1fa84a"), "#1fa84a");
@@ -86,8 +88,8 @@ test("AK remap: old Alkareem green paints red/gold, other colours respected", ()
       dark: { accent: "#3ecf6f" },
     }),
     {
-      light: { primary: "#c1272d", success: "#10b981", background: "#fbf3ec" },
-      dark: { accent: "#e0a83c" },
+      light: { primary: "#9c4a44", success: "#2e7d5b", background: "#f4f1ec" },
+      dark: { accent: "#c9a86a" },
     },
   );
   const other = { light: { primary: "#1fa84a" } };

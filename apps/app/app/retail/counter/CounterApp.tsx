@@ -8694,24 +8694,24 @@ export default function CounterApp() {
     // Fallback UI (owner Dec 16): khali screen kabhi na aye —
     // back / dashboard / retry hamesha kaam kare.
     return (
-      <div className="mx-auto mt-10 max-w-md rounded-3xl border border-[#d4a017]/50 bg-[#fffaf0] p-6 text-center shadow-xl">
-        <p className="text-base font-black text-[#641414]">Counter could not load</p>
+      <div className="mx-auto mt-10 max-w-md rounded-3xl border border-[#bfa06f]/50 bg-[#faf8f5] p-6 text-center shadow-xl">
+        <p className="text-base font-black text-[#5d3a36]">Counter could not load</p>
         <p className="mt-2 text-sm font-medium text-[#5c4633]">{fatal}</p>
         <p className="mt-1 text-sm font-medium text-[#5c4633]">Your shop data is safe.</p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           {counterLoadPrimaryAction(fatal) === "sign-in-again" ? (
-            <button type="button" className="rounded-xl bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-4 py-2.5 text-sm font-black text-white ring-1 ring-[#d4a017]/70" onClick={() => window.location.assign("/login")}>
+            <button type="button" className="rounded-xl bg-gradient-to-r from-[#7d423c] to-[#9c554d] px-4 py-2.5 text-sm font-black text-white ring-1 ring-[#bfa06f]/70" onClick={() => window.location.assign("/login")}>
               Sign in again
             </button>
           ) : (
-            <button type="button" className="rounded-xl bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-4 py-2.5 text-sm font-black text-white ring-1 ring-[#d4a017]/70" onClick={() => window.location.assign("/retail/dashboard")}>
+            <button type="button" className="rounded-xl bg-gradient-to-r from-[#7d423c] to-[#9c554d] px-4 py-2.5 text-sm font-black text-white ring-1 ring-[#bfa06f]/70" onClick={() => window.location.assign("/retail/dashboard")}>
               Go to Dashboard
             </button>
           )}
-          <button type="button" className="rounded-xl border border-[#d9c48f] bg-white px-4 py-2.5 text-sm font-extrabold text-[#641414]" onClick={() => window.history.back()}>
+          <button type="button" className="rounded-xl border border-[#ddd3c4] bg-white px-4 py-2.5 text-sm font-extrabold text-[#5d3a36]" onClick={() => window.history.back()}>
             Back
           </button>
-          <button type="button" className="rounded-xl border border-[#d9c48f] bg-white px-4 py-2.5 text-sm font-extrabold text-[#641414]" onClick={() => { try { window.localStorage.removeItem("asantech.retail.branch.v1"); } catch { /* ignore */ } window.location.reload(); }}>
+          <button type="button" className="rounded-xl border border-[#ddd3c4] bg-white px-4 py-2.5 text-sm font-extrabold text-[#5d3a36]" onClick={() => { try { window.localStorage.removeItem("asantech.retail.branch.v1"); } catch { /* ignore */ } window.location.reload(); }}>
             Retry on Branch 1
           </button>
           {/* Logout always visible here (owner Dec 19): when the
@@ -8720,7 +8720,7 @@ export default function CounterApp() {
               account. Same sign-out as the header: clear the server
               cookie best-effort and mark deliberate sign-out so
               counter auto sign-in does not bounce straight back. */}
-          <button type="button" className="rounded-xl border border-[#d9c48f] bg-white px-4 py-2.5 text-sm font-extrabold text-[#641414]" onClick={() => { void (async () => { try { await fetch("/api/auth/logout", { method: "POST" }); } catch { /* offline: local sign-out still applies */ } try { window.sessionStorage.setItem("asantech.autoSignIn.signedOut", "1"); } catch { /* best-effort */ } window.location.assign("/login"); })(); }}>
+          <button type="button" className="rounded-xl border border-[#ddd3c4] bg-white px-4 py-2.5 text-sm font-extrabold text-[#5d3a36]" onClick={() => { void (async () => { try { await fetch("/api/auth/logout", { method: "POST" }); } catch { /* offline: local sign-out still applies */ } try { window.sessionStorage.setItem("asantech.autoSignIn.signedOut", "1"); } catch { /* best-effort */ } window.location.assign("/login"); })(); }}>
             Logout
           </button>
         </div>
@@ -8849,7 +8849,7 @@ export default function CounterApp() {
           onClick={toggleRetailSidebar}
           aria-label="Open sidebar"
           title="Open sidebar"
-          className="group flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#1b2f4a] text-white shadow-sm ring-1 ring-inset ring-white/20 transition duration-200 hover:bg-[#24395a] hover:shadow active:scale-95"
+          className="group flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#414b58] text-white shadow-sm ring-1 ring-inset ring-white/20 transition duration-200 hover:bg-[#4d5969] hover:shadow active:scale-95"
         >
           <svg
             aria-hidden="true"
@@ -10791,7 +10791,7 @@ export default function CounterApp() {
                 completes the split from the rail instead. */}
             <button
               type="button"
-              className="w-full rounded-xl bg-[#1b2f4a] px-4 py-[14px] text-base font-bold text-white shadow transition hover:bg-[#24405f] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+              className="w-full rounded-xl bg-[#414b58] px-4 py-[14px] text-base font-bold text-white shadow transition hover:bg-[#4d5969] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
               disabled={lines.length === 0 || busy}
               onClick={payNow}
               title={
@@ -10810,7 +10810,7 @@ export default function CounterApp() {
             </button>
             <button
               type="button"
-              className={`${btnGhostCls} w-full ${splitOpen ? "border-[#1b2f4a] bg-[#1b2f4a] text-white" : ""}`}
+              className={`${btnGhostCls} w-full ${splitOpen ? "border-[#414b58] bg-[#414b58] text-white" : ""}`}
               disabled={lines.length === 0}
               onClick={toggleSplit}
               aria-pressed={splitOpen}
@@ -10917,7 +10917,7 @@ export default function CounterApp() {
             </button>
             <button
               type="button"
-              className="w-full rounded-xl bg-[#1b2f4a] px-4 py-3 text-base font-bold text-white shadow transition hover:bg-[#24405f] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+              className="w-full rounded-xl bg-[#414b58] px-4 py-3 text-base font-bold text-white shadow transition hover:bg-[#4d5969] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
               disabled={busy}
               onClick={payNow}
               title={
@@ -11254,7 +11254,7 @@ export default function CounterApp() {
               </button>
               <button
                 type="button"
-                className="rounded-[5px] bg-[#1b2f4a] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#24405f]"
+                className="rounded-[5px] bg-[#414b58] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#4d5969]"
                 onClick={submitCardsDeleteRow}
               >
                 Delete
@@ -11460,7 +11460,7 @@ export default function CounterApp() {
               </button>
               <button
                 type="button"
-                className="rounded-[5px] bg-[#1b2f4a] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#24405f] disabled:cursor-not-allowed disabled:opacity-50"
+                className="rounded-[5px] bg-[#414b58] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#4d5969] disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={
                   cardsVoidBusy ||
                   cardsVoidPin.trim() === "" ||
@@ -11544,7 +11544,7 @@ export default function CounterApp() {
               </button>
               <button
                 type="button"
-                className="rounded-[5px] bg-[#1b2f4a] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#24405f]"
+                className="rounded-[5px] bg-[#414b58] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#4d5969]"
                 onClick={submitFloatingPrice}
               >
                 Add item
@@ -11572,7 +11572,7 @@ export default function CounterApp() {
             className="w-[min(420px,94vw)] overflow-hidden rounded-2xl border border-line bg-panel shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center gap-3 bg-gradient-to-r from-amber-500 to-red-500 px-5 py-4 text-white">
+            <div className="flex items-center gap-3 bg-gradient-to-r from-[#b08d57] to-[#9c554d] px-5 py-4 text-white">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/20">
                 <svg
                   viewBox="0 0 24 24"
@@ -11649,7 +11649,7 @@ export default function CounterApp() {
               <div className="mt-4 flex gap-2">
                 <button
                   type="button"
-                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#c1272d] px-4 py-3 text-sm font-extrabold text-white shadow-sm ring-1 ring-[#d4a017]/60 transition hover:bg-[#a31621] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#c1272d]/40"
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#9c4a44] px-4 py-3 text-sm font-extrabold text-white shadow-sm ring-1 ring-[#bfa06f]/60 transition hover:bg-[#8a4038] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#9c4a44]/40"
                   onClick={() => answerPendingNegativeAdd(true)}
                 >
                   Yes, add item
@@ -11728,7 +11728,7 @@ export default function CounterApp() {
               </button>
               <button
                 type="button"
-                className="rounded-[5px] bg-[#1b2f4a] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#24405f]"
+                className="rounded-[5px] bg-[#414b58] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#4d5969]"
                 onClick={() => {
                   const pending = negativeStockConfirm.pending;
                   setNegativeStockConfirm(null);
@@ -11837,7 +11837,7 @@ export default function CounterApp() {
                 }
               }}
               placeholder="Supervisor PIN"
-              className="mt-3 w-full rounded-xl border border-line bg-inset px-3 py-2.5 text-base font-bold text-ink outline-none focus:border-[#c1272d]"
+              className="mt-3 w-full rounded-xl border border-line bg-inset px-3 py-2.5 text-base font-bold text-ink outline-none focus:border-[#9c4a44]"
             />
             <div className="mt-3 flex gap-2">
               <button
@@ -11853,7 +11853,7 @@ export default function CounterApp() {
               <button
                 type="button"
                 disabled={busy || !creditPin.trim()}
-                className="flex-1 rounded-xl bg-[#c1272d] px-3 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+                className="flex-1 rounded-xl bg-[#9c4a44] px-3 py-2.5 text-sm font-bold text-white disabled:opacity-50"
                 onClick={() => {
                   const pending = pendingCreditApprovalRef.current;
                   void completeCheckoutSale(creditPin.trim(), pending?.overrides, {
@@ -11913,7 +11913,7 @@ export default function CounterApp() {
           <div className="w-full max-w-sm rounded-2xl border border-red-500/40 bg-panel p-5 shadow-2xl">
             <p className="text-base font-bold text-red-400">{belowCostPopup.title}</p>
             {belowCostPopup.message ? <p className="mt-2 text-sm text-ink">{belowCostPopup.message}</p> : null}
-            <button type="button" autoFocus onClick={closeBelowCostPopup} onKeyDown={(e) => { if (e.key === "Escape") closeBelowCostPopup(); }} className="mt-4 w-full rounded-xl bg-[#c1272d] px-4 py-2.5 text-sm font-bold text-white">OK</button>
+            <button type="button" autoFocus onClick={closeBelowCostPopup} onKeyDown={(e) => { if (e.key === "Escape") closeBelowCostPopup(); }} className="mt-4 w-full rounded-xl bg-[#9c4a44] px-4 py-2.5 text-sm font-bold text-white">OK</button>
           </div>
         </div>
       )}

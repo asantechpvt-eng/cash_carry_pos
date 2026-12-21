@@ -16,17 +16,17 @@ import {
 } from "./retail-card.ts";
 
 test("category colour: fixed map covers the standard retail categories", () => {
-  assert.equal(retailCategoryColor("Grocery"), "#16a34a");
-  assert.equal(retailCategoryColor("Beverages"), "#0284c7");
-  assert.equal(retailCategoryColor("Dairy & Bakery"), "#d97706");
-  assert.equal(retailCategoryColor("Household"), "#7c3aed");
-  assert.equal(retailCategoryColor("Personal Care"), "#db2777");
+  assert.equal(retailCategoryColor("Grocery"), "#5da88a");
+  assert.equal(retailCategoryColor("Beverages"), "#5b84a8");
+  assert.equal(retailCategoryColor("Dairy & Bakery"), "#c09a5e");
+  assert.equal(retailCategoryColor("Household"), "#8a7ab8");
+  assert.equal(retailCategoryColor("Personal Care"), "#b87a96");
 });
 
 test("category colour: lookup is case- and whitespace-insensitive", () => {
-  assert.equal(retailCategoryColor("grocery"), "#16a34a");
-  assert.equal(retailCategoryColor("  GROCERY "), "#16a34a");
-  assert.equal(retailCategoryColor("dairy & bakery"), "#d97706");
+  assert.equal(retailCategoryColor("grocery"), "#5da88a");
+  assert.equal(retailCategoryColor("  GROCERY "), "#5da88a");
+  assert.equal(retailCategoryColor("dairy & bakery"), "#c09a5e");
 });
 
 test("category colour: unmapped categories are deterministic and never neutral", () => {

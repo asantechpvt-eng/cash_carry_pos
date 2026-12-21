@@ -95,7 +95,7 @@ export default function LicenseGate() {
 
   if (!locked && !renewOpen) {
     return (
-      <div className="fixed bottom-3 left-1/2 z-[95] flex -translate-x-1/2 items-center gap-3 rounded-full bg-[#641414] py-2 pl-4 pr-2 text-[13px] font-bold text-[#ffe9a8] shadow-xl ring-1 ring-[#d4a017]/70">
+      <div className="fixed bottom-3 left-1/2 z-[95] flex -translate-x-1/2 items-center gap-3 rounded-full bg-[#5d3a36] py-2 pl-4 pr-2 text-[13px] font-bold text-[#f0e2c4] shadow-xl ring-1 ring-[#bfa06f]/70">
         <span>
           {status.plan === "trial" ? "Trial" : "License"}: {status.daysLeft} day{status.daysLeft === 1 ? "" : "s"} left
           {expiryText ? ` (ends ${expiryText})` : ""}
@@ -103,7 +103,7 @@ export default function LicenseGate() {
         <button
           type="button"
           onClick={() => setRenewOpen(true)}
-          className="rounded-full bg-[#f5b301] px-3 py-1 text-[12px] font-black text-[#641414] transition hover:brightness-110"
+          className="rounded-full bg-[#d9b96a] px-3 py-1 text-[12px] font-black text-[#5d3a36] transition hover:brightness-110"
         >
           Enter renewal key
         </button>
@@ -118,9 +118,9 @@ export default function LicenseGate() {
       aria-modal="true"
       aria-label="License renewal"
     >
-      <div className="w-full max-w-md overflow-hidden rounded-3xl bg-[#fffaf0] text-[#241611] shadow-2xl ring-1 ring-[#d4a017]/60">
-        <div className="flex items-center gap-3 bg-gradient-to-r from-[#641414] via-[#8f1d22] to-[#b42318] px-5 py-4 text-white">
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#f5b301] text-lg font-black tracking-tight text-[#641414] shadow">
+      <div className="w-full max-w-md overflow-hidden rounded-3xl bg-[#faf8f5] text-[#2b2624] shadow-2xl ring-1 ring-[#bfa06f]/60">
+        <div className="flex items-center gap-3 bg-gradient-to-r from-[#5d3a36] via-[#8a4a44] to-[#9c554d] px-5 py-4 text-white">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#d9b96a] text-lg font-black tracking-tight text-[#5d3a36] shadow">
             AK
           </span>
           <div className="min-w-0 flex-1">
@@ -133,7 +133,7 @@ export default function LicenseGate() {
                     : "License expired"
                 : "Renew license"}
             </h2>
-            <p className="truncate text-[13px] font-medium text-[#ffe9a8]">
+            <p className="truncate text-[13px] font-medium text-[#f0e2c4]">
               Alkareem Cash and Carry · AsanTech POS
             </p>
           </div>
@@ -168,7 +168,7 @@ export default function LicenseGate() {
               rows={3}
               autoFocus
               placeholder="AK1.…"
-              className="w-full rounded-xl border border-[#d9c48f] bg-white px-3.5 py-3 font-mono text-[12px] font-semibold outline-none focus:border-[#b42318] focus:ring-2 focus:ring-[#d4a017]/40"
+              className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3.5 py-3 font-mono text-[12px] font-semibold outline-none focus:border-[#9c554d] focus:ring-2 focus:ring-[#bfa06f]/40"
             />
           </label>
           {error && (
@@ -180,14 +180,14 @@ export default function LicenseGate() {
             type="button"
             disabled={busy || !key.trim()}
             onClick={() => void activate()}
-            className="w-full rounded-2xl bg-gradient-to-r from-[#7f1d1d] to-[#b42318] px-4 py-3.5 text-base font-black text-white shadow ring-1 ring-[#d4a017]/70 transition hover:brightness-110 disabled:opacity-50"
+            className="w-full rounded-2xl bg-gradient-to-r from-[#7d423c] to-[#9c554d] px-4 py-3.5 text-base font-black text-white shadow ring-1 ring-[#bfa06f]/70 transition hover:brightness-110 disabled:opacity-50"
           >
             {busy ? "Checking…" : "Activate"}
           </button>
           <button
             type="button"
             onClick={() => void bridge()?.licenseOpenDataFolder?.()}
-            className="w-full rounded-xl border border-[#d9c48f] bg-white px-3 py-2.5 text-sm font-extrabold text-[#641414] transition hover:bg-[#fff3d6]"
+            className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3 py-2.5 text-sm font-extrabold text-[#5d3a36] transition hover:bg-[#f1eadf]"
           >
             Open data / backup folder
           </button>

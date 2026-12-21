@@ -20,7 +20,7 @@ import {
 import { MemoryKeyValueStorage } from "./boot-identity.ts";
 import { contrastRatio } from "./brand-color.ts";
 
-const ALKAREEM = "#c1272d"; // AK red (owner Dec 16)
+const ALKAREEM = "#9c4a44"; // soft AK brick (owner Dec 21)
 
 test("validate: a full scheme normalizes to lowercase hex", () => {
   const parsed = validateColorSchemeInput({
@@ -97,11 +97,11 @@ test("resolve: null for other business types and for a missing mode", () => {
   );
 });
 
-test("resolve: cashcarry with NO scheme still renders AK red/gold, never emerald", () => {
-  // Owner Dec 16: active menu green fix — with nothing saved the
-  // AK defaults apply (active item = --brand-grad-2), warm surface
-  // tokens replace the mint-green CSS defaults, success stays
-  // green (Cash+ sense only).
+test("resolve: cashcarry with NO scheme still renders soft AK, never emerald", () => {
+  // Owner Dec 16 + Dec 21: with nothing saved the soft AK defaults
+  // apply (active item = --brand-grad-2), neutral surface tokens
+  // replace the mint-green CSS defaults, success stays soft green
+  // (Cash+ sense only).
   for (const mode of ["light", "dark"] as const) {
     const vars = resolveColorSchemeVars({
       businessType: "retail",
@@ -113,7 +113,7 @@ test("resolve: cashcarry with NO scheme still renders AK red/gold, never emerald
     assert.ok(vars, mode);
     assert.equal(vars["--brand-grad-2"], ALKAREEM, mode);
     assert.equal(vars["--brand-solid"], ALKAREEM, mode);
-    assert.equal(vars["--color-success"], "#10b981", mode);
+    assert.equal(vars["--color-success"], mode === "light" ? "#2e7d5b" : "#3d9970", mode);
     assert.ok(vars["--color-line"], mode);
     assert.notEqual(vars["--color-line"], "#d7ecdd", mode);
     assert.notEqual(vars["--color-line"], "#274233", mode);
@@ -126,7 +126,8 @@ test("resolve: cashcarry with NO scheme still renders AK red/gold, never emerald
     tenantSlug: "cashcarry",
   });
   assert.equal(dark?.["--brand-grad-2"], ALKAREEM);
-  // The old Alkareem green saved anywhere remaps to AK red.
+  // The old Alkareem green — and the saturated 16-Dec red — saved
+  // anywhere remap to the soft brick (owner Dec 21).
   const remapped = resolveColorSchemeVars({
     businessType: "retail",
     colorScheme: { dark: { primary: "#1fa84a", buttonBg: "#1fa84a" } },
@@ -135,6 +136,15 @@ test("resolve: cashcarry with NO scheme still renders AK red/gold, never emerald
     tenantSlug: "cashcarry",
   });
   assert.equal(remapped?.["--brand-grad-2"], ALKAREEM);
+  const softened = resolveColorSchemeVars({
+    businessType: "retail",
+    colorScheme: { dark: { primary: "#c1272d", buttonBg: "#c1272d" } },
+    brandColor: "#c1272d",
+    mode: "dark",
+    tenantSlug: "cashcarry",
+  });
+  assert.equal(softened?.["--brand-grad-2"], ALKAREEM);
+  assert.equal(softened?.["--brand-solid"], ALKAREEM);
   // Other tenants unchanged: no scheme = null (emerald defaults).
   assert.equal(
     resolveColorSchemeVars({
@@ -158,12 +168,12 @@ test("resolve: the default scheme reproduces the Alkareem tokens", () => {
   assert.equal(vars["--brand-solid"], ALKAREEM);
   assert.equal(vars["--brand-grad-2"], ALKAREEM);
   assert.equal(vars["--brand-button-text"], "#ffffff");
-  assert.equal(vars["--color-accent"], "#e0a83c"); // AK gold
-  assert.equal(vars["--color-success"], "#10b981");
+  assert.equal(vars["--color-accent"], "#c9a86a"); // soft gold
+  assert.equal(vars["--color-success"], "#3d9970");
   assert.equal(vars["--color-success-text"], DEFAULT_SUCCESS_TEXT);
-  assert.equal(vars["--color-app"], "#140d0d");
-  assert.equal(vars["--color-panel"], "#211414");
-  assert.equal(vars["--color-ink"], "#f7ecec");
+  assert.equal(vars["--color-app"], "#171615");
+  assert.equal(vars["--color-panel"], "#201e1c");
+  assert.equal(vars["--color-ink"], "#f2ede8");
   const light = resolveColorSchemeVars({
     businessType: "retail",
     colorScheme: DEFAULT_COLOR_SCHEME,
@@ -171,10 +181,10 @@ test("resolve: the default scheme reproduces the Alkareem tokens", () => {
     mode: "light",
   });
   assert.ok(light);
-  assert.equal(light["--color-accent"], "#a31621");
-  assert.equal(light["--color-app"], "#fbf3ec");
+  assert.equal(light["--color-accent"], "#8a4038");
+  assert.equal(light["--color-app"], "#f4f1ec");
   assert.equal(light["--color-panel"], "#ffffff");
-  assert.equal(light["--color-ink"], "#2a1414");
+  assert.equal(light["--color-ink"], "#2b2624");
 });
 
 test("resolve: a custom primary repaints the brand derivation per mode", () => {
@@ -270,10 +280,10 @@ test("presets: Alkareem first, every preset a full two-mode scheme", () => {
       const m = preset.scheme[mode];
       assert.ok(/^#[0-9a-f]{6}$/.test(m.primary), `${preset.id} ${mode}`);
       assert.ok(/^#[0-9a-f]{6}$/.test(m.buttonBg), `${preset.id} ${mode}`);
-      // Button text is bold large text (WCAG large-text bar 3:1) —
-      // the live Alkareem look itself is white on AK red #c1272d.
+      // Button text clears the full WCAG AA bar (4.5:1) in the
+      // soft scheme — white on muted brick is 6.0:1.
       assert.ok(
-        contrastRatio(m.buttonText, m.buttonBg) >= 3.0,
+        contrastRatio(m.buttonText, m.buttonBg) >= 4.5,
         `${preset.id} ${mode} button text reads`,
       );
       assert.ok(

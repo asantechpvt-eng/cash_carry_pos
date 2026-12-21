@@ -369,7 +369,7 @@ test("header-fit: tightened row, search minimum, labels gone, arrow design (Dec 
     "the Receipt # and Branch words are gone from the Classic header (Dec 3 owner order)",
   );
   assert.ok(
-    classic.includes('className="group flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#1b2f4a]') &&
+    classic.includes('className="group flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#414b58]') &&
       classic.includes('d="M15 5l-7 7 7 7"'),
     "the back arrow is the redesigned 24px navy button with an SVG chevron (Dec 3 owner order)",
   );

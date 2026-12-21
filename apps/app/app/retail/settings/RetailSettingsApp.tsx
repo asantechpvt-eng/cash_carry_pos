@@ -3507,7 +3507,7 @@ function BranchChangeCard() {
               onClick={() => pick(b.id)}
               aria-pressed={selection === b.id}
               className={selection === b.id
-                ? "rounded-full bg-gradient-to-r from-[#641414] via-[#8f1d22] to-[#b42318] px-4 py-2 text-sm font-extrabold text-white shadow ring-1 ring-[#d4a017]/80 disabled:opacity-70"
+                ? "rounded-full bg-gradient-to-r from-[#5d3a36] via-[#8a4a44] to-[#9c554d] px-4 py-2 text-sm font-extrabold text-white shadow ring-1 ring-[#bfa06f]/80 disabled:opacity-70"
                 : "rounded-full border border-line bg-panel px-4 py-2 text-sm font-bold text-ink transition hover:bg-raised disabled:opacity-50"}
             >
               {b.name}
@@ -3519,7 +3519,7 @@ function BranchChangeCard() {
             onClick={() => pick("all")}
             aria-pressed={selection === "all"}
             className={selection === "all"
-              ? "rounded-full bg-gradient-to-r from-[#641414] via-[#8f1d22] to-[#b42318] px-4 py-2 text-sm font-extrabold text-white shadow ring-1 ring-[#d4a017]/80 disabled:opacity-70"
+              ? "rounded-full bg-gradient-to-r from-[#5d3a36] via-[#8a4a44] to-[#9c554d] px-4 py-2 text-sm font-extrabold text-white shadow ring-1 ring-[#bfa06f]/80 disabled:opacity-70"
               : "rounded-full border border-line bg-panel px-4 py-2 text-sm font-bold text-ink transition hover:bg-raised disabled:opacity-50"}
           >
             All branches

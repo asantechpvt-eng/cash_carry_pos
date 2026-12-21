@@ -6219,7 +6219,7 @@ function ZReportsSection() {
               type="button"
               onClick={() => setKind(k)}
               aria-pressed={kind === k}
-              className={`px-3 py-2 text-sm font-bold ${kind === k ? "bg-[#1b2f4a] text-white" : "text-muted hover:text-ink"}`}
+              className={`px-3 py-2 text-sm font-bold ${kind === k ? "bg-[#414b58] text-white" : "text-muted hover:text-ink"}`}
             >
               {k === "Z" ? "Z — End of Day" : "X — Mid-Day"}
             </button>

@@ -571,7 +571,7 @@ export default function ProductListPopup(props: {
               </label>
               <button
                 type="button"
-                className="rounded-[5px] bg-[#1b2f4a] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#24405f] disabled:opacity-50"
+                className="rounded-[5px] bg-[#414b58] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#4d5969] disabled:opacity-50"
                 disabled={missedBusy}
                 onClick={() => void saveMissed()}
               >

@@ -194,17 +194,17 @@ function StatCard({
   const negative = paisa < 0;
   if (tone === "hero") {
     return (
-      <div className="stat-card relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-600 via-emerald-700 to-teal-800 p-5 text-white shadow-lg shadow-emerald-900/20">
+      <div className="stat-card relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#5d3a36] via-[#7d423c] to-[#8a4a44] p-5 text-white shadow-lg">
         <div className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-white/10" />
         <div className="pointer-events-none absolute -bottom-14 -left-6 h-28 w-28 rounded-full bg-white/10" />
-        <div className="relative text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-100">
+        <div className="relative text-[11px] font-bold uppercase tracking-[0.14em] text-[#f0e2c4]">
           {label}
         </div>
         <div className="relative mt-1.5 text-[30px] font-extrabold leading-none tabular-nums">
           {formatPaisa(paisa)}
         </div>
         {sub ? (
-          <div className="relative mt-2 text-xs font-medium text-emerald-100/90">
+          <div className="relative mt-2 text-xs font-medium text-[#f0e2c4]/90">
             {sub}
           </div>
         ) : null}
@@ -586,7 +586,7 @@ export default function OwnerDayCloseApp() {
             onClick={() => setPreset(p.key)}
             className={`rounded-full px-4 py-2 text-sm font-semibold transition-all ${
               preset === p.key
-                ? "bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-900/20"
+                ? "bg-gradient-to-r from-[#7d423c] to-[#9c4a44] text-white shadow-md"
                 : "text-ink2 hover:bg-panel hover:text-ink"
             }`}
           >
@@ -701,7 +701,7 @@ export default function OwnerDayCloseApp() {
               title="Sale & Profit"
               subtitle="Gross Sales to net profit, one clear account"
               icon={<IconReports className="h-5 w-5" />}
-              chipCls="bg-gradient-to-br from-emerald-500 to-teal-600"
+              chipCls="bg-gradient-to-br from-[#5da88a] to-[#5f8f88]"
             >
               <Line
                 label="Gross Sales"
@@ -756,7 +756,7 @@ export default function OwnerDayCloseApp() {
               title="How the sale was paid"
               subtitle="Card and Bank Transfer are always separate"
               icon={<IconBanknote className="h-5 w-5" />}
-              chipCls="bg-gradient-to-br from-sky-500 to-blue-600"
+              chipCls="bg-gradient-to-br from-[#7d9bb8] to-[#5b84a8]"
             >
               {(() => {
                 const paidTotal =
@@ -832,7 +832,7 @@ export default function OwnerDayCloseApp() {
               title="Cash in / out (ledgers)"
               subtitle="Customer receipts, supplier payments, expenses"
               icon={<IconAccounting className="h-5 w-5" />}
-              chipCls="bg-gradient-to-br from-violet-500 to-purple-600"
+              chipCls="bg-gradient-to-br from-[#a293c4] to-[#8a7ab8]"
             >
               <Line
                 label="Customer receipts"
@@ -894,7 +894,7 @@ export default function OwnerDayCloseApp() {
               title="Cash drawer"
               subtitle="Float in, cash out — what should be in the drawer"
               icon={<IconTill className="h-5 w-5" />}
-              chipCls="bg-gradient-to-br from-amber-500 to-orange-600"
+              chipCls="bg-gradient-to-br from-[#c9a86a] to-[#c07f5a]"
             >
               <Line label="Opening float" paisa={data.drawer.float_paisa} />
               <Line label="Cash sale" paisa={data.drawer.cash_sale_paisa} cashFlow="in" />
@@ -1034,7 +1034,7 @@ export default function OwnerDayCloseApp() {
               title="Bank balances (now)"
               subtitle="Card money and bank money, never mixed"
               icon={<IconBanknote className="h-5 w-5" />}
-              chipCls="bg-gradient-to-br from-teal-500 to-emerald-600"
+              chipCls="bg-gradient-to-br from-[#5f8f88] to-[#5da88a]"
             >
               {data.banks.length === 0 ? (
                 <div className="text-sm text-muted">No bank accounts yet.</div>
@@ -1075,7 +1075,7 @@ export default function OwnerDayCloseApp() {
               title="Position now"
               subtitle="What customers owe us, what we owe suppliers"
               icon={<IconStore className="h-5 w-5" />}
-              chipCls="bg-gradient-to-br from-rose-500 to-red-600"
+              chipCls="bg-gradient-to-br from-[#c98a92] to-[#b3544e]"
             >
               <div className="grid gap-3 py-2 sm:grid-cols-2">
                 <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.07] p-4">
@@ -1108,7 +1108,7 @@ export default function OwnerDayCloseApp() {
               title="Branch-wise sale"
               subtitle="Every branch, side by side"
               icon={<IconStore className="h-5 w-5" />}
-              chipCls="bg-gradient-to-br from-emerald-500 to-green-600"
+              chipCls="bg-gradient-to-br from-[#5da88a] to-[#4f9577]"
             >
               <div className={tableWrapCls}>
                 <table className="w-full">

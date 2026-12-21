@@ -52,8 +52,8 @@
      the Pill carried, in both themes, so with no scheme saved every
      pill renders pixel-identically to before; a saved scheme
      restates them per mode from AppShell. */
-  --color-success: #10b981;
-  --color-success-text: #6ee7b7;
+  --color-success: #3d9970;
+  --color-success-text: #7fbfa3;
 
   /* Self-hosted type (Phase 4, @fontsource — no runtime CDN):
      Inter carries UI text; Manrope is the display voice for
@@ -225,8 +225,8 @@ html[data-theme="light"] {
   --color-accent: #0d9a47;
   /* Success (schema 200) — the same literals as the dark theme, so
      the shared Pill renders exactly as before in light mode too. */
-  --color-success: #10b981;
-  --color-success-text: #6ee7b7;
+  --color-success: #2e7d5b;
+  --color-success-text: #2e7d5b;
   /* Brand variables whose defaults are theme-dependent: the
      wordmark gradient's deep steps, the quieter body glows, and
      the accent-chip / avatar text tones (the same values the
@@ -849,14 +849,16 @@ button:active:not(:disabled):not(.am-no-press) {
   font-family: Georgia, "Times New Roman", Times, serif;
 }
 .alk-login-panel {
+  /* Soft premium (owner Dec 21): muted deep warm charcoal-brick,
+     faint gold glow — no saturated red fills this large panel. */
   background:
-    radial-gradient(120% 90% at 85% 10%, rgb(212 160 23 / 0.45), transparent 55%),
-    linear-gradient(155deg, #5f0f14 0%, #8f1d22 48%, #c1272d 100%);
+    radial-gradient(120% 90% at 85% 10%, rgb(201 168 106 / 0.18), transparent 55%),
+    linear-gradient(155deg, #3a2e2c 0%, #5d3a36 52%, #7d423c 100%);
 }
 .alk-login-pattern {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Cg fill='none' stroke='%23d4af37' stroke-width='1'%3E%3Cpath d='M48 6 L90 48 L48 90 L6 48 Z'/%3E%3Cpath d='M48 24 L72 48 L48 72 L24 48 Z'/%3E%3Cpath d='M6 6 L24 24 M90 6 L72 24 M6 90 L24 72 M90 90 L72 72'/%3E%3Ccircle cx='48' cy='48' r='5'/%3E%3C/g%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Cg fill='none' stroke='%23c9a86a' stroke-width='1'%3E%3Cpath d='M48 6 L90 48 L48 90 L6 48 Z'/%3E%3Cpath d='M48 24 L72 48 L48 72 L24 48 Z'/%3E%3Cpath d='M6 6 L24 24 M90 6 L72 24 M6 90 L24 72 M90 90 L72 72'/%3E%3Ccircle cx='48' cy='48' r='5'/%3E%3C/g%3E%3C/svg%3E");
   background-size: 96px 96px;
-  opacity: 0.1;
+  opacity: 0.07;
   animation: alk-pattern-drift 40s linear infinite;
 }
 @keyframes alk-pattern-drift {
@@ -875,7 +877,7 @@ button:active:not(:disabled):not(.am-no-press) {
   to { transform: translate3d(28px, -22px, 0) scale(1.12); opacity: 0.8; }
 }
 .alk-login-divider {
-  background: linear-gradient(180deg, transparent, #d4af37 18%, #f3d27a 50%, #d4af37 82%, transparent);
+  background: linear-gradient(180deg, transparent, #b08d57 18%, #d9c08a 50%, #b08d57 82%, transparent);
 }
 @keyframes alk-rise {
   from { opacity: 0; transform: translateY(18px); }
@@ -897,7 +899,7 @@ button:active:not(:disabled):not(.am-no-press) {
 .alk-login-btn:hover:not(:disabled) {
   transform: translateY(-1px);
   filter: brightness(1.06);
-  box-shadow: 0 14px 30px -10px rgb(143 29 34 / 0.55);
+  box-shadow: 0 14px 30px -10px rgb(125 66 60 / 0.35);
 }
 .alk-login-btn:active:not(:disabled) {
   transform: translateY(0) scale(0.99);
@@ -926,20 +928,21 @@ button:active:not(:disabled):not(.am-no-press) {
    fill backwards (the Oct 2026 modal lesson), and
    prefers-reduced-motion turns all of it off. */
 .rhg-hero {
+  /* Soft premium (owner Dec 21): same muted panel as the login. */
   background:
-    radial-gradient(120% 140% at 88% -20%, rgb(255 255 255 / 0.18), transparent 55%),
-    linear-gradient(150deg, #5f0f14 0%, #8f1d22 48%, #c1272d 100%);
+    radial-gradient(120% 140% at 88% -20%, rgb(255 255 255 / 0.1), transparent 55%),
+    linear-gradient(150deg, #3a2e2c 0%, #5d3a36 52%, #7d423c 100%);
 }
 .rhg-hero-pattern {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Cg fill='none' stroke='%23d4af37' stroke-width='1'%3E%3Cpath d='M48 6 L90 48 L48 90 L6 48 Z'/%3E%3Cpath d='M48 24 L72 48 L48 72 L24 48 Z'/%3E%3Ccircle cx='48' cy='48' r='5'/%3E%3C/g%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Cg fill='none' stroke='%23c9a86a' stroke-width='1'%3E%3Cpath d='M48 6 L90 48 L48 90 L6 48 Z'/%3E%3Cpath d='M48 24 L72 48 L48 72 L24 48 Z'/%3E%3Ccircle cx='48' cy='48' r='5'/%3E%3C/g%3E%3C/svg%3E");
   background-size: 96px 96px;
   opacity: 0.12;
 }
 .rhg-gold-line {
-  background: linear-gradient(90deg, transparent, #d4af37 20%, #f3d27a 50%, #d4af37 80%, transparent);
+  background: linear-gradient(90deg, transparent, #b08d57 20%, #d9c08a 50%, #b08d57 80%, transparent);
 }
 .rhg-gold-text {
-  background: linear-gradient(180deg, #f3d27a, #d4af37);
+  background: linear-gradient(180deg, #e3d0a4, #c9a86a);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -1039,13 +1042,13 @@ button:active:not(:disabled):not(.am-no-press) {
   border-radius: 0 2px 2px 0;
 }
 .rhg-bar3d-gold {
-  background: linear-gradient(180deg, #f3d27a, #d4af37);
+  background: linear-gradient(180deg, #e3d0a4, #c9a86a);
 }
 .rhg-bar3d-gold::before {
-  background: linear-gradient(90deg, #f3d27a, #e8c766);
+  background: linear-gradient(90deg, #d9c08a, #c9a86a);
 }
 .rhg-bar3d-gold::after {
-  background: #d4af37;
+  background: #b08d57;
 }
 @media (prefers-reduced-motion: reduce) {
   .rhg-rise,
@@ -2202,18 +2205,17 @@ html[data-theme="light"] .brand-logo-light {
    collapsible sidebar, smooth toggle, gradient theme, premium
    dropdowns, hover effects — AK red/gold instead of purple). */
 .ak-shell .shell-sidebar {
-  background:
-    radial-gradient(120% 220px at 0% 0%, rgb(245 197 66 / 0.22), transparent 70%),
-    linear-gradient(180deg, rgb(193 39 45 / 0.1), transparent 260px),
-    linear-gradient(0deg, rgb(200 134 50 / 0.1), transparent 200px),
-    var(--color-panel);
-  border-right-color: rgb(200 134 50 / 0.4);
-  box-shadow: 12px 0 32px -24px rgb(143 29 34 / 0.5);
+  /* Soft premium (owner Dec 21): plain neutral panel + hairline.
+     The red/gold gradient wash is gone — colour lives only in the
+     small accents (active item tint, icons). */
+  background: var(--color-panel);
+  border-right-color: var(--color-line);
+  box-shadow: 12px 0 32px -28px rgb(43 38 36 / 0.35);
 }
 .ak-shell .shell-navgroup-items > div > div {
   margin-left: 13px;
   padding-left: 8px;
-  border-left: 1.5px solid rgb(200 134 50 / 0.35);
+  border-left: 1.5px solid var(--color-line2);
 }
 .ak-shell .shell-navlink {
   transition:
@@ -2226,9 +2228,15 @@ html[data-theme="light"] .brand-logo-light {
   transform: translateX(3px);
 }
 .ak-shell .shell-navlink[data-active="true"] {
+  /* Soft premium (owner Dec 21): the active item is a quiet brick
+     tint with ink text and a small gold edge — never a saturated
+     filled pill. Overrides .bg-grad-primary + text-white. */
+  background-color: color-mix(in oklab, #9c4a44 12%, var(--color-panel));
+  background-image: none;
+  color: var(--color-ink);
   box-shadow:
-    0 8px 18px -8px rgb(193 39 45 / 0.75),
-    inset 0 0 0 1px rgb(245 197 66 / 0.55);
+    inset 3px 0 0 #b08d57,
+    inset 0 0 0 1px rgb(156 74 68 / 0.22);
 }
 .ak-navgroup {
   transition:
@@ -2250,11 +2258,7 @@ html[data-theme="light"] .brand-logo-light {
   color: var(--color-faint, inherit);
 }
 .ak-navgroup:hover {
-  background: linear-gradient(
-    90deg,
-    rgb(193 39 45 / 0.07),
-    rgb(200 134 50 / 0.14)
-  );
+  background: rgb(156 74 68 / 0.06);
   color: var(--color-ink, inherit);
 }
 /* Bare animated duotone icons — NO background chip/medallion. */
@@ -2263,7 +2267,7 @@ html[data-theme="light"] .brand-logo-light {
   background: transparent;
   box-shadow: none;
   border-radius: 0;
-  color: color-mix(in oklab, #c1272d 68%, var(--color-ink) 32%);
+  color: color-mix(in oklab, #9c4a44 55%, var(--color-ink) 45%);
   transition:
     transform 0.38s cubic-bezier(0.34, 1.56, 0.64, 1),
     color 0.2s ease,
@@ -2273,44 +2277,45 @@ html[data-theme="light"] .brand-logo-light {
 .ak-navgroup-icon svg,
 .ak-shell .ak-navicon svg {
   /* Duotone: soft brand fill inside the glyph, red stroke. */
-  fill: rgb(200 134 50 / 0.16);
+  fill: rgb(176 141 87 / 0.1);
   stroke-width: 1.9;
   overflow: visible;
 }
 .ak-navgroup:hover .ak-navgroup-icon,
 .ak-navgroup[aria-expanded="true"] .ak-navgroup-icon {
-  color: #c1272d;
+  color: #8a4038;
   transform: translateY(-1px) scale(1.16) rotate(-5deg);
-  filter: drop-shadow(0 3px 5px rgb(200 134 50 / 0.5));
+  filter: drop-shadow(0 3px 5px rgb(176 141 87 / 0.35));
 }
 .ak-navgroup:hover .ak-navgroup-icon svg,
 .ak-navgroup[aria-expanded="true"] .ak-navgroup-icon svg {
-  fill: rgb(193 39 45 / 0.2);
+  fill: rgb(156 74 68 / 0.14);
 }
 .ak-navgroup-active .ak-navgroup-icon {
-  color: #b42318;
-  filter: drop-shadow(0 2px 4px rgb(200 134 50 / 0.45));
+  color: #8a4038;
+  filter: drop-shadow(0 2px 4px rgb(176 141 87 / 0.3));
 }
 .ak-shell .ak-navicon {
-  color: color-mix(in oklab, #c1272d 52%, var(--color-muted) 48%);
+  color: color-mix(in oklab, #9c4a44 42%, var(--color-muted) 58%);
 }
 .ak-shell .shell-navlink:hover .ak-navicon,
 .ak-shell .shell-navlink:focus-visible .ak-navicon {
-  color: #c1272d;
+  color: #8a4038;
   transform: translateY(-1px) scale(1.18) rotate(-6deg);
-  filter: drop-shadow(0 3px 5px rgb(200 134 50 / 0.55));
+  filter: drop-shadow(0 3px 5px rgb(176 141 87 / 0.35));
 }
 .ak-shell .shell-navlink:hover .ak-navicon svg,
 .ak-shell .shell-navlink:focus-visible .ak-navicon svg {
-  fill: rgb(193 39 45 / 0.22);
+  fill: rgb(156 74 68 / 0.14);
 }
 .ak-shell .ak-navicon-active {
-  color: #ffd76a;
-  filter: drop-shadow(0 2px 5px rgb(0 0 0 / 0.35));
+  /* Accent token: deep brick in light, soft gold in dark. */
+  color: var(--color-accent);
+  filter: none;
   animation: ak-icon-float 2.6s ease-in-out infinite;
 }
 .ak-shell .ak-navicon-active svg {
-  fill: rgb(255 215 106 / 0.3);
+  fill: rgb(176 141 87 / 0.18);
 }
 @keyframes ak-icon-float {
   0%,
@@ -2322,16 +2327,12 @@ html[data-theme="light"] .brand-logo-light {
   }
 }
 .ak-navgroup-active {
-  background: linear-gradient(
-    90deg,
-    rgb(193 39 45 / 0.13),
-    rgb(200 134 50 / 0.16)
-  );
-  box-shadow: inset 0 0 0 1px rgb(200 134 50 / 0.4);
-  color: color-mix(in oklab, #c1272d 62%, var(--color-ink) 38%);
+  background: rgb(156 74 68 / 0.08);
+  box-shadow: inset 0 0 0 1px rgb(156 74 68 / 0.18);
+  color: color-mix(in oklab, #9c4a44 55%, var(--color-ink) 45%);
 }
 .ak-navgroup-arrow {
-  color: #c88632;
+  color: #b08d57;
   transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
 }
 .ak-navgroup-arrow-open {
@@ -2373,85 +2374,110 @@ html[data-theme="light"] .brand-logo-light {
     opacity: 1;
   }
 }
-.ak-shell .accent-emerald-600 { accent-color: rgb(193 39 45); }
-.ak-shell .bg-emerald-100 { background-color: #f7e8bd; }
-.ak-shell .bg-emerald-400 { background-color: #d4a017; }
-.ak-shell .bg-emerald-50 { background-color: #fdf6e3; }
-.ak-shell .bg-emerald-500 { background-color: rgb(193 39 45); }
-.ak-shell .bg-emerald-500\/10 { background-color: rgb(193 39 45 / 0.1); }
-.ak-shell .bg-emerald-500\/12 { background-color: rgb(193 39 45 / 0.12); }
-.ak-shell .bg-emerald-500\/15 { background-color: rgb(193 39 45 / 0.15); }
-.ak-shell .bg-emerald-500\/20 { background-color: rgb(193 39 45 / 0.2); }
-.ak-shell .bg-emerald-500\/5 { background-color: rgb(193 39 45 / 0.05); }
-.ak-shell .bg-emerald-500\/70 { background-color: rgb(193 39 45 / 0.7); }
-.ak-shell .bg-emerald-600 { background-color: rgb(193 39 45); }
-.ak-shell .bg-emerald-800 { background-color: rgb(127 29 29); }
-.ak-shell .border-emerald-300 { border-color: #d4a017; }
-.ak-shell .border-emerald-400 { border-color: #d4a017; }
-.ak-shell .border-emerald-400\/50 { border-color: rgb(200 134 50 / 0.5); }
-.ak-shell .border-emerald-400\/60 { border-color: rgb(200 134 50 / 0.6); }
-.ak-shell .border-emerald-500 { border-color: rgb(193 39 45); }
-.ak-shell .border-emerald-500\/25 { border-color: rgb(193 39 45 / 0.25); }
-.ak-shell .border-emerald-500\/30 { border-color: rgb(193 39 45 / 0.3); }
-.ak-shell .border-emerald-500\/40 { border-color: rgb(193 39 45 / 0.4); }
-.ak-shell .border-emerald-500\/50 { border-color: rgb(193 39 45 / 0.5); }
-.ak-shell .border-emerald-500\/60 { border-color: rgb(193 39 45 / 0.6); }
-.ak-shell .border-emerald-600 { border-color: rgb(193 39 45); }
-.ak-shell .border-emerald-700 { border-color: rgb(193 39 45); }
-.ak-shell .border-emerald-700\/40 { border-color: rgb(193 39 45 / 0.4); }
-.ak-shell .border-l-emerald-500 { border-left-color: rgb(193 39 45); }
-.ak-shell .border-l-emerald-600 { border-left-color: rgb(193 39 45); }
-.ak-shell .border-t-emerald-500 { border-top-color: rgb(193 39 45); }
-.ak-shell .focus-visible\:ring-emerald-400:focus-visible { --tw-ring-color: #d4a017; }
-.ak-shell .focus-visible\:ring-emerald-400\/80:focus-visible { --tw-ring-color: rgb(200 134 50 / 0.8); }
-.ak-shell .focus-visible\:ring-emerald-500\/60:focus-visible { --tw-ring-color: rgb(193 39 45 / 0.6); }
-.ak-shell .focus\:border-emerald-500\/50:focus { border-color: rgb(193 39 45 / 0.5); }
-.ak-shell .from-emerald-400 { --tw-gradient-from: #d4a017 var(--tw-gradient-from-position); }
-.ak-shell .from-emerald-500 { --tw-gradient-from: rgb(193 39 45) var(--tw-gradient-from-position); }
-.ak-shell .from-emerald-600 { --tw-gradient-from: rgb(193 39 45) var(--tw-gradient-from-position); }
-.ak-shell .from-emerald-600\/80 { --tw-gradient-from: rgb(193 39 45 / 0.8) var(--tw-gradient-from-position); }
-.ak-shell .from-teal-400 { --tw-gradient-from: #d4a017 var(--tw-gradient-from-position); }
-.ak-shell .from-teal-500 { --tw-gradient-from: rgb(193 39 45) var(--tw-gradient-from-position); }
-.ak-shell .from-teal-500\/25 { --tw-gradient-from: rgb(193 39 45 / 0.25) var(--tw-gradient-from-position); }
-.ak-shell .from-teal-500\/35 { --tw-gradient-from: rgb(193 39 45 / 0.35) var(--tw-gradient-from-position); }
-.ak-shell .group:focus-visible .group-focus-visible\:bg-emerald-400 { background-color: #d4a017; }
-.ak-shell .group:hover .group-hover\:bg-emerald-400 { background-color: #d4a017; }
-.ak-shell .hover\:bg-emerald-400:hover { background-color: #d4a017; }
-.ak-shell .hover\:bg-emerald-50:hover { background-color: #fdf6e3; }
-.ak-shell .hover\:bg-emerald-500:hover { background-color: rgb(193 39 45); }
-.ak-shell .hover\:bg-emerald-500\/10:hover { background-color: rgb(193 39 45 / 0.1); }
-.ak-shell .hover\:bg-emerald-500\/20:hover { background-color: rgb(193 39 45 / 0.2); }
-.ak-shell .hover\:bg-emerald-700:hover { background-color: rgb(193 39 45); }
-.ak-shell .hover\:border-emerald-400:hover { border-color: #d4a017; }
-.ak-shell .hover\:border-emerald-400\/50:hover { border-color: rgb(200 134 50 / 0.5); }
-.ak-shell .hover\:border-emerald-400\/80:hover { border-color: rgb(200 134 50 / 0.8); }
-.ak-shell .hover\:border-emerald-500:hover { border-color: rgb(193 39 45); }
-.ak-shell .hover\:border-emerald-500\/40:hover { border-color: rgb(193 39 45 / 0.4); }
-.ak-shell .hover\:border-emerald-500\/50:hover { border-color: rgb(193 39 45 / 0.5); }
-.ak-shell .hover\:border-emerald-500\/55:hover { border-color: rgb(193 39 45 / 0.55); }
-.ak-shell .hover\:shadow-emerald-500\/10:hover { --tw-shadow-color: rgb(193 39 45 / 0.1); }
-.ak-shell .hover\:shadow-emerald-500\/15:hover { --tw-shadow-color: rgb(193 39 45 / 0.15); }
-.ak-shell .ring-emerald-400\/20 { --tw-ring-color: rgb(200 134 50 / 0.2); }
-.ak-shell .ring-emerald-400\/25 { --tw-ring-color: rgb(200 134 50 / 0.25); }
-.ak-shell .ring-emerald-400\/30 { --tw-ring-color: rgb(200 134 50 / 0.3); }
-.ak-shell .ring-emerald-400\/40 { --tw-ring-color: rgb(200 134 50 / 0.4); }
-.ak-shell .ring-emerald-400\/45 { --tw-ring-color: rgb(200 134 50 / 0.45); }
-.ak-shell .ring-emerald-500 { --tw-ring-color: rgb(193 39 45); }
-.ak-shell .ring-emerald-500\/20 { --tw-ring-color: rgb(193 39 45 / 0.2); }
-.ak-shell .ring-emerald-500\/60 { --tw-ring-color: rgb(193 39 45 / 0.6); }
-.ak-shell .ring-emerald-500\/70 { --tw-ring-color: rgb(193 39 45 / 0.7); }
-.ak-shell .shadow-emerald-900\/20 { --tw-shadow-color: rgb(127 29 29 / 0.2); }
-.ak-shell .to-emerald-400 { --tw-gradient-to: #d4a017 var(--tw-gradient-to-position); }
-.ak-shell .to-emerald-500 { --tw-gradient-to: rgb(193 39 45) var(--tw-gradient-to-position); }
-.ak-shell .to-emerald-600 { --tw-gradient-to: rgb(193 39 45) var(--tw-gradient-to-position); }
-.ak-shell .to-green-600 { --tw-gradient-to: rgb(193 39 45) var(--tw-gradient-to-position); }
-.ak-shell .to-teal-400 { --tw-gradient-to: #d4a017 var(--tw-gradient-to-position); }
-.ak-shell .to-teal-400\/40 { --tw-gradient-to: rgb(200 134 50 / 0.4) var(--tw-gradient-to-position); }
-.ak-shell .to-teal-400\/55 { --tw-gradient-to: rgb(200 134 50 / 0.55) var(--tw-gradient-to-position); }
-.ak-shell .to-teal-600 { --tw-gradient-to: rgb(193 39 45) var(--tw-gradient-to-position); }
-.ak-shell .to-teal-800 { --tw-gradient-to: rgb(127 29 29) var(--tw-gradient-to-position); }
-.ak-shell .via-emerald-700 { --tw-gradient-via: rgb(193 39 45) var(--tw-gradient-via-position); }
-.ak-shell .bg-emerald-500\/\[0\.07\] { background-color: rgb(193 39 45 / 0.07); }
-.ak-shell .bg-emerald-500\/\[0\.06\] { background-color: rgb(193 39 45 / 0.06); }
-.ak-shell .from-emerald-500\/\[0\.07\] { --tw-gradient-from: rgb(193 39 45 / 0.07) var(--tw-gradient-from-position); }
-.ak-shell .from-emerald-600\/80 { --tw-gradient-from: rgb(193 39 45 / 0.8) var(--tw-gradient-from-position); }
+.ak-shell .accent-emerald-600 { accent-color: rgb(156 74 68); }
+.ak-shell .bg-emerald-100 { background-color: #efe6d4; }
+.ak-shell .bg-emerald-400 { background-color: #b08d57; }
+.ak-shell .bg-emerald-50 { background-color: #f6f1e9; }
+.ak-shell .bg-emerald-500 { background-color: rgb(156 74 68); }
+.ak-shell .bg-emerald-500\/10 { background-color: rgb(156 74 68 / 0.1); }
+.ak-shell .bg-emerald-500\/12 { background-color: rgb(156 74 68 / 0.12); }
+.ak-shell .bg-emerald-500\/15 { background-color: rgb(156 74 68 / 0.15); }
+.ak-shell .bg-emerald-500\/20 { background-color: rgb(156 74 68 / 0.2); }
+.ak-shell .bg-emerald-500\/5 { background-color: rgb(156 74 68 / 0.05); }
+.ak-shell .bg-emerald-500\/70 { background-color: rgb(156 74 68 / 0.7); }
+.ak-shell .bg-emerald-600 { background-color: rgb(156 74 68); }
+.ak-shell .bg-emerald-800 { background-color: rgb(125 66 60); }
+.ak-shell .border-emerald-300 { border-color: #b08d57; }
+.ak-shell .border-emerald-400 { border-color: #b08d57; }
+.ak-shell .border-emerald-400\/50 { border-color: rgb(176 141 87 / 0.5); }
+.ak-shell .border-emerald-400\/60 { border-color: rgb(176 141 87 / 0.6); }
+.ak-shell .border-emerald-500 { border-color: rgb(156 74 68); }
+.ak-shell .border-emerald-500\/25 { border-color: rgb(156 74 68 / 0.25); }
+.ak-shell .border-emerald-500\/30 { border-color: rgb(156 74 68 / 0.3); }
+.ak-shell .border-emerald-500\/40 { border-color: rgb(156 74 68 / 0.4); }
+.ak-shell .border-emerald-500\/50 { border-color: rgb(156 74 68 / 0.5); }
+.ak-shell .border-emerald-500\/60 { border-color: rgb(156 74 68 / 0.6); }
+.ak-shell .border-emerald-600 { border-color: rgb(156 74 68); }
+.ak-shell .border-emerald-700 { border-color: rgb(156 74 68); }
+.ak-shell .border-emerald-700\/40 { border-color: rgb(156 74 68 / 0.4); }
+.ak-shell .border-l-emerald-500 { border-left-color: rgb(156 74 68); }
+.ak-shell .border-l-emerald-600 { border-left-color: rgb(156 74 68); }
+.ak-shell .border-t-emerald-500 { border-top-color: rgb(156 74 68); }
+.ak-shell .focus-visible\:ring-emerald-400:focus-visible { --tw-ring-color: #b08d57; }
+.ak-shell .focus-visible\:ring-emerald-400\/80:focus-visible { --tw-ring-color: rgb(176 141 87 / 0.8); }
+.ak-shell .focus-visible\:ring-emerald-500\/60:focus-visible { --tw-ring-color: rgb(156 74 68 / 0.6); }
+.ak-shell .focus\:border-emerald-500\/50:focus { border-color: rgb(156 74 68 / 0.5); }
+.ak-shell .from-emerald-400 { --tw-gradient-from: #b08d57 var(--tw-gradient-from-position); }
+.ak-shell .from-emerald-500 { --tw-gradient-from: rgb(156 74 68) var(--tw-gradient-from-position); }
+.ak-shell .from-emerald-600 { --tw-gradient-from: rgb(156 74 68) var(--tw-gradient-from-position); }
+.ak-shell .from-emerald-600\/80 { --tw-gradient-from: rgb(156 74 68 / 0.8) var(--tw-gradient-from-position); }
+.ak-shell .from-teal-400 { --tw-gradient-from: #b08d57 var(--tw-gradient-from-position); }
+.ak-shell .from-teal-500 { --tw-gradient-from: rgb(156 74 68) var(--tw-gradient-from-position); }
+.ak-shell .from-teal-500\/25 { --tw-gradient-from: rgb(156 74 68 / 0.25) var(--tw-gradient-from-position); }
+.ak-shell .from-teal-500\/35 { --tw-gradient-from: rgb(156 74 68 / 0.35) var(--tw-gradient-from-position); }
+.ak-shell .group:focus-visible .group-focus-visible\:bg-emerald-400 { background-color: #b08d57; }
+.ak-shell .group:hover .group-hover\:bg-emerald-400 { background-color: #b08d57; }
+.ak-shell .hover\:bg-emerald-400:hover { background-color: #b08d57; }
+.ak-shell .hover\:bg-emerald-50:hover { background-color: #f6f1e9; }
+.ak-shell .hover\:bg-emerald-500:hover { background-color: rgb(156 74 68); }
+.ak-shell .hover\:bg-emerald-500\/10:hover { background-color: rgb(156 74 68 / 0.1); }
+.ak-shell .hover\:bg-emerald-500\/20:hover { background-color: rgb(156 74 68 / 0.2); }
+.ak-shell .hover\:bg-emerald-700:hover { background-color: rgb(156 74 68); }
+.ak-shell .hover\:border-emerald-400:hover { border-color: #b08d57; }
+.ak-shell .hover\:border-emerald-400\/50:hover { border-color: rgb(176 141 87 / 0.5); }
+.ak-shell .hover\:border-emerald-400\/80:hover { border-color: rgb(176 141 87 / 0.8); }
+.ak-shell .hover\:border-emerald-500:hover { border-color: rgb(156 74 68); }
+.ak-shell .hover\:border-emerald-500\/40:hover { border-color: rgb(156 74 68 / 0.4); }
+.ak-shell .hover\:border-emerald-500\/50:hover { border-color: rgb(156 74 68 / 0.5); }
+.ak-shell .hover\:border-emerald-500\/55:hover { border-color: rgb(156 74 68 / 0.55); }
+.ak-shell .hover\:shadow-emerald-500\/10:hover { --tw-shadow-color: rgb(156 74 68 / 0.1); }
+.ak-shell .hover\:shadow-emerald-500\/15:hover { --tw-shadow-color: rgb(156 74 68 / 0.15); }
+.ak-shell .ring-emerald-400\/20 { --tw-ring-color: rgb(176 141 87 / 0.2); }
+.ak-shell .ring-emerald-400\/25 { --tw-ring-color: rgb(176 141 87 / 0.25); }
+.ak-shell .ring-emerald-400\/30 { --tw-ring-color: rgb(176 141 87 / 0.3); }
+.ak-shell .ring-emerald-400\/40 { --tw-ring-color: rgb(176 141 87 / 0.4); }
+.ak-shell .ring-emerald-400\/45 { --tw-ring-color: rgb(176 141 87 / 0.45); }
+.ak-shell .ring-emerald-500 { --tw-ring-color: rgb(156 74 68); }
+.ak-shell .ring-emerald-500\/20 { --tw-ring-color: rgb(156 74 68 / 0.2); }
+.ak-shell .ring-emerald-500\/60 { --tw-ring-color: rgb(156 74 68 / 0.6); }
+.ak-shell .ring-emerald-500\/70 { --tw-ring-color: rgb(156 74 68 / 0.7); }
+.ak-shell .shadow-emerald-900\/20 { --tw-shadow-color: rgb(125 66 60 / 0.2); }
+.ak-shell .to-emerald-400 { --tw-gradient-to: #b08d57 var(--tw-gradient-to-position); }
+.ak-shell .to-emerald-500 { --tw-gradient-to: rgb(156 74 68) var(--tw-gradient-to-position); }
+.ak-shell .to-emerald-600 { --tw-gradient-to: rgb(156 74 68) var(--tw-gradient-to-position); }
+.ak-shell .to-green-600 { --tw-gradient-to: rgb(156 74 68) var(--tw-gradient-to-position); }
+.ak-shell .to-teal-400 { --tw-gradient-to: #b08d57 var(--tw-gradient-to-position); }
+.ak-shell .to-teal-400\/40 { --tw-gradient-to: rgb(176 141 87 / 0.4) var(--tw-gradient-to-position); }
+.ak-shell .to-teal-400\/55 { --tw-gradient-to: rgb(176 141 87 / 0.55) var(--tw-gradient-to-position); }
+.ak-shell .to-teal-600 { --tw-gradient-to: rgb(156 74 68) var(--tw-gradient-to-position); }
+.ak-shell .to-teal-800 { --tw-gradient-to: rgb(125 66 60) var(--tw-gradient-to-position); }
+.ak-shell .via-emerald-700 { --tw-gradient-via: rgb(156 74 68) var(--tw-gradient-via-position); }
+.ak-shell .bg-emerald-500\/\[0\.07\] { background-color: rgb(156 74 68 / 0.07); }
+.ak-shell .bg-emerald-500\/\[0\.06\] { background-color: rgb(156 74 68 / 0.06); }
+.ak-shell .from-emerald-500\/\[0\.07\] { --tw-gradient-from: rgb(156 74 68 / 0.07) var(--tw-gradient-from-position); }
+.ak-shell .from-emerald-600\/80 { --tw-gradient-from: rgb(156 74 68 / 0.8) var(--tw-gradient-from-position); }
+
+/* Cash+ green / Cash- red, softened (owner Dec 21): the meaning is
+   unchanged — green plus, red minus — at eye-friendly saturation.
+   Dark-theme tones here; light-theme tones are the html[data-theme]
+   overrides below (higher specificity, so light always wins). */
+.ak-shell .text-emerald-200,
+.ak-shell .text-emerald-300,
+.ak-shell .text-emerald-400 {
+  color: #7fbfa3;
+}
+.ak-shell .text-red-200,
+.ak-shell .text-red-300 {
+  color: #d99a94;
+}
+html[data-theme="light"] .ak-shell .text-emerald-200,
+html[data-theme="light"] .ak-shell .text-emerald-300,
+html[data-theme="light"] .ak-shell .text-emerald-400,
+html[data-theme="light"] .ak-shell .text-emerald-600 {
+  color: #2e7d5b;
+}
+html[data-theme="light"] .ak-shell .text-red-200,
+html[data-theme="light"] .ak-shell .text-red-300,
+html[data-theme="light"] .ak-shell .text-red-600 {
+  color: #a63d40;
+}

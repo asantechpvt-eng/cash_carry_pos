@@ -38,17 +38,17 @@ test("sidebar icons carry no filled circle/chip background", () => {
   );
 });
 
-test("sidebar icons are duotone animated AK red/gold", () => {
+test("sidebar icons are duotone animated soft AK brick/gold", () => {
   assert.ok(shell.includes("ak-navicon"), "item icon class missing");
   assert.ok(shell.includes("ak-navicon-active"), "active icon class missing");
   // Duotone soft fill inside the glyph.
-  assert.match(css, /\.ak-navgroup-icon svg,\s*\.ak-shell \.ak-navicon svg\s*\{[^}]*fill:\s*rgb\(200 134 50/);
+  assert.match(css, /\.ak-navgroup-icon svg,\s*\.ak-shell \.ak-navicon svg\s*\{[^}]*fill:\s*rgb\(176 141 87/);
   // Hover pop with spring + gold glow.
   assert.match(css, /\.shell-navlink:hover \.ak-navicon[^{]*\{[^}]*scale\(1\.18\)/);
-  assert.match(css, /drop-shadow\(0 3px 5px rgb\(200 134 50/);
-  // Active float animation, gold glyph.
+  assert.match(css, /drop-shadow\(0 3px 5px rgb\(176 141 87/);
+  // Active float animation, accent glyph (soft brick/gold).
   assert.match(css, /@keyframes ak-icon-float/);
-  assert.match(css, /\.ak-navicon-active\s*\{[^}]*color:\s*#ffd76a/);
+  assert.match(css, /\.ak-navicon-active\s*\{[^}]*color:\s*var\(--color-accent\)/);
   assert.match(css, /\.ak-navicon-active\s*\{[^}]*animation:\s*ak-icon-float/);
   // Reduced motion turns the animation off.
   const reduced = css.slice(css.lastIndexOf("prefers-reduced-motion: reduce"));

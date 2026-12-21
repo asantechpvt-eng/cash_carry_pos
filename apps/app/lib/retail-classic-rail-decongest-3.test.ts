@@ -194,7 +194,7 @@ test("rail round 4: height funding — root fits INSIDE the parent, never stretc
     "the Classic container must be 100dvh-5.5rem (was 8rem, then 7rem, 6.5rem — compact retail header Nov 30 freed 16px of shell height for the counter; the wrapper still ends inside the 768 viewport)",
   );
   assert.ok(
-    classic.includes('className="group flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#1b2f4a]'),
+    classic.includes('className="group flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#414b58]'),
     "the back arrow is a 24px navy rounded-md button with an SVG chevron (Dec 3 owner order: better design)",
   );
   assert.ok(

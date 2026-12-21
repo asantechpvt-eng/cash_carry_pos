@@ -3019,7 +3019,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           onClick={onOpenSidebar}
           aria-label="Open sidebar"
           title="Open sidebar"
-          className="group flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#1b2f4a] text-white shadow-sm ring-1 ring-inset ring-white/20 transition duration-200 hover:bg-[#24395a] hover:shadow active:scale-95"
+          className="group flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#414b58] text-white shadow-sm ring-1 ring-inset ring-white/20 transition duration-200 hover:bg-[#4d5969] hover:shadow active:scale-95"
         >
           <svg
             aria-hidden="true"
@@ -5160,7 +5160,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                 type="button"
                 className={`shrink-0 rounded-xl border px-3 py-[5px] text-sm font-bold transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 ${
                   splitOpen
-                    ? "border-[#1b2f4a] bg-[#1b2f4a] text-white"
+                    ? "border-[#414b58] bg-[#414b58] text-white"
                     : "border-line bg-inset text-ink hover:bg-raised"
                 }`}
                 disabled={lines.length === 0}
@@ -5172,7 +5172,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
               </button>
               <button
                 type="button"
-                className="min-w-0 flex-1 truncate rounded-xl bg-[#1b2f4a] px-3 py-2 text-sm font-bold text-white shadow transition hover:bg-[#24405f] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+                className="min-w-0 flex-1 truncate rounded-xl bg-[#414b58] px-3 py-2 text-sm font-bold text-white shadow transition hover:bg-[#4d5969] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={lines.length === 0}
                 onClick={onCashPay}
                 title={
@@ -5269,7 +5269,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                     aria-pressed={checkoutMethod === t}
                     className={
                       checkoutMethod === t
-                        ? "whitespace-nowrap rounded-lg bg-[#1b2f4a] py-[3px] font-bold text-white shadow ring-1 ring-inset ring-white/20 transition active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 [font-size:clamp(9.5px,0.78cqw,11px)] [padding-inline:clamp(4px,0.45cqw,8px)]"
+                        ? "whitespace-nowrap rounded-lg bg-[#414b58] py-[3px] font-bold text-white shadow ring-1 ring-inset ring-white/20 transition active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 [font-size:clamp(9.5px,0.78cqw,11px)] [padding-inline:clamp(4px,0.45cqw,8px)]"
                         : "whitespace-nowrap rounded-lg border border-line bg-inset py-[3px] font-bold text-muted transition hover:text-ink active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 [font-size:clamp(9.5px,0.78cqw,11px)] [padding-inline:clamp(4px,0.45cqw,8px)]"
                     }
                   >
@@ -6256,7 +6256,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
               </button>
               <button
                 type="button"
-                className="rounded-[5px] bg-[#1b2f4a] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#24405f]"
+                className="rounded-[5px] bg-[#414b58] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#4d5969]"
                 onClick={submitDeleteRow}
               >
                 Delete
@@ -6335,7 +6335,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
             <div className="mt-4 flex justify-end">
               <button
                 type="button"
-                className="rounded-[5px] bg-[#1b2f4a] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#24405f]"
+                className="rounded-[5px] bg-[#414b58] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#4d5969]"
                 onClick={() => setColumnsOpen(false)}
               >
                 Done

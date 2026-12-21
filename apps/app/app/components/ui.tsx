@@ -567,7 +567,7 @@ export function PageHeader({
   );
   if (tone) {
     return (
-      <div className={`page-header page-header-banner mb-6 flex min-h-[70px] flex-wrap items-center gap-3 rounded-2xl border px-5 py-4 ${dark ? "border-white/10 bg-[#1b2f4a]" : "border-line bg-raised/70"}`}>
+      <div className={`page-header page-header-banner mb-6 flex min-h-[70px] flex-wrap items-center gap-3 rounded-2xl border px-5 py-4 ${dark ? "border-white/10 bg-[#414b58]" : "border-line bg-raised/70"}`}>
         {showPair && (
           <MenuBackButtons backHref={linkedBack?.href} backLabel={linkedBack?.label} backOnClick={linkedBack ? onBackClick : undefined} tone={tone} />
         )}

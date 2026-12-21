@@ -75,9 +75,9 @@ interface HomeGraphsData {
   };
 }
 
-const GOLD = "#d4af37";
-const GOLD_LIGHT = "#f3d27a";
-const TEAL = "#0ea5a4";
+const GOLD = "#b08d57";
+const GOLD_LIGHT = "#d9c08a";
+const TEAL = "#5f8f88";
 const SHORT_MONTHS = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun",
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",

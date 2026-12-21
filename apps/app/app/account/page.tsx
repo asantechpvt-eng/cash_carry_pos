@@ -236,7 +236,7 @@ export default function AccountPage() {
               </p>
               <Link
                 href="/login"
-                className="mt-2 inline-flex min-h-10 items-center rounded-lg bg-[#c1272d] px-4 py-2 font-semibold text-white"
+                className="mt-2 inline-flex min-h-10 items-center rounded-lg bg-[#9c4a44] px-4 py-2 font-semibold text-white"
               >
                 Sign in again
               </Link>

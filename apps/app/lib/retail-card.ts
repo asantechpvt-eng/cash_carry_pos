@@ -11,48 +11,50 @@ import { stockBadge } from "./retail-sale.ts";
 import type { NegativeStockMode } from "./retail-counter-settings.ts";
 
 /** Fixed accent colours for the categories a retail shop actually
- *  uses. Keys are lower-cased; lookup is case-insensitive. */
+ *  uses — muted steps of each hue (owner Dec 21 soft scheme: the
+ *  strips stay scannable without saturated colour in the eyes).
+ *  Keys are lower-cased; lookup is case-insensitive. */
 const CATEGORY_COLORS: Record<string, string> = {
-  grocery: "#16a34a",
-  groceries: "#16a34a",
-  "fruits & vegetables": "#65a30d",
-  "meat & poultry": "#dc2626",
-  beverages: "#0284c7",
-  drinks: "#0284c7",
-  "dairy & bakery": "#d97706",
-  dairy: "#d97706",
-  bakery: "#d97706",
-  household: "#7c3aed",
-  "household items": "#7c3aed",
-  cleaning: "#0d9488",
-  "personal care": "#db2777",
-  "health & beauty": "#db2777",
-  snacks: "#ea580c",
-  confectionery: "#ea580c",
-  frozen: "#0891b2",
-  "baby care": "#e11d48",
-  stationery: "#4f46e5",
-  electronics: "#475569",
+  grocery: "#5da88a",
+  groceries: "#5da88a",
+  "fruits & vegetables": "#8aa860",
+  "meat & poultry": "#b3544e",
+  beverages: "#5b84a8",
+  drinks: "#5b84a8",
+  "dairy & bakery": "#c09a5e",
+  dairy: "#c09a5e",
+  bakery: "#c09a5e",
+  household: "#8a7ab8",
+  "household items": "#8a7ab8",
+  cleaning: "#5f8f88",
+  "personal care": "#b87a96",
+  "health & beauty": "#b87a96",
+  snacks: "#c07f5a",
+  confectionery: "#c07f5a",
+  frozen: "#5f93a8",
+  "baby care": "#b85a72",
+  stationery: "#6f74b8",
+  electronics: "#6b7684",
 };
 
 /** Fallback palette for categories outside the fixed map — picked
  *  deterministically by hashing the category name, so a given
  *  category always lands on the same colour on every screen. */
 const FALLBACK_PALETTE = [
-  "#16a34a",
-  "#0284c7",
-  "#d97706",
-  "#7c3aed",
-  "#db2777",
-  "#ea580c",
-  "#0891b2",
-  "#4f46e5",
-  "#0d9488",
-  "#65a30d",
+  "#5da88a",
+  "#5b84a8",
+  "#c09a5e",
+  "#8a7ab8",
+  "#b87a96",
+  "#c07f5a",
+  "#5f93a8",
+  "#6f74b8",
+  "#5f8f88",
+  "#8aa860",
 ] as const;
 
 /** Neutral strip for a product with no category. */
-export const RETAIL_CATEGORY_DEFAULT_COLOR = "#94a3b8";
+export const RETAIL_CATEGORY_DEFAULT_COLOR = "#a8a29a";
 
 export function retailCategoryColor(category: string | null | undefined): string {
   const key = (category ?? "").trim().toLowerCase();

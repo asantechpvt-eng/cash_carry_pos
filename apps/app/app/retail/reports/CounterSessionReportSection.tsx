@@ -202,7 +202,7 @@ export function CounterSessionReportSection() {
               key={counterFilterKey(c.branch_id, c.counter_no)}
               className="min-w-0 overflow-hidden rounded-2xl border border-line bg-panel p-3 shadow-sm"
             >
-              <div className="h-1 -mx-3 -mt-3 mb-2 bg-gradient-to-r from-red-700 via-red-600 to-amber-400" aria-hidden="true" />
+              <div className="h-1 -mx-3 -mt-3 mb-2 bg-gradient-to-r from-[#7d423c] via-[#9c4a44] to-[#c9a86a]" aria-hidden="true" />
               <p className="truncate text-sm font-black text-ink" title={counterReportLabel(c.counter_no, c.user_name, c.username)}>
                 {counterReportLabel(c.counter_no, c.user_name, c.username)}
               </p>

@@ -41,12 +41,14 @@ export interface TenantBranding {
 
 /**
  * AK logo colours, sampled from public/branding/alkareem-logo.png
- * (red ≈ #d71213, gold ≈ #c88632; deepened a step for UI text/
- * button contrast). Owner order 16 Dec 2026: poori colour scheme
- * AK logo red/gold, live + offline same — green sirf Cash+ ke liye.
+ * (red ≈ #d71213, gold ≈ #c88632), MUTED for the UI (owner order
+ * 21 Dec 2026: saturated colour aankhon mein parta hai — soft
+ * premium scheme, AK identity only in small accents, live +
+ * offline same, green sirf Cash+ ke liye). The logo artwork itself
+ * is untouched; only the UI accent hexes softened.
  */
-export const AK_RED = "#c1272d";
-export const AK_GOLD = "#c88632";
+export const AK_RED = "#9c4a44";
+export const AK_GOLD = "#b08d57";
 /** The pre-16-Dec Alkareem green, remapped wherever it still sits
  * (DB row before migration 243, on-device caches). */
 export const AK_OLD_GREEN = "#1fa84a";
@@ -130,25 +132,35 @@ export function getTenantBrandingByHostname(
 // respected untouched.
 
 const AK_SCHEME_REMAP: Readonly<Record<string, string>> = {
-  "#1fa84a": AK_RED, // old primary / buttonBg
-  "#0d9a47": "#a31621", // old light accent -> deep AK red
-  "#3ecf6f": "#e0a83c", // old dark accent -> AK gold (bright step)
-  "#edf7f0": "#fbf3ec", // old light background -> warm cream
-  "#14231a": "#2a1414", // old light text -> warm ink
-  "#0a120d": "#140d0d", // old dark background
-  "#14211a": "#211414", // old dark surface
-  "#eaf3ed": "#f7ecec", // old dark text
-  // success (#10b981) deliberately NOT remapped: green sirf Cash+.
+  "#1fa84a": AK_RED, // old green primary / buttonBg -> soft brick
+  "#c1272d": AK_RED, // saturated 16-Dec AK red -> soft brick (Dec 21)
+  "#0d9a47": "#8a4038", // old light accent -> deep soft brick
+  "#a31621": "#8a4038", // saturated light accent -> deep soft brick
+  "#3ecf6f": "#c9a86a", // old dark accent -> soft gold
+  "#e0a83c": "#c9a86a", // bright gold accent -> soft gold
+  "#edf7f0": "#f4f1ec", // old light background -> neutral warm grey
+  "#fbf3ec": "#f4f1ec", // cream background -> neutral warm grey
+  "#14231a": "#2b2624", // old light text -> neutral ink
+  "#2a1414": "#2b2624", // warm-red ink -> neutral ink
+  "#0a120d": "#171615", // old dark background -> neutral charcoal
+  "#140d0d": "#171615", // red-tinted dark background -> neutral
+  "#14211a": "#201e1c", // old dark surface -> neutral surface
+  "#211414": "#201e1c", // red-tinted dark surface -> neutral
+  "#eaf3ed": "#f2ede8", // old dark text
+  "#f7ecec": "#f2ede8", // pink-tinted dark text -> neutral
+  "#10b981": "#2e7d5b", // bright success -> soft green (Cash+ stays green)
 };
 
-/** Saved brand colour with the old Alkareem green remapped to AK
- * red (cashcarry only; every other tenant/value untouched). */
+/** Saved brand colour with the old Alkareem green — and the
+ * saturated 16-Dec AK red — remapped to the soft brick (cashcarry
+ * only; every other tenant/value untouched). */
 export function akBrandColor(
   slug: unknown,
   color: string | null,
 ): string | null {
   if (!getTenantBranding(slug) || !color) return color;
-  return color.trim().toLowerCase() === AK_OLD_GREEN ? AK_RED : color;
+  const v = color.trim().toLowerCase();
+  return v === AK_OLD_GREEN || v === "#c1272d" ? AK_RED : color;
 }
 
 /** Saved colour scheme with old Alkareem-green fields remapped to
