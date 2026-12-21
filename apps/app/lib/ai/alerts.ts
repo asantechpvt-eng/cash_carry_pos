@@ -32,6 +32,7 @@ import { getSubscriptionState } from "@/lib/subscriptions";
 import { featureEnabledWithClient } from "@/lib/features";
 import { formatPaisa } from "@/lib/money";
 import { TRADING_DAY_SQL } from "@/lib/orders-board";
+import { isDemoMode } from "@/lib/demo-mode";
 
 export type AlertSeverity = "info" | "warning" | "critical";
 export type AlertRule =
@@ -413,7 +414,7 @@ async function subscriptionAlerts(
       severity: cur.status === "expired" ? "critical" : "warning",
       title: `Subscription ${cur.status}: ${cur.planName}${when}`,
       detail:
-        "This is a record-keeping reminder only — everything in the POS keeps working exactly as before. Contact AsanTech to renew whenever you are ready.",
+        isDemoMode() ? "This is a record-keeping reminder only — everything in the POS keeps working exactly as before." : "This is a record-keeping reminder only — everything in the POS keeps working exactly as before. Contact AsanTech to renew whenever you are ready.",
       figures: [
         { label: "Plan", value: cur.planName },
         { label: "Status", value: cur.status },

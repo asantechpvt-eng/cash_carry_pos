@@ -22,6 +22,11 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # as a build arg.
 ARG NEXT_PUBLIC_REALTIME_URL
 ENV NEXT_PUBLIC_REALTIME_URL=$NEXT_PUBLIC_REALTIME_URL
+# Demo Cash & Carry (owner Dec 21, 2026): NEXT_PUBLIC_DEMO_MODE=1
+# bakes demo branding/safeguards into the client bundle
+# (lib/demo-mode.ts). Unset = normal build, unchanged.
+ARG NEXT_PUBLIC_DEMO_MODE
+ENV NEXT_PUBLIC_DEMO_MODE=$NEXT_PUBLIC_DEMO_MODE
 RUN npm run build --workspace=@asantech/app
 
 FROM node:20-alpine AS runner

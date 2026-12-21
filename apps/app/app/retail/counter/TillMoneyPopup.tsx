@@ -37,6 +37,7 @@ import { sendRetailSlipHtmlDirect } from "@/lib/retail-direct-print";
 import { useReceiptDesign } from "../components/ReceiptDesigner";
 import { currentShiftDate } from "@/lib/retail-shift-time";
 import { tillLabel } from "@/lib/retail-device-counter";
+import { demoShopName } from "@/lib/demo-mode";
 
 
 export type TillMoneyMode = "expense" | "receiving" | "owner_out" | "supplier_payment";
@@ -380,7 +381,7 @@ function ReceivingPopup({
       note: note.trim() || undefined,
       date: currentShiftDate(),
     });
-    let shopName = "AsanTech Retail POS";
+    let shopName = demoShopName("AsanTech Retail POS");
     try {
       // (speed Dec 18) limit=1: only receipt.shopName is read;
       // without it this downloaded the whole catalog per slip.
@@ -991,7 +992,7 @@ function TillSupplierPaymentPopup({
         note: note.trim() || undefined,
         date: currentShiftDate(),
       });
-      let shopName = "Alkareem Cash and Carry";
+      let shopName = demoShopName("Alkareem Cash and Carry");
       try {
         // (speed Dec 18) limit=1: only receipt.shopName is read.
         const d = await Promise.race([

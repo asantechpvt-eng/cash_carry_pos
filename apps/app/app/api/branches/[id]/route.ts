@@ -14,6 +14,7 @@ import {
 import { buildUpdate, pgErrorResponse } from "@/lib/pg-errors";
 import { validateOpeningHours } from "@/lib/branch-hours";
 import { requirePermission } from "@/lib/retail-permissions";
+import { demoGuard } from "@/lib/demo-guard";
 
 type Ctx = { params: Promise<{ id: string }> };
 const COLS = `id, name, code, address, phone, is_active, opening_hours,
@@ -34,6 +35,8 @@ export async function GET(_req: Request, { params }: Ctx) {
 
 // PUT — branch details incl. opening_hours (jsonb: {mon: ["09:00","23:00"], ...}).
 export async function PUT(req: Request, { params }: Ctx) {
+  const demoBlockedRes = demoGuard();
+  if (demoBlockedRes) return demoBlockedRes;
   const session = await requireSession();
   if (!session) return unauthorized();
   const permDenied = await requirePermission(session, "branches_manage");

@@ -20,6 +20,7 @@ import {
   type RetailReceiptSettingsRow,
 } from "@/lib/retail-receipt-settings";
 import { RECEIPT_SETTINGS_COLS } from "@/lib/retail-receipt-settings-store";
+import { demoGuard } from "@/lib/demo-guard";
 
 // /api/retail/settings/receipt — retail receipt customisation
 // (Xona parity Phase 6, migration 143).
@@ -72,6 +73,8 @@ export async function GET() {
 }
 
 export async function PATCH(req: Request) {
+  const demoBlockedRes = demoGuard();
+  if (demoBlockedRes) return demoBlockedRes;
   const session = await requireSession();
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "retail_catalog");

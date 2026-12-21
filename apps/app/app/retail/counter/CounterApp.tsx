@@ -101,6 +101,7 @@ import {
   isWebSerialAvailable,
   type ScaleConnection,
 } from "@/lib/retail-scale-serial";
+import { demoShopName, isDemoMode } from "@/lib/demo-mode";
 import {
   allocateBillLevelDiscountPaisa,
   billLevelDiscountPaisa,
@@ -6048,7 +6049,7 @@ export default function CounterApp() {
   const displayChannelRef = useRef<BroadcastChannel | null>(null);
   const displayPayloadRef = useRef<Record<string, unknown>>({});
   displayPayloadRef.current = {
-    shopName: shopName ?? "AsanTech Retail POS",
+    shopName: shopName ?? demoShopName("AsanTech Retail POS"),
     customerName: selectedCustomer?.name ?? (walkInName.trim() || null),
     lines: [
       ...lines.map((l, i) => ({
@@ -8725,7 +8726,7 @@ export default function CounterApp() {
     const data = retailBillToReceiptData({
       // (193) The slip's own shop-name setting wins and prints
       // small, like the completed receipt.
-      shopName: receiptSettings?.shopName ?? shopName ?? "AsanTech Retail POS",
+      shopName: receiptSettings?.shopName ?? shopName ?? demoShopName("AsanTech Retail POS"),
       shopNameSmall: receiptSettings?.shopName != null,
       branchName:
         branches.find((b) => b.id === branchId)?.name ?? null,

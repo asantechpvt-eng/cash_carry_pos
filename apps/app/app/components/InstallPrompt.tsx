@@ -30,6 +30,7 @@
 //      localStorage; an installed app never sees the banner.
 import { useEffect, useRef, useState } from "react";
 import { BrandMark } from "./icons";
+import { demoShopName, isDemoMode } from "@/lib/demo-mode";
 import {
   cacheCurrentDocument,
   pruneOtherPagesCaches,
@@ -93,20 +94,20 @@ export default function InstallPrompt({ flush = false }: { flush?: boolean }) {
     if (!document.querySelector('link[rel="manifest"]')) {
       const link = document.createElement("link");
       link.rel = "manifest";
-      link.href = "/manifest.webmanifest";
+      link.href = isDemoMode() ? "/manifest-demo.webmanifest" : "/manifest.webmanifest";
       document.head.appendChild(link);
     }
     if (!document.querySelector('meta[name="theme-color"]')) {
       const meta = document.createElement("meta");
       meta.name = "theme-color";
-      meta.content = "#059669";
+      meta.content = isDemoMode() ? "#2563eb" : "#059669";
       document.head.appendChild(meta);
     }
     const apple = document.querySelector('link[rel="apple-touch-icon"]');
     if (!apple) {
       const link = document.createElement("link");
       link.rel = "apple-touch-icon";
-      link.href = "/icons/apple-touch-icon.png";
+      link.href = isDemoMode() ? "/branding/demo-logo.svg" : "/icons/apple-touch-icon.png";
       document.head.appendChild(link);
     }
 
@@ -260,7 +261,7 @@ export default function InstallPrompt({ flush = false }: { flush?: boolean }) {
   return (
     <div
       role="complementary"
-      aria-label="Install AsanTech POS"
+      aria-label={`Install ${demoShopName("AsanTech POS")}`}
       className="bg-grad-primary text-white shadow-md brand-sel-shadow"
     >
       <div
@@ -277,11 +278,11 @@ export default function InstallPrompt({ flush = false }: { flush?: boolean }) {
           <p className="min-w-0 flex-1 text-[13px] font-medium leading-snug sm:text-sm">
             Tap <span className="font-semibold">Share</span> →{" "}
             <span className="font-semibold">Add to Home Screen</span> to install
-            AsanTech POS
+            {demoShopName("AsanTech POS")}
           </p>
         ) : (
           <p className="min-w-0 flex-1 text-[13px] font-medium leading-snug sm:text-sm">
-            <span className="font-semibold">Install AsanTech POS</span>{" "}
+            <span className="font-semibold">Install {demoShopName("AsanTech POS")}</span>{" "}
             <span className="text-white/85">
               — faster access and offline POS.
             </span>

@@ -88,6 +88,7 @@ import {
 } from "@/lib/retail-grn-slip";
 import type { RetailReceiptSettings } from "@/lib/retail-receipt-settings";
 import { sendRetailSlipHtmlDirect } from "@/lib/retail-direct-print";
+import { demoShopName, isDemoMode } from "@/lib/demo-mode";
 
 interface SupplierLedgerRow {
   id: string;
@@ -265,7 +266,7 @@ export default function SupplierLedgerApp({
   // the counter bootstrap (best-effort; browser dialog is the
   // fallback) + shop name for the slip header.
   const [invoicePrinter, setInvoicePrinter] = useState<string | null>(null);
-  const [tenantName, setTenantName] = useState("AsanTech Retail POS");
+  const [tenantName, setTenantName] = useState(demoShopName("AsanTech Retail POS"));
   const [paidByName, setPaidByName] = useState<string | null>(null);
   // (193) Receipt settings ride the same counter bootstrap — the
   // slip's own shop-name setting for the printed slips.

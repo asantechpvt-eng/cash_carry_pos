@@ -28,6 +28,7 @@
 // "Inventory Management Software" — and the full string is kept in
 // `fullName` for title/alt attributes and the login-page line.
 import { isRetailFamilyBusinessType } from "./business-type.ts";
+import { DEMO_SHOP_NAME, isDemoMode } from "./demo-mode.ts";
 
 export interface BrandCopy {
   /** First lockup line (bold). */
@@ -64,6 +65,15 @@ export const BRAND_COPY_RETAIL: BrandCopy = {
 /** Brand copy for a business type. Accepts the RAW value (unknown)
  *  exactly as the boot identity / /api/me stores it. */
 export function getBrandCopy(businessType: unknown): BrandCopy {
+  // Demo Cash & Carry (owner Dec 21, 2026): no platform branding —
+  // the lockup is the demo shop name only (lib/demo-mode.ts).
+  if (isDemoMode()) {
+    return {
+      title: DEMO_SHOP_NAME,
+      subtitle: "Demo Store",
+      fullName: DEMO_SHOP_NAME,
+    };
+  }
   if (isRetailFamilyBusinessType(businessType)) return BRAND_COPY_RETAIL;
   if (businessType === "restaurant" || businessType === "desi_restaurant") {
     return BRAND_COPY_RESTAURANT;

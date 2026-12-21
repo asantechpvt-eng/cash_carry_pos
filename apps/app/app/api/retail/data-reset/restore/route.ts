@@ -17,12 +17,15 @@ import {
   restoreLastReset,
   tryDataResetLock,
 } from "@/lib/retail-data-reset-store";
+import { demoGuard } from "@/lib/demo-guard";
 
 // POST /api/retail/data-reset/restore (183) — restore the LAST
 // data reset from its snapshot. Owner only + owner PIN, like the
 // reset itself.
 
 export async function POST(req: Request) {
+  const demoBlockedRes = demoGuard();
+  if (demoBlockedRes) return demoBlockedRes;
   const session = await requireSession();
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "retail_catalog");

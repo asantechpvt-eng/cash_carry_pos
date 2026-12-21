@@ -18,6 +18,7 @@ import {
   resolveRetailReceiptSettings,
   type RetailReceiptSettings,
 } from "./retail-receipt-settings.ts";
+import { demoShopName } from "./demo-mode.ts";
 import { splitLegsFromStored } from "./retail-split.ts";
 import { nestedDisplayName } from "./retail-barcodes.ts";
 
@@ -444,7 +445,7 @@ export function shapeRetailReceipt(
       receiptSettings.shopName ??
       name(sale.tenant_name) ??
       name(context.tenantName) ??
-      "AsanTech Retail POS",
+      demoShopName("AsanTech Retail POS"),
     shopNameSmall: receiptSettings.shopName !== null,
     branchName: name(sale.branch_name) ?? name(context.branchName),
     branchAddress: name(sale.branch_address) ?? name(context.branchAddress),
@@ -716,7 +717,7 @@ export function shapeReturnReceipt(
       receiptSettings.shopName ??
       name(sale.tenant_name) ??
       name(context.tenantName) ??
-      "AsanTech Retail POS",
+      demoShopName("AsanTech Retail POS"),
     shopNameSmall: receiptSettings.shopName !== null,
     branchName: name(sale.branch_name) ?? name(context.branchName),
     branchAddress: name(sale.branch_address) ?? name(context.branchAddress),
@@ -833,7 +834,7 @@ export function shapeManualReturnReceipt(
     // (193) The slip's own shop-name setting wins over the
     // tenant's Business Name (tenants.name) and prints small.
     shopName:
-      receiptSettings.shopName ?? name(ctx.tenantName) ?? "AsanTech Retail POS",
+      receiptSettings.shopName ?? name(ctx.tenantName) ?? demoShopName("AsanTech Retail POS"),
     shopNameSmall: receiptSettings.shopName !== null,
     branchName: name(ctx.branchName),
     branchAddress: name(ctx.branchAddress),

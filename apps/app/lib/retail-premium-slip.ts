@@ -17,6 +17,7 @@
 // escapes its own text inputs, so callers pass raw strings.
 //
 // Relative imports, deliberately: unit-tested with plain
+import { DEMO_POWERED_BY, isDemoMode } from "./demo-mode.ts";
 // `node --test`, which cannot resolve the "@..." alias.
 
 import {
@@ -162,8 +163,10 @@ export function premiumSlipFooterHtml(thankYou?: string | null): string {
     `<div style="border-top:1px dashed #111;margin:8px 0;"></div>` +
     line +
     `<div style="border-top:1px dotted #999;margin:10px 24px 0;"></div>` +
-    `<div style="text-align:center;margin-top:4px;font-size:10px;` +
-    `letter-spacing:1.5px;color:#555;">Powered by ` +
-    `<span style="font-weight:700;color:#333;">asanaipos.com</span></div>`
+    (isDemoMode()
+      ? `<div style="text-align:center;margin-top:4px;font-size:10px;letter-spacing:1.5px;color:#555;">${DEMO_POWERED_BY}</div>`
+      : `<div style="text-align:center;margin-top:4px;font-size:10px;` +
+        `letter-spacing:1.5px;color:#555;">Powered by ` +
+        `<span style="font-weight:700;color:#333;">asanaipos.com</span></div>`)
   );
 }

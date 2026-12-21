@@ -50,6 +50,7 @@ import {
   counterNameWarning,
   tillLabel,
 } from "@/lib/retail-device-counter";
+import { demoGuard } from "@/lib/demo-guard";
 
 // /api/retail/users — owner user management for retail tenants
 // (owner order, Dec 3 2026: "user add krny ka option b ho khud owner
@@ -182,6 +183,8 @@ export async function GET() {
 // supervisor every retail role except owner). Login is the email,
 // exactly like every other account on the platform.
 export async function POST(req: Request) {
+  const demoBlockedRes = demoGuard();
+  if (demoBlockedRes) return demoBlockedRes;
   const session = await requireSession();
   const actorRole = session ? await sessionRole(session) : null;
   if (!session) return unauthorized();

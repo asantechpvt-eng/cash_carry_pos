@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
 import { deviceAuthorized } from "../push/route";
 import { offlineSyncTable } from "@/lib/offline-sync-tables";
+import { demoGuard } from "@/lib/demo-guard";
 
 // Offline POS pull — live master data down to the main (owner)
 // computer. Owner Dec 15, 2026: live data sara offline (products,
@@ -44,6 +45,8 @@ function decodeCursor(raw: string | null, width: number): (string | null)[] | nu
 }
 
 export async function GET(req: Request) {
+  const demoBlockedRes = demoGuard();
+  if (demoBlockedRes) return demoBlockedRes;
   if (!(await deviceAuthorized(req))) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401, headers: NO_STORE });
   }

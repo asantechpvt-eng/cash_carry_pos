@@ -12,6 +12,7 @@
 // surprise mid-sale.
 
 import { useCallback, useEffect, useState } from "react";
+import { demoShopName } from "@/lib/demo-mode";
 
 interface LicenseStatus {
   status: "trial" | "active" | "expired" | "clock";
@@ -134,7 +135,7 @@ export default function LicenseGate() {
                 : "Renew license"}
             </h2>
             <p className="truncate text-[13px] font-medium text-[#f0e2c4]">
-              Alkareem Cash and Carry · AsanTech POS
+              {demoShopName("Alkareem Cash and Carry · AsanTech POS")}
             </p>
           </div>
           {!locked && (

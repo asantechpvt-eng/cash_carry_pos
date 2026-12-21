@@ -8,6 +8,7 @@
 
 import { useEffect, useState } from "react";
 import { formatPaisa } from "@/lib/money";
+import { demoShopName, isDemoMode } from "@/lib/demo-mode";
 
 interface DisplayLine {
   name: string;
@@ -59,7 +60,7 @@ export default function DisplayApp() {
     <div className="flex min-h-screen flex-col bg-[#0b1220] px-8 py-8 text-white">
       <header className="flex items-baseline justify-between gap-4">
         <h1 className="text-3xl font-extrabold tracking-tight">
-          {bill?.shopName ?? "AsanTech Retail POS"}
+          {bill?.shopName ?? demoShopName("AsanTech Retail POS")}
         </h1>
         {bill?.customerName && (
           <p className="text-lg text-white/70">Welcome, {bill.customerName}</p>

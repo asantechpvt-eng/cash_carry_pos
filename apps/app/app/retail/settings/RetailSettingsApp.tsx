@@ -72,6 +72,7 @@ import {
 } from "@/lib/retail-device-counter";
 import type { RetailCashSettings } from "@/lib/retail-cash-settings";
 import type { BakeryDeptSettings } from "@/lib/bakery-dept-settings";
+import { demoShopName, isDemoMode } from "@/lib/demo-mode";
 import {
   DEFAULT_QR_TITLE,
   DEFAULT_THANK_YOU_NOTE,
@@ -1640,7 +1641,7 @@ function ReceiptCard() {
                 value={shopName}
                 onChange={(e) => setShopName(e.target.value)}
                 className={inputCls}
-                placeholder="e.g. Alkareem Cash and Carry"
+                placeholder={`e.g. ${demoShopName("Alkareem Cash and Carry")}`}
                 maxLength={MAX_SHOP_NAME_LENGTH}
               />
             </Field>

@@ -2265,19 +2265,19 @@ export const RETAIL_GUIDE_TOPICS: RetailGuideTopic[] = [
       en: [
         "Open System Configuration from the sidebar (owner only).",
         "Open the Color Scheme card.",
-        "Pick a preset — Alkareem default, Royal Blue, Gold, Teal, Violet or Crimson — or set each colour yourself with the picker or hex, for Light and Dark separately.",
+        "Pick a preset — Red/Gold default, Royal Blue, Gold, Teal, Violet or Crimson — or set each colour yourself with the picker or hex, for Light and Dark separately.",
         "Watch the live preview, then press Save. Reset returns to the default colours.",
       ],
       roman: [
         "Sidebar se System Configuration kholein (sirf owner).",
         "Color Scheme card kholein.",
-        "Preset chunein — Alkareem default, Royal Blue, Gold, Teal, Violet ya Crimson — ya har colour khud set karein picker ya hex se, Light aur Dark ke liye alag alag.",
+        "Preset chunein — Red/Gold default, Royal Blue, Gold, Teal, Violet ya Crimson — ya har colour khud set karein picker ya hex se, Light aur Dark ke liye alag alag.",
         "Live preview dekhein, phir Save dabayein. Reset se default colours wapas aate hain.",
       ],
       ur: [
         "سائیڈبار سے System Configuration کھولیں (صرف مالک)۔",
         "Color Scheme کارڈ کھولیں۔",
-        "پری سیٹ چنیں — Alkareem default، Royal Blue، Gold، Teal، Violet یا Crimson — یا ہر رنگ خود سیٹ کریں پکر یا ہیکس سے، Light اور Dark کے لیے الگ الگ۔",
+        "پری سیٹ چنیں — Red/Gold default، Royal Blue، Gold، Teal، Violet یا Crimson — یا ہر رنگ خود سیٹ کریں پکر یا ہیکس سے، Light اور Dark کے لیے الگ الگ۔",
         "لائیو پیش نظارہ دیکھیں، پھر Save دبائیں۔ Reset سے ڈیفالٹ رنگ واپس آتے ہیں۔",
       ],
     },

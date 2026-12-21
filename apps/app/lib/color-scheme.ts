@@ -46,6 +46,7 @@ import { brandThemeVars } from "./brand-theme.ts";
 import type { KeyValueStorage } from "./boot-identity.ts";
 import { isRetailFamilyBusinessType } from "./business-type.ts";
 import { isAlkareemSlug } from "./tenant-branding.ts";
+import { isDemoMode } from "./demo-mode.ts";
 
 /** The eight colours of one mode, in the order the UI shows them. */
 export const COLOR_SCHEME_FIELDS = [
@@ -484,7 +485,7 @@ function preset(
 export const COLOR_SCHEME_PRESETS: ColorSchemePreset[] = [
   {
     id: "alkareem",
-    label: "Alkareem Soft (default)",
+    label: isDemoMode() ? "Soft (default)" : "Alkareem Soft (default)",
     scheme: DEFAULT_COLOR_SCHEME,
   },
   preset("royal-blue", "Soft Blue", "#4a6396", "#425a87", "#93a9cc", {

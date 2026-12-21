@@ -84,6 +84,7 @@ import {
   useRetailCategories,
 } from "../components/PremiumFilterBar";
 import { IconChevronRight, IconDownload, IconInventory, IconPlus } from "../../components/icons";
+import { demoShopName, isDemoMode } from "@/lib/demo-mode";
 
 /** (owner Dec 6) A product's customer-facing price: net of its
  *  standing Default Discount (the payload resolves it from the
@@ -1093,7 +1094,7 @@ export default function ProductsCatalog({
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
         title="Product Definition"
-        subtitle="AsanTech Retail POS — the product catalog: prices, barcodes and pack sizes for the counter."
+        subtitle={isDemoMode() ? "The product catalog: prices, barcodes and pack sizes for the counter." : "AsanTech Retail POS — the product catalog: prices, barcodes and pack sizes for the counter."}
         back="sidebar"
         tone="light"
         actions={

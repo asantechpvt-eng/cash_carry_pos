@@ -96,6 +96,7 @@ import {
   trCls,
   useEscapeClose,
 } from "../../components/ui";
+import { demoShopName, isDemoMode } from "@/lib/demo-mode";
 
 interface Aging {
   days0to30: number;
@@ -205,7 +206,7 @@ export default function CreditApp({
   initialCustomerId?: string | null;
 }) {
   const [customers, setCustomers] = useState<CreditCustomer[]>([]);
-  const [tenantName, setTenantName] = useState("AsanTech Retail POS");
+  const [tenantName, setTenantName] = useState(demoShopName("AsanTech Retail POS"));
   const [receivedByName, setReceivedByName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);

@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import { apiGet } from "@/lib/client";
 import { buildDailySummaryMessage } from "@/lib/retail-whatsapp";
 import { btnGhostCls } from "../../components/ui";
+import { demoShopName } from "@/lib/demo-mode";
 
 interface DailySummary {
   date: string;
@@ -47,7 +48,7 @@ export default function DailySummaryButton() {
   if (!summary?.owner_whatsapp) return null;
 
   const message = buildDailySummaryMessage({
-    shopName: summary.business_name ?? "AsanTech Retail POS",
+    shopName: demoShopName(summary.business_name ?? "AsanTech Retail POS"),
     figures: {
       date: summary.date,
       salesPaisa: summary.sales_paisa,

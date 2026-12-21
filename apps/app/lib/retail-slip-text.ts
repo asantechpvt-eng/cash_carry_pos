@@ -11,6 +11,7 @@
 // HTML slip).
 //
 // Relative imports, deliberately: unit-tested with plain
+import { demoPoweredBy } from "./demo-mode.ts";
 // `node --test` (the retail-slip-html pattern).
 import type { ReceiptData } from "./client.ts";
 import { formatPaisa } from "./money.ts";
@@ -500,10 +501,10 @@ export function retailReceiptText(
   }
   if (template === "premium" || template === "boxed" || template === "ledger") {
     out.push("+" + "-".repeat(width - 2) + "+");
-    out.push("|" + center("Powered by asanaipos.com", width - 2).padEnd(width - 2) + "|");
+    out.push("|" + center(demoPoweredBy("Powered by asanaipos.com"), width - 2).padEnd(width - 2) + "|");
     out.push("+" + "-".repeat(width - 2) + "+");
   } else {
-    out.push(center("Powered by asanaipos.com", width));
+    out.push(center(demoPoweredBy("Powered by asanaipos.com"), width));
   }
   // Premium full-width prefix: GS L sets the left margin in
   // dots (4 on 80mm, 7 on 58mm) so the grid spans the

@@ -50,6 +50,7 @@ import {
   trCls,
   useEscapeClose,
 } from "../../../components/ui";
+import { demoShopName, demoPoweredBy } from "@/lib/demo-mode";
 
 const GRN_PRINT_CSS = `
 @media print {
@@ -223,7 +224,7 @@ export default function GrnDetailApp() {
   const searchParams = useSearchParams();
   const id = searchParams.get("id") ?? "";
   const [data, setData] = useState<DetailResponse | null>(null);
-  const [shopName, setShopName] = useState("AsanTech Retail");
+  const [shopName, setShopName] = useState(demoShopName("AsanTech Retail"));
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -855,7 +856,7 @@ export default function GrnDetailApp() {
           {grn.comments && <p style={{ marginTop: 10, fontSize: 12 }}>Comments: {grn.comments}</p>}
           <p style={{ marginTop: 14, fontSize: 12, textAlign: "center" }}>Thank you.</p>
           <p style={{ marginTop: 4, fontSize: 10, letterSpacing: 1.5, color: "#555", textAlign: "center" }}>
-            Powered by <span style={{ fontWeight: 700, color: "#333" }}>asanaipos.com</span>
+            {demoPoweredBy("Powered by asanaipos.com")}
           </p>
           <p style={{ marginTop: 14, fontSize: 11, color: "#555" }}>
             {shopName} · Goods Receipt Note {grn.grn_no} · Printed {new Date().toLocaleDateString("en-PK")}

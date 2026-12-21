@@ -71,6 +71,20 @@ const TENANT_BRANDING: Record<string, TenantBranding> = {
   // 2026): a fresh tenant with slug "akcc" — SAME Alkareem
   // branding, never the generic ASAN POS fallback.
   akcc: { slug: "akcc", ...ALKAREEM_BRANDING },
+  // Demo Cash & Carry (owner Dec 21, 2026) — marketing demo with a
+  // demo name and NO client/platform branding: neutral blue,
+  // placeholder cart logo, sample-data tagline. The demo tenant's
+  // slug is "demo-retail" and its hostname is
+  // demo-retail.asanaipos.com, so both the slug lookup and the
+  // hostname lookup resolve here. See lib/demo-mode.ts.
+  "demo-retail": {
+    slug: "demo-retail",
+    displayName: "Demo Cash & Carry",
+    tagline: "Demo Store • Sample Data",
+    logoSrc: "/branding/demo-logo.svg",
+    iconSrc: "/branding/demo-logo.svg",
+    color: "#2563eb",
+  },
 };
 
 /** Slugs that are the Alkareem Cash and Carry shop (either host). */
@@ -114,7 +128,11 @@ export function brandingSlugFromHostname(hostname: unknown): string | null {
   if (host in HOSTNAME_SLUG) return HOSTNAME_SLUG[host];
   const first = host.split(".")[0] ?? "";
   if (first in TENANT_BRANDING) return first;
-  if (host === "localhost" || host.endsWith(".local")) return "cashcarry";
+  // Demo stack (lib/demo-mode.ts): a local/private hostname is the
+  // DEMO shop there, never Alkareem.
+  const localSlug =
+    process.env.NEXT_PUBLIC_DEMO_MODE === "1" ? "demo-retail" : "cashcarry";
+  if (host === "localhost" || host.endsWith(".local")) return localSlug;
   const octets = host.split(".").map((part) => Number(part));
   if (
     octets.length === 4 &&
@@ -127,7 +145,7 @@ export function brandingSlugFromHostname(hostname: unknown): string | null {
       (a === 192 && b === 168) ||
       (a === 172 && b >= 16 && b <= 31)
     ) {
-      return "cashcarry";
+      return localSlug;
     }
   }
   return null;

@@ -38,6 +38,7 @@ import {
   sectionAlertDedupeSubject,
   type IngredientSection,
 } from "@/lib/stock-alerts";
+import { isDemoMode } from "./demo-mode.ts";
 
 const HEAVY_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 const SOON_SWEEP_INTERVAL_MS = 60 * 1000;
@@ -423,7 +424,7 @@ async function subscriptionSweep(
   await notifyRoles(client, tenantId, ["owner"], {
     kind: "subscription_expiring",
     title: `Subscription ${cur.status}: ${cur.planName}${when}`,
-    body: "This is a record-keeping reminder only — everything in the POS keeps working exactly as before. Contact AsanTech to renew whenever you are ready.",
+    body: isDemoMode() ? "This is a record-keeping reminder only — everything in the POS keeps working exactly as before." : "This is a record-keeping reminder only — everything in the POS keeps working exactly as before. Contact AsanTech to renew whenever you are ready.",
     href: "/settings",
     payload: { status: cur.status },
     dedupeSubject: `${cur.status}:${cur.endsOn ?? "open"}`,

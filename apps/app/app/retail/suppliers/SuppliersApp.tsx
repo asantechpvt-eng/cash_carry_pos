@@ -50,6 +50,7 @@ import {
   trCls,
 } from "../../components/ui";
 import { buildSupplierReminderMessage, waLink } from "@/lib/retail-whatsapp";
+import { demoShopName, isDemoMode } from "@/lib/demo-mode";
 
 interface PaymentDueRow {
   grn_id: string;
@@ -337,7 +338,7 @@ export default function SuppliersApp() {
                       const link = waLink(
                         r.supplier_phone,
                         buildSupplierReminderMessage({
-                          shopName: paymentsDue.business_name ?? "AsanTech Retail POS",
+                          shopName: demoShopName(paymentsDue.business_name ?? "AsanTech Retail POS"),
                           supplierName: r.supplier_name,
                           amountPaisa: r.unpaid_paisa,
                           dueDate: r.due_date,
@@ -597,7 +598,7 @@ export default function SuppliersApp() {
                 Payments pay off the oldest bill first, so a payment made today never hides an old bill.
                 {ageing.buckets_tie_to_ledger
                   ? " The buckets add up exactly to the ledger balance."
-                  : " The buckets do not match the ledger — tell AsanTech."}
+                  : isDemoMode() ? " The buckets do not match the ledger." : " The buckets do not match the ledger — tell AsanTech."}
               </p>
             </>
           ) : null}

@@ -1,0 +1,87 @@
+# Demo Cash & Carry — marketing demo stack (demo-retail.asanaipos.com)
+# Owner Dec 21, 2026: demo name, without branding, for marketing trials.
+#
+# Own stack, own database, own secrets — never touches the live
+# Cash & Carry stack (cashcarry.asanaipos.com, ports 3327/4427) or
+# the Demo Restaurant stack (ports 3332/4432). This stack uses host
+# ports 3333 (app) / 4433 (realtime) — re-verify free before deploy.
+#
+# Shares only: asantech_posnet network, the shared Postgres SERVER
+# (own database asantech_pos_demo_cashcarry), the shared Caddy proxy
+# (blocks in the prep report), ollama/piper (phrasing/voice only).
+#
+# DEMO_MODE=1 + NEXT_PUBLIC_DEMO_MODE=1 (build arg, baked into the
+# client bundle) switch on demo branding + safeguards
+# (apps/app/lib/demo-mode.ts). No offline-sync env, no feed, no
+# license: sync routes refuse in demo mode.
+#
+# Deploy (coordinator, after VPS disk cleanup):
+#   docker compose -p demo-retail-pos -f docker-compose.demo-retail.yml up -d
+# .env lives in /opt/demo-retail-pos/.env, mode 600, root-only,
+# with DEMO_-prefixed secrets generated on the VPS (never in git):
+#   NEXT_PUBLIC_REALTIME_URL=https://demo-retail-realtime.asanaipos.com
+#   DEMO_DATABASE_URL / DEMO_DATABASE_URL_APP / DEMO_AUTH_SECRET /
+#   DEMO_REALTIME_PUBLISH_KEY
+
+services:
+  demo-retail-app:
+    build:
+      context: .
+      dockerfile: apps/app/Dockerfile
+      args:
+        NEXT_PUBLIC_REALTIME_URL: ${NEXT_PUBLIC_REALTIME_URL:?Set NEXT_PUBLIC_REALTIME_URL in .env}
+        NEXT_PUBLIC_DEMO_MODE: "1"
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DEMO_MODE: "1"
+      NEXT_PUBLIC_DEMO_MODE: "1"
+      DATABASE_URL: ${DEMO_DATABASE_URL:?Set DEMO_DATABASE_URL in .env}
+      DATABASE_URL_APP: ${DEMO_DATABASE_URL_APP:?Set DEMO_DATABASE_URL_APP in .env}
+      AUTH_SECRET: ${DEMO_AUTH_SECRET:?Set DEMO_AUTH_SECRET in .env}
+      REALTIME_URL: http://demo-retail-realtime:4000
+      REALTIME_PUBLISH_KEY: ${DEMO_REALTIME_PUBLISH_KEY:?Set DEMO_REALTIME_PUBLISH_KEY in .env}
+      PG_POOL_MAX: ${PG_POOL_MAX:-10}
+      MEDIA_DIR: /repo/uploads
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      AI_MODEL: ${AI_MODEL:-llama3.2:3b}
+      AI_PROVIDER: ${AI_PROVIDER:-ollama}
+    volumes:
+      - demo_retail_media_data:/repo/uploads
+    depends_on:
+      demo-retail-realtime:
+        condition: service_started
+    mem_limit: 1536m
+    cpus: 1.0
+    networks:
+      posnet:
+        aliases:
+          - demo-retail-app
+    ports:
+      - "127.0.0.1:3333:3000"
+
+  demo-retail-realtime:
+    build:
+      context: ./apps/realtime
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      REALTIME_PUBLISH_KEY: ${DEMO_REALTIME_PUBLISH_KEY:?Set DEMO_REALTIME_PUBLISH_KEY in .env}
+    mem_limit: 256m
+    cpus: 0.5
+    networks:
+      posnet:
+        aliases:
+          - demo-retail-realtime
+    ports:
+      - "127.0.0.1:4433:4000"
+
+volumes:
+  demo_retail_media_data:
+
+networks:
+  posnet:
+    external: true
+    name: asantech_posnet

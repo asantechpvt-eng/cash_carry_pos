@@ -30,6 +30,7 @@ import {
 import { autoAckOutstandingTickets } from "@/lib/kot";
 import { isRetailFamilyBusinessType } from "@/lib/business-type";
 import { validatePrinterNameInput } from "@/lib/qz-print";
+import { demoGuard } from "@/lib/demo-guard";
 
 const COLS = `tenant_id, currency_code, currency_symbol, rounding_rule,
   receipt_header, receipt_footer, receipt_show_tax_breakdown, receipt_show_qr,
@@ -153,6 +154,8 @@ export async function GET() {
 
 // PUT /api/settings/general — upsert the tenant's settings row.
 export async function PUT(req: Request) {
+  const demoBlockedRes = demoGuard();
+  if (demoBlockedRes) return demoBlockedRes;
   const session = await requireSession();
   if (!session) return unauthorized();
   const denied = await requireRole(session, ["owner"], { pin: true });

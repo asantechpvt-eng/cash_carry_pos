@@ -35,6 +35,7 @@ import {
   withShopSlipDesign,
   type RetailPrinterSettings,
 } from "@/lib/retail-printer-settings";
+import { DEMO_POWERED_BY, isDemoMode } from "@/lib/demo-mode";
 
 const SCREEN_HIDE_CSS = `
 @media screen {
@@ -622,8 +623,14 @@ export function RetailReceipt({
             prints (lib/retail-slip-html.ts). */}
         <div className="mx-6 mt-3 border-t border-dotted border-neutral-400" />
         <p className="mt-1.5 text-center text-[10px] tracking-[0.18em] text-neutral-500">
-          Powered by{" "}
-          <span className="font-semibold text-neutral-700">asanaipos.com</span>
+          {isDemoMode() ? (
+            DEMO_POWERED_BY
+          ) : (
+            <>
+              Powered by{" "}
+              <span className="font-semibold text-neutral-700">asanaipos.com</span>
+            </>
+          )}
         </p>
       </div>
     </>

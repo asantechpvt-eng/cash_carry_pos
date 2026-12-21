@@ -69,6 +69,7 @@ import {
   trCls,
 } from "../../components/ui";
 import { ReportMoney, ReportHeaderBand } from "@/lib/retail-report-design-components";
+import { demoShopName } from "@/lib/demo-mode";
 import {
   ExceptionsSection,
   ExportButtons,
@@ -320,7 +321,7 @@ function SalesReportSection() {
       <ReportHeaderBand
         title="Store Sales Report"
         code="C-01"
-        shop="Alkareem Cash and Carry"
+        shop={demoShopName("Alkareem Cash and Carry")}
         meta={[`${range.from} to ${range.to}`, branch === "all" ? "All branches" : "Branch selected"]}
       />
       <NimbusReportFilter
@@ -1678,7 +1679,7 @@ function HOfficeSection() {
   const drillPaging = usePagedRows(drill?.entries ?? []);
   return (
     <Card title="Head Office Report">
-      <ReportHeaderBand title="Head Office Report" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
+      <ReportHeaderBand title="Head Office Report" shop={demoShopName("Alkareem Cash and Carry")} meta={[`${range.from} to ${range.to}`]} />
       <PremiumFilterBar defaultCollapsed title="Filter" hasActiveFilters={branch !== "all" || account !== ""}>
         <FilterDateRange range={range} onChange={setRange} />
         <label className="text-sm text-muted">
@@ -2321,7 +2322,7 @@ function CustomerAgeingSection() {
                     const link = waLink(
                       r.phone,
                       buildKhataReminderMessage({
-                        shopName: report.business_name ?? "AsanTech Retail POS",
+                        shopName: demoShopName(report.business_name ?? "AsanTech Retail POS"),
                         customerName: r.name,
                         outstandingPaisa: r.outstanding_paisa,
                         agePhrase: khataAgePhrase({
@@ -2651,7 +2652,7 @@ function BankSummarySection() {
 
   return (
     <Card title="Day Wise Bank Summary Report (A-27)">
-      <ReportHeaderBand title="Day Wise Bank Summary" code="A-27" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
+      <ReportHeaderBand title="Day Wise Bank Summary" code="A-27" shop={demoShopName("Alkareem Cash and Carry")} meta={[`${range.from} to ${range.to}`]} />
       <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Card money and bank money shown separately each day — card sales land in the
         separate Card Bank; bank transfers, deposits, customer receipts and supplier
@@ -3741,7 +3742,7 @@ function BankDepositsSection() {
   const rowsPaging = usePagedRows(visibleEntries);
   return (
     <Card title="Bank Deposit Summary Report (A-21)">
-      <ReportHeaderBand title="Bank Deposit Summary" code="A-21" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
+      <ReportHeaderBand title="Bank Deposit Summary" code="A-21" shop={demoShopName("Alkareem Cash and Carry")} meta={[`${range.from} to ${range.to}`]} />
       <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Card money and bank money shown separately — card bills land in the separate
         Card Bank; bank-paid bills, split bank parts, drawer deposits, customer receipts
@@ -4269,7 +4270,7 @@ function CashPositionSection() {
 
   return (
     <Card title="Daily Cash Position Report (A-23)">
-      <ReportHeaderBand title="Daily Cash Position" code="A-23" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
+      <ReportHeaderBand title="Daily Cash Position" code="A-23" shop={demoShopName("Alkareem Cash and Carry")} meta={[`${range.from} to ${range.to}`]} />
       <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         The cash that should be in the drawer at the end of each day — float + cash sales +
         split cash legs + customer receipts + cash receiving, less cash refunds, supplier payments, expenses,
@@ -4758,7 +4759,7 @@ function BillProfitSection() {
 
   return (
     <Card title="Bill Wise Gross Profit">
-      <ReportHeaderBand title="Bill Wise Gross Profit" shop="Alkareem Cash and Carry" meta={[`${range.from} to ${range.to}`]} />
+      <ReportHeaderBand title="Bill Wise Gross Profit" shop={demoShopName("Alkareem Cash and Carry")} meta={[`${range.from} to ${range.to}`]} />
       <p className="no-print mb-4 max-w-3xl text-sm leading-relaxed text-muted">
         Gross profit on every bill (invoice): net sale after every discount and returns,
         minus COGS at actual batch cost. A credit bill&apos;s profit counts at sale time;

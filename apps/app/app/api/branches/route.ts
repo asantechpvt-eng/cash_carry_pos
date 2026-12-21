@@ -14,6 +14,7 @@ import {
 } from "@/lib/api";
 import { pgErrorResponse } from "@/lib/pg-errors";
 import { requirePermission } from "@/lib/retail-permissions";
+import { demoGuard } from "@/lib/demo-guard";
 
 // GET /api/branches — the tenant's branches (RLS scopes the rows; there is
 // deliberately no tenant filter in the SQL, same as the home page).
@@ -42,6 +43,8 @@ export async function GET() {
 // backfill pattern), so branch-scoped stock works from day one and
 // the branch never sells from an empty location map.
 export async function POST(req: Request) {
+  const demoBlockedRes = demoGuard();
+  if (demoBlockedRes) return demoBlockedRes;
   const session = await requireSession();
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "multi_branch");

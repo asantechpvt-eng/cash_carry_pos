@@ -9,6 +9,7 @@ import {
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
+import { demoGuard } from "@/lib/demo-guard";
 
 // Offline Sync connection status (owner Dec 16, 2026). Registration
 // is token-free: the owner signs in once in the offline app's
@@ -39,6 +40,8 @@ async function gate(ownerOnly: boolean) {
 }
 
 export async function GET() {
+  const demoBlockedRes = demoGuard();
+  if (demoBlockedRes) return demoBlockedRes;
   const { session, denied } = await gate(false);
   if (denied) return denied;
   const row = await withTenant(session!.tenantId, async (client) => {
@@ -61,6 +64,8 @@ export async function GET() {
 }
 
 export async function DELETE() {
+  const demoBlockedRes = demoGuard();
+  if (demoBlockedRes) return demoBlockedRes;
   const { session, denied } = await gate(true);
   if (denied) return denied;
   await withTenant(session!.tenantId, async (client) => {

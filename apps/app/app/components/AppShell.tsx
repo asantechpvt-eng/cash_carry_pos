@@ -98,7 +98,8 @@ import {
 import { toggleSidebar } from "@/lib/sidebar";
 import { dispatchRetailRefresh } from "@/lib/retail-refresh";
 import { hasUnsavedWork } from "@/lib/unsaved-work";
-import { BRAND_COPY_RETAIL, getBrandCopy } from "@/lib/brand-copy";
+import { getBrandCopy } from "@/lib/brand-copy";
+import { demoPoweredBy, demoShopName, isDemoMode } from "@/lib/demo-mode";
 import {
   akBrandColor,
   akColorScheme,
@@ -2425,21 +2426,21 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       return {
         cls: "border-amber-500/25 bg-amber-500/[0.08] text-amber-200",
         iconCls: "text-amber-300",
-        text: `Your AsanTech subscription ends on ${fmtDate(sub.endsOn)}${days ? ` (${days.toLowerCase()})` : ""}. Please contact AsanTech to renew — everything keeps working.`,
+        text: isDemoMode() ? "Demo store — sample data only. The demo resets every night." : `Your AsanTech subscription ends on ${fmtDate(sub.endsOn)}${days ? ` (${days.toLowerCase()})` : ""}. Please contact AsanTech to renew — everything keeps working.`,
       };
     }
     if (sub.status === "expired" && sub.endsOn) {
       return {
         cls: "border-red-500/25 bg-red-500/[0.07] text-red-200",
         iconCls: "text-red-300",
-        text: `Your AsanTech subscription ended on ${fmtDate(sub.endsOn)}. Please contact AsanTech to renew — everything keeps working.`,
+        text: isDemoMode() ? "Demo store — sample data only. The demo resets every night." : `Your AsanTech subscription ended on ${fmtDate(sub.endsOn)}. Please contact AsanTech to renew — everything keeps working.`,
       };
     }
     if (sub.status === "cancelled") {
       return {
         cls: "border-line bg-raised/60 text-muted",
         iconCls: "text-faint",
-        text: "Your AsanTech subscription was cancelled. Please contact AsanTech to renew — everything keeps working.",
+        text: isDemoMode() ? "Demo store — sample data only. The demo resets every night." : "Your AsanTech subscription was cancelled. Please contact AsanTech to renew — everything keeps working.",
       };
     }
     return null;
@@ -2717,16 +2718,16 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               {isRetailFamilyBusinessType(me?.businessType) ? (
                 <>
                   <span className="block text-[15px] font-bold leading-snug tracking-tight text-ink">
-                    {BRAND_COPY_RETAIL.title}
+                    {getBrandCopy(me?.businessType).title}
                   </span>
                   <span className="block text-[11px] font-medium leading-snug tracking-wide text-faint">
-                    {BRAND_COPY_RETAIL.subtitle}
+                    {getBrandCopy(me?.businessType).subtitle}
                   </span>
                 </>
               ) : (
                 <>
                   <span className="block whitespace-nowrap text-[15px] font-bold tracking-tight text-ink">
-                    AsanTech <span className="text-gradient-brand">POS</span>
+                    {isDemoMode() ? demoShopName("") : <>AsanTech <span className="text-gradient-brand">POS</span></>}
                   </span>
                   <span className="block whitespace-nowrap text-[11px] font-medium tracking-wide text-faint">
                     {me?.businessType === "desi_restaurant"
@@ -3009,7 +3010,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </div>
             <p className="shell-navlabel px-1 text-center text-[11px] text-faint">
-              Powered by AsanAI POS · AsanTech (Pvt) Ltd
+              {demoPoweredBy("Powered by AsanAI POS · AsanTech (Pvt) Ltd")}
             </p>
           </div>
         </nav>
@@ -3063,7 +3064,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                         fullName: tenantBranding.displayName,
                       }
                     : isRetailFamilyBusinessType(me?.businessType)
-                      ? BRAND_COPY_RETAIL
+                      ? getBrandCopy(me?.businessType)
                       : undefined
                 }
                 logoSrc={tenantBranding?.logoSrc}
@@ -3076,7 +3077,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   retailCompact ? "text-[13px]" : "text-[15px]"
                 }`}
               >
-                {me?.tenant?.name ?? "AsanTech POS"}
+                {demoShopName(me?.tenant?.name ?? "AsanTech POS")}
               </p>
               <p className={`${retailCompact ? "text-[11px]" : "text-xs"} text-faint`}>
                 {today}
@@ -3426,12 +3427,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           >
             <div className="flex items-center gap-3 bg-gradient-to-r from-[#5d3a36] via-[#8a4a44] to-[#9c554d] px-4 py-2 text-white">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#d9b96a] text-sm font-black tracking-tight text-[#5d3a36] shadow">
-                AK
+                {isDemoMode() ? "DC" : "AK"}
               </span>
               <div className="min-w-0 flex-1">
                 <h2 className="text-base font-black leading-tight">Live Sync</h2>
                 <p className="truncate text-[11px] font-medium text-[#f0e2c4]">
-                  Alkareem Cash and Carry · Main computer
+                  {demoShopName("Alkareem Cash and Carry")} · Main computer
                 </p>
               </div>
               <button
@@ -3769,7 +3770,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           >
             <div className="flex items-center gap-3 bg-gradient-to-r from-[#5d3a36] via-[#8a4a44] to-[#9c554d] px-4 py-2 text-white">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#d9b96a] text-sm font-black tracking-tight text-[#5d3a36] shadow">
-                AK
+                {isDemoMode() ? "DC" : "AK"}
               </span>
               <div className="min-w-0 flex-1">
                 <h2 className="text-base font-black leading-tight">Live Sync</h2>

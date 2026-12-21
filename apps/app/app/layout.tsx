@@ -19,6 +19,7 @@ import { PopupArrowKeys } from "./components/ui";
 import { SIDEBAR_INIT_SCRIPT } from "@/lib/sidebar";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import { getTenantBrandingByHostname } from "@/lib/tenant-branding";
+import { DEMO_SHOP_NAME, isDemoMode } from "@/lib/demo-mode";
 
 /* Meta description by tenant family (audit #2 ISSUE-2, owner
  * order Dec 6 2026): the Cash & Carry POS must carry no
@@ -38,6 +39,18 @@ export async function generateMetadata(): Promise<Metadata> {
   const h = await headers();
   const host = h.get("host") ?? h.get("x-forwarded-host");
   const branded = getTenantBrandingByHostname(host);
+  // Demo Cash & Carry (owner Dec 21, 2026): demo name + placeholder
+  // icon only, no platform branding in title/description/favicon.
+  if (isDemoMode()) {
+    return {
+      title: DEMO_SHOP_NAME,
+      description: "Demo Cash & Carry — demo store with sample data",
+      icons: {
+        icon: [{ url: "/branding/demo-logo.svg", type: "image/svg+xml" }],
+        apple: [{ url: "/branding/demo-logo.svg", type: "image/svg+xml" }],
+      },
+    };
+  }
   return {
     title: "AsanTech POS",
     description: branded ? DESCRIPTION_RETAIL : DESCRIPTION_DEFAULT,

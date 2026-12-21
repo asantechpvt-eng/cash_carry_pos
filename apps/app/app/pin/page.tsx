@@ -13,6 +13,7 @@ import {
   getTenantBrandingByHostname,
   type TenantBranding,
 } from "@/lib/tenant-branding";
+import { demoPoweredBy, demoShopName, isDemoMode } from "@/lib/demo-mode";
 import { brandThemeVars } from "@/lib/brand-theme";
 import {
   attemptServerPinUpgrade,
@@ -371,7 +372,7 @@ export default function PinPage() {
       </div>
       <p className="mt-5 text-center text-xs text-faint">
         {branding
-          ? "Powered by asanaipos.com"
+          ? demoPoweredBy("Powered by asanaipos.com")
           : "The server stays in charge — this device only bridges the outage."}
       </p>
     </>
@@ -494,7 +495,7 @@ export default function PinPage() {
       </form>
       <p className="mt-5 text-center text-xs text-faint">
         {branding
-          ? "Powered by asanaipos.com"
+          ? demoPoweredBy("Powered by asanaipos.com")
           : "The PIN keeps the till yours — money actions stay attributable."}
       </p>
     </>
@@ -575,7 +576,12 @@ export default function PinPage() {
       <div className="pointer-events-none absolute -bottom-48 -right-32 h-[28rem] w-[28rem] rounded-full bg-emerald-700/10 blur-3xl" />
       <div className="rise relative w-full max-w-sm">
         <div className="mb-6 flex justify-center [filter:drop-shadow(0_12px_30px_rgb(16_185_129/0.30))]">
-          <AsanLogo />
+          {isDemoMode() ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src="/branding/demo-logo.svg" alt={demoShopName("")} className="h-16 w-16" />
+          ) : (
+            <AsanLogo />
+          )}
         </div>
         {pinColumn}
       </div>

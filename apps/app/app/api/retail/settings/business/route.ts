@@ -17,6 +17,7 @@ import {
   fetchBusinessProfile,
   updateBusinessProfile,
 } from "@/lib/retail-business-profile-store";
+import { demoGuard } from "@/lib/demo-guard";
 
 // /api/retail/settings/business (Xona full-parity, Nov 2026) —
 // the Business Settings fields the retail suite was missing:
@@ -52,6 +53,8 @@ export async function GET() {
 }
 
 export async function PATCH(req: Request) {
+  const demoBlockedRes = demoGuard();
+  if (demoBlockedRes) return demoBlockedRes;
   const session = await requireSession();
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "retail_catalog");

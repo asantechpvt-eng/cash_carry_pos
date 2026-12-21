@@ -24,6 +24,7 @@ import { getTenantBusinessType } from "@/lib/features";
 import { pgErrorResponse } from "@/lib/pg-errors";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { tillLabel } from "@/lib/retail-device-counter";
+import { demoGuard } from "@/lib/demo-guard";
 
 // PUT /api/retail/users/[userId]/role — change a retail user's role.
 // Owner, and (Dec 5, 2026 complete-access order) the manager /
@@ -36,6 +37,8 @@ export async function PUT(
   req: Request,
   { params }: { params: Promise<{ userId: string }> },
 ) {
+  const demoBlockedRes = demoGuard();
+  if (demoBlockedRes) return demoBlockedRes;
   const session = await requireSession();
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "retail_catalog");

@@ -36,6 +36,7 @@ import {
   ErrorBox,
 } from "../../components/ui";
 import { SettingsCard } from "./SettingsCard";
+import { isDemoMode } from "@/lib/demo-mode";
 
 /** Every colour, grouped by the job it does, each with a plain
  *  label and a "used for" line so nothing is a mystery hex. */
@@ -347,7 +348,7 @@ export default function ColorSchemeCard() {
       setDraft(scheme);
       setSavedCustom(data.saved);
       applyScheme(null);
-      setNotice("Theme reset to the default Alkareem Soft theme.");
+      setNotice(isDemoMode() ? "Theme reset to the default theme." : "Theme reset to the default Alkareem Soft theme.");
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "The color scheme could not be reset.",

@@ -19,6 +19,7 @@ import {
   writeRestoredMedia,
   writeSafetySnapshotZip,
 } from "@/lib/backup-server";
+import { demoGuard } from "@/lib/demo-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +46,8 @@ export const dynamic = "force-dynamic";
  * The restore is audit-logged with the per-section outcome.
  */
 export async function POST(req: Request) {
+  const demoBlockedRes = demoGuard();
+  if (demoBlockedRes) return demoBlockedRes;
   const session = await requireSession();
   if (!session) return unauthorized();
   const denied = await requireRole(session, ["owner"], { pin: true });

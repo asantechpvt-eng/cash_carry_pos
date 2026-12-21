@@ -67,6 +67,7 @@ import { PartyImportButton } from "../../components/PartyImport";
 import { useMyPermissions } from "../../components/SafeDownload";
 import { canSeeDownload } from "@/lib/retail-download";
 import { buildKhataReminderMessage, waLink } from "@/lib/retail-whatsapp";
+import { demoShopName, isDemoMode } from "@/lib/demo-mode";
 
 interface CustomerLedgerRow {
   id: string;
@@ -531,7 +532,7 @@ export default function CustomerLedgerApp() {
                       const link = waLink(
                         selected.phone,
                         buildKhataReminderMessage({
-                          shopName: businessName ?? "AsanTech Retail POS",
+                          shopName: businessName ?? demoShopName("AsanTech Retail POS"),
                           customerName: selected.name,
                           outstandingPaisa: selected.remaining_balance_paisa,
                         }),

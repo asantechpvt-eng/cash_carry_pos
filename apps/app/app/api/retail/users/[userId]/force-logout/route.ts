@@ -12,6 +12,7 @@ import {
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
 import { pgErrorResponse } from "@/lib/pg-errors";
+import { demoGuard } from "@/lib/demo-guard";
 
 // POST /api/retail/users/[userId]/force-logout — owner only.
 // One account, one active login (owner Dec 15, 2026): when a user's
@@ -23,6 +24,8 @@ export async function POST(
   _req: Request,
   { params }: { params: Promise<{ userId: string }> },
 ) {
+  const demoBlockedRes = demoGuard();
+  if (demoBlockedRes) return demoBlockedRes;
   const session = await requireSession();
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "retail_catalog");

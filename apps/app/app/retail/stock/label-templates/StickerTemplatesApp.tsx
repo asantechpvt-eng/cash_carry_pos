@@ -73,6 +73,7 @@ import {
   btnGhostCls,
   inputCls,
 } from "../../../components/ui";
+import { demoShopName } from "@/lib/demo-mode";
 
 interface ProductRow {
   id: string;
@@ -758,7 +759,7 @@ export default function StickerTemplatesApp() {
    *  own sample values, so the warning matches the canvas). */
   const fitTexts: StickerFitTexts = useMemo(
     () => ({
-      shopName: shopName || "Alkareem Cash and Carry",
+      shopName: demoShopName(shopName || "Alkareem Cash and Carry"),
       name: SAMPLE.name,
       code: SAMPLE.code,
       weight: design.weight || "1 kg",

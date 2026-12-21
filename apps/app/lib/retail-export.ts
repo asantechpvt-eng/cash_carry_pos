@@ -1,5 +1,6 @@
 // Retail export helper — ONE shared helper for every retail report
 // download (Phase 5, Xona parity). No DB, no server imports except
+import { demoPoweredBy, demoShopName } from "./demo-mode.ts";
 // the pure CSV builder: the export route and the report screens all
 // build the SAME ExportTable from the SAME fetchers the screen uses,
 // then render it as CSV (existing behaviour, byte-identical), PDF or
@@ -298,7 +299,7 @@ export function renderPdf(table: ExportTable): Buffer {
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const contentW = pageW - PDF_MARGIN_MM * 2;
-  const generated = `Generated ${todayPkt()} (Asia/Karachi) · AsanTech Retail POS`;
+  const generated = `Generated ${todayPkt()} (Asia/Karachi) · ${demoShopName("AsanTech Retail POS")}`;
 
   // Pick the largest font size whose minimum column widths fit.
   let fontSize = PDF_FONT_SIZES[PDF_FONT_SIZES.length - 1];
@@ -355,7 +356,7 @@ export function renderPdf(table: ExportTable): Buffer {
     doc.setFontSize(8);
     doc.setTextColor("#6b7280");
     doc.text(`Page ${page}`, pageW - PDF_MARGIN_MM, pageH - 8, { align: "right" });
-    doc.text("AsanTech Retail POS", PDF_MARGIN_MM, pageH - 8);
+    doc.text(demoShopName("AsanTech Retail POS"), PDF_MARGIN_MM, pageH - 8);
     doc.setTextColor("#000000");
   };
   // Premium header band (owner Dec 12, 2026 — Nimbus-style or
@@ -542,7 +543,7 @@ export function renderPdf(table: ExportTable): Buffer {
 
 export async function renderXlsx(table: ExportTable): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = "AsanTech Retail POS";
+  wb.creator = demoShopName("AsanTech Retail POS");
   const sheetName = table.title.replace(/[\\/?*[\]:]/g, "").slice(0, 31) || "Report";
   const ws = wb.addWorksheet(sheetName);
   const nCols = Math.max(table.columns.length, 1);
@@ -579,7 +580,7 @@ export async function renderXlsx(table: ExportTable): Promise<Buffer> {
   for (const line of table.shopLines ?? []) heading(line, 10, false, "FF4B5563", 15);
   heading(table.title, 14, true, "FF14532D", 21);
   if (table.subtitle) heading(table.subtitle, 10, false, "FF4B5563", 15);
-  heading(`Generated ${todayPkt()} (Asia/Karachi) · AsanTech Retail POS`, 9, false, "FF6B7280", 14);
+  heading(`Generated ${todayPkt()} (Asia/Karachi) · ${demoShopName("AsanTech Retail POS")}`, 9, false, "FF6B7280", 14);
   ws.getRow(r).height = 6;
   r += 1;
 
@@ -662,7 +663,7 @@ export async function renderXlsx(table: ExportTable): Promise<Buffer> {
     printTitlesRow: `${headerRow}:${headerRow}`,
   };
   ws.headerFooter.oddFooter =
-    "&L&9&K6B7280 AsanTech Retail POS&C&9&K6B7280 Page &P of &N";
+    `&L&9&K6B7280 ${demoShopName("AsanTech Retail POS")}&C&9&K6B7280 Page &P of &N`;
   const buf = await wb.xlsx.writeBuffer();
   return Buffer.from(buf as ArrayBuffer);
 }
@@ -734,7 +735,7 @@ export function renderPrintHtml(table: ExportTable): string {
 <style>
   @page { size: A4 ${landscape ? "landscape" : "portrait"}; margin: 14mm 12mm 16mm;
     @bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 9pt; color: #6b7280; }
-    @bottom-left { content: "AsanTech Retail POS"; font-size: 9pt; color: #6b7280; }
+    @bottom-left { content: "${demoShopName("AsanTech Retail POS")}"; font-size: 9pt; color: #6b7280; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: #e8ece9; font-family: Arial, Helvetica, sans-serif; color: #111827; }
@@ -779,7 +780,7 @@ export function renderPrintHtml(table: ExportTable): string {
     ${table.subtitle ? `<div class="subtitle">${escapeHtml(table.subtitle)}</div>` : ""}
     <div class="rule"></div>
     <table>${colgroup}<thead><tr>${head}</tr></thead><tbody>${body}${empty}${totals}</tbody></table>
-    <div class="thanks">Thank you.</div><div class="powered">Powered by asanaipos.com</div>
+    <div class="thanks">Thank you.</div><div class="powered">${demoPoweredBy("Powered by asanaipos.com")}</div>
   </div>
   <script>window.addEventListener("load", () => setTimeout(() => window.print(), 250));</script>
 </body></html>`;
