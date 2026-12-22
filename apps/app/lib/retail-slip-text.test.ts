@@ -44,6 +44,7 @@ test("text slip: shop, item, discount and totals exact", () => {
   assert.match(text, /Alkareem Cash and Carry/);
   assert.match(text, /SALES INVOICE/);
   assert.match(text, /AISA MUSTRED OIL 500ML/);
+  assert.doesNotMatch(text, /\(Piece\)/);
   assert.match(text, /ITEM GROSS AMOUNT\s+900/);
   assert.match(text, /ITEM LEVEL DISCOUNT\s+-90/);
   assert.match(text, /NET AMOUNT\s+Rs 810/);

@@ -85,6 +85,10 @@ test("slip duplicates: unit suffix + person name once (owner Dec 14)", () => {
   assert.equal(slipUnitSuffix("ACC KAJU 250G", "ACC KAJU 250G"), "");
   assert.equal(slipUnitSuffix("ACC KAJU 250G [usman]", "ACC KAJU 250G"), "");
   assert.equal(slipUnitSuffix("Sugar 1kg", "Pack"), " (Pack)");
+  // Owner Dec 22: Piece/Pieces slip par nahi, qty hi kaafi hai.
+  assert.equal(slipUnitSuffix("AISA MUSTRED OIL 500ML", "Piece"), "");
+  assert.equal(slipUnitSuffix("AISA MUSTRED OIL 500ML", "Pieces"), "");
+  assert.equal(slipUnitSuffix("Sugar", "kg"), " (kg)");
   assert.equal(slipUnitSuffix("Sugar 1kg", null), "");
   assert.equal(samePersonName("usman", "Usman"), true);
   assert.equal(samePersonName("Ahmed", "Usman"), false);

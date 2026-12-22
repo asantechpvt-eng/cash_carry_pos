@@ -213,6 +213,10 @@ export function hasNestedOwnName(
  * "ACC KAJU 250G (ACC KAJU 250G)". A trailing SP-code bracket on
  * the display name ("ACC KAJU 250G [usman]") does not hide the
  * duplicate either.
+ *
+ * (Owner Dec 22, 2026 — "piece ku likha araha hr item k
+ * sath") Piece/Pieces never prints on the slip: quantity
+ * alone is enough. Meaningful units (Pack, kg, g) stay.
  */
 export function slipUnitSuffix(
   displayName: string,
@@ -220,6 +224,7 @@ export function slipUnitSuffix(
 ): string {
   const unit = (unitName ?? "").trim();
   if (!unit) return "";
+  if (/^pieces?$/i.test(unit)) return "";
   const bare = displayName.replace(/\s*\[[^\]]*\]\s*$/, "").trim();
   if (unit.toLowerCase() === bare.toLowerCase()) return "";
   return ` (${unit})`;
