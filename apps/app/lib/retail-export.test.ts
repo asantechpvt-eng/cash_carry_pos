@@ -685,3 +685,42 @@ test("specific-slice search filters export rows and recomputes totals (Dec 14)",
   assert.equal(missed.rows[0][1], "TOYO GLASS");
   assert.equal(missed.totals?.[2], 3);
 });
+
+test("ledger export plain summary + void row without UUID, figures tie exact (Dec 22)", () => {
+  const uuid = "3f9c2b7a-1234-4abc-9def-0123456789ab";
+  // Credit sale Rs 12,540, payment Rs 2,540, void adjustment
+  // Rs 2,000 removed -> still to receive Rs 8,000 exactly.
+  const table = customerLedgerExportTable(
+    { name: "Bilal Kiryana Store", phone: "03004445556" },
+    {
+      totalBilledPaisa: 1054000,
+      salesPendingPaisa: 1254000,
+      manualPendingPaisa: -200000,
+      manualPaidPaisa: 254000,
+      remainingBalancePaisa: 800000,
+    },
+    [
+      { created_at: "2026-12-03T10:00:00Z", kind: "adjustment", label: "Adjustment", pay_mode: "—", ref: "AB12CD34", description: `Void of sale ${uuid}: credit reversed`, amount_paisa: -200000, balance_after_paisa: 800000 },
+      { created_at: "2026-12-02T10:00:00Z", kind: "payment", label: "Payment", pay_mode: "Cash", ref: "", description: "", amount_paisa: -254000, balance_after_paisa: 1000000 },
+      { created_at: "2026-12-01T10:00:00Z", kind: "credit_sale", label: "Credit Sale", pay_mode: "Credit", ref: "AB12CD34", description: "", amount_paisa: 1254000, balance_after_paisa: 1254000 },
+    ],
+    "All Time",
+  );
+  // Header summary: plain label, positive amount.
+  assert.match(table.subtitle ?? "", /To receive from customer: Rs 8,000 \(all-time\)/);
+  assert.match(table.subtitle ?? "", /Balance − \(red\) = still to receive from customer/);
+  // Void row: plain Type + Description, no UUID anywhere.
+  assert.equal(table.rows[0][1], "Void Adjustment");
+  assert.equal(table.rows[0][4], "Bill voided — amount removed from customer balance");
+  const csv = renderCsv(table);
+  assert.ok(!csv.includes(uuid), "no UUID in CSV");
+  assert.ok(!/credit reversed/i.test(csv), "no internal wording in CSV");
+  // Exact tie: Payment +254000, Sales -1254000 + 200000 (void
+  // adjustment nets in Sales) = -1054000; Balance -800000.
+  assert.deepEqual(table.totals, ["", "Total", "", "", "", 254000, -1054000, -800000]);
+  assert.match(csv, /,Total,,,,2540\.00,-10540\.00,-8000\.00/);
+  // Print HTML carries the same plain words and figures.
+  const print = renderPrintHtml(table);
+  assert.match(print, /To receive from customer: Rs 8,000/);
+  assert.ok(!print.includes(uuid), "no UUID in print");
+});

@@ -58,6 +58,7 @@ import type { ReceiptData } from "@/lib/client";
 import Modal from "../../components/Modal";
 import {
   LedgerBalanceAmount,
+  LedgerBalancePlain,
   LedgerReadingKey,
   ReportFormatMenu,
   SignedLedgerAmount,
@@ -65,7 +66,10 @@ import {
 } from "../ledgers/shared";
 import {
   customerLedgerColumns,
+  ledgerBalanceSummary,
   ledgerColumnTotals,
+  plainLedgerEntryDescription,
+  plainLedgerEntryLabel,
   type LedgerReportFormat,
 } from "@/lib/retail-ledgers";
 import { billRefForSale } from "@/lib/retail-receipt";
@@ -779,7 +783,7 @@ export default function CreditApp({
         [
           `${tenantName} — Credit Statement`,
           `Customer: ${selected.name}`,
-          `Receivable: ${formatPaisa(selected.outstanding_paisa)}`,
+          `${ledgerBalanceSummary("customer", selected.outstanding_paisa).label}: ${formatPaisa(Math.abs(selected.outstanding_paisa))}`,
           `Credit limit: ${formatPaisa(selected.credit_limit_paisa)}`,
           `Aging: 0–30 days ${formatPaisa(selected.aging.days0to30)} · 31–60 days ${formatPaisa(selected.aging.days31to60)} · Over 60 days ${formatPaisa(selected.aging.over60)}`,
           "Please arrange payment at your convenience. Thank you.",
@@ -882,7 +886,7 @@ export default function CreditApp({
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-2xl border border-line bg-panel p-4 shadow">
-          <p className="text-xs font-semibold uppercase tracking-wide text-faint">Total Receivable</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-faint">Total to Receive from Customers</p>
           <p className="tnum mt-1 text-xl font-extrabold text-ink">{formatPaisa(totalOutstanding)}</p>
         </div>
         <div className="rounded-2xl border border-line bg-panel p-4 shadow">
@@ -940,7 +944,7 @@ export default function CreditApp({
                         </span>
                       </span>
                       <span className="text-sm">
-                        <LedgerBalanceAmount balancePaisa={c.outstanding_paisa} />
+                        <LedgerBalancePlain kind="customer" balancePaisa={c.outstanding_paisa} short />
                       </span>
                     </span>
                     <span className="mt-1.5 flex items-center gap-1.5">
@@ -1042,10 +1046,10 @@ export default function CreditApp({
                 </div>
 
                 <p className="mt-5 text-xs font-semibold uppercase tracking-wide text-faint">
-                  Receivable Balance
+                  Balance
                 </p>
-                <p className="text-4xl tracking-tight">
-                  <LedgerBalanceAmount balancePaisa={selected.outstanding_paisa} />
+                <p className="text-3xl tracking-tight">
+                  <LedgerBalancePlain kind="customer" balancePaisa={selected.outstanding_paisa} />
                 </p>
 
                 <div className="mt-4">
@@ -1127,7 +1131,7 @@ export default function CreditApp({
                           return (
                           <tr key={e.id} className={trCls}>
                             <td className={`${tdCls} whitespace-nowrap py-2.5`}>{fmtDateTime(e.created_at)}</td>
-                            <td className={`${tdCls} whitespace-nowrap py-2.5 font-semibold text-ink`}>{KIND_LABELS[e.kind] ?? e.kind}</td>
+                            <td className={`${tdCls} whitespace-nowrap py-2.5 font-semibold text-ink`}>{plainLedgerEntryLabel(e.kind, e.note, KIND_LABELS[e.kind] ?? e.kind)}</td>
                             <td className={`${tdCls} whitespace-nowrap py-2.5`}>
                               {e.kind === "payment" ? (
                                 <PaymentMethodBadge method={e.payment_method} bankName={e.bank_name} />
@@ -1141,7 +1145,7 @@ export default function CreditApp({
                               {e.sale_id ? billRefForSale(e.sale_id) : "—"}
                             </td>
                             <td className={`${tdCls} py-2.5`}>
-                              {e.note ?? "—"}
+                              {plainLedgerEntryDescription({ partyKind: "customer", kind: e.kind, amountPaisa: e.amount_paisa, note: e.note }) || "—"}
                               {e.split_legs && e.split_legs.length > 0 && (
                                 <span className="mt-0.5 block text-xs font-semibold text-sky-600">
                                   Split:{" "}
@@ -1710,7 +1714,7 @@ export default function CreditApp({
                     return (
                     <tr key={e.id} className="border-b border-neutral-200">
                       <td className="px-2 py-1">{fmtDate(e.created_at)}</td>
-                      <td className="px-2 py-1">{KIND_LABELS[e.kind] ?? e.kind}</td>
+                      <td className="px-2 py-1">{plainLedgerEntryLabel(e.kind, e.note, KIND_LABELS[e.kind] ?? e.kind)}</td>
                       <td className="px-2 py-1">
                         {e.kind === "payment"
                           ? `${paymentMethodWord(e.payment_method)}${e.bank_name ? ` · ${e.bank_name}` : ""}`
@@ -1719,7 +1723,7 @@ export default function CreditApp({
                             : "—"}
                       </td>
                       <td className="px-2 py-1">{e.sale_id ? billRefForSale(e.sale_id) : "—"}</td>
-                      <td className="px-2 py-1">{e.note ?? "—"}</td>
+                      <td className="px-2 py-1">{plainLedgerEntryDescription({ partyKind: "customer", kind: e.kind, amountPaisa: e.amount_paisa, note: e.note }) || "—"}</td>
                       <td className="px-2 py-1 text-right">{signed(cols.payment_paisa)}</td>
                       <td className="px-2 py-1 text-right">{signed(cols.sales_paisa)}</td>
                       <td className="px-2 py-1 text-right">{signed(cols.balance_paisa)}</td>
@@ -1743,18 +1747,15 @@ export default function CreditApp({
                 </tfoot>
               </table>
               <p className="mt-2 text-xs text-neutral-600">
-                Debit (red −) = Sales on credit · Credit (green +) = Payment received ·
-                Balance minus (red) = still receivable · Balance plus (green) = advance.
+                Red minus = Amount added (credit sale) · Green plus = Amount removed (payment received / void / return) ·
+                Balance − (red) = still to receive from customer ·
+                Balance + (green) = advance from customer — to pay back.
               </p>
               <hr className="my-4 border-neutral-300" />
               <p className="text-base">
                 <strong>
-                  Balance: {formatPaisa(-selected.outstanding_paisa)}
-                  {selected.outstanding_paisa > 0
-                    ? " (still receivable)"
-                    : selected.outstanding_paisa < 0
-                      ? " (advance)"
-                      : " (settled)"}
+                  {ledgerBalanceSummary("customer", selected.outstanding_paisa).label}:{" "}
+                  {formatPaisa(Math.abs(selected.outstanding_paisa))}
                 </strong>
                 <br />
                 Credit limit: {formatPaisa(selected.credit_limit_paisa)} · Aging — 0–30 days:{" "}

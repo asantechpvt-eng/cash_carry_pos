@@ -45,7 +45,10 @@ import {
   buildSupplierLedgerCsv,
   inRangeBounds,
   ledgerColumnTotals,
+  plainLedgerEntryDescription,
+  plainLedgerEntryLabel,
   resolveLedgerBounds,
+  stripLedgerUuids,
   supplierLedgerColumns,
   ledgerRangeLabel,
   ledgerReportFilename,
@@ -55,6 +58,7 @@ import {
 } from "@/lib/retail-ledgers";
 import {
   LedgerBalanceAmount,
+  LedgerBalancePlain,
   LedgerCards,
   LedgerRangeFilter,
   LedgerReadingKey,
@@ -740,7 +744,7 @@ export default function SupplierLedgerApp({
           one name, Supplier (never Vendor), A-04 columns below. */}
       <PageHeader
         title="Supplier Ledger"
-        subtitle="Click a supplier name — the full ledger opens: Payment, Supplies and Balance. Balance minus (red) is still owed to the supplier."
+        subtitle="Click a supplier name — the full ledger opens: Payment, Supplies and Balance. The top amount says plainly how much is to pay the supplier."
         back="sidebar"
         tone="light"
         actions={
@@ -859,7 +863,7 @@ export default function SupplierLedgerApp({
           { label: "Purchase Pending", paisa: displayTotals?.purchase_pending_paisa ?? 0 },
           { label: "Manual Pending", paisa: displayTotals?.manual_pending_paisa ?? 0 },
           { label: "Manual Paid", paisa: displayTotals?.manual_paid_paisa ?? 0 },
-          { label: "Remaining Balance", paisa: displayTotals?.remaining_balance_paisa ?? 0, tone: "balance" },
+          { label: "Remaining Balance", paisa: displayTotals?.remaining_balance_paisa ?? 0, tone: "balance", partyKind: "supplier" },
         ]}
       />
 
@@ -916,8 +920,8 @@ export default function SupplierLedgerApp({
                           {r.name}
                         </span>
                         <span className="mt-0.5 block break-words text-xs text-muted">
-                          {r.phone || "No phone"} · Balance{" "}
-                          <LedgerBalanceAmount balancePaisa={r.remaining_balance_paisa} />
+                          {r.phone || "No phone"} ·{" "}
+                          <LedgerBalancePlain kind="supplier" balancePaisa={r.remaining_balance_paisa} short />
                         </span>
                       </span>
                       <StatusPill status={r.status} />
@@ -981,7 +985,7 @@ export default function SupplierLedgerApp({
                             <span className="block text-xs text-muted">{r.phone || "No phone"}</span>
                           </span>
                           <span className="shrink-0 text-sm">
-                            <LedgerBalanceAmount balancePaisa={r.remaining_balance_paisa} />
+                            <LedgerBalancePlain kind="supplier" balancePaisa={r.remaining_balance_paisa} short />
                           </span>
                         </button>
                       </li>
@@ -1045,12 +1049,12 @@ export default function SupplierLedgerApp({
               </div>
 
               <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <div>
+                <div className="col-span-2 lg:col-span-1">
                   <p className="text-xs font-semibold uppercase tracking-wide text-faint">
-                    Payable
+                    Balance
                   </p>
-                  <p className="mt-1 text-xl">
-                    <LedgerBalanceAmount balancePaisa={detail.summary.remainingBalancePaisa} />
+                  <p className="mt-1 text-xl leading-snug">
+                    <LedgerBalancePlain kind="supplier" balancePaisa={detail.summary.remainingBalancePaisa} />
                   </p>
                 </div>
                 <div>
@@ -1108,14 +1112,17 @@ export default function SupplierLedgerApp({
                           e.amount_paisa,
                           e.balance_after_paisa,
                         );
-                        const typeLabel =
+                        const typeLabel = plainLedgerEntryLabel(
+                          e.kind,
+                          e.note,
                           e.kind === "purchase"
                             ? "Purchase"
                             : e.kind === "payment"
                               ? "Payment"
                               : e.kind === "return"
                                 ? "Purchase Return"
-                                : e.label;
+                                : e.label,
+                        );
                         return (
                         <tr key={e.id} className={trCls}>
                           <td className={`${tdCls} whitespace-nowrap py-2`} title={fmtDateTime(e.created_at)}>{new Date(e.created_at).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}</td>
@@ -1129,8 +1136,8 @@ export default function SupplierLedgerApp({
                               <span className="text-faint">—</span>
                             )}
                           </td>
-                          <td className={`${tdCls} max-w-[76px] truncate py-2`} title={e.ref ?? undefined}>{e.ref ?? "—"}</td>
-                          <td className={`${tdCls} max-w-[130px] truncate py-2`} title={e.note ?? undefined}>{e.note ?? "—"}</td>
+                          <td className={`${tdCls} max-w-[76px] truncate py-2`} title={e.ref ? stripLedgerUuids(e.ref) || undefined : undefined}>{e.ref ? stripLedgerUuids(e.ref) || "—" : "—"}</td>
+                          <td className={`${tdCls} max-w-[130px] truncate py-2`} title={plainLedgerEntryDescription({ partyKind: "supplier", kind: e.kind, amountPaisa: e.amount_paisa, note: e.note }) || undefined}>{plainLedgerEntryDescription({ partyKind: "supplier", kind: e.kind, amountPaisa: e.amount_paisa, note: e.note }) || "—"}</td>
                           <td className={`${tdNumCls} whitespace-nowrap py-2.5`}>
                             <SignedLedgerAmount paisa={cols.payment_paisa} />
                             {e.kind === "payment" ? <CashFlowBadge direction={isCashMethod(e.payment_method) ? "out" : null} /> : null}

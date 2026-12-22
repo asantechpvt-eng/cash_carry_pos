@@ -250,7 +250,7 @@ export async function voidRetailSale(
           customerId,
           -remainder,
           saleId,
-          `Void of sale ${saleId}: credit reversed`,
+          "Bill voided — amount removed from customer balance",
           sale.cashier_user_id,
         ],
       );

@@ -121,7 +121,7 @@ test("retailLedgerSlipHtml: every bill + totals + outstanding on one slip", () =
   }
   assert.ok(html.includes("TOTAL BILLS (3):"));
   assert.ok(html.includes("2,470"), "bills total 247000 paisa");
-  assert.ok(html.includes("OUTSTANDING BALANCE:"));
+  assert.ok(html.includes("TO RECEIVE FROM CUSTOMER:"), "plain positive summary (Dec 22)");
   assert.ok(html.includes("4,320"), "outstanding 432000 paisa");
   assert.ok(!html.includes("PAYMENTS"), "no payments section without payments");
 });

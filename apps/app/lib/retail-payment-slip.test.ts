@@ -20,7 +20,7 @@ test("supplier payment slip: shop, supplier, amount, Card, balance, paid by", ()
     "ZZ Supplier",
     "2026-12-10",
     "Card",
-    "Balance payable",
+    "To pay supplier",
     "Paid by",
     "Received By",
   ]) {
@@ -43,7 +43,7 @@ test("customer receipt slip: received + balance remaining, bank named", () => {
   });
   assert.ok(html.includes("CUSTOMER RECEIPT"));
   assert.ok(html.includes("Bank Transfer — MEEZAN"));
-  assert.ok(html.includes("Balance remaining"));
+  assert.ok(html.includes("To receive from customer"));
 });
 
 test("amount in words + all details on slip", () => {
@@ -75,7 +75,7 @@ test("designer: Paid before OFF by default, tick brings it back; unticked fields
   const ticked = retailPaymentSlipHtml({ ...base, design: { paidBefore: true } });
   assert.ok(ticked.includes("Paid before"));
   const bare = retailPaymentSlipHtml({ ...base, design: { shopName: false, amountWords: false, source: false, signature: false, remainingBalance: false, partyPhone: false } });
-  for (const x of ["In words", "Payment source", "Received By", "Balance payable"]) {
+  for (const x of ["In words", "Payment source", "Received By", "To pay supplier"]) {
     assert.ok(!bare.includes(x), `unticked ${x} gone`);
   }
   // parse: junk falls back to defaults, unknown keys dropped

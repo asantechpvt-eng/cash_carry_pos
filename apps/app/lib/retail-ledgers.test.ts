@@ -12,6 +12,10 @@ import {
   buildSupplierLedgerCsv,
   customerLedgerColumns,
   ledgerBalanceDisplayPaisa,
+  ledgerBalanceSummary,
+  plainLedgerEntryDescription,
+  plainLedgerEntryLabel,
+  stripLedgerUuids,
   ledgerColumnTotals,
   supplierLedgerColumns,
   customLedgerBounds,
@@ -259,7 +263,7 @@ test("report filenames and CSV builders quote and total honestly", () => {
   );
   assert.match(csv, /"Ali ""The Shop"", Traders"/);
   assert.match(csv, /1200\.00/);
-  assert.match(csv, /Remaining Balance \(All Time\)/);
+  assert.match(csv, /To Receive from Customer/);
   const supplierCsv = buildSupplierLedgerCsv(
     [
       {
@@ -376,4 +380,123 @@ test("A-03 columns: Sales debit minus, Payment credit plus, Balance minus receiv
   assert.equal(totals.sales_paisa, -1254000);
   assert.equal(totals.payment_paisa, 254000);
   assert.equal(totals.payment_paisa + totals.sales_paisa, -1000000);
+});
+
+test("plain balance summary: positive amount, plain label, advance opposite (Dec 22)", () => {
+  // Customer owes the shop: "To receive from customer" + positive.
+  assert.deepEqual(ledgerBalanceSummary("customer", 1254000), {
+    label: "To receive from customer",
+    shortLabel: "To receive",
+    amountPaisa: 1254000,
+    tone: "outstanding",
+  });
+  // Customer overpaid: advance, labelled the opposite way.
+  assert.deepEqual(ledgerBalanceSummary("customer", -50000), {
+    label: "Advance from customer — to pay back",
+    shortLabel: "Advance from customer",
+    amountPaisa: 50000,
+    tone: "advance",
+  });
+  assert.equal(ledgerBalanceSummary("customer", 0).label, "Settled — nothing to receive");
+  assert.equal(ledgerBalanceSummary("customer", 0).amountPaisa, 0);
+  // Supplier: same clarity the other way.
+  assert.deepEqual(ledgerBalanceSummary("supplier", 3440000), {
+    label: "To pay supplier",
+    shortLabel: "To pay",
+    amountPaisa: 3440000,
+    tone: "outstanding",
+  });
+  assert.deepEqual(ledgerBalanceSummary("supplier", -75000), {
+    label: "Advance paid to supplier — to receive back",
+    shortLabel: "Advance paid",
+    amountPaisa: 75000,
+    tone: "advance",
+  });
+  assert.equal(ledgerBalanceSummary("supplier", 0).label, "Settled — nothing to pay");
+  // The amount is always the exact magnitude — no formula change.
+  for (const b of [1254000, -50000, 0, 3440000, -75000]) {
+    assert.equal(ledgerBalanceSummary("customer", b).amountPaisa, Math.abs(b));
+    assert.equal(ledgerBalanceSummary("supplier", b).amountPaisa, Math.abs(b));
+  }
+});
+
+test("void / return adjustment reads plain English, never a UUID (Dec 22)", () => {
+  const uuid = "3f9c2b7a-1234-4abc-9def-0123456789ab";
+  assert.equal(
+    plainLedgerEntryDescription({
+      partyKind: "customer",
+      kind: "adjustment",
+      amountPaisa: -1254000,
+      note: `Void of sale ${uuid}: credit reversed`,
+    }),
+    "Bill voided — amount removed from customer balance",
+  );
+  assert.equal(
+    plainLedgerEntryLabel("adjustment", `Void of sale ${uuid}: credit reversed`),
+    "Void Adjustment",
+  );
+  assert.equal(
+    plainLedgerEntryDescription({
+      partyKind: "customer",
+      kind: "adjustment",
+      amountPaisa: -254000,
+      note: `Return RET-1042 of sale ${uuid}: credit reversed`,
+    }),
+    "Return RET-1042 — amount removed from customer balance",
+  );
+  assert.equal(
+    plainLedgerEntryDescription({
+      partyKind: "customer",
+      kind: "adjustment",
+      amountPaisa: -10000,
+      note: "Manual return RET-1043: credit reversed",
+    }),
+    "Manual return RET-1043 — amount removed from customer balance",
+  );
+  // A normal note keeps its words; any UUID inside it is stripped.
+  assert.equal(
+    plainLedgerEntryDescription({
+      partyKind: "supplier",
+      kind: "payment",
+      amountPaisa: -100000,
+      note: `Paid against GRN ${uuid} in full`,
+    }),
+    "Paid against GRN in full",
+  );
+  assert.equal(stripLedgerUuids(uuid), "");
+  assert.equal(stripLedgerUuids(`Ref (${uuid}) paid`), "Ref paid");
+  // Empty adjustments still explain which way the balance moved.
+  assert.equal(
+    plainLedgerEntryDescription({ partyKind: "customer", kind: "adjustment", amountPaisa: 5000, note: null }),
+    "Adjustment — amount added to customer balance",
+  );
+  assert.equal(
+    plainLedgerEntryDescription({ partyKind: "supplier", kind: "adjustment", amountPaisa: -5000, note: "" }),
+    "Adjustment — amount removed from supplier balance",
+  );
+});
+
+test("list CSV header says To Receive / To Pay, figures unchanged (Dec 22)", () => {
+  const csv = buildCustomerLedgerCsv(
+    [{
+      name: "Bilal", phone: "", customer_type: "retail",
+      total_billed_paisa: 1254000, sales_pending_paisa: 1254000,
+      manual_pending_paisa: 0, manual_paid_paisa: 254000,
+      remaining_balance_paisa: 1000000, status: "Due",
+    }],
+    "All Time",
+  );
+  assert.match(csv, /To Receive from Customer \(Rs, All Time; negative = advance\)/);
+  assert.match(csv, /10000\.00,Due/);
+  const supplierCsv = buildSupplierLedgerCsv(
+    [{
+      name: "City Wholesale", phone: "",
+      total_paisa: 3440000, purchase_pending_paisa: 3440000,
+      manual_pending_paisa: 0, manual_paid_paisa: 1000000,
+      remaining_balance_paisa: 2440000, status: "Due",
+    }],
+    "All Time",
+  );
+  assert.match(supplierCsv, /To Pay Supplier \(Rs, All Time; negative = advance paid\)/);
+  assert.match(supplierCsv, /24400\.00,Due/);
 });

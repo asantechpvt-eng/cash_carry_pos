@@ -10,6 +10,7 @@
 // Pure builder + pure design parsing, unit-tested. 80mm thermal
 // layout that also prints clean on A4 through QZ / browser.
 import { formatPaisa } from "./money.ts";
+import { ledgerBalanceSummary, stripLedgerUuids } from "./retail-ledgers.ts";
 
 export type ReceiptKind = "supplier_payment" | "customer_receipt";
 
@@ -135,7 +136,14 @@ export function retailPaymentSlipHtml(input: PaymentSlipInput): string {
   const isSupplier = input.kind === "supplier_payment";
   const title = isSupplier ? "SUPPLIER PAYMENT RECEIPT" : "CUSTOMER RECEIPT";
   const partyLabel = isSupplier ? "Supplier" : "Customer";
-  const balanceLabel = isSupplier ? "Balance payable" : "Balance remaining";
+  // (Dec 22, ledger clarity) Plain words, positive amount:
+  // "To pay supplier" / "To receive from customer", advance
+  // labelled the opposite way — never a bare signed balance.
+  const plainBalance = ledgerBalanceSummary(
+    isSupplier ? "supplier" : "customer",
+    input.balanceAfterPaisa,
+  );
+  const balanceLabel = plainBalance.label;
   // (owner Dec 12, 2026) Cash+/Cash- on the slip too: a cash
   // supplier payment is money out (Cash-), a cash customer
   // receipt is money in (Cash+). Bank/card keep their own label.
@@ -175,7 +183,7 @@ export function retailPaymentSlipHtml(input: PaymentSlipInput): string {
     ${d.amountWords ? `<div style="font-size:11px;color:#333;">In words: ${esc(amountInWords(input.amountPaisa))}</div>` : ""}
   </div>` : d.amountWords ? `<div style="font-size:11px;color:#333;">In words: ${esc(amountInWords(input.amountPaisa))}</div>` : ""}
   ${d.source ? row("Payment source", esc(method)) : ""}
-  ${d.reference && input.note?.trim() ? row("Reference", esc(input.note.trim())) : ""}
+  ${d.reference && input.note?.trim() && stripLedgerUuids(input.note) ? row("Reference", esc(stripLedgerUuids(input.note))) : ""}
   ${showAlloc ? `
   ${DASH}
   <div style="font-weight:800;letter-spacing:.4px;">${isSupplier ? "Against purchase" : "Against bill"}</div>
@@ -186,7 +194,7 @@ export function retailPaymentSlipHtml(input: PaymentSlipInput): string {
     ${d.thisPayment ? row("&nbsp;&nbsp;This payment", formatPaisa(a.allocated_paisa), true) : ""}
     ${d.remainingBalance ? row("&nbsp;&nbsp;Remaining", formatPaisa(a.remaining_after_paisa)) : ""}
   `).join("")}` : ""}
-  ${d.remainingBalance ? `${RULE}${row(balanceLabel, formatPaisa(input.balanceAfterPaisa), true)}` : ""}
+  ${d.remainingBalance ? `${RULE}${row(balanceLabel, formatPaisa(plainBalance.amountPaisa), true)}` : ""}
   ${d.signature ? `<div style="margin-top:22px;font-size:12px;color:#222;">
     Received By: ____________________
   </div>` : ""}

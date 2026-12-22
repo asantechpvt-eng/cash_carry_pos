@@ -88,7 +88,7 @@ import {
   monthRangeDefaults,
 } from "../components/ReportSections";
 import { ZReportButton } from "../day-close/CashTruthSections";
-import { LedgerBalanceAmount, LedgerRangeFilter, downloadCsv } from "../ledgers/shared";
+import { LedgerBalancePlain, LedgerRangeFilter, downloadCsv } from "../ledgers/shared";
 import type { LedgerRange } from "@/lib/retail-ledgers";
 import { buildCsv } from "@/lib/retail-csv";
 import type { StockRow } from "@/lib/retail-stock-store";
@@ -2049,7 +2049,7 @@ function LedgersSection() {
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <ExportButtons base="/api/retail/exports/ledgers" query={query.trim() ? `q=${encodeURIComponent(query.trim())}` : ""} />
         <span className="text-xs text-muted">
-          {customers ? `${customers.length} customers · ${formatPaisa(totalOutstanding)} outstanding` : ""}
+          {customers ? `${customers.length} customers · To receive from customers: ${formatPaisa(totalOutstanding)}` : ""}
         </span>
         <label className="text-sm text-muted">
           Search
@@ -2083,7 +2083,7 @@ function LedgersSection() {
                   <th className={reportThCls}>Customer</th>
                   <th className={reportThCls}>Phone</th>
                   <th className={reportThNumCls}>Credit Limit</th>
-                  <th className={reportThNumCls}>Outstanding</th>
+                  <th className={reportThNumCls}>To Receive from Customer</th>
                   <th className={reportThNumCls}>Usage</th>
                   <th className={reportThNumCls}>Ageing 0–30</th>
                   <th className={reportThNumCls}>Ageing 31–60</th>
@@ -2096,7 +2096,7 @@ function LedgersSection() {
                     <td className={tdCls}><span className="font-medium text-ink">{c.name}</span>{c.over_limit ? <span className="ml-2 text-xs font-semibold text-red-600">Over limit</span> : null}</td>
                     <td className={tdCls}>{c.phone}</td>
                     <td className={tdNumCls}>{formatPaisa(c.credit_limit_paisa)}</td>
-                    <td className={tdNumCls}><LedgerBalanceAmount balancePaisa={c.outstanding_paisa} /></td>
+                    <td className={tdNumCls}><LedgerBalancePlain kind="customer" balancePaisa={c.outstanding_paisa} short /></td>
                     <td className={tdNumCls}>{c.usage_percent}%</td>
                     <td className={tdNumCls}>{formatPaisa(c.aging.days0to30)}</td>
                     <td className={tdNumCls}>{formatPaisa(c.aging.days31to60)}</td>
@@ -2107,7 +2107,7 @@ function LedgersSection() {
                   <td className={tdCls}>Total</td>
                   <td className={tdCls} />
                   <td className={tdNumCls} />
-                  <td className={tdNumCls}><LedgerBalanceAmount balancePaisa={totalOutstanding} /></td>
+                  <td className={tdNumCls}><LedgerBalancePlain kind="customer" balancePaisa={totalOutstanding} short /></td>
                   <td className={tdNumCls} />
                   <td className={tdNumCls} />
                   <td className={tdNumCls} />
@@ -6987,7 +6987,7 @@ function SupplierLedgersSection() {
                 <th className={reportThNumCls}>Purchase Pending</th>
                 <th className={reportThNumCls}>Manual Pending</th>
                 <th className={reportThNumCls}>Manual Paid</th>
-                <th className={reportThNumCls}>Balance</th>
+                <th className={reportThNumCls}>To Pay Supplier</th>
                 <th className={reportThCls}>Ledger</th>
               </tr>
             </thead>
@@ -7002,7 +7002,7 @@ function SupplierLedgersSection() {
                   <td className={tdNumCls}>{formatPaisa(r.purchase_pending_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(r.manual_pending_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(r.manual_paid_paisa)}</td>
-                  <td className={tdNumCls}><LedgerBalanceAmount balancePaisa={r.remaining_balance_paisa} /></td>
+                  <td className={tdNumCls}><LedgerBalancePlain kind="supplier" balancePaisa={r.remaining_balance_paisa} short /></td>
                   <td className={tdCls}>
                     <a href={`/retail/ledgers/suppliers?supplier=${encodeURIComponent(r.id)}`} className="font-extrabold text-emerald-600 hover:underline">
                       Open ledger →
@@ -7019,7 +7019,7 @@ function SupplierLedgersSection() {
                   <td className={tdNumCls}>{formatPaisa(totals.purchase_pending_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(totals.manual_pending_paisa)}</td>
                   <td className={tdNumCls}>{formatPaisa(totals.manual_paid_paisa)}</td>
-                  <td className={tdNumCls}><LedgerBalanceAmount balancePaisa={totals.remaining_balance_paisa} /></td>
+                  <td className={tdNumCls}><LedgerBalancePlain kind="supplier" balancePaisa={totals.remaining_balance_paisa} short /></td>
                   <td className={tdCls} />
                 </tr>
               </tfoot>

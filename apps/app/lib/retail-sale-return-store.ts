@@ -457,7 +457,7 @@ export async function createSaleReturn(
         customerId,
         -creditReversedPaisa,
         input.saleId,
-        `Return ${returnNo} of sale ${input.saleId}: credit reversed`,
+        `Return ${returnNo} — amount removed from customer balance`,
         input.createdBy,
       ],
     );

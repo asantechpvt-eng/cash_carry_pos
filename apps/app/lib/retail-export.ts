@@ -23,7 +23,11 @@ import { formatPaisa } from "./money.ts";
 import {
   customerLedgerColumns,
   ledgerBalanceDisplayPaisa,
+  ledgerBalanceSummary,
   ledgerColumnTotals,
+  plainLedgerEntryDescription,
+  plainLedgerEntryLabel,
+  stripLedgerUuids,
   supplierLedgerColumns,
 } from "./retail-ledgers.ts";
 import { cashFlowLabel, cashFlowOfAmount } from "./cash-flow-label.ts";
@@ -1119,7 +1123,7 @@ export function customerLedgerListExportTable(
 ): ExportTable {
   return {
     title: "Customer Ledger (A-03)",
-    subtitle: `Every customer's credit position — ${rangeLabel}. Remaining Balance is the all-time outstanding.`,
+    subtitle: `Every customer's credit position — ${rangeLabel}. "To Receive from Customer" is the all-time amount still to receive (negative = advance from customer).`,
     columns: [
       { key: "name", header: "Customer" },
       { key: "phone", header: "Phone" },
@@ -1128,7 +1132,7 @@ export function customerLedgerListExportTable(
       { key: "sales_pending_paisa", header: `Sales Pending (${rangeLabel})`, format: "money" },
       { key: "manual_pending_paisa", header: `Manual Pending (${rangeLabel})`, format: "money" },
       { key: "manual_paid_paisa", header: `Manual Paid (${rangeLabel})`, format: "money" },
-      { key: "remaining_balance_paisa", header: "Remaining Balance (All Time)", format: "money" },
+      { key: "remaining_balance_paisa", header: "To Receive from Customer (Rs, All Time; negative = advance)", format: "money" },
       { key: "status", header: "Status" },
     ],
     rows: rows.map((r) => [
@@ -1156,7 +1160,7 @@ export function supplierLedgerListExportTable(
 ): ExportTable {
   return {
     title: "Supplier Ledger (A-04)",
-    subtitle: `Every supplier's payable position — ${rangeLabel}. Remaining Balance is the all-time amount still owed.`,
+    subtitle: `Every supplier's payable position — ${rangeLabel}. "To Pay Supplier" is the all-time amount still to pay (negative = advance paid).`,
     columns: [
       { key: "name", header: "Supplier" },
       { key: "phone", header: "Phone" },
@@ -1164,7 +1168,7 @@ export function supplierLedgerListExportTable(
       { key: "purchase_pending_paisa", header: `Purchase Pending (${rangeLabel})`, format: "money" },
       { key: "manual_pending_paisa", header: `Manual Pending (${rangeLabel})`, format: "money" },
       { key: "manual_paid_paisa", header: `Manual Paid (${rangeLabel})`, format: "money" },
-      { key: "remaining_balance_paisa", header: "Remaining Balance (All Time)", format: "money" },
+      { key: "remaining_balance_paisa", header: "To Pay Supplier (Rs, All Time; negative = advance paid)", format: "money" },
       { key: "status", header: "Status" },
     ],
     rows: rows.map((r) => [
@@ -1248,17 +1252,13 @@ function partyLedgerExportTable(
       ? entryColumns[0].balance_paisa
       : ledgerBalanceDisplayPaisa(summary.remainingBalancePaisa);
   const secondHeader = partyKind === "supplier" ? "Supplies (Rs)" : "Sales (Rs)";
-  const balanceWord =
-    summary.remainingBalancePaisa > 0
-      ? partyKind === "supplier"
-        ? "still owed to the supplier"
-        : "still receivable from the customer"
-      : summary.remainingBalancePaisa < 0
-        ? "in advance"
-        : "settled";
+  // (Dec 22, ledger clarity) Header summary in plain words with
+  // a positive Rs amount; the running Balance column below keeps
+  // its signed reading, explained in the same plain words.
+  const plain = ledgerBalanceSummary(partyKind, summary.remainingBalancePaisa);
   return {
     title,
-    subtitle: `${partyName}${partyPhone ? ` · ${partyPhone}` : ""} — ${rangeLabel}. Debit (red −) / Credit (green +). Balance ${formatPaisa(ledgerBalanceDisplayPaisa(summary.remainingBalancePaisa))} ${balanceWord} (all-time).`,
+    subtitle: `${partyName}${partyPhone ? ` · ${partyPhone}` : ""} — ${rangeLabel}. ${plain.label}: ${formatPaisa(plain.amountPaisa)} (all-time). Red minus = ${partyKind === "supplier" ? "amount removed (payment made / purchase return)" : "amount added (credit sale)"}, green plus = ${partyKind === "supplier" ? "amount added (supplies received)" : "amount removed (payment received / void / return)"}. Balance − (red) = ${partyKind === "supplier" ? "still to pay supplier" : "still to receive from customer"}, Balance + (green) = advance.`,
     columns: [
       { key: "created_at", header: "Date" },
       { key: "label", header: "Type" },
@@ -1271,10 +1271,21 @@ function partyLedgerExportTable(
     ],
     rows: entries.map((e, i) => [
       ledgerEntryDate(e.created_at),
-      e.label,
+      // Plain Type + Description, never a UUID (Dec 22) — the
+      // same words the ledger screen shows for this row.
+      plainLedgerEntryLabel(
+        e.kind ?? "",
+        e.description,
+        stripLedgerUuids(e.label) || e.label,
+      ),
       e.pay_mode || "—",
-      e.ref || "—",
-      e.description || "—",
+      stripLedgerUuids(e.ref) || "—",
+      plainLedgerEntryDescription({
+        partyKind,
+        kind: e.kind ?? "",
+        amountPaisa: e.amount_paisa,
+        note: e.description,
+      }) || "—",
       entryColumns[i].payment_paisa,
       partyKind === "supplier"
         ? entryColumns[i].supplies_paisa

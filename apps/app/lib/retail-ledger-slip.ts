@@ -32,6 +32,7 @@ import {
   retailSlipDate,
 } from "./retail-slip-html.ts";
 import { saleMethodDisplayLabel, splitBreakdownText } from "./retail-split.ts";
+import { ledgerBalanceSummary } from "./retail-ledgers.ts";
 import type { SplitLeg } from "./retail-sale.ts";
 
 /** One signed credit-ledger row, as GET /api/retail/credit/[id]
@@ -236,9 +237,11 @@ export function retailLedgerSlipHtml(input: LedgerSlipInput): string {
       (totals.paymentsTotalPaisa > 0
         ? row("TOTAL PAID:", money(totals.paymentsTotalPaisa))
         : "") +
+      // (Dec 22, ledger clarity) Plain words, positive amount:
+      // "TO RECEIVE FROM CUSTOMER:" / advance labelled opposite.
       row(
-        "OUTSTANDING BALANCE:",
-        `<strong style="font-size:15px;">${money(input.outstandingPaisa)}</strong>`,
+        `${ledgerBalanceSummary("customer", input.outstandingPaisa).label.toUpperCase()}:`,
+        `<strong style="font-size:15px;">${money(Math.abs(input.outstandingPaisa))}</strong>`,
       ),
   );
   // Premium close: Thank you + the AsanTech brand footer only.
@@ -382,8 +385,8 @@ export function retailSupplierLedgerSlipHtml(
     ) +
       (paidTotal > 0 ? row("TOTAL PAID:", money(paidTotal)) : "") +
       row(
-        "OUTSTANDING PAYABLE:",
-        `<strong style="font-size:15px;">${money(input.outstandingPaisa)}</strong>`,
+        `${ledgerBalanceSummary("supplier", input.outstandingPaisa).label.toUpperCase()}:`,
+        `<strong style="font-size:15px;">${money(Math.abs(input.outstandingPaisa))}</strong>`,
       ),
   );
   // Premium close: Thank you + the AsanTech brand footer only.

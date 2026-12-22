@@ -519,7 +519,10 @@ export function buildCustomerLedgerCsv(
       `Sales Pending (${rangeLabel})`,
       `Manual Pending (${rangeLabel})`,
       `Manual Paid (${rangeLabel})`,
-      "Remaining Balance (All Time)",
+      // (Dec 22, ledger clarity) Plain words, same figure: a
+      // positive amount is still to receive from the customer; a
+      // negative amount is an advance from the customer.
+      "To Receive from Customer (Rs, All Time; negative = advance)",
       "Status",
     ],
     rows.map((r) => [
@@ -559,7 +562,10 @@ export function buildSupplierLedgerCsv(
       `Purchase Pending (${rangeLabel})`,
       `Manual Pending (${rangeLabel})`,
       `Manual Paid (${rangeLabel})`,
-      "Remaining Balance (All Time)",
+      // (Dec 22, ledger clarity) Plain words, same figure: a
+      // positive amount is still to pay the supplier; a negative
+      // amount is an advance paid to the supplier.
+      "To Pay Supplier (Rs, All Time; negative = advance paid)",
       "Status",
     ],
     rows.map((r) => [
@@ -660,4 +666,146 @@ export function ledgerColumnTotals(
     }),
     { payment_paisa: 0, supplies_paisa: 0, sales_paisa: 0 },
   );
+}
+
+// ---------------------------------------------------------------------------
+// Plain-words balance summary + descriptions (Dec 22, owner:
+// ledger confusion — "customer se lena hai" amount must read as a
+// clear positive figure, never a bare minus). DISPLAY ONLY: no
+// formula, stored sign or total changes anywhere. The header
+// summary always shows a POSITIVE Rs amount with words that say
+// which way the money goes; the running Balance column keeps the
+// Dec 15 signed reading (red minus = still to receive / to pay,
+// green plus = advance) and the reading key says so in the same
+// plain words. One helper feeds screen, print, CSV, PDF and Excel
+// so they can never disagree.
+// ---------------------------------------------------------------------------
+
+export type LedgerPartyKind = "customer" | "supplier";
+
+export interface LedgerBalanceSummary {
+  /** Full plain label, e.g. "To receive from customer". */
+  label: string;
+  /** Short label for list rows, e.g. "To receive". */
+  shortLabel: string;
+  /** Always a positive magnitude (0 when settled). */
+  amountPaisa: number;
+  tone: "outstanding" | "advance" | "settled";
+}
+
+/**
+ * The header summary for one party's all-time balance.
+ * Internal sign (unchanged): positive = still outstanding
+ * (customer: to receive; supplier: to pay), negative = advance /
+ * overpaid, labelled plainly the opposite way.
+ */
+export function ledgerBalanceSummary(
+  partyKind: LedgerPartyKind,
+  balancePaisa: number,
+): LedgerBalanceSummary {
+  const amountPaisa = Math.abs(balancePaisa);
+  if (balancePaisa > 0) {
+    return partyKind === "customer"
+      ? { label: "To receive from customer", shortLabel: "To receive", amountPaisa, tone: "outstanding" }
+      : { label: "To pay supplier", shortLabel: "To pay", amountPaisa, tone: "outstanding" };
+  }
+  if (balancePaisa < 0) {
+    return partyKind === "customer"
+      ? {
+          label: "Advance from customer — to pay back",
+          shortLabel: "Advance from customer",
+          amountPaisa,
+          tone: "advance",
+        }
+      : {
+          label: "Advance paid to supplier — to receive back",
+          shortLabel: "Advance paid",
+          amountPaisa,
+          tone: "advance",
+        };
+  }
+  return partyKind === "customer"
+    ? { label: "Settled — nothing to receive", shortLabel: "Settled", amountPaisa: 0, tone: "settled" }
+    : { label: "Settled — nothing to pay", shortLabel: "Settled", amountPaisa: 0, tone: "settled" };
+}
+
+const LEDGER_UUID_RE =
+  /\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b/g;
+
+/** Remove every UUID from a ledger text and tidy the punctuation
+ *  and spacing left behind. A UUID means nothing to the reader —
+ *  it must never reach the ledger screen, print or CSV. */
+export function stripLedgerUuids(text: string): string {
+  return text
+    .replace(LEDGER_UUID_RE, "")
+    .replace(/\s+([:;,.—-])/g, "$1")
+    .replace(/\(\s*\)/g, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/^[\s:;,.—-]+|[\s:;,.—-]+$/g, "")
+    .trim();
+}
+
+/**
+ * Plain-English Type word for one ledger row. A void / return
+ * adjustment says so plainly instead of a bare "Adjustment".
+ */
+export function plainLedgerEntryLabel(
+  kind: string,
+  note?: string | null,
+  fallbackLabel?: string,
+): string {
+  const text = (note ?? "").toLowerCase();
+  if (kind === "adjustment") {
+    if (text.includes("void")) return "Void Adjustment";
+    if (text.includes("return")) return "Return Adjustment";
+    return "Adjustment";
+  }
+  return fallbackLabel ?? kind;
+}
+
+/**
+ * Plain-English Description for one ledger row — no UUIDs, no
+ * internal wording, on screen, print and CSV alike. Known system
+ * notes (void / return credit reversals written with the sale's
+ * UUID) are rewritten in plain words; any other note is shown as
+ * written, minus any UUID it happens to carry. An empty
+ * adjustment still explains which way it moved the balance.
+ */
+export function plainLedgerEntryDescription(args: {
+  partyKind: LedgerPartyKind;
+  kind: string;
+  amountPaisa: number;
+  note?: string | null;
+}): string {
+  const note = (args.note ?? "").trim();
+  const lower = note.toLowerCase();
+  // "Void of sale <uuid>: credit reversed" (and the plain note
+  // new voids write) — the bill was cancelled, so its credit
+  // amount came off the customer's balance.
+  if (args.kind === "adjustment" && lower.includes("void")) {
+    return "Bill voided — amount removed from customer balance";
+  }
+  // "Return <no> of sale <uuid>: credit reversed" /
+  // "Manual return <no>: credit reversed" — keep the return
+  // number (the reader's reference), drop the sale UUID.
+  const returnMatch = note.match(/^(manual return|return)\s+([A-Za-z0-9/-]+)/i);
+  if (args.kind === "adjustment" && returnMatch && lower.includes("credit reversed")) {
+    const word = returnMatch[1].toLowerCase().startsWith("manual")
+      ? "Manual return"
+      : "Return";
+    return `${word} ${returnMatch[2]} — amount removed from customer balance`;
+  }
+  const cleaned = stripLedgerUuids(note);
+  if (cleaned) return cleaned;
+  if (args.kind === "adjustment") {
+    if (args.partyKind === "customer") {
+      return args.amountPaisa < 0
+        ? "Adjustment — amount removed from customer balance"
+        : "Adjustment — amount added to customer balance";
+    }
+    return args.amountPaisa < 0
+      ? "Adjustment — amount removed from supplier balance"
+      : "Adjustment — amount added to supplier balance";
+  }
+  return "";
 }

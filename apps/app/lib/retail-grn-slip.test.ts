@@ -114,7 +114,7 @@ test("retailSupplierLedgerSlipHtml: every bill + totals + outstanding payable", 
   assert.ok(html.includes("GRN-102"));
   assert.ok(html.includes("TOTAL PURCHASES (2):"));
   assert.ok(html.includes("580"), "purchases total 58000 paisa");
-  assert.ok(html.includes("OUTSTANDING PAYABLE:"));
+  assert.ok(html.includes("TO PAY SUPPLIER:"), "plain positive summary (Dec 22)");
 });
 
 // Source pins: the supplier screen wires all three prints.

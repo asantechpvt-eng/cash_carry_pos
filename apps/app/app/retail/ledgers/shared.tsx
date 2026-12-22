@@ -11,7 +11,9 @@ import {
   LEDGER_RANGES,
   LEDGER_RANGE_LABELS,
   ledgerBalanceDisplayPaisa,
+  ledgerBalanceSummary,
   ledgerRangeLabel,
+  type LedgerPartyKind,
   type LedgerRange,
   type LedgerReportFormat,
   type LedgerRowStatus,
@@ -76,26 +78,67 @@ export function LedgerBalanceAmount({
   return <SignedLedgerAmount paisa={display} bold={bold} />;
 }
 
-/** The one-line reading key under every ledger table (English). */
+/**
+ * Header / list balance in plain words (Dec 22, ledger clarity):
+ * always a POSITIVE Rs amount — "To receive from customer:
+ * Rs 12,540" / "To pay supplier: Rs 34,400" — red while money is
+ * still to receive / to pay, green for an advance (labelled the
+ * opposite way), plain when settled. Never a bare minus the
+ * reader has to decode. `short` drops the party word for list
+ * rows ("To receive Rs 12,540").
+ */
+export function LedgerBalancePlain({
+  kind,
+  balancePaisa,
+  short = false,
+  bold = true,
+}: {
+  kind: LedgerPartyKind;
+  /** Internal outstanding (positive = still outstanding). */
+  balancePaisa: number;
+  short?: boolean;
+  bold?: boolean;
+}) {
+  const s = ledgerBalanceSummary(kind, balancePaisa);
+  const label = short ? s.shortLabel : s.label;
+  const cls =
+    s.tone === "outstanding"
+      ? "text-red-500"
+      : s.tone === "advance"
+        ? "text-emerald-600"
+        : "text-muted";
+  return (
+    <span className={`whitespace-nowrap ${bold ? "font-extrabold" : "font-semibold"} ${cls}`}>
+      {label}: <span className="tnum">{formatPaisa(s.amountPaisa)}</span>
+    </span>
+  );
+}
+
+/** The one-line reading key under every ledger table (English).
+ *  Plain words (Dec 22): the running Balance sign is explained by
+ *  which way the money still has to go. */
 export function LedgerReadingKey({ kind }: { kind: "supplier" | "customer" }) {
   return (
     <p className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium text-muted">
       <span>
-        <span className="font-extrabold text-red-500">− Debit</span>
-        {kind === "supplier" ? " = Payment made" : " = Sales on credit"}
+        <span className="font-extrabold text-red-500">− Red minus</span>
+        {kind === "supplier" ? " = Amount removed (payment made / purchase return)" : " = Amount added (credit sale)"}
       </span>
       <span>
-        <span className="font-extrabold text-emerald-600">+ Credit</span>
-        {kind === "supplier" ? " = Supplies received" : " = Payment received"}
+        <span className="font-extrabold text-emerald-600">+ Green plus</span>
+        {kind === "supplier" ? " = Amount added (supplies received)" : " = Amount removed (payment received / void / return)"}
       </span>
       <span>
-        <span className="font-extrabold text-red-500">Balance −</span>
+        <span className="font-extrabold text-red-500">Balance − (red)</span>
         {kind === "supplier"
-          ? " = amount still owed to the supplier"
-          : " = amount still receivable from the customer"}
+          ? " = still to pay supplier"
+          : " = still to receive from customer"}
       </span>
       <span>
-        <span className="font-extrabold text-emerald-600">Balance +</span> = advance
+        <span className="font-extrabold text-emerald-600">Balance + (green)</span>
+        {kind === "supplier"
+          ? " = advance paid — to receive back"
+          : " = advance from customer — to pay back"}
       </span>
     </p>
   );
@@ -425,9 +468,13 @@ export function downloadExportFile(
 export interface LedgerCardFigure {
   label: string;
   paisa: number;
-  /** "balance" figures read red minus outstanding / green plus
-   *  advance (Dec 15), with a matching tinted card. */
+  /** "balance" figures read in plain words with a positive Rs
+   *  amount (Dec 22: "To receive from customer: Rs X" red /
+   *  advance green / settled plain), tinted card to match. */
   tone?: "plain" | "balance";
+  /** Which party a "balance" figure belongs to — decides the
+   *  plain label. Defaults to customer. */
+  partyKind?: LedgerPartyKind;
 }
 
 export function LedgerCards({ figures }: { figures: LedgerCardFigure[] }) {
@@ -449,11 +496,23 @@ export function LedgerCards({ figures }: { figures: LedgerCardFigure[] }) {
             }`}
           >
             <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">
-              {f.label}
+              {isBalance
+                ? ledgerBalanceSummary(f.partyKind ?? "customer", f.paisa).label
+                : f.label}
             </p>
             <p className="mt-0.5 text-lg leading-tight">
               {isBalance ? (
-                <LedgerBalanceAmount balancePaisa={f.paisa} />
+                <span
+                  className={`tnum font-extrabold ${
+                    outstanding
+                      ? "text-red-500"
+                      : advance
+                        ? "text-emerald-600"
+                        : "text-muted"
+                  }`}
+                >
+                  {formatPaisa(Math.abs(f.paisa))}
+                </span>
               ) : (
                 <span className="tnum font-extrabold text-ink">
                   {formatPaisa(f.paisa)}

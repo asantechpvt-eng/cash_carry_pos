@@ -41,6 +41,8 @@ import {
   inRangeBounds,
   ledgerColumnTotals,
   ledgerRangeLabel,
+  plainLedgerEntryDescription,
+  plainLedgerEntryLabel,
   resolveLedgerBounds,
   ledgerReportFilename,
   type LedgerRange,
@@ -49,6 +51,7 @@ import {
 } from "@/lib/retail-ledgers";
 import {
   LedgerBalanceAmount,
+  LedgerBalancePlain,
   LedgerCards,
   LedgerRangeFilter,
   LedgerReadingKey,
@@ -295,7 +298,7 @@ export default function CustomerLedgerApp() {
     <div className="retail-neat retail-fit">
       <PageHeader
         title="Customer Ledger (A-03)"
-        subtitle="Click a customer name — the full ledger opens: Payment, Sales and Balance. Balance minus (red) is still receivable."
+        subtitle="Click a customer name — the full ledger opens: Payment, Sales and Balance. The top amount says plainly how much is to receive from the customer."
         back="sidebar"
         tone="light"
         actions={
@@ -370,7 +373,7 @@ export default function CustomerLedgerApp() {
           { label: "Sales Pending", paisa: displayTotals?.sales_pending_paisa ?? 0 },
           { label: "Manual Pending", paisa: displayTotals?.manual_pending_paisa ?? 0 },
           { label: "Manual Paid", paisa: displayTotals?.manual_paid_paisa ?? 0 },
-          { label: "Remaining Balance", paisa: displayTotals?.remaining_balance_paisa ?? 0, tone: "balance" },
+          { label: "Remaining Balance", paisa: displayTotals?.remaining_balance_paisa ?? 0, tone: "balance", partyKind: "customer" },
         ]}
       />
 
@@ -411,8 +414,8 @@ export default function CustomerLedgerApp() {
                           {r.name}
                         </span>
                         <span className="mt-0.5 block break-words text-xs text-muted">
-                          {r.phone || "No phone"} · {TYPE_LABELS[r.customer_type] ?? r.customer_type} · Balance{" "}
-                          <LedgerBalanceAmount balancePaisa={r.remaining_balance_paisa} />
+                          {r.phone || "No phone"} · {TYPE_LABELS[r.customer_type] ?? r.customer_type} ·{" "}
+                          <LedgerBalancePlain kind="customer" balancePaisa={r.remaining_balance_paisa} short />
                         </span>
                       </span>
                       <StatusPill status={r.status} />
@@ -472,7 +475,7 @@ export default function CustomerLedgerApp() {
                             <span className="block text-xs text-muted">{r.phone || "No phone"}</span>
                           </span>
                           <span className="shrink-0 text-sm">
-                            <LedgerBalanceAmount balancePaisa={r.remaining_balance_paisa} />
+                            <LedgerBalancePlain kind="customer" balancePaisa={r.remaining_balance_paisa} short />
                           </span>
                         </button>
                       </li>
@@ -533,10 +536,10 @@ export default function CustomerLedgerApp() {
               </div>
 
               <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-faint">Receivable</p>
-                  <p className="mt-1 text-xl">
-                    <LedgerBalanceAmount balancePaisa={selected.remaining_balance_paisa} />
+                <div className="col-span-2 lg:col-span-1">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-faint">Balance</p>
+                  <p className="mt-1 text-xl leading-snug">
+                    <LedgerBalancePlain kind="customer" balancePaisa={selected.remaining_balance_paisa} />
                   </p>
                 </div>
                 <div>
@@ -589,7 +592,7 @@ export default function CustomerLedgerApp() {
                           <tr key={e.id} className={trCls}>
                             <td className={`${tdCls} whitespace-nowrap py-2.5`}>{fmtDateTime(e.created_at)}</td>
                             <td className={`${tdCls} whitespace-nowrap py-2.5 font-semibold text-ink`}>
-                              {KIND_LABELS[e.kind] ?? e.kind}
+                              {plainLedgerEntryLabel(e.kind, e.note, KIND_LABELS[e.kind] ?? e.kind)}
                             </td>
                             <td className={`${tdCls} whitespace-nowrap py-2.5`}>
                               {e.kind === "payment" ? (
@@ -603,8 +606,8 @@ export default function CustomerLedgerApp() {
                             <td className={`${tdCls} whitespace-nowrap py-2.5`}>
                               {e.sale_id ? billRefForSale(e.sale_id) : "—"}
                             </td>
-                            <td className={`${tdCls} max-w-[230px] truncate py-2.5`} title={e.note ?? undefined}>
-                              {e.note ?? "—"}
+                            <td className={`${tdCls} max-w-[230px] truncate py-2.5`} title={plainLedgerEntryDescription({ partyKind: "customer", kind: e.kind, amountPaisa: e.amount_paisa, note: e.note }) || undefined}>
+                              {plainLedgerEntryDescription({ partyKind: "customer", kind: e.kind, amountPaisa: e.amount_paisa, note: e.note }) || "—"}
                               {e.split_legs && e.split_legs.length > 0 ? (
                                 <span className="block text-xs font-semibold text-sky-600">
                                   Split bill{e.sale_total_paisa != null ? ` · bill ${formatPaisa(e.sale_total_paisa)}` : ""}
