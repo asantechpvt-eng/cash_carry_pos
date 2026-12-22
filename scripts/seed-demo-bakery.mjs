@@ -1193,17 +1193,17 @@ try {
   }
   await seedDemand("Bread Making", "pending",
     "Tomorrow morning bread batch", [
-      ["Refined Flour", 20, "high"], ["Yeast", 1, "high"],
+      ["Refined Flour", 20, "running_low"], ["Yeast", 1, "finished"],
       ["Milk", 6, "normal"],
     ], 0);
   await seedDemand("Cake Making", "approved",
     "Weekend cake orders", [
       ["Butter", 5, "normal"], ["Eggs", 90, "normal"],
-      ["Fresh Cream", 4, "low"],
+      ["Fresh Cream", 4, "normal"],
     ], 0);
   await seedDemand("Biscuit Making", "issued",
     "Biscuit production top-up", [
-      ["Refined Flour", 5, "normal"], ["Sugar", 2, "low"],
+      ["Refined Flour", 5, "normal"], ["Sugar", 2, "normal"],
     ], 1);
   const template = await client.query(
     `INSERT INTO bakery_demand_templates
