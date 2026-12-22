@@ -15,6 +15,7 @@
 
 import type { PoolClient } from "pg";
 import { audit, type SessionClaims } from "@/lib/api";
+import { isDemoMode } from "@/lib/demo-mode";
 import { fetchKarkhanaLocation } from "@/lib/bakery-locations";
 import {
   fetchIngredientFefoCost,
@@ -617,7 +618,7 @@ export async function decideDemand(
   if (!demand) return { error: "Demand not found", status: 404, missing: true };
   if (!canDecideDemand(demand.status))
     return { error: `This demand is already ${demand.status} — a decided demand cannot be decided again`, status: 400 };
-  if (isOwnDemand(demand.requestedBy, session.userId))
+  if (!isDemoMode() && isOwnDemand(demand.requestedBy, session.userId))
     return { error: "You cannot decide your own demand — another person must approve or reject it", status: 403 };
   if (decision.rejectReason !== undefined) {
     await client.query(
@@ -676,7 +677,7 @@ export async function issueDemand(
   if (!demand) return { error: "Demand not found", status: 404, missing: true };
   if (!canIssueDemand(demand.status))
     return { error: `This demand is ${demand.status} — only an approved demand can be issued`, status: 400 };
-  if (isOwnDemand(demand.requestedBy, session.userId))
+  if (!isDemoMode() && isOwnDemand(demand.requestedBy, session.userId))
     return { error: "You cannot issue your own demand — Production issues it to you", status: 403 };
   const karkhana = await fetchKarkhanaLocation(client, session.tenantId);
   if (!karkhana)

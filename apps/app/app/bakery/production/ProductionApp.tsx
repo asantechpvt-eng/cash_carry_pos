@@ -320,8 +320,8 @@ export default function ProductionApp() {
   return (
     <div className="retail-neat retail-fit">
       <PageHeader
-        title="Production"
-        subtitle="Production production orders — start checks raw stock, complete deducts FEFO and creates the finished batch at Production. Move finished goods to the shop from Transfers."
+        title="Production Orders"
+        subtitle="Step 3: make an order from a recipe, Start it, then Complete it — raw material is deducted and finished stock becomes ready to sell."
         back="sidebar"
       />
       <div className="retail-scroll">

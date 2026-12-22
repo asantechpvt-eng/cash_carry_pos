@@ -637,7 +637,7 @@ export default function DemandsApp() {
     <div className="retail-neat retail-fit">
       <PageHeader
         title="Demands"
-        subtitle="Baker demands per section — raised, decided, then issued from the production store. Nobody decides or issues their own demand."
+        subtitle="Simple steps: 1 Raise a demand, 2 Approve it, 3 Issue the raw material to the section."
         back="sidebar"
         actions={
           <button type="button" className={btnCls} onClick={openRaise}>

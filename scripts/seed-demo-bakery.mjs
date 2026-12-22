@@ -36,9 +36,13 @@
 // Branch" (no address/phone), neutral cocoa/cream branding, 38
 // generic finished products, 14 raw materials in the Production
 // store, 3 production sections (Bread Making, Cake Making,
-// Biscuit Making), 6 recipes, 2 production orders (one completed
-// today consuming raw stock into a finished batch, one in
-// progress), 2 advance cake orders (advance paid, balance due),
+// Biscuit Making), 6 recipes, 4 production orders (2 completed,
+// 2 in progress — one in the owner's Bread Making section),
+// standing section stock in all 3 sections, demands pending /
+// approved / issued + a template, tomorrow's bake plan, 3 advance
+// cake orders (advance paid, balance due, one delivery today with
+// rider assigned), leftover write-off, expenses today + yesterday,
+// previous 2 days' sales,
 // cake sizes/options/pickup slots, 8 generic customers and 6
 // generic suppliers with exact ledger balances, supplier
 // purchases as received GRNs matching the raw stock, and 6 sample
@@ -51,10 +55,10 @@
 //     = Rs 14,060 (cash Rs 4,760 + card Rs 7,100 + credit
 //     Rs 2,200).
 //   Money received today outside sales: credit payment Rs 1,200
-//     cash + advance Rs 2,000 cash + advance Rs 1,500 card.
+//     cash + advances Rs 3,500 cash + advance Rs 1,500 card.
 //   Customer ledger: receivable Rs 9,250 (Rs 1,000 + 4,500 +
-//     3,750) − advance credit Rs 3,500 (Rs 2,000 + 1,500)
-//     = net balance Rs 5,750.
+//     3,750) − advance credit Rs 5,000 (Rs 2,000 + 1,500 + 1,500)
+//     = net balance Rs 4,250.
 //   Supplier payable: GRN purchases Rs 159,725 + opening
 //     Rs 8,500 − payments Rs 103,225 = Rs 65,000.
 
@@ -256,9 +260,12 @@ const COLOR_SCHEME = {
     surface: "#ffffff", text: "#2b1d10",
   },
   dark: {
-    primary: "#b07f45", buttonBg: "#7c4a21", buttonText: "#ffffff",
-    accent: "#d9b380", success: "#10b981", background: "#17100a",
-    surface: "#241a10", text: "#f7efe3",
+    // Owner Dec 22, 2026: dark text WHITE and clear, proper dark
+    // scheme — rich cocoa background/surface, white main text,
+    // readable light secondary text (derived in color-scheme.ts).
+    primary: "#c98f4e", buttonBg: "#8a5527", buttonText: "#ffffff",
+    accent: "#e8c07a", success: "#10b981", background: "#120d0a",
+    surface: "#211712", text: "#ffffff",
   },
 };
 
@@ -446,11 +453,22 @@ try {
        VALUES ($1,$2,$3,'Raw Materials',$4,$4,$4,$5,false) RETURNING id`,
       [tenantId, sku, name, cost, unit],
     );
+    const RAW_SHELF_DAYS = {
+      "Refined Flour": 90, "Whole Wheat Flour": 90, Yeast: 60,
+      Butter: 30, Milk: 5, "Fresh Cream": 7, Sugar: 180, Salt: 365,
+      "Cocoa Powder": 180, "Baking Powder": 180,
+      "Vanilla Essence": 365, "Cooking Oil": 180, Eggs: 14,
+      Chicken: 3,
+    };
     const batch = await client.query(
       `INSERT INTO stock_batches
-         (tenant_id, product_id, batch_no, qty_on_hand, cost_paisa, location_id)
-       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-      [tenantId, p.rows[0].id, `DEMO-R${i + 1}`, stock, cost, productionLocationId],
+         (tenant_id, product_id, batch_no, qty_on_hand, cost_paisa,
+          location_id, expiry_date)
+       VALUES ($1,$2,$3,$4,$5,$6, CURRENT_DATE + $7::int) RETURNING id`,
+      [
+        tenantId, p.rows[0].id, `DEMO-R${i + 1}`, stock, cost,
+        productionLocationId, RAW_SHELF_DAYS[name] ?? 90,
+      ],
     );
     rawMaterials.set(name, {
       id: p.rows[0].id, batchId: batch.rows[0].id, name, cost, unit,
@@ -745,14 +763,16 @@ try {
     ["Afternoon 3 PM - 5 PM", "15:00", "17:00"],
     ["Evening 6 PM - 8 PM", "18:00", "20:00"],
   ];
+  const pickupSlotIds = [];
   for (let i = 0; i < PICKUP_SLOTS.length; i++) {
     const [label, start, end] = PICKUP_SLOTS[i];
-    await client.query(
+    const slot = await client.query(
       `INSERT INTO bakery_pickup_slots
          (tenant_id, label, start_time, end_time, max_orders, sort_order)
-       VALUES ($1,$2,$3,$4,5,$5)`,
+       VALUES ($1,$2,$3,$4,5,$5) RETURNING id`,
       [tenantId, label, start, end, i],
     );
+    pickupSlotIds.push(slot.rows[0].id);
   }
 
   // Advance cake orders: advance collected today (each payment
@@ -768,16 +788,25 @@ try {
     {
       orderNo: "ADV-1", customerIdx: 0, deliveryInDays: 1,
       flavour: "Chocolate", size: "1 kg", message: "Happy Birthday",
-      advanceRs: 2000, method: "cash",
+      advanceRs: 2000, method: "cash", slotIdx: 0,
       lines: [["Chocolate Cake 1kg", 2]],
     },
     {
       orderNo: "ADV-2", customerIdx: 1, deliveryInDays: 2,
       flavour: "Black Forest", size: "1 kg", message: "Congratulations",
-      advanceRs: 1500, method: "card",
+      advanceRs: 1500, method: "card", slotIdx: 2,
       lines: [["Black Forest Cake 1kg", 1], ["Vanilla Cupcake", 12]],
     },
+    {
+      // ADV-3: delivery today, rider assigned below, balance
+      // Rs 2,200 cash to collect on delivery.
+      orderNo: "ADV-3", customerIdx: 2, deliveryInDays: 0,
+      flavour: "Vanilla", size: "1 kg", message: "Best Wishes",
+      advanceRs: 1500, method: "cash", delivery: true,
+      lines: [["Vanilla Cake 1kg", 1], ["Brownie", 6]],
+    },
   ];
+  let deliveryOrderId = null;
   for (const adv of ADVANCE_ORDERS) {
     const total = adv.lines.reduce(
       (a, [name, qty]) => a + products.get(name).retail * qty, 0,
@@ -786,14 +815,18 @@ try {
       `INSERT INTO bakery_advance_orders
          (tenant_id, order_no, customer_id, delivery_date, status,
           advance_paisa, total_paisa, cake_size, cake_flavour,
-          message_on_cake, created_by)
+          message_on_cake, created_by, delivery_mode,
+          delivery_address, pickup_slot_id)
        VALUES ($1,$2,$3, CURRENT_DATE + $4::int, 'partial', $5, $6,
-               $7,$8,$9,$10)
+               $7,$8,$9,$10,$11,$12,$13)
        RETURNING id`,
       [
         tenantId, adv.orderNo, customerIds[adv.customerIdx],
         adv.deliveryInDays, paisa(adv.advanceRs), total, adv.size,
         adv.flavour, adv.message, ownerUserId,
+        adv.delivery ? "delivery" : "pickup",
+        adv.delivery ? "House 12, Street 4, Demo Town" : null,
+        adv.slotIdx !== undefined ? pickupSlotIds[adv.slotIdx] : null,
       ],
     );
     for (const [name, qty] of adv.lines) {
@@ -806,6 +839,7 @@ try {
         [tenantId, order.rows[0].id, prod.id, name, qty, prod.retail],
       );
     }
+    if (adv.delivery) deliveryOrderId = order.rows[0].id;
     await client.query(
       `INSERT INTO bakery_advance_payments
          (tenant_id, order_id, amount_paisa, method, received_by)
@@ -961,6 +995,454 @@ try {
     }
   }
 
+  // ---- Rich dummy data (owner Dec 22, 2026: "dummy data add kr
+  // do by default demo m" + features complete check). Every bakery
+  // screen must show meaningful data on fresh login and after the
+  // nightly reset — no all-zero My Section, no empty Demands /
+  // Bake Plan / Deliveries. Figures stay exact: section issues
+  // move value store -> section, past sales/expenses are dated
+  // before today so today's Rs 14,060 never moves.
+
+  // Standing section stock: raw material issued from the
+  // Production store to each section (owner screenshot Dec 22:
+  // My Section all 0 kg — PRD-1 issue+consume netted to zero and
+  // no standing stock was seeded).
+  const SECTION_STOCK = {
+    "Bread Making": [
+      ["Refined Flour", 15], ["Sugar", 2], ["Yeast", 0.5],
+      ["Salt", 0.5], ["Cooking Oil", 1], ["Milk", 4],
+    ],
+    "Cake Making": [
+      ["Refined Flour", 8], ["Sugar", 6], ["Butter", 4],
+      ["Eggs", 60], ["Cocoa Powder", 1], ["Milk", 3],
+      ["Fresh Cream", 3],
+    ],
+    "Biscuit Making": [
+      ["Refined Flour", 10], ["Butter", 5], ["Sugar", 4],
+      ["Eggs", 40], ["Vanilla Essence", 0.2],
+    ],
+  };
+  async function issueToSection(section, rawName, qty, note, refType, refId) {
+    const raw = rawMaterials.get(rawName);
+    const mv = await client.query(
+      `INSERT INTO bakery_department_stock_movements
+         (tenant_id, department_id, product_id, qty, kind, batch_id,
+          unit_cost_paisa, ref_type, ref_id, note, created_by)
+       VALUES ($1,$2,$3,$4,'issue',$5,$6,$7,$8,$9,$10)
+       RETURNING id`,
+      [
+        tenantId, sectionIds.get(section), raw.id, qty, raw.batchId,
+        raw.cost, refType, refId, note, ownerUserId,
+      ],
+    );
+    await client.query(
+      `UPDATE stock_batches
+          SET qty_on_hand = qty_on_hand - $2, updated_at = now()
+        WHERE id = $1`,
+      [raw.batchId, qty],
+    );
+    return mv.rows[0].id;
+  }
+  for (const [section, lines] of Object.entries(SECTION_STOCK)) {
+    for (const [rawName, qty] of lines) {
+      await issueToSection(
+        section, rawName, qty, "Opening section stock", "opening", null,
+      );
+    }
+  }
+
+  // PRD-3: Burger Buns in progress in Bread Making (the owner's
+  // section), so My Section shows work in progress, not
+  // "Nothing is being made right now".
+  const prd3 = await client.query(
+    `INSERT INTO bakery_production_orders
+       (tenant_id, order_no, recipe_id, planned_qty, status,
+        planned_date, produced_by, started_at, department_id)
+     VALUES ($1,'PRD-3',$2,30,'in_progress',CURRENT_DATE,$3,
+             now() - interval '40 minutes',$4)
+     RETURNING id`,
+    [
+      tenantId, recipeIds.get("Burger Bun Pack of 6"), ownerUserId,
+      sectionIds.get("Bread Making"),
+    ],
+  );
+  for (const [rawName, qty] of RECIPES[1][3]) {
+    const raw = rawMaterials.get(rawName);
+    await client.query(
+      `INSERT INTO bakery_production_order_items
+         (tenant_id, production_order_id, ingredient_product_id,
+          ingredient_name, qty_per_yield, unit, is_optional)
+       VALUES ($1,$2,$3,$4,$5,$6,false)`,
+      [tenantId, prd3.rows[0].id, raw.id, rawName, qty, raw.unit],
+    );
+    await issueToSection(
+      "Bread Making", rawName, qty, "Issued for PRD-3",
+      "production_order", prd3.rows[0].id,
+    );
+  }
+
+  // PRD-0: Butter Biscuits completed yesterday with small
+  // wastage, so Baker Performance and the production report show
+  // real history (completed 2 orders, 58 units, 2 wasted).
+  const prd0 = await client.query(
+    `INSERT INTO bakery_production_orders
+       (tenant_id, order_no, recipe_id, planned_qty, status,
+        planned_date, produced_by, started_at, completed_at,
+        actual_yield_qty, wastage_qty, wastage_reason, department_id)
+     VALUES ($1,'PRD-0',$2,40,'completed',CURRENT_DATE - 1,$3,
+             now() - interval '1 day 3 hours',
+             now() - interval '1 day 1 hour',
+             38,2,'Over-baked tray',$4)
+     RETURNING id`,
+    [
+      tenantId, recipeIds.get("Butter Biscuits 500g"), ownerUserId,
+      sectionIds.get("Biscuit Making"),
+    ],
+  );
+  let prd0RawCostPaisa = 0;
+  for (const [rawName, qty] of RECIPES[3][3]) {
+    const raw = rawMaterials.get(rawName);
+    prd0RawCostPaisa += Math.round(qty * raw.cost);
+    await client.query(
+      `INSERT INTO bakery_production_order_items
+         (tenant_id, production_order_id, ingredient_product_id,
+          ingredient_name, qty_per_yield, unit, is_optional)
+       VALUES ($1,$2,$3,$4,$5,$6,false)`,
+      [tenantId, prd0.rows[0].id, raw.id, rawName, qty, raw.unit],
+    );
+    const issueId = await issueToSection(
+      "Biscuit Making", rawName, qty, "Issued for PRD-0",
+      "production_order", prd0.rows[0].id,
+    );
+    await client.query(
+      `INSERT INTO bakery_department_stock_movements
+         (tenant_id, department_id, product_id, qty, kind, batch_id,
+          unit_cost_paisa, source_movement_id, ref_type, ref_id,
+          note, created_by, created_at)
+       VALUES ($1,$2,$3,$4,'consume',$5,$6,$7,'production_order',$8,
+               'Consumed by PRD-0',$9, now() - interval '1 day')`,
+      [
+        tenantId, sectionIds.get("Biscuit Making"), raw.id, -qty,
+        raw.batchId, raw.cost, issueId, prd0.rows[0].id, ownerUserId,
+      ],
+    );
+    await client.query(
+      `INSERT INTO bakery_production_consumption
+         (tenant_id, production_order_id, ingredient_product_id,
+          batch_id, qty, cost_paisa, is_optional)
+       VALUES ($1,$2,$3,$4,$5,$6,false)`,
+      [tenantId, prd0.rows[0].id, raw.id, raw.batchId, qty, raw.cost],
+    );
+  }
+  await client.query(
+    `INSERT INTO stock_batches
+       (tenant_id, product_id, batch_no, expiry_date, qty_on_hand,
+        cost_paisa, location_id)
+     VALUES ($1,$2,'PRD-0', CURRENT_DATE + 44, 38, $3, $4)`,
+    [
+      tenantId, products.get("Butter Biscuits 500g").id,
+      Math.round(prd0RawCostPaisa / 38), productionLocationId,
+    ],
+  );
+
+  // Demands in every state: one pending (Bread Making), one
+  // approved waiting to issue (Cake Making), one issued yesterday
+  // (Biscuit Making) + a standing demand template.
+  async function seedDemand(section, status, note, lines, daysAgo) {
+    const d = await client.query(
+      `INSERT INTO bakery_demands
+         (tenant_id, department_id, requested_by, status, note,
+          decided_by, decided_at, issued_by, issued_at, created_at,
+          updated_at)
+       VALUES ($1,$2,$3,$4,$5,
+               CASE WHEN $4 = 'pending' THEN NULL ELSE $3::uuid END,
+               CASE WHEN $4 = 'pending' THEN NULL
+                    ELSE now() - ($6 || ' days')::interval END,
+               CASE WHEN $4 = 'issued' THEN $3::uuid ELSE NULL END,
+               CASE WHEN $4 = 'issued'
+                    THEN now() - ($6 || ' days')::interval ELSE NULL END,
+               now() - ($6 || ' days')::interval, now())
+       RETURNING id`,
+      [
+        tenantId, sectionIds.get(section), ownerUserId, status, note,
+        String(daysAgo),
+      ],
+    );
+    for (const [rawName, qty, urgency] of lines) {
+      const raw = rawMaterials.get(rawName);
+      await client.query(
+        `INSERT INTO bakery_demand_lines
+           (tenant_id, demand_id, raw_material_product_id,
+            qty_requested, qty_approved, qty_issued, urgency, unit)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [
+          tenantId, d.rows[0].id, raw.id, qty,
+          status === "pending" ? null : qty,
+          status === "issued" ? qty : null,
+          urgency, raw.unit,
+        ],
+      );
+      if (status === "issued") {
+        await issueToSection(
+          section, rawName, qty, "Issued against demand",
+          "demand", d.rows[0].id,
+        );
+      }
+    }
+    return d.rows[0].id;
+  }
+  await seedDemand("Bread Making", "pending",
+    "Tomorrow morning bread batch", [
+      ["Refined Flour", 20, "high"], ["Yeast", 1, "high"],
+      ["Milk", 6, "normal"],
+    ], 0);
+  await seedDemand("Cake Making", "approved",
+    "Weekend cake orders", [
+      ["Butter", 5, "normal"], ["Eggs", 90, "normal"],
+      ["Fresh Cream", 4, "low"],
+    ], 0);
+  await seedDemand("Biscuit Making", "issued",
+    "Biscuit production top-up", [
+      ["Refined Flour", 5, "normal"], ["Sugar", 2, "low"],
+    ], 1);
+  const template = await client.query(
+    `INSERT INTO bakery_demand_templates
+       (tenant_id, department_id, name, created_by)
+     VALUES ($1,$2,'Daily bread raw material',$3) RETURNING id`,
+    [tenantId, sectionIds.get("Bread Making"), ownerUserId],
+  );
+  for (const [rawName, qty] of [
+    ["Refined Flour", 15], ["Yeast", 0.5], ["Sugar", 2], ["Milk", 4],
+  ]) {
+    await client.query(
+      `INSERT INTO bakery_demand_template_lines
+         (tenant_id, template_id, raw_material_product_id, qty, urgency)
+       VALUES ($1,$2,$3,$4,'normal')`,
+      [tenantId, template.rows[0].id, rawMaterials.get(rawName).id, qty],
+    );
+  }
+
+  // Bake plan for tomorrow (draft, ready to apply in one tap).
+  const bakePlan = await client.query(
+    `INSERT INTO bakery_bake_plans (tenant_id, plan_date, status, created_by)
+     VALUES ($1, CURRENT_DATE + 1, 'draft', $2) RETURNING id`,
+    [tenantId, ownerUserId],
+  );
+  for (const [name, suggested, planned, avg, onHand] of [
+    ["White Bread Large", 40, 40, 38, 58],
+    ["Burger Bun Pack of 6", 30, 30, 26, 45],
+    ["Chocolate Cake 1kg", 10, 10, 8, 12],
+    ["Butter Biscuits 500g", 40, 40, 34, 48],
+    ["Chicken Patties", 50, 50, 44, 84],
+  ]) {
+    await client.query(
+      `INSERT INTO bakery_bake_plan_lines
+         (tenant_id, plan_id, recipe_id, finished_product_id,
+          suggested_qty, planned_qty, avg_daily_qty, on_hand_qty,
+          raw_short, raw_short_note)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,NULL)`,
+      [
+        tenantId, bakePlan.rows[0].id, recipeIds.get(name),
+        products.get(name).id, suggested, planned, avg, onHand,
+      ],
+    );
+  }
+
+  // Riders + today's delivery (ADV-3, seeded with advance orders
+  // above as delivery mode) assigned and ready to go out.
+  const rider = await client.query(
+    `INSERT INTO bakery_riders (tenant_id, name, phone)
+     VALUES ($1,'Imran Sheikh','03000000021') RETURNING id`,
+    [tenantId],
+  );
+  await client.query(
+    `INSERT INTO bakery_riders (tenant_id, name, phone)
+     VALUES ($1,'Shahid Mehmood','03000000022')`,
+    [tenantId],
+  );
+  if (deliveryOrderId) {
+    await client.query(
+      `INSERT INTO bakery_deliveries
+         (tenant_id, advance_order_id, rider_id, address, status,
+          cash_to_collect_paisa, notes)
+       VALUES ($1,$2,$3,'House 12, Street 4, Demo Town','scheduled',
+               $4,'Call customer on arrival')`,
+      [tenantId, deliveryOrderId, rider.rows[0].id, paisa(2200)],
+    );
+  }
+
+  // Leftover write-off yesterday evening (closing shelf).
+  const creamRoll = products.get("Cream Roll");
+  await client.query(
+    `UPDATE stock_batches SET qty_on_hand = qty_on_hand - 6,
+            updated_at = now() WHERE id = $1`,
+    [creamRoll.batchId],
+  );
+  await client.query(
+    `INSERT INTO retail_stock_adjustments
+       (tenant_id, product_id, batch_id, location_id, qty_delta,
+        reason_code, note, created_by, created_at)
+     VALUES ($1,$2,$3,$4,-6,'leftover_spoilage',
+             'Unsold at closing',$5, now() - interval '1 day')`,
+    [
+      tenantId, creamRoll.id, creamRoll.batchId, storeLocationId,
+      ownerUserId,
+    ],
+  );
+  await client.query(
+    `INSERT INTO bakery_leftover_writeoffs
+       (tenant_id, writeoff_date, product_id, batch_id, qty, reason,
+        created_by, created_at)
+     VALUES ($1, CURRENT_DATE - 1, $2, $3, 6, 'Unsold at closing',
+             $4, now() - interval '1 day')`,
+    [tenantId, creamRoll.id, creamRoll.batchId, ownerUserId],
+  );
+
+  // Expenses (today + yesterday) exactly like the app posts them:
+  // journal debit expense account / credit cash (1000), then the
+  // expense row. Categories/accounts created if provisioning did
+  // not seed them.
+  async function seedExpense(daysAgo, categoryName, amountRs, note) {
+    let cat = await client.query(
+      `SELECT id, account_id FROM expense_categories
+        WHERE tenant_id = $1 AND lower(name) = lower($2) LIMIT 1`,
+      [tenantId, categoryName],
+    );
+    if (cat.rowCount === 0) {
+      const next = await client.query(
+        `SELECT COALESCE(max(code::int), 5059) + 1 AS code
+           FROM accounts
+          WHERE tenant_id = $1 AND type = 'expense'
+            AND code ~ '^5[0-9]{3}$' AND code::int < 5100`,
+        [tenantId],
+      );
+      const acc = await client.query(
+        `INSERT INTO accounts (tenant_id, code, name, type, is_system)
+         VALUES ($1,$2,$3,'expense',false) RETURNING id`,
+        [tenantId, String(next.rows[0].code), `${categoryName} Expense`],
+      );
+      cat = await client.query(
+        `INSERT INTO expense_categories (tenant_id, name, account_id, is_system)
+         VALUES ($1,$2,$3,false) RETURNING id, account_id`,
+        [tenantId, categoryName, acc.rows[0].id],
+      );
+    }
+    const cashAcc = await client.query(
+      `SELECT id FROM accounts WHERE tenant_id = $1 AND code = '1000' LIMIT 1`,
+      [tenantId],
+    );
+    if (cashAcc.rowCount === 0) {
+      throw new Error("Cash account 1000 missing for expense seed");
+    }
+    const entry = await client.query(
+      `INSERT INTO journal_entries
+         (tenant_id, branch_id, entry_date, trading_day, source,
+          memo, posted_by, created_at)
+       VALUES ($1,$2, CURRENT_DATE - $3::int, CURRENT_DATE - $3::int,
+               'expense', $4, $5, now() - ($3 || ' days')::interval)
+       RETURNING id`,
+      [
+        tenantId, branchId, daysAgo,
+        `Expense — ${categoryName} (${note}) (Cash)`, ownerUserId,
+      ],
+    );
+    await client.query(
+      `INSERT INTO journal_lines
+         (tenant_id, entry_id, account_id, debit_paisa, credit_paisa)
+       VALUES ($1,$2,$3,$4,0), ($1,$2,$5,0,$4)`,
+      [
+        tenantId, entry.rows[0].id, cat.rows[0].account_id,
+        paisa(amountRs), cashAcc.rows[0].id,
+      ],
+    );
+    await client.query(
+      `INSERT INTO expenses
+         (tenant_id, branch_id, category_id, account_id, amount_paisa,
+          expense_date, note, paid_from, journal_entry_id, created_by,
+          till_counter_no, created_at)
+       VALUES ($1,$2,$3,$4,$5, CURRENT_DATE - $6::int, $7, 'cash',
+               $8, $9, 99, now() - ($6 || ' days')::interval)`,
+      [
+        tenantId, branchId, cat.rows[0].id, cat.rows[0].account_id,
+        paisa(amountRs), daysAgo, note, entry.rows[0].id, ownerUserId,
+      ],
+    );
+  }
+  await seedExpense(0, "Gas", 4200, "Oven gas bill");
+  await seedExpense(0, "Packing", 1800, "Cake boxes and bags");
+  await seedExpense(1, "Electricity", 9600, "Monthly electricity bill");
+  await seedExpense(1, "Transport", 2500, "Raw material delivery");
+
+  // Previous days' sales so dashboard/reports/bake-plan history
+  // is alive. Dated before today; invoice numbers continue after
+  // today's 1-6. Batch stock falls exactly like a real sale.
+  const PAST_SALES = [
+    [1, "cash", [["White Bread Large", 4], ["Plain Rusk 500g", 2], ["Cream Roll", 6]]],
+    [1, "card", [["Vanilla Cake 1kg", 1], ["Brownie", 4]]],
+    [1, "cash", [["Chicken Patties", 8], ["Burger Bun Pack of 6", 2]]],
+    [1, "cash", [["Butter Biscuits 500g", 2], ["Mixed Sweets", 0.5]]],
+    [2, "cash", [["Milk Bread", 3], ["Cake Rusk 500g", 2]]],
+    [2, "card", [["Chocolate Cake 1kg", 1], ["Glazed Doughnut", 6]]],
+    [2, "cash", [["Nan Khatai 500g", 2], ["Jalebi", 0.5]]],
+  ];
+  let pastInvoice = 7;
+  for (const [daysAgo, method, lines] of PAST_SALES) {
+    const lineRows = lines.map(([name, qty]) => {
+      const prod = products.get(name);
+      return { prod, qty, lineTotal: Math.round(prod.retail * qty) };
+    });
+    const total = lineRows.reduce((a, l) => a + l.lineTotal, 0);
+    const sale = await client.query(
+      `INSERT INTO retail_sales
+         (invoice_no, tenant_id, branch_id, counter_no, cashier_user_id,
+          customer_id, status, payment_method, payment_status,
+          amount_received_paisa, rate_type, subtotal_paisa,
+          discount_paisa, total_paisa, given_paisa, change_paisa,
+          sale_date, created_at, updated_at)
+       VALUES ($1,$2,$3,99,$4,NULL,'completed',$5,'paid',$6,'retail',
+               $6,0,$6,$6,0, CURRENT_DATE - $7::int,
+               now() - ($7 || ' days')::interval,
+               now() - ($7 || ' days')::interval)
+       RETURNING id`,
+      [
+        pastInvoice++, tenantId, branchId, ownerUserId, method, total,
+        daysAgo,
+      ],
+    );
+    for (const l of lineRows) {
+      const item = await client.query(
+        `INSERT INTO retail_sale_items
+           (tenant_id, sale_id, product_id, product_name, qty,
+            factor_to_base, base_qty, unit_price_paisa, line_total_paisa)
+         VALUES ($1,$2,$3,$4,$5,1,$5,$6,$7) RETURNING id`,
+        [
+          tenantId, sale.rows[0].id, l.prod.id, l.prod.name, l.qty,
+          l.prod.retail, l.lineTotal,
+        ],
+      );
+      await client.query(
+        `INSERT INTO retail_sale_batches (tenant_id, sale_item_id, batch_id, qty)
+         VALUES ($1,$2,$3,$4)`,
+        [tenantId, item.rows[0].id, l.prod.batchId, l.qty],
+      );
+      await client.query(
+        `UPDATE stock_batches SET qty_on_hand = qty_on_hand - $2,
+                updated_at = now() WHERE id = $1`,
+        [l.prod.batchId, l.qty],
+      );
+    }
+  }
+
+  // Bakery settings with real values so true-cost screens compute.
+  await client.query(
+    `UPDATE tenant_settings
+        SET bakery_labour_rate_paisa_per_hour = 50000,
+            bakery_overhead_percent = 10
+      WHERE tenant_id = $1`,
+    [tenantId],
+  );
+
+
   // Verify the exact figures from the rows just written before
   // COMMIT — a mismatch rolls the whole seed back, so the demo
   // can never come up with untied hisaab.
@@ -1001,9 +1483,9 @@ try {
   );
   const expected = {
     salesTotalPaisa: paisa(14060),
-    customerNetPaisa: paisa(5750),
+    customerNetPaisa: paisa(4250),
     receivablePaisa: paisa(9250),
-    advanceCreditPaisa: paisa(3500),
+    advanceCreditPaisa: paisa(5000),
     supplierPayablePaisa: paisa(65000),
     purchasesPaisa: paisa(159725),
   };
@@ -1015,6 +1497,31 @@ try {
     supplierPayablePaisa: Number(suppPayable.rows[0].payable),
     purchasesPaisa,
   };
+  const dummy = await client.query(
+    `SELECT
+       (SELECT COUNT(*) FROM bakery_demands WHERE tenant_id = $1) AS demands,
+       (SELECT COUNT(*) FROM bakery_bake_plans WHERE tenant_id = $1) AS bake_plans,
+       (SELECT COUNT(*) FROM bakery_deliveries WHERE tenant_id = $1) AS deliveries,
+       (SELECT COUNT(*) FROM bakery_leftover_writeoffs WHERE tenant_id = $1) AS leftovers,
+       (SELECT COUNT(*) FROM expenses WHERE tenant_id = $1) AS expenses,
+       (SELECT COALESCE(SUM(qty * unit_cost_paisa),0)
+          FROM bakery_department_stock_movements
+         WHERE tenant_id = $1 AND department_id = $2) AS bread_section_value`,
+    [tenantId, sectionIds.get("Bread Making")],
+  );
+  const dummyRow = dummy.rows[0];
+  if (
+    Number(dummyRow.demands) !== 3 ||
+    Number(dummyRow.bake_plans) !== 1 ||
+    Number(dummyRow.deliveries) !== 1 ||
+    Number(dummyRow.leftovers) !== 1 ||
+    Number(dummyRow.expenses) !== 4 ||
+    Number(dummyRow.bread_section_value) <= 0
+  ) {
+    throw new Error(
+      `Seed dummy-data check failed: ${JSON.stringify(dummyRow)}`,
+    );
+  }
   for (const [key, want] of Object.entries(expected)) {
     if (actual[key] !== want) {
       throw new Error(
@@ -1038,12 +1545,13 @@ try {
         rawMaterials: RAW_MATERIALS.length,
         sections: SECTIONS,
         recipes: RECIPES.length,
-        productionOrders: ["PRD-1 completed", "PRD-2 in_progress"],
+        productionOrders: ["PRD-0 completed", "PRD-1 completed", "PRD-2 in_progress", "PRD-3 in_progress"],
         productionRawCostRs: prd1RawCostPaisa / 100,
         productionUnitCostRs: prd1UnitCostPaisa / 100,
         advanceOrders: [
           { orderNo: "ADV-1", totalRs: 4800, advanceRs: 2000, balanceRs: 2800 },
           { orderNo: "ADV-2", totalRs: 4600, advanceRs: 1500, balanceRs: 3100 },
+          { orderNo: "ADV-3", totalRs: 3700, advanceRs: 1500, balanceRs: 2200 },
         ],
         customers: CUSTOMERS.length,
         suppliers: SUPPLIERS.length,

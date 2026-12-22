@@ -642,8 +642,8 @@ export default function KarkhanaApp() {
   return (
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
-        title="Production"
-        subtitle="What is being made, what is ready, and what is running low — everything else is under Details."
+        title="Production Dashboard"
+        subtitle="Start here: what is being made, what is ready to sell, and what is running low. Steps: Raw Materials, then Recipes, then Production Orders."
         back="sidebar"
         actions={
           <div className="flex flex-wrap items-center gap-2">

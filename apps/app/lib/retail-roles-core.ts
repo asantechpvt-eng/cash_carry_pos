@@ -46,7 +46,7 @@ export const RETAIL_MODULES = [
   { key: "products", label: "Product Definition", href: "/retail/products" },
   { key: "departments", label: "Departments", href: "/retail/departments" },
   { key: "branches", label: "Branches", href: "/retail/branches" },
-  { key: "karkhana", label: "Production", href: "/bakery/karkhana" },
+  { key: "karkhana", label: "Production Dashboard", href: "/bakery/karkhana" },
   { key: "raw_materials", label: "Raw Materials", href: "/bakery/raw-materials" },
   { key: "production", label: "Production Orders", href: "/bakery/production" },
   { key: "recipes", label: "Recipes", href: "/bakery/recipes" },

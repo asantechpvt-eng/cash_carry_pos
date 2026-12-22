@@ -306,7 +306,7 @@ export default function AdvanceOrdersApp() {
     <div className="retail-neat retail-fit">
       <PageHeader
         title="Advance Orders"
-        subtitle="Cake and advance orders — collect the advance once, deliver as one normal sale, balance due exact."
+        subtitle="Simple steps: take the order, collect advance payment, then deliver and collect the balance."
         back="sidebar"
       />
       <div className="retail-scroll">

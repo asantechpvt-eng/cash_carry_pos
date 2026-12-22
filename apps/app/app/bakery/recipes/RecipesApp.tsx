@@ -368,7 +368,7 @@ export default function RecipesApp() {
     <div className="retail-neat retail-fit">
       <PageHeader
         title="Recipes"
-        subtitle="Production recipes — one sellable finished product from raw materials. Cost is a preview from current batch costs, never a stored price."
+        subtitle="Step 2: each recipe says how much raw material one batch needs. Then make a Production Order from it."
         back="sidebar"
       />
       <div className="retail-scroll">

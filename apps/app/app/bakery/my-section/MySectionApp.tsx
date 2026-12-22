@@ -207,7 +207,7 @@ export default function MySectionApp() {
     <div className="retail-neat retail-fit">
       <PageHeader
         title="My Section"
-        subtitle="Your department — your stock, what is running low, your open demands, and what is being made right now."
+        subtitle="Your section: your stock, what is running low, your open demands, and what is being made right now. Need raw material? Raise a demand."
         back="sidebar"
         actions={
           section ? (

@@ -211,7 +211,7 @@ export default function RawMaterialsApp() {
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
         title="Raw Materials"
-        subtitle={`Every non-sellable product, with on-hand stock and FEFO batches. Low stock means at or below ${threshold} ${threshold === 1 ? "unit" : "units"}.`}
+        subtitle={`Step 1: flour, sugar, eggs and other raw stock in the Production store. Low stock means at or below ${threshold} ${threshold === 1 ? "unit" : "units"}.`}
         back="sidebar"
         actions={
           <div className="flex items-center gap-2">

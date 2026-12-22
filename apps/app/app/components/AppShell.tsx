@@ -304,10 +304,10 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // (D4.5) The Karkhana dashboard is the section landing, Raw
   // Materials its catalogue view — same key, same roles as
   // Production/Recipes below.
-  { href: "/bakery/karkhana", label: "Production", icon: IconInventory },
+  { href: "/bakery/karkhana", label: "Production Dashboard", icon: IconInventory },
   { href: "/bakery/raw-materials", label: "Raw Materials", icon: IconProducts },
-  { href: "/bakery/production", label: "Production Orders", icon: IconInventory },
   { href: "/bakery/recipes", label: "Recipes", icon: IconProducts },
+  { href: "/bakery/production", label: "Production Orders", icon: IconInventory },
   // (169) Departments-as-sections: Sections (departments as
   // production teams), Demands, My Section (karigar) — bakery only,
   // behind the bakery_karkhana key. My Section is the karigar's own
