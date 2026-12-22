@@ -800,7 +800,7 @@ try {
     {
       // ADV-3: delivery today, rider assigned below, balance
       // Rs 2,200 cash to collect on delivery.
-      orderNo: "ADV-3", customerIdx: 2, deliveryInDays: 0,
+      orderNo: "ADV-3", customerIdx: 5, deliveryInDays: 0,
       flavour: "Vanilla", size: "1 kg", message: "Best Wishes",
       advanceRs: 1500, method: "cash", delivery: true,
       lines: [["Vanilla Cake 1kg", 1], ["Brownie", 6]],
