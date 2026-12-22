@@ -139,6 +139,7 @@ export function ExportButtons({ base, query }: { base: string; query?: string })
           const sentTo = await sendRetailHtmlDirect({
             printer: names.report,
             html,
+            role: "report",
           });
           if (sentTo) return;
         }

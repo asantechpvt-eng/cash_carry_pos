@@ -148,6 +148,7 @@ export function printViaAsanPrint(
   text: string,
   logoRasterBase64?: string | null,
   jobSalt?: string,
+  opts?: { cut?: boolean },
 ): Promise<AsanPrintResult> {
   // Exact-once: an identical job still in flight is shared, but a
   // finished job never suppresses a later reprint/copy (salt
@@ -157,7 +158,7 @@ export function printViaAsanPrint(
   if (existing) return existing;
   const jobId = `slip-${Date.now()}-${++jobSeq}-${jobSalt ?? "1"}`;
   const job = printQueue.then(async () => {
-    let result = await printViaAsanPrintOnce(printer, text, logoRasterBase64, jobId);
+    let result = await printViaAsanPrintOnce(printer, text, logoRasterBase64, jobId, opts?.cut);
     if (!result.ok && result.error === "unreachable") {
       // The embedded service may be mid-restart (app watchdog
       // self-heal, sleep/resume — owner Dec 22: printer band ho
@@ -171,7 +172,7 @@ export function printViaAsanPrint(
         if (await isAsanPrintRunning()) break;
         clearAsanPrintCache();
       }
-      result = await printViaAsanPrintOnce(printer, text, logoRasterBase64, jobId);
+      result = await printViaAsanPrintOnce(printer, text, logoRasterBase64, jobId, opts?.cut);
     }
     if (result.ok) { cachedRunning = true; cachedAt = Date.now(); }
     return result;
@@ -187,6 +188,7 @@ async function printViaAsanPrintOnce(
   text: string,
   logoRasterBase64?: string | null,
   jobId?: string,
+  cut = true,
 ): Promise<AsanPrintResult> {
   if (!printer.trim() || !text) {
     return { ok: false, error: "printer-and-text-required" };
@@ -199,7 +201,7 @@ async function printViaAsanPrintOnce(
       body: JSON.stringify({
         printer,
         text,
-        cut: true,
+        cut,
         ...(jobId ? { job_id: jobId } : {}),
         // ESC/POS raster logo printed before the text (agent
         // v1.2.0+; older agents ignore the field).

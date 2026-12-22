@@ -66,6 +66,11 @@ const BASE_PERMISSIONS: readonly PermissionDef[] = [
   { key: "returns", group: "counter", label: "Take returns", meaning: "Process customer returns and refunds.", roles: COUNTER_ROLES, legacyRoles: ["owner", "supervisor", "cashier"] },
   { key: "void_bill", group: "counter", label: "Void a bill", meaning: "Cancel a completed bill.", roles: COUNTER_ROLES, legacyRoles: ["owner", "supervisor", "cashier"] },
   { key: "credit_sale", group: "counter", label: "Credit sale", meaning: "Sell on customer credit — unpaid or part-paid bills.", roles: COUNTER_ROLES, legacyRoles: ["owner", "supervisor", "cashier"] },
+  // Printer settings (owner Dec 22): this PC's own printer —
+  // counter logins hold it by default so a counter can set its
+  // own POS-80; untick in Users to lock it. Shop-wide default
+  // printer names stay owner-only (server gate).
+  { key: "printer_settings", group: "counter", label: "Printer settings (this PC)", meaning: "Open Printers and set this computer's bill, label and A4 printers, slip design and test prints. Saved on this PC only.", roles: ["owner", "supervisor", "cashier", "salesman", "accountant"], legacyRoles: ["owner", "supervisor", "cashier"] },
   { key: "customers_manage", group: "counter", label: "Add customers", meaning: "Create customer records for bills and ledgers.", roles: ["owner", "supervisor", "cashier", "salesman", "accountant"], legacyRoles: ["owner", "supervisor", "cashier"] },
   // Stock & products
   { key: "stock_view", group: "stock", label: "See stock", meaning: "Open Stock and see quantities and movement.", roles: ["owner", "supervisor", "cashier", "salesman", "stock_keeper", "accountant", "purchaser", "karigar"], legacyRoles: ["owner", "supervisor"] },
@@ -185,6 +190,7 @@ export const PERMISSION_TABS: readonly PermissionTab[] = [
   { key: "branches", label: "Branches", href: "/retail/branches", inner: ["branches_manage"] },
   { key: "departments", label: "Departments", href: "/retail/departments", inner: ["branches_manage"] },
   { key: "settings", label: "System Configuration", href: "/retail/settings", inner: ["settings_manage", "banks_manage", "branches_manage"], main: ["settings_manage"] },
+  { key: "printers", label: "Printers", href: "/retail/printers", inner: ["printer_settings"] },
   { key: "users", label: "Users", href: "/retail/users", inner: ["users_manage"] },
   // Sync (owner Dec 16): its own matrix column so the tick is easy
   // to find; href is the Settings page that carries the Offline
@@ -303,6 +309,8 @@ export function presetPermissionsForRole(
         "sell", "discount", "price_change", "hold_bills", "returns",
         "void_bill", "credit_sale", "customers_manage", "profit_view",
         "day_close", "expenses", "supplier_payment", "customer_receipt",
+        // Own PC's printer (owner Dec 22) — counter sets its POS-80.
+        "printer_settings",
       ];
     case "salesman":
       return [

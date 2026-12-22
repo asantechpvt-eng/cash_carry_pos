@@ -293,6 +293,7 @@ export default function LabelsApp() {
       const sentTo = await sendRetailHtmlDirect({
         printer: names.label,
         html: retailStickersHtml(labels),
+        role: "label",
       });
       if (sentTo) {
         setPrintNotice(`Labels sent to ${sentTo}.`);

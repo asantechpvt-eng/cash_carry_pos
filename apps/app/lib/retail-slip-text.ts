@@ -16,6 +16,13 @@ import type { ReceiptData } from "./client.ts";
 import { formatPaisa } from "./money.ts";
 import { retailSlipDate, retailSlipQty } from "./retail-slip-html.ts";
 import { slipUnitSuffix } from "./retail-barcodes.ts";
+import {
+  charsPerLine,
+  lineSpacingDots,
+  marginDots,
+  normalizePrinterSettings,
+  type RetailPrinterSettings,
+} from "./retail-printer-settings.ts";
 
 function money(paisa: number): string {
   return formatPaisa(paisa, "").trim();
@@ -76,15 +83,35 @@ function infoRow(label: string, value: string, width: number): string[] {
 
 export function retailReceiptText(
   receipt: ReceiptData,
-  opts: { bill: boolean; printBalance?: boolean; logo?: boolean },
+  opts: {
+    bill: boolean;
+    printBalance?: boolean;
+    logo?: boolean;
+    /** This PC's printer settings (Settings -> Printers).
+     *  Absent = today's slip exactly (80/58mm from the receipt,
+     *  Font A, 12-dot margins, normal spacing). */
+    settings?: RetailPrinterSettings | null;
+  },
 ): string {
+  const settings = opts.settings
+    ? normalizePrinterSettings(opts.settings)
+    : null;
+  const template = settings?.template ?? "classic";
+  const bodyBold = settings?.fontWeight === "bold";
+  const large = settings?.fontSize === "large";
+  const sizeReset = large ? "\x01" : "\x00";
+  const sizeDoubleWidth = large ? "\x11" : "\x10";
   // Owner Dec 22 printed photo vs puranay software ki slip:
   // Font B (9-dot) patli-lambi stretched aati thi, right edge
   // faint/cut. Purani slip normal sans bold hai — sab se qareeb
   // ESC/POS Font A (12-dot) hai. 46 chars x 12 = 552 dots,
   // GS L margin 12 each side (12+552+12=576): full width,
   // right amount kabhi cut nahi. 58mm: 30 x 12 = 360 + 12+12.
-  const width = receipt.paper_width_mm === 58 ? 30 : 46;
+  const width = settings
+    ? charsPerLine(settings)
+    : receipt.paper_width_mm === 58
+      ? 30
+      : 46;
   const rule = "-".repeat(width);
   const printBalance = opts.printBalance !== false;
   const out: string[] = [];
@@ -102,7 +129,7 @@ export function retailReceiptText(
   if (receipt.branch_phone) out.push(center(`Phone: ${receipt.branch_phone}`, width));
   // Title double-WIDTH (normal height, purani slip jaisi
   // proportions) — double-height stretched lagta tha.
-  out.push("=".repeat(width));
+  out.push((template === "premium" ? "#" : template === "compact" ? "-" : "=").repeat(width));
   const title = opts.bill
     ? "BILL - NOT A PAID RECEIPT"
     : receipt.is_return
@@ -110,10 +137,10 @@ export function retailReceiptText(
       : "SALES INVOICE";
   out.push(
     title.length <= Math.floor(width / 2)
-      ? "\x1d!\x10" + center(title, Math.floor(width / 2)) + "\x1d!\x00"
+      ? "\x1d!" + sizeDoubleWidth + center(title, Math.floor(width / 2)) + "\x1d!" + sizeReset
       : center(title, width),
   );
-  out.push("=".repeat(width));
+  out.push((template === "premium" ? "#" : template === "compact" ? "-" : "=").repeat(width));
   // Owner Dec 15 10:01: NO RETURN font chota — bold off for
   // this line only (Font B regular reads smaller/lighter than
   // the bold body), centred, then bold back on.
@@ -126,6 +153,11 @@ export function retailReceiptText(
   out.push(center("NO RETURN OR EXCHANGE WITHOUT BILL", width));
   if (receipt.header) {
     for (const line of receipt.header.split("\n")) {
+      for (const w of wrap(line, width)) out.push(center(w, width));
+    }
+  }
+  if (settings?.headerText) {
+    for (const line of settings.headerText.split("\n")) {
       for (const w of wrap(line, width)) out.push(center(w, width));
     }
   }
@@ -192,9 +224,15 @@ export function retailReceiptText(
     ));
   }
   // Boxed invoice section (purani slip jaisa feel).
-  out.push("\x1bE\x00+" + "-".repeat(width - 2) + "+");
-  for (const line of infoLines) out.push("|" + line.padEnd(width - 2).slice(0, width - 2) + "|");
-  out.push("+" + "-".repeat(width - 2) + "+");
+  const bodyBoldCode = bodyBold ? "\x1bE\x01" : "\x1bE\x00";
+  if (template === "compact") {
+    out.push(bodyBoldCode + "-".repeat(width));
+    for (const line of infoLines) out.push(line.slice(0, width));
+  } else {
+    out.push(bodyBoldCode + "+" + "-".repeat(width - 2) + "+");
+    for (const line of infoLines) out.push("|" + line.padEnd(width - 2).slice(0, width - 2) + "|");
+    out.push("+" + "-".repeat(width - 2) + "+");
+  }
 
   // Item table (owner Dec 15 02:29 alignment): ONE fixed grid
   // for header and figures — RATE / QTY / DISC. / TOTAL each
@@ -204,22 +242,25 @@ export function retailReceiptText(
   // RATE ends 13, QTY 18, DISC. 23, TOTAL 30.
   // 63 chars: ITEM 27 | RATE 10 | QTY 7 | DISC. 8 | TOTAL 11.
   // 41 chars: ITEM 17 | RATE 7 | QTY 5 | DISC. 5 | TOTAL 7.
-  const nameCol = width === 46 ? 16 : 8;
-  const totalCol = width === 46 ? 8 : 6;
-  const discCol = width === 46 ? 5 : 4;
-  const qtyCol = width === 46 ? 5 : 4;
-  const rateCol = width === 46 ? 10 : 6;
-  out.push("+" + "-".repeat(width - 2) + "+");
+  const totalCol = width >= 40 ? 8 : 6;
+  const discCol = width >= 40 ? 5 : 4;
+  const qtyCol = width >= 40 ? 5 : 4;
+  const rateCol = width >= 40 ? 10 : 6;
+  const nameCol = Math.max(8, width - 2 - rateCol - qtyCol - discCol - totalCol);
+  const box = template !== "compact";
+  const frame = (inner: string) =>
+    box ? "|" + inner.padEnd(width - 2).slice(0, width - 2) + "|" : inner.slice(0, width);
+  out.push(box ? "+" + "-".repeat(width - 2) + "+" : "-".repeat(width));
   out.push(
-    "|" +
-      ("ITEM NAME".padEnd(nameCol) +
+    frame(
+      "ITEM NAME".padEnd(nameCol) +
         "RATE".padStart(rateCol) +
         "QTY".padStart(qtyCol) +
         "DISC.".padStart(discCol) +
-        "TOTAL".padStart(totalCol)).padEnd(width - 2).slice(0, width - 2) +
-      "|",
+        "TOTAL".padStart(totalCol),
+    ),
   );
-  out.push("+" + "-".repeat(width - 2) + "+");
+  out.push(box ? "+" + "-".repeat(width - 2) + "+" : "-".repeat(width));
   for (const line of receipt.lines) {
     const name = `${line.name}${slipUnitSuffix(line.name, line.variant)}`;
     const nameLines = wrap(name, nameCol);
@@ -230,10 +271,10 @@ export function retailReceiptText(
       `${money(line.line_total_paisa).padStart(totalCol)}`;
     // Name and figures share the first line (premium one-line
     // item); a long name wraps under the name column only.
-    out.push("|" + ((nameLines[0] ?? "").padEnd(nameCol) + figures).padEnd(width - 2).slice(0, width - 2) + "|");
-    for (const extra of nameLines.slice(1)) out.push("|" + extra.padEnd(width - 2) + "|");
+    out.push(frame((nameLines[0] ?? "").padEnd(nameCol) + figures));
+    for (const extra of nameLines.slice(1)) out.push(frame(extra));
   }
-  out.push("+" + "-".repeat(width - 2) + "+");
+  out.push(box ? "+" + "-".repeat(width - 2) + "+" : "-".repeat(width));
   const units = receipt.lines.reduce(
     (sum, l) => sum + (receipt.is_return ? Math.abs(l.qty) : l.qty),
     0,
@@ -313,13 +354,13 @@ export function retailReceiptText(
   // magnification does not change char width, so the 44-char
   // line still fits with margins); reset right after.
   out.push(
-    "\x1bE\x01\x1d!\x10" +
+    "\x1bE\x01\x1d!" + sizeDoubleWidth +
       row(
         receipt.is_return ? "REFUND" : "NET AMOUNT",
         `Rs ${money(receipt.grand_total_paisa)}`,
         Math.floor(width / 2),
       ) +
-      "\x1d!\x00\x1bE\x00",
+      "\x1d!" + sizeReset + (bodyBold ? "\x1bE\x01" : "\x1bE\x00"),
   );
 
   // Payment block (bold — money lines stay prominent).
@@ -400,19 +441,43 @@ export function retailReceiptText(
     ),
   );
   if (opts.bill) out.push(center("This bill is not a paid receipt.", width));
-  out.push(center("Powered by asanaipos.com", width));
+  if (settings?.footerText) {
+    for (const line of settings.footerText.split("\n")) {
+      for (const w of wrap(line, width)) out.push(center(w, width));
+    }
+  }
+  if (template === "premium") {
+    out.push("+" + "-".repeat(width - 2) + "+");
+    out.push("|" + center("Powered by asanaipos.com", width - 2).padEnd(width - 2) + "|");
+    out.push("+" + "-".repeat(width - 2) + "+");
+  } else {
+    out.push(center("Powered by asanaipos.com", width));
+  }
   // Premium full-width prefix: GS L sets the left margin in
   // dots (4 on 80mm, 7 on 58mm) so the 63/41-char Font B
   // grid spans the printable area — side space minimal,
   // both edges safe from cut. ESC M 1 = Font B, ESC E 1 = bold
   // (owner Dec 15 01:29 bold/clear header; body bold off
   // Dec 20 smooth print — see NO RETURN line note).
-  const marginDots = 12;
+  const leftDots = settings ? marginDots(settings.leftMarginMm) : 12;
+  const fontCode = settings?.fontSize === "small" ? "\x01" : "\x00";
+  const spacing = settings ? lineSpacingDots(settings.lineSpacing) : 28;
   const boldPrefix =
-    `\x1dL${String.fromCharCode(marginDots)}\x00` +
-    "\x1bM\x00\x1d!\x00\x1b3\x1c\x1bE\x01";
+    `\x1dL${String.fromCharCode(leftDots)}\x00` +
+    `\x1bM${fontCode}\x1d!${sizeReset}\x1b3${String.fromCharCode(spacing)}\x1bE\x01`;
+  const topFeed =
+    settings && settings.topFeedLines > 0
+      ? `\x1bd${String.fromCharCode(settings.topFeedLines)}`
+      : "";
+  // Bottom feed: ESC d feeds extra blank lines after the
+  // footer. Default 0 = the agent's standard full feed alone
+  // clears the cutter/tear bar, exactly as today.
+  const bottomFeed =
+    settings && settings.bottomFeedLines > 0
+      ? `\x1bd${String.fromCharCode(settings.bottomFeedLines)}`
+      : "";
   // No blank tail (owner Dec 15 16:00: design theek, sirf bottom
   // space khatam). One newline ends the footer line; the agent's
   // own ESC d 3 feed alone clears the cutter/tear bar.
-  return boldPrefix + out.join("\n") + "\x1bE\x00\x1b2\n";
+  return boldPrefix + topFeed + out.join("\n") + "\x1bE\x00\x1b2\n" + bottomFeed;
 }

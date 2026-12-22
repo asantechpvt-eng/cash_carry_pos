@@ -324,6 +324,9 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   { href: "/retail/purchase-returns", label: "Purchase Return", icon: IconOrders },
   { href: "/retail/transfers", label: "Transfers", icon: IconInventory },
   { href: "/retail/settings", label: "System Configuration", icon: IconSettings },
+  // Printers (owner Dec 22): this PC's own printer settings —
+  // counter logins hold the tick by default (nav-permissions).
+  { href: "/retail/printers", label: "Printers", icon: IconSettings },
   // Owner user management (Dec 3 2026): the owner adds users with
   // roles himself — owner + manager, matching its API's gates.
   { href: "/retail/users", label: "Users", icon: IconCustomers },
@@ -606,6 +609,9 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   // matching its API (settings are the owner's call, like the
   // restaurant settings writes).
   "/retail/settings": ["owner"],
+  // Printers (owner Dec 22): owner, manager and counter — the
+  // printer_settings tick (Users) is the real gate.
+  "/retail/printers": ["owner", "supervisor", "cashier", "counter", "salesman", "accountant"],
   // Roles & Access (168): owner only, matching its API — the
   // matrix is the owner's call, and the owner can never be
   // restricted by it.
@@ -671,6 +677,7 @@ const NAV_RETAIL_ONLY: ReadonlySet<string> = new Set([
   "/retail/prices",
   "/retail/branch-prices",
   "/retail/settings",
+  "/retail/printers",
   "/retail/roles",
   "/retail/users",
 ]);
@@ -758,6 +765,7 @@ const NAV_FEATURES: Record<string, FeatureKey> = {
   "/retail/ledgers/suppliers": "retail_catalog",
   "/retail/h-office": "retail_counter",
   "/retail/settings": "retail_catalog",
+  "/retail/printers": "retail_catalog",
 };
 
 // Fail-closed on both gates: a gated entry renders only once /api/me

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
 import {
   requireRole,
+  sessionRole,
   audit,
   badRequest,
   isUuid,
@@ -10,6 +11,8 @@ import {
   requireSession,
   unauthorized,
 } from "@/lib/api";
+import { requirePermission } from "@/lib/retail-permissions";
+import { isRetailMatrixRole, normalizeRetailRole } from "@/lib/retail-roles-core";
 
 const COLS = `id, branch_id, invoice_printer, kot_printer, kds_routing,
   label_printer, report_printer, created_at, updated_at`;
@@ -20,8 +23,17 @@ const COLS = `id, branch_id, invoice_printer, kot_printer, kds_routing,
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireRole(session, ["owner", "supervisor"]);
-  if (denied) return denied;
+  // Owner/supervisor always; a counter login holding the
+  // "Printer settings (this PC)" tick reads the shop default
+  // names too (its own PC settings stay local). Saving shop
+  // defaults (PUT below) stays owner-only.
+  const roleDenied = await requireRole(session, ["owner", "supervisor"]);
+  if (roleDenied) {
+    const role = normalizeRetailRole(await sessionRole(session));
+    if (!role || !isRetailMatrixRole(role)) return roleDenied;
+    const tickDenied = await requirePermission(session, "printer_settings");
+    if (tickDenied) return tickDenied;
+  }
   const branchId = new URL(req.url).searchParams.get("branchId");
   if (branchId !== null && !isUuid(branchId)) {
     return badRequest("branchId is invalid");

@@ -656,6 +656,7 @@ export const RETAIL_NAV_ALLOWLIST = [
   "/retail/transfers",
   "/retail/reports",
   "/retail/settings",
+  "/retail/printers",
   "/retail/schemes",
   "/retail/manual-profits",
   // Accounts (owner Dec 9, 2026 — Nimbus-style Accounts menu).

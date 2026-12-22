@@ -68,6 +68,9 @@ export const NAV_PERMISSIONS: Record<string, readonly string[]> = {
   // Settings needs settings_manage. Bank accounts for till
   // payments (banks_manage) must not open Settings.
   "/retail/settings": ["settings_manage"],
+  // Printers (owner Dec 22): this PC's own printer settings —
+  // counter holds the tick by default, owner can untick it.
+  "/retail/printers": ["printer_settings"],
   "/retail/users": ["users_manage"],
   "/retail/roles": ["users_manage"],
 };

@@ -1,0 +1,267 @@
+// Printer configuration (owner Dec 22, 2026): complete per-PC
+// printer settings + slip design popup. Defaults must match the
+// slip as it prints today; a PC's own settings always win over
+// shop defaults/sync; templates, margins, font, logo, copies
+// and header/footer text reach the text slip, the HTML slip and
+// the preview. Run: node --test lib/retail-printer-settings.test.ts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  DEFAULT_PRINTER_SETTINGS,
+  applySlipTemplate,
+  canEditPrinterSettings,
+  charsPerLine,
+  effectiveCopies,
+  normalizePrinterSettings,
+  resolvePrinterSettings,
+} from "./retail-printer-settings.ts";
+import { retailReceiptText } from "./retail-slip-text.ts";
+import { retailReceiptHtml } from "./retail-slip-html.ts";
+import { alkareemLogoRasterBase64 } from "./retail-slip-logo.ts";
+import { retailReceiptToReceiptData } from "./retail-classic-print.ts";
+import { shapeRetailReceipt, type RawRetailSale } from "./retail-receipt.ts";
+
+const read = (f: string) => readFileSync(new URL(f, import.meta.url), "utf8");
+
+function receiptData() {
+  const sale = {
+    id: "11111111-2222-3333-4444-555555555555",
+    counter_no: 1,
+    payment_method: "cash",
+    subtotal_paisa: 50000,
+    discount_paisa: 0,
+    total_paisa: 50000,
+    given_paisa: 50000,
+    change_paisa: 0,
+    created_at: "2026-12-22T10:00:00.000Z",
+    tenant_name: "Alkareem Cash and Carry",
+    branch_name: "Branch 1",
+    cashier_name: "Usman",
+    items: [
+      {
+        product_name: "Sample Item",
+        unit_name: "Piece",
+        qty: 2,
+        unit_price_paisa: 25000,
+        discount_paisa: 0,
+        line_total_paisa: 50000,
+      },
+    ],
+  } as unknown as RawRetailSale;
+  return retailReceiptToReceiptData(shapeRetailReceipt(sale));
+}
+
+test("defaults match today's slip: 80mm Font A normal, logo on, 1 copy, cut on", () => {
+  const d = DEFAULT_PRINTER_SETTINGS;
+  assert.equal(d.paperWidthMm, 80);
+  assert.equal(d.template, "classic");
+  assert.equal(d.fontSize, "normal");
+  assert.equal(d.fontWeight, "normal");
+  assert.equal(d.logo, true);
+  assert.equal(d.logoSize, "normal");
+  assert.equal(d.copies, 1);
+  assert.equal(d.autoCut, true);
+  assert.equal(d.bottomFeedLines, 0); // standard full feed
+  assert.equal(charsPerLine(d), 46);
+  assert.equal(charsPerLine({ ...d, paperWidthMm: 58 }), 30);
+  const data = receiptData();
+  const plain = retailReceiptText(data, { bill: false, logo: true });
+  const withDefaults = retailReceiptText(data, {
+    bill: false,
+    logo: true,
+    settings: d,
+  });
+  assert.equal(withDefaults, plain, "default settings = today's slip bytes");
+  assert.doesNotMatch(plain, /Piece/);
+});
+
+test("normalize clamps every field to a safe range", () => {
+  const s = normalizePrinterSettings({
+    copies: 99,
+    bottomFeedLines: -4,
+    topFeedLines: 50,
+    leftMarginMm: 99,
+    rightMarginMm: 1.3,
+    paperWidthMm: 999,
+    fontSize: "huge",
+    template: "fancy",
+    headerText: "  Hello  \n\n World ",
+  });
+  assert.equal(s.copies, 5);
+  assert.equal(s.bottomFeedLines, 0);
+  assert.equal(s.topFeedLines, 10);
+  assert.equal(s.leftMarginMm, 8);
+  assert.equal(s.rightMarginMm, 1.5);
+  assert.equal(s.paperWidthMm, 80);
+  assert.equal(s.fontSize, "normal");
+  assert.equal(s.template, "classic");
+  assert.equal(s.headerText, "Hello\nWorld");
+});
+
+test("this PC wins over shop defaults; no local save uses shop names", () => {
+  const local = normalizePrinterSettings({ billPrinter: "Counter POS-80" });
+  const resolved = resolvePrinterSettings(local, { bill: "Main POS-80" });
+  assert.equal(resolved.billPrinter, "Counter POS-80");
+  const fresh = resolvePrinterSettings(null, {
+    bill: "Main POS-80",
+    label: "Label Printer",
+    report: "HP LaserJet",
+  });
+  assert.equal(fresh.billPrinter, "Main POS-80");
+  assert.equal(fresh.labelPrinter, "Label Printer");
+  assert.equal(fresh.reportPrinter, "HP LaserJet");
+});
+
+test("templates apply presets without touching printer names or copies", () => {
+  const base = normalizePrinterSettings({
+    billPrinter: "POS-80",
+    copies: 2,
+    headerText: "Offer",
+  });
+  const premium = applySlipTemplate(base, "premium");
+  assert.equal(premium.fontWeight, "bold");
+  assert.equal(premium.logoSize, "large");
+  assert.equal(premium.billPrinter, "POS-80");
+  assert.equal(premium.copies, 2);
+  assert.equal(premium.headerText, "Offer");
+  const compact = applySlipTemplate(base, "compact");
+  assert.equal(compact.fontSize, "small");
+  assert.equal(compact.lineSpacing, "tight");
+  assert.ok(charsPerLine(compact) > 46, "compact fits more per line");
+  const classic = applySlipTemplate(premium, "classic");
+  assert.equal(classic.fontWeight, "normal");
+  assert.equal(classic.logoSize, "normal");
+});
+
+test("text slip: margins, font, spacing, top/bottom feed, header/footer", () => {
+  const data = receiptData();
+  const settings = normalizePrinterSettings({
+    leftMarginMm: 4,
+    rightMarginMm: 4,
+    fontSize: "small",
+    lineSpacing: "loose",
+    topFeedLines: 2,
+    bottomFeedLines: 3,
+    headerText: "Home delivery available",
+    footerText: "Thank you for shopping",
+  });
+  const text = retailReceiptText(data, { bill: false, logo: true, settings });
+  assert.ok(text.startsWith("\x1dL\x20\x00\x1bM\x01"), "left margin + Font B");
+  assert.ok(text.includes("\x1b3\x24"), "loose line spacing 36");
+  assert.ok(text.includes("\x1bd\x02"), "top feed 2");
+  assert.ok(text.endsWith("\x1bd\x03"), "bottom feed 3");
+  assert.match(text, /Home delivery available/);
+  assert.match(text, /Thank you for shopping/);
+  const width = charsPerLine(settings);
+  const printable = text
+    .replace(/\x1b[EM3d]./g, "")
+    .replace(/\x1d[L!].{0,2}/g, "");
+  for (const line of printable.split("\n")) {
+    assert.ok(line.length <= width, `line too wide: ${line}`);
+  }
+});
+
+test("text slip: bold whole slip, large font, 58mm, templates differ", () => {
+  const data = receiptData();
+  const bold = retailReceiptText(data, {
+    bill: false,
+    settings: normalizePrinterSettings({ fontWeight: "bold" }),
+  });
+  assert.ok(bold.includes("\x1bE\x01+"), "info box bold in bold mode");
+  const large = retailReceiptText(data, {
+    bill: false,
+    settings: normalizePrinterSettings({ fontSize: "large" }),
+  });
+  assert.ok(large.includes("\x1d!\x01"), "large = double height");
+  const small58 = retailReceiptText(data, {
+    bill: false,
+    settings: normalizePrinterSettings({ paperWidthMm: 58 }),
+  });
+  assert.ok(small58.includes("=".repeat(30)), "58mm grid is 30 chars");
+  const premium = retailReceiptText(data, {
+    bill: false,
+    settings: applySlipTemplate(DEFAULT_PRINTER_SETTINGS, "premium"),
+  });
+  assert.ok(premium.includes("#".repeat(46)), "premium title band");
+  const compact = retailReceiptText(data, {
+    bill: false,
+    settings: applySlipTemplate(DEFAULT_PRINTER_SETTINGS, "compact"),
+  });
+  assert.doesNotMatch(compact, /\|ITEM NAME/, "compact has no box frame");
+});
+
+test("HTML slip + preview: logo on/off/size, header/footer, font, width", () => {
+  const data = receiptData();
+  const on = retailReceiptHtml(data, {
+    bill: false,
+    settings: normalizePrinterSettings({ logoSize: "large" }),
+  });
+  assert.match(on, /width:216px/, "large logo in preview/HTML");
+  const off = retailReceiptHtml(data, {
+    bill: false,
+    settings: normalizePrinterSettings({
+      logo: false,
+      headerText: "Header line",
+      footerText: "Footer line",
+      fontWeight: "normal",
+      paperWidthMm: 58,
+    }),
+  });
+  assert.doesNotMatch(off, /<img/, "logo off = no logo image");
+  assert.match(off, /Alkareem Cash and Carry/, "shop name prints instead");
+  assert.match(off, /Header line/);
+  assert.match(off, /Footer line/);
+  assert.match(off, /width:260px/, "58mm HTML width");
+});
+
+test("logo raster sizes: normal unchanged, large double width, small shrunk", () => {
+  const normal = Buffer.from(alkareemLogoRasterBase64("normal"), "base64");
+  const large = Buffer.from(alkareemLogoRasterBase64("large"), "base64");
+  const small = Buffer.from(alkareemLogoRasterBase64("small"), "base64");
+  assert.equal(normal[6], 0);
+  assert.equal(large[6], 1, "GS v 0 double width");
+  assert.ok(small.length < normal.length, "small raster has fewer bytes");
+  assert.equal(small[7], 21, "small raster is 70% width");
+});
+
+test("copies: settings count, higher per-bill count wins", () => {
+  const s = normalizePrinterSettings({ copies: 2 });
+  assert.equal(effectiveCopies(s, 1), 2);
+  assert.equal(effectiveCopies(s, 3), 3);
+  assert.equal(effectiveCopies(DEFAULT_PRINTER_SETTINGS, undefined), 1);
+});
+
+test("permission: owner always, counter with tick, nobody without", () => {
+  assert.equal(canEditPrinterSettings("owner", []), true);
+  assert.equal(canEditPrinterSettings("cashier", ["printer_settings"]), true);
+  assert.equal(canEditPrinterSettings("cashier", ["sell"]), false);
+  assert.equal(canEditPrinterSettings("cashier", null), false);
+});
+
+test("wiring: popup, per-PC save, sync exclusion, all print paths", () => {
+  const card = read("../app/retail/settings/PrintersCard.tsx");
+  assert.match(card, /Open slip design settings/);
+  assert.match(card, /Live slip preview/);
+  assert.match(card, /Classic/);
+  assert.match(card, /Premium/);
+  assert.match(card, /Compact/);
+  assert.match(card, /writeLocalPrinterSettings/);
+  assert.match(card, /Reset to default design/);
+  assert.match(card, /Test full slip/);
+  assert.match(card, /lg:grid-cols-\[minmax\(0,1fr\)_430px\]/, "controls left, preview right");
+  const direct = read("./retail-direct-print.ts");
+  assert.match(direct, /effectivePrinterSettings/);
+  assert.match(direct, /settings\.autoCut/);
+  assert.match(direct, /effectiveCopies/);
+  assert.match(direct, /"normal" \| "bold" \| "logo" \| "full"/);
+  const sync = read("./offline-sync-tables.ts");
+  assert.match(sync, /printer_settings excluded/);
+  assert.doesNotMatch(sync, /table: "printer_settings"/);
+  const perms = read("./retail-permissions-core.ts");
+  assert.match(perms, /key: "printer_settings"/);
+  assert.match(perms, /legacyRoles: \["owner", "supervisor", "cashier"\]/);
+  const route = read("../app/api/settings/printers/route.ts");
+  assert.match(route, /requirePermission\(session, "printer_settings"\)/);
+  assert.match(route, /requireRole\(session, \["owner"\], \{ pin: true \}\)/, "shop defaults owner-only");
+});

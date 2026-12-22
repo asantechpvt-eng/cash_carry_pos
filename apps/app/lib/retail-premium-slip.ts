@@ -55,12 +55,19 @@ export function premiumSlipHeaderHtml(input: {
   branchAddress?: string | null;
   branchPhone?: string | null;
   title: string;
+  /** Printer settings (owner Dec 22): logo on/off + size, and
+   *  the slip template. Absent = today's header exactly. */
+  logo?: boolean;
+  logoWidthPx?: number;
+  template?: "classic" | "premium" | "compact";
 }): string {
   const nameSize = input.shopNameSmall ? 13 : 17;
   // Owner Dec 15: Alkareem logo at the top instead of the shop
   // name (cropped, big, B/W); branch/address/phones below it.
-  const headerTop = isAlkareemShopName(input.shopName)
-    ? `<img src="${ALKAREEM_SLIP_LOGO_PNG_DATA_URI}" alt="AL-KAREEM CASH &amp; CARRY" style="display:block;margin:0 auto;width:160px;max-width:100%;height:auto;"/>`
+  // Logo off in Printer settings brings the shop name back.
+  const showLogo = input.logo !== false && isAlkareemShopName(input.shopName);
+  const headerTop = showLogo
+    ? `<img src="${ALKAREEM_SLIP_LOGO_PNG_DATA_URI}" alt="AL-KAREEM CASH &amp; CARRY" style="display:block;margin:0 auto;width:${input.logoWidthPx ?? 160}px;max-width:100%;height:auto;"/>`
     : `<div style="font-size:${nameSize}px;font-weight:800;">${escPremium(input.shopName)}</div>`;
   return (
     `<div style="text-align:center;">` +
@@ -75,7 +82,11 @@ export function premiumSlipHeaderHtml(input: {
       ? `<div style="font-size:12px;">Phone: ${escPremium(input.branchPhone)}</div>`
       : "") +
     `</div>` +
-    premiumSlipTitleHtml(input.title)
+    (input.template === "premium"
+      ? `<div style="text-align:center;background:#111;color:#fff;margin:12px 0 0;padding:8px 0;font-size:17px;font-weight:800;letter-spacing:3px;">${escPremium(input.title)}</div>`
+      : input.template === "compact"
+        ? `<div style="text-align:center;border-top:1px solid #111;border-bottom:1px solid #111;margin:6px 0 0;padding:3px 0;font-size:13px;font-weight:800;letter-spacing:1.5px;">${escPremium(input.title)}</div>`
+        : premiumSlipTitleHtml(input.title))
   );
 }
 

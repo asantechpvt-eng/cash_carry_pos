@@ -128,6 +128,7 @@ import { tillLabel } from "@/lib/retail-device-counter";
 import type { F8ProfitMode } from "@/lib/retail-f8-profit-cycle";
 import { useRouter } from "next/navigation";
 import { isAsanPrintRunning } from "@/lib/asanprint-client";
+import { readLocalPrinterSettings } from "@/lib/retail-printer-settings";
 import { saleMethodDisplayLabel } from "@/lib/retail-split";
 import { lineDisplayCode, slipUnitSuffix } from "@/lib/retail-barcodes";
 import { formatPaisa, formatPaisaDigits, rupeesToPaisa } from "@/lib/money";
@@ -2787,10 +2788,18 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
             .catch(() => null),
           isAsanPrintRunning().catch(() => false),
         ]);
+        // This PC's saved printers win over the shop defaults.
+        const local = readLocalPrinterSettings();
         setPrinterInfo({
-          invoice: d?.printers?.invoice_printer ?? invoicePrinter ?? null,
-          label: d?.printers?.label_printer ?? labelPrinter ?? null,
-          report: d?.printers?.report_printer ?? reportPrinter ?? null,
+          invoice: local
+            ? local.billPrinter || null
+            : (d?.printers?.invoice_printer ?? invoicePrinter ?? null),
+          label: local
+            ? local.labelPrinter || null
+            : (d?.printers?.label_printer ?? labelPrinter ?? null),
+          report: local
+            ? local.reportPrinter || null
+            : (d?.printers?.report_printer ?? reportPrinter ?? null),
           asanPrint,
         });
       } finally {
@@ -6135,10 +6144,10 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                     >
                       {printerInfo?.asanPrint
                         ? "AsanPrint is running — bills print directly, no dialog."
-                        : "Printer service is not answering on this PC — close and reopen this POS app, then check System Configuration → Printers."}
+                        : "Printer service is not answering on this PC — close and reopen this POS app, then check Printers."}
                     </p>
                     <a
-                      href="/retail/settings"
+                      href="/retail/printers"
                       target="_blank"
                       rel="noreferrer"
                       title="Opens printer settings in a new tab — this counter and its bill stay open"

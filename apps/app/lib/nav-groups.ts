@@ -109,6 +109,7 @@ export const NAV_GROUP_BY_HREF: Readonly<Record<string, NavGroupId>> = {
   "/retail/h-office": "finance",
   "/settings": "setup",
   "/retail/settings": "setup",
+  "/retail/printers": "setup",
   // (157) Branches are chain setup, next to Retail Settings.
   "/retail/branches": "setup",
   // Stock sub-views (7 Dec 2026, inner-tab search): plain
@@ -282,6 +283,7 @@ export const RETAIL_NAV_GROUP_BY_HREF: Readonly<
   "/retail/users": "setup",
   "/retail/roles": "setup",
   "/retail/settings": "setup",
+  "/retail/printers": "setup",
   "/settings": "setup",
   // Help
   "/assistant": "help",

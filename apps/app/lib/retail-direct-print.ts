@@ -24,9 +24,18 @@ import {
 import { qzAvailable, qzPrintHtml } from "./qz-client";
 import { retailReceiptText } from "./retail-slip-text";
 import {
-  ALKAREEM_SLIP_LOGO_RASTER_BASE64,
+  alkareemLogoRasterBase64,
   isAlkareemShopName,
 } from "./retail-slip-logo";
+import {
+  charsPerLine,
+  effectiveCopies,
+  lineSpacingDots,
+  marginDots,
+  readLocalPrinterSettings,
+  resolvePrinterSettings,
+  type RetailPrinterSettings,
+} from "./retail-printer-settings";
 import { retailReceiptHtml } from "./retail-slip-html";
 import type { ReceiptData } from "./client";
 
@@ -72,16 +81,43 @@ export async function fetchRetailPrinterNames(
       };
     };
     const p = data.printers ?? {};
-    cachedNames = {
-      bill: p.invoice_printer?.trim() || null,
-      label: p.label_printer?.trim() || null,
-      report: p.report_printer?.trim() || null,
-    };
+    // This PC's saved printers win over the shop defaults —
+    // sync / server names never overwrite a counter's own PC.
+    const local = readLocalPrinterSettings();
+    cachedNames = local
+      ? {
+          bill: local.billPrinter || null,
+          label: local.labelPrinter || null,
+          report: local.reportPrinter || null,
+        }
+      : {
+          bill: p.invoice_printer?.trim() || null,
+          label: p.label_printer?.trim() || null,
+          report: p.report_printer?.trim() || null,
+        };
     cachedAt = now;
     return cachedNames;
   } catch {
-    return NO_PRINTERS;
+    const local = readLocalPrinterSettings();
+    return local
+      ? {
+          bill: local.billPrinter || null,
+          label: local.labelPrinter || null,
+          report: local.reportPrinter || null,
+        }
+      : NO_PRINTERS;
   }
+}
+
+/** This PC's effective printer settings, with the caller's
+ *  server printer name as the shop default when this PC has
+ *  never saved its own. */
+export function effectivePrinterSettings(
+  serverBillPrinter?: string | null,
+): RetailPrinterSettings {
+  return resolvePrinterSettings(readLocalPrinterSettings(), {
+    bill: serverBillPrinter ?? null,
+  });
 }
 
 /** Send one bill slip silently: AsanPrint text first, QZ HTML
@@ -93,6 +129,10 @@ export async function sendRetailBillDirect(input: {
   printer: string | null;
   printBalance?: boolean;
   copyIndex?: number;
+  /** Per-bill copies chosen at the counter; Settings copies on
+   *  this PC apply too — the higher count prints. */
+  copies?: number;
+  settings?: RetailPrinterSettings | null;
 }): Promise<string | null> {
   // Owner Dec 16: slip seedha printer par, PDF file kabhi nahi.
   // No printer configured — or a virtual PDF printer configured —
@@ -100,24 +140,55 @@ export async function sendRetailBillDirect(input: {
   // "Microsoft Print to PDF" saved a PDF into Documents on every
   // bill): the embedded printer service resolves the real thermal
   // printer itself and refuses virtual targets.
-  const configured = input.printer?.trim();
+  const settings =
+    input.settings ?? effectivePrinterSettings(input.printer);
+  const configured = settings.billPrinter.trim() || input.printer?.trim();
   const printer =
     configured && !isVirtualPrinterName(configured) ? configured : null;
+  const copies = effectiveCopies(
+    settings,
+    input.copies ?? input.receipt.copies ?? 1,
+  );
+  let sentTo: string | null = null;
+  for (let copy = 0; copy < copies; copy++) {
+    sentTo = await sendOneBillCopy({
+      ...input,
+      settings,
+      printer,
+      copyIndex: (input.copyIndex ?? 0) + copy,
+    });
+    if (!sentTo) return null;
+  }
+  return sentTo;
+}
+
+async function sendOneBillCopy(input: {
+  receipt: ReceiptData;
+  bill: boolean;
+  printer: string | null;
+  printBalance?: boolean;
+  copyIndex?: number;
+  settings: RetailPrinterSettings;
+}): Promise<string | null> {
+  const { settings, printer } = input;
   try {
     // Direct POST first (slip delay fix): a /status round-trip
     // before every slip only added latency; the print POST is
     // itself the proof, and a refused localhost fails fast.
-    const logo = isAlkareemShopName(input.receipt.tenant_name);
+    const logo =
+      settings.logo && isAlkareemShopName(input.receipt.tenant_name);
     const text = retailReceiptText(input.receipt, {
       bill: input.bill,
       printBalance: input.printBalance,
       logo,
+      settings,
     });
     const sent = await printViaAsanPrint(
       printer ?? "POS-80",
       text,
-      logo ? ALKAREEM_SLIP_LOGO_RASTER_BASE64 : null,
+      logo ? alkareemLogoRasterBase64(settings.logoSize) : null,
       `copy-${input.copyIndex ?? 0}`,
+      { cut: settings.autoCut },
     );
     if (sent.ok) return sent.printer || printer || "POS-80";
     // Timeout: spool state unknown — never QZ-fallback (duplicate).
@@ -132,6 +203,7 @@ export async function sendRetailBillDirect(input: {
       const html = retailReceiptHtml(input.receipt, {
         bill: input.bill,
         printBalance: input.printBalance,
+        settings,
       });
       if (await qzPrintHtml(printer, html)) return printer;
     }
@@ -163,6 +235,43 @@ export function slipHtmlToText(html: string): string {
     .join("\n");
 }
 
+/** Wrap a plain-text slip (payment / ledger / GRN) in this
+ *  PC's printer settings: margins, font, spacing, header/footer
+ *  text and top/bottom space — the same settings the bill slip
+ *  prints with. */
+export function slipTextWithSettings(
+  text: string,
+  settings: RetailPrinterSettings,
+): string {
+  const width = charsPerLine(settings);
+  const center = (line: string) =>
+    line.length >= width
+      ? line.slice(0, width)
+      : " ".repeat(Math.floor((width - line.length) / 2)) + line;
+  const extra = (value: string) =>
+    value
+      ? value.split("\n").map(center).join("\n") + "\n"
+      : "";
+  const prefix =
+    `\x1dL${String.fromCharCode(marginDots(settings.leftMarginMm))}\x00` +
+    `\x1bM${settings.fontSize === "small" ? "\x01" : "\x00"}` +
+    `\x1d!${settings.fontSize === "large" ? "\x01" : "\x00"}` +
+    `\x1b3${String.fromCharCode(lineSpacingDots(settings.lineSpacing))}` +
+    (settings.fontWeight === "bold" ? "\x1bE\x01" : "\x1bE\x00");
+  const top =
+    settings.topFeedLines > 0
+      ? `\x1bd${String.fromCharCode(settings.topFeedLines)}`
+      : "";
+  const bottom =
+    settings.bottomFeedLines > 0
+      ? `\x1bd${String.fromCharCode(settings.bottomFeedLines)}`
+      : "";
+  return (
+    prefix + top + extra(settings.headerText) + text + "\n" +
+    extra(settings.footerText) + "\x1bE\x00\x1b2\n" + bottom
+  );
+}
+
 /** Send one slip HTML document (payment / ledger slip) straight
  *  to the real printer: embedded printer text first (auto real
  *  printer, PDF refused), then QZ HTML. Null = not printed —
@@ -171,13 +280,21 @@ export function slipHtmlToText(html: string): string {
 export async function sendRetailSlipHtmlDirect(input: {
   printer: string | null;
   html: string;
+  settings?: RetailPrinterSettings | null;
 }): Promise<string | null> {
   if (!input.html) return null;
-  const configured = input.printer?.trim();
+  const settings = input.settings ?? effectivePrinterSettings(input.printer);
+  const configured = settings.billPrinter.trim() || input.printer?.trim();
   const printer =
     configured && !isVirtualPrinterName(configured) ? configured : null;
   try {
-    const sent = await printViaAsanPrint(printer ?? "POS-80", slipHtmlToText(input.html));
+    const sent = await printViaAsanPrint(
+      printer ?? "POS-80",
+      slipTextWithSettings(slipHtmlToText(input.html), settings),
+      null,
+      undefined,
+      { cut: settings.autoCut },
+    );
     if (sent.ok) return sent.printer || printer || "POS-80";
     if (sent.error === "timeout-unknown" || sent.error === "print-timeout-unknown")
       return printer || "POS-80";
@@ -201,8 +318,20 @@ export async function sendRetailSlipHtmlDirect(input: {
 export async function sendRetailHtmlDirect(input: {
   printer: string | null;
   html: string;
+  /** Which printer this document belongs to — this PC's saved
+   *  name for that role wins over the shop default. */
+  role?: "label" | "report";
 }): Promise<string | null> {
-  const printer = input.printer?.trim();
+  const local = readLocalPrinterSettings();
+  const localName =
+    input.role === "label"
+      ? local?.labelPrinter
+      : input.role === "report"
+        ? local?.reportPrinter
+        : undefined;
+  const printer = (
+    local && input.role ? (localName ?? "") : (input.printer ?? "")
+  ).trim();
   if (!printer || isVirtualPrinterName(printer) || !input.html) return null;
   try {
     if ((await qzAvailable()) && (await qzPrintHtml(printer, input.html))) {
@@ -214,47 +343,123 @@ export async function sendRetailHtmlDirect(input: {
   return null;
 }
 
-/** Test print for Settings -> Printers: a short plain-text slip
- *  through AsanPrint first, then QZ. Plain outcome for the
- *  screen: sent / asanprint-down / failed. Never throws. */
+export type PrinterTestKind = "normal" | "bold" | "logo" | "full";
+
+/** A sample receipt for the full-slip test print and the
+ *  Settings live preview — same figures everywhere, clearly a
+ *  sample, never a real bill. */
+export function sampleReceiptData(shopName?: string | null): ReceiptData {
+  return {
+    tenant_name: shopName?.trim() || "Your Shop Name",
+    branch_name: "Branch 1",
+    branch_address: "Main Road",
+    branch_phone: "0300 0000000",
+    header: null,
+    footer: null,
+    currency_symbol: "Rs",
+    paper_width_mm: 80,
+    receipt_language: "en",
+    show_tax_breakdown: false,
+    order_number: 1,
+    order_label: "SAMPLE",
+    trading_day: "",
+    type: "sale",
+    table_name: null,
+    status: "paid",
+    status_label: "Paid",
+    cashier_name: null,
+    created_at: new Date().toISOString(),
+    paid_at: null,
+    lines: [
+      { name: "Sample Item One", name_ur: null, variant: null, addons: [], qty: 2, unit_price_paisa: 25000, line_discount_paisa: 0, line_total_paisa: 50000, tax_rate_percent: "0", tax_paisa: 0, kot_round: 0 },
+      { name: "Sample Item Two 1kg", name_ur: null, variant: null, addons: [], qty: 1, unit_price_paisa: 85000, line_discount_paisa: 5000, line_total_paisa: 80000, tax_rate_percent: "0", tax_paisa: 0, kot_round: 0 },
+    ],
+    subtotal_paisa: 135000,
+    discount: { name: null, reason: null, amount_paisa: 5000 },
+    saved_paisa: 5000,
+    service_charges: [],
+    tax_percent_override: null,
+    tax_breakdown: null,
+    tax_total_paisa: 0,
+    grand_total_paisa: 130000,
+    customer: { name: "Walking Customer", phone: "" },
+    payments: [
+      { method: "Cash", type: "cash", amount_paisa: 130000, tendered_paisa: 150000, change_paisa: 20000 },
+    ],
+    change_paisa: 20000,
+    fbr: null,
+    copies: 1,
+  } as ReceiptData;
+}
+
+/** Test print for Settings -> Printers. Kinds: normal text,
+ *  bold text, logo, or a full sample slip — all printed with
+ *  this PC's current settings so the owner sees exactly what
+ *  a bill will look like. Plain outcome for the screen:
+ *  sent / not-connected / failed. Never throws. */
 export async function sendPrinterTestPrint(input: {
   printer: string;
   roleLabel: string;
   shopName?: string | null;
-}) : Promise<{ outcome: "sent" | "not-connected" | "failed"; reason?: string }> {
+  kind?: PrinterTestKind;
+  settings?: RetailPrinterSettings | null;
+}): Promise<{ outcome: "sent" | "not-connected" | "failed"; reason?: string }> {
   const printer = input.printer.trim();
   if (!printer) return { outcome: "failed", reason: "No printer name is set." };
-  // Smooth-print diagnostic (owner Dec 20: slip ruk ruk kar
-  // aati hai): one test slip, three labelled sections — normal
-  // text, bold text, logo — so the owner can see exactly which
-  // section stutters on his POS-80. No blank tail (Dec 15).
-  const normal = Array.from({ length: 8 }, (_, i) =>
-    `Normal line ${i + 1} - ITEM NAME        100.00`).join("\n");
-  const bold = Array.from({ length: 8 }, (_, i) =>
-    `Bold line ${i + 1} - ITEM NAME          100.00`).join("\n");
+  const settings = input.settings ?? effectivePrinterSettings(printer);
+  const kind = input.kind ?? "full";
   const logo = isAlkareemShopName(input.shopName ?? "");
-  const text =
-    `${input.shopName?.trim() || "AsanTech Retail POS"}\n` +
-    `TEST PRINT - ${input.roleLabel}\n` +
-    `Printer: ${printer}\n` +
-    `--- NORMAL TEXT ---\n${normal}\n` +
-    `\x1bE\x01--- BOLD TEXT ---\n${bold}\n\x1bE\x00` +
-    (logo ? `--- LOGO ABOVE ---\n` : "") +
-    `Direct printing is working.\n`;
+  const width = charsPerLine(settings);
+  const line = (label: string, i: number) =>
+    `${label} line ${i + 1} - ITEM NAME`.padEnd(width - 8) + "  100.00";
+  let text: string;
+  let logoRaster: string | null = null;
+  if (kind === "full") {
+    const receipt = sampleReceiptData(input.shopName);
+    const showLogo = settings.logo && logo;
+    text = retailReceiptText(receipt, {
+      bill: false,
+      printBalance: true,
+      logo: showLogo,
+      settings,
+    });
+    logoRaster = showLogo ? alkareemLogoRasterBase64(settings.logoSize) : null;
+  } else if (kind === "logo") {
+    text = slipTextWithSettings(
+      `${input.shopName?.trim() || "AsanTech Retail POS"}\nTEST PRINT - LOGO\nPrinter: ${printer}\n` +
+        (logo
+          ? "Logo printed above at the selected size."
+          : "No logo is set for this shop name, so the shop name prints instead."),
+      settings,
+    );
+    logoRaster = logo ? alkareemLogoRasterBase64(settings.logoSize) : null;
+  } else {
+    const bold = kind === "bold";
+    const body = Array.from({ length: 8 }, (_, i) =>
+      line(bold ? "Bold" : "Normal", i),
+    ).join("\n");
+    text = slipTextWithSettings(
+      `${input.shopName?.trim() || "AsanTech Retail POS"}\n` +
+        `TEST PRINT - ${input.roleLabel}\nPrinter: ${printer}\n` +
+        `--- ${bold ? "BOLD" : "NORMAL"} TEXT ---\n` +
+        (bold ? `\x1bE\x01${body}\x1bE\x00` : body) +
+        `\nDirect printing is working.\n`,
+      settings,
+    );
+  }
   try {
     const sent = await printViaAsanPrint(
       printer,
-      "\x1dL\x0c\x00\x1bM\x00\x1d!\x00\x1b3\x1c\x1bE\x00" + text,
-      logo ? ALKAREEM_SLIP_LOGO_RASTER_BASE64 : null,
-      `test-${Date.now()}`,
+      text,
+      logoRaster,
+      `test-${kind}-${Date.now()}`,
+      { cut: settings.autoCut },
     );
     if (sent.ok) return { outcome: "sent" };
     if (sent.error !== "unreachable") {
-      // Plain English reason (owner Dec 21: AsanPrint running,
-      // POS-80 set, sirf "Test print failed" aya — wajah nahi).
       const reason =
         sent.error === "no-real-printer-found"
-          ? `Printer "${printer}" was not found on this PC. Open Windows Settings, Printers, and check the exact printer name, then write that name here.`
+          ? `Printer "${printer}" was not found on this PC. Open Windows Settings, Printers, and check the exact printer name, then select that name here.`
           : sent.error?.includes("timeout")
             ? `Printer "${printer}" did not answer. Check the printer is switched on, has paper, and is not showing an error light, then test again.`
             : `Windows could not print to "${printer}" (${sent.error ?? "unknown error"}). Check the printer is on and ready, then test again.`;
@@ -266,9 +471,14 @@ export async function sendPrinterTestPrint(input: {
   try {
     if (await qzAvailable()) {
       const html =
-        `<!doctype html><html><body style="font-family:monospace">` +
-        text.replaceAll("\n", "<br/>") +
-        `</body></html>`;
+        kind === "full"
+          ? retailReceiptHtml(sampleReceiptData(input.shopName), {
+              bill: false,
+              settings,
+            })
+          : `<!doctype html><html><body style="font-family:monospace">` +
+            text.replace(/[\x00-\x1f]/g, "").replaceAll("\n", "<br/>") +
+            `</body></html>`;
       return (await qzPrintHtml(printer, html))
         ? { outcome: "sent" }
         : { outcome: "failed", reason: `QZ Tray could not print to "${printer}". Check the printer is on and ready.` };

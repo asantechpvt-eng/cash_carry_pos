@@ -29,6 +29,11 @@ import {
   premiumSlipHeaderHtml,
 } from "./retail-premium-slip.ts";
 import { slipUnitSuffix } from "./retail-barcodes.ts";
+import {
+  logoWidthPx,
+  normalizePrinterSettings,
+  type RetailPrinterSettings,
+} from "./retail-printer-settings.ts";
 
 function esc(value: string): string {
   return value
@@ -38,14 +43,26 @@ function esc(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function docWrap(widthPx: number, body: string): string {
+function docWrap(
+  widthPx: number,
+  body: string,
+  settings?: RetailPrinterSettings | null,
+): string {
+  const s = settings ? normalizePrinterSettings(settings) : null;
+  const fontPx = !s ? 13 : s.fontSize === "small" ? 11 : s.fontSize === "large" ? 15 : 13;
+  const weight = s?.fontWeight === "normal" ? 400 : 700;
+  const lineHeight = !s ? "" : s.lineSpacing === "tight" ? "line-height:1.25;" : s.lineSpacing === "loose" ? "line-height:1.7;" : "line-height:1.45;";
+  const padTop = s ? 8 + s.topFeedLines * 14 : 8;
+  const padBottom = s ? s.bottomFeedLines * 14 : 0;
+  const padLeft = s ? Math.round(s.leftMarginMm * 4) : 4;
+  const padRight = s ? Math.round(s.rightMarginMm * 4) : 4;
   return (
     `<!doctype html><html><head><meta charset="utf-8">` +
-    `<style>@page { margin: 0; } body { margin: 0; font-family: Arial, Helvetica, sans-serif; font-size: 13px; font-weight: 700; color: #111; }</style></head>` +
-    // Safe side margins, NO bottom padding (owner Dec 15 16:00:
-    // design bilkul theek, sirf bottom space khatam — design
-    // change nahi). Footer is the last line, nothing after it.
-    `<body><div style="width:${widthPx}px;margin:0 auto;padding:8px 4px 0;page-break-after:always;">${body}</div></body></html>`
+    `<style>@page { margin: 0; } body { margin: 0; font-family: Arial, Helvetica, sans-serif; font-size: ${fontPx}px; font-weight: ${weight};${lineHeight ? ` ${lineHeight}` : ""} color: #111; }</style></head>` +
+    // Safe side margins, NO bottom padding by default (owner
+    // Dec 15 16:00: bottom space khatam). Printer settings can
+    // add top/bottom/side space on this PC.
+    `<body><div style="width:${widthPx}px;margin:0 auto;padding:${s ? `${padTop}px ${padRight}px ${padBottom}px ${padLeft}px` : "8px 4px 0"};page-break-after:always;">${body}</div></body></html>`
   );
 }
 
@@ -109,15 +126,22 @@ export function retailSlipQty(qty: number): string {
  *  monospace form. */
 export function retailReceiptHtml(
   receipt: ReceiptData,
-  opts: { bill: boolean; printBalance?: boolean },
+  opts: {
+    bill: boolean;
+    printBalance?: boolean;
+    settings?: RetailPrinterSettings | null;
+  },
 ): string {
+  const s = opts.settings ? normalizePrinterSettings(opts.settings) : null;
+  const paper58 = s ? s.paperWidthMm === 58 : receipt.paper_width_mm === 58;
   return docWrap(
     // Premium full width (owner Dec 15 03:55 right space;
     // Dec 15 14:28 side space kam): 364px content + 4px side
     // padding spans the 80mm printable area edge to edge
     // without cutting (same 372px total, wider content).
-    receipt.paper_width_mm === 58 ? 260 : 364,
+    paper58 ? 260 : 364,
     retailReceiptBodyHtml(receipt, opts),
+    s,
   );
 }
 
@@ -127,8 +151,15 @@ export function retailReceiptHtml(
  *  `retailReceiptHtml` above is exactly this body wrapped. */
 export function retailReceiptBodyHtml(
   receipt: ReceiptData,
-  opts: { bill: boolean; printBalance?: boolean },
+  opts: {
+    bill: boolean;
+    printBalance?: boolean;
+    settings?: RetailPrinterSettings | null;
+  },
 ): string {
+  const settings = opts.settings
+    ? normalizePrinterSettings(opts.settings)
+    : null;
   // (Dec 2, Candela rail) "Print Balance" unticked = the
   // customer's balance lines stay off the paper: the credit
   // slip's "Outstanding Balance" and the partial payment's
@@ -160,6 +191,9 @@ export function retailReceiptBodyHtml(
         : receipt.is_return
           ? "SALES RETURN"
           : "SALES INVOICE",
+      logo: settings?.logo,
+      logoWidthPx: settings ? logoWidthPx(settings) : undefined,
+      template: settings?.template,
     }),
   );
   parts.push(
@@ -168,6 +202,12 @@ export function retailReceiptBodyHtml(
         ? `<div ${centered("margin-top:4px;font-size:12px;white-space:pre-line;")}>${esc(receipt.header)}</div>`
         : ""),
   );
+
+  if (settings?.headerText) {
+    parts.push(
+      `<div ${centered("margin-top:4px;font-size:12px;white-space:pre-line;")}>${esc(settings.headerText)}</div>`,
+    );
+  }
 
   // --- Markers -------------------------------------------------
   // The bill's title band above already says BILL — NOT A PAID
@@ -543,6 +583,11 @@ export function retailReceiptBodyHtml(
   if (receipt.additional_note) {
     parts.push(
       `<div style="font-size:12px;">Additional comments: ${esc(receipt.additional_note)}</div>`,
+    );
+  }
+  if (settings?.footerText) {
+    parts.push(
+      `<div ${centered("margin-top:6px;font-size:12px;white-space:pre-line;")}>${esc(settings.footerText)}</div>`,
     );
   }
   parts.push(

@@ -285,6 +285,7 @@ import { kickCashDrawer } from "@/lib/qz-client";
 import {
   sendRetailBillDirect,
   sendRetailHtmlDirect,
+  effectivePrinterSettings,
 } from "@/lib/retail-direct-print";
 import { retailReceiptHtml } from "@/lib/retail-slip-html";
 import { warmAsanPrint } from "@/lib/asanprint-client";
@@ -3408,21 +3409,17 @@ export default function CounterApp() {
       // printer service finds the real thermal printer itself
       // (owner Dec 16: seedha printer, PDF file kabhi nahi).
       try {
-        const copies = Math.max(1, Math.min(5, receipt.copies ?? 1));
-        let sentTo: string | null = null;
-        for (let i = 0; i < copies; i++) {
-          sentTo = await sendRetailBillDirect({
-            receipt,
-            bill,
-            printer: invoicePrinter,
-            copyIndex: i,
-            // (Dec 2, Candela rail) "Print Balance" rides every
-            // direct print (sale, reprint, bill).
-            printBalance,
-          });
-          if (!sentTo) return null;
-        }
-        return sentTo;
+        // Copies (Settings on this PC + per-bill count, higher
+        // wins) loop inside the direct chain — one call here.
+        return await sendRetailBillDirect({
+          receipt,
+          bill,
+          printer: invoicePrinter,
+          copies: receipt.copies ?? 1,
+          // (Dec 2, Candela rail) "Print Balance" rides every
+          // direct print (sale, reprint, bill).
+          printBalance,
+        });
       } catch {
         return null;
       }
@@ -6770,6 +6767,7 @@ export default function CounterApp() {
           const sentTo = await sendRetailHtmlDirect({
             printer: labelPrinter,
             html: retailStickersHtml(labels),
+            role: "label",
           });
           if (sentTo) {
             printSuffix += ` Stickers sent to ${sentTo}.`;
@@ -7705,10 +7703,16 @@ export default function CounterApp() {
           saleMethod,
           saleCompletedOnline: true,
           drawerEnabled: cashSettings.retail_cash_drawer_enabled,
-          printerName: invoicePrinter,
+          // Drawer hangs off THIS PC's bill printer.
+          printerName:
+            effectivePrinterSettings(invoicePrinter).billPrinter ||
+            invoicePrinter,
         })
       ) {
-        void kickCashDrawer(invoicePrinter as string);
+        void kickCashDrawer(
+          effectivePrinterSettings(invoicePrinter).billPrinter ||
+            (invoicePrinter as string),
+        );
       }
       // The receipt shapes from the completion response itself —
       // the sale the server just stored, no refetch.

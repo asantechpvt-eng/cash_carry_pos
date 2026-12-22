@@ -19,7 +19,7 @@
 // browser / system print dialog, exactly like the till receipt. On
 // screen the slip is not shown at all (the counter stays the working
 // surface); the scoped style below hides it outside print only.
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { formatPaisa } from "@/lib/money";
 import type { RetailReceipt as RetailReceiptData } from "@/lib/retail-receipt";
 import { retailSlipDate, retailSlipQty } from "@/lib/retail-slip-html";
@@ -27,6 +27,12 @@ import { saleMethodDisplayLabel } from "@/lib/retail-split";
 import { slipUnitSuffix } from "@/lib/retail-barcodes";
 import { DEFAULT_THANK_YOU_NOTE } from "@/lib/retail-receipt-settings";
 import { isAlkareemShopName } from "@/lib/retail-slip-logo";
+import {
+  logoWidthPx,
+  readLocalPrinterSettings,
+  resolvePrinterSettings,
+  type RetailPrinterSettings,
+} from "@/lib/retail-printer-settings";
 
 const SCREEN_HIDE_CSS = `
 @media screen {
@@ -67,6 +73,15 @@ export function RetailReceipt({
    *  two slips never drift. Default true = today's slip. */
   printBalance?: boolean;
 }) {
+  // This PC's printer settings (Settings -> Printers): logo
+  // on/off + size, font, paper width, header/footer text and
+  // template apply to the browser slip exactly as to direct
+  // print. Loaded after mount (localStorage is per PC).
+  const [printerSettings, setPrinterSettings] =
+    useState<RetailPrinterSettings | null>(null);
+  useEffect(() => {
+    setPrinterSettings(resolvePrinterSettings(readLocalPrinterSettings()));
+  }, []);
   const payment = receipt.payment;
   const allLines = [...receipt.lines, ...receipt.returnLines];
   const units = allLines.reduce(
@@ -84,21 +99,47 @@ export function RetailReceipt({
   return (
     <>
       <style>{SCREEN_HIDE_CSS}</style>
-      <div className="receipt-print retail-receipt-print mx-auto max-w-[372px] rounded-sm bg-white px-1 py-3 font-sans text-[13px] font-bold leading-5 text-neutral-900">
+      <div
+        className="receipt-print retail-receipt-print mx-auto rounded-sm bg-white font-sans text-neutral-900"
+        style={{
+          maxWidth: printerSettings?.paperWidthMm === 58 ? 268 : 372,
+          paddingTop: 12 + (printerSettings?.topFeedLines ?? 0) * 14,
+          paddingBottom: 12 + (printerSettings?.bottomFeedLines ?? 0) * 14,
+          paddingLeft: Math.round((printerSettings?.leftMarginMm ?? 1.5) * 4),
+          paddingRight: Math.round((printerSettings?.rightMarginMm ?? 1.5) * 4),
+          fontSize:
+            printerSettings?.fontSize === "small"
+              ? 11
+              : printerSettings?.fontSize === "large"
+                ? 15
+                : 13,
+          fontWeight: printerSettings?.fontWeight === "normal" ? 400 : 700,
+          lineHeight:
+            printerSettings?.lineSpacing === "tight"
+              ? 1.25
+              : printerSettings?.lineSpacing === "loose"
+                ? 1.7
+                : 1.45,
+        }}
+      >
         <div className="text-center">
           {/* Owner Dec 15: Alkareem logo at the top instead of
               the shop name (cropped B/W, big and clean);
               branch/address/phones below. Other shops keep
               their logo/name as before. */}
-          {isAlkareemShopName(receipt.shopName) ? (
+          {isAlkareemShopName(receipt.shopName) &&
+          printerSettings?.logo !== false ? (
             <img
               src="/branding/alkareem-logo-slip.png"
               alt="AL-KAREEM CASH & CARRY"
-              className="mx-auto mb-1 w-[160px] max-w-full"
+              className="mx-auto mb-1 max-w-full"
+              style={{
+                width: printerSettings ? logoWidthPx(printerSettings) : 160,
+              }}
             />
           ) : (
             <>
-              {receipt.logoUrl && (
+              {receipt.logoUrl && printerSettings?.logo !== false && (
                 <img
                   src={receipt.logoUrl}
                   alt=""
@@ -125,6 +166,11 @@ export function RetailReceipt({
         <p className="mt-0.5 text-center text-[10px] font-semibold tracking-wide">
           NO RETURN OR EXCHANGE WITHOUT BILL
         </p>
+        {printerSettings?.headerText && (
+          <p className="mt-1 whitespace-pre-line text-center text-xs">
+            {printerSettings.headerText}
+          </p>
+        )}
         {receipt.isVoid && (
           <p className="mt-2 text-center text-sm font-bold tracking-widest">
             *** VOID ***
@@ -532,6 +578,11 @@ export function RetailReceipt({
         <div className="my-3 border-t border-dashed" />
         {receipt.additionalNote && (
           <p className="text-center text-xs">Additional comments: {receipt.additionalNote}</p>
+        )}
+        {printerSettings?.footerText && (
+          <p className="mb-1 whitespace-pre-line text-center text-xs">
+            {printerSettings.footerText}
+          </p>
         )}
         <p className="text-center text-xs">
           {receipt.thankYouNote !== DEFAULT_THANK_YOU_NOTE
