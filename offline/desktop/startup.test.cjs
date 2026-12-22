@@ -186,10 +186,11 @@ test("Reload/server error screen par atakna nahi, khud reopen", () => {
   assert.match(main, /first500At/);
   assert.match(main, /opening window for auto recovery instead of healing/);
   const errPage = readFileSync(join(__dirname, "..", "..", "apps", "app", "app", "error.tsx"), "utf8");
-  assert.match(errPage, /Opening again automatically/);
+  assert.match(errPage, /ErrorRecovery/);
+  assert.match(errPage, /autoRetriesLeft/);
   assert.doesNotMatch(errPage, />Reload</);
   const globalErr = readFileSync(join(__dirname, "..", "..", "apps", "app", "app", "global-error.tsx"), "utf8");
-  assert.match(globalErr, /Opening again automatically/);
+  assert.match(globalErr, /Go to Till/);
 });
 
 // Owner Dec 17 Linux app: computer on honay par POS khud khulay,
