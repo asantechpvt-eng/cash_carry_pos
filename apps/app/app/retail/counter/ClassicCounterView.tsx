@@ -125,6 +125,7 @@
 // its minHeight.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { tillLabel } from "@/lib/retail-device-counter";
+import { nextInvoiceLabel } from "@/lib/retail-next-invoice";
 import type { F8ProfitMode } from "@/lib/retail-f8-profit-cycle";
 import { useRouter } from "next/navigation";
 import { isAsanPrintRunning } from "@/lib/asanprint-client";
@@ -486,6 +487,11 @@ interface ClassicCounterViewProps {
   onApplyLiveWeight?: () => void;
   cashierName: string | null;
   counterNo: number;
+  /** (owner Dec 22, 2026) The exact next invoice number for
+   *  this branch + counter, from the server — shown beside
+   *  Customer/Member. Null = unknown or another scope: show
+   *  nothing, never a guessed number. */
+  nextInvoiceNo?: number | null;
   branchId: string;
   /** (Nov 22, owner report) The toolbar is gone in Classic, so
       its unique controls live in this header instead: the Branch
@@ -1088,6 +1094,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     onApplyLiveWeight,
     cashierName,
     counterNo,
+    nextInvoiceNo = null,
     branchId,
     branches,
     onBranchIdChange,
@@ -3101,6 +3108,17 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
         <span aria-hidden="true" className="h-6 w-px shrink-0 bg-line2" />
         <div className="relative order-last flex min-w-0 basis-full items-center gap-3">
           <span className="shrink-0 text-muted">Customer/Member</span>
+          {/* (owner Dec 22, 2026) The running invoice number
+              beside Customer — exact next number for this
+              branch + counter from the server. */}
+          {nextInvoiceNo !== null && (
+            <span
+              className="tnum shrink-0 font-bold text-ink"
+              title="Next invoice number for this counter"
+            >
+              {nextInvoiceLabel(nextInvoiceNo)}
+            </span>
+          )}
           {selectedCustomer ? (
             <span className="inline-flex min-w-0 items-center gap-3">
               <span

@@ -54,6 +54,12 @@ import {
   writeDeviceCounterNo,
 } from "@/lib/retail-device-counter";
 import {
+  nextInvoiceForScope,
+  nextInvoiceLabel,
+  parseNextInvoiceState,
+  type NextInvoiceState,
+} from "@/lib/retail-next-invoice";
+import {
   defaultBillCreditAllowed,
   isWholesaleCustomerType,
 } from "@/lib/retail-credit";
@@ -880,6 +886,18 @@ export default function CounterApp() {
   // User ki apni till identity (owner 99, Owner 2 98, Counter 1
   // user 1...) — server se aati hai, device counter se upar hai.
   const [myTillCounterNo, setMyTillCounterNo] = useState<number | null>(null);
+  // (owner Dec 22, 2026) The next invoice number for this till,
+  // shown beside the Customer button in Classic + Cards. Server
+  // truth only, scope-tagged (branch + counter): the display
+  // reads it through nextInvoiceForScope, so a branch/counter/
+  // session change or a stale response never paints another
+  // counter's number, and unknown shows nothing. The seq guard
+  // drops any load/refresh that was issued before a newer
+  // refresh (e.g. a catalog load landing after a sale).
+  const [nextInvoice, setNextInvoice] = useState<NextInvoiceState | null>(
+    null,
+  );
+  const nextInvoiceSeqRef = useRef(0);
   const [search, setSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   // (speed Dec 18) Mirrors for async completions: a catalog load
@@ -1796,6 +1814,10 @@ export default function CounterApp() {
   const [confirmed, setConfirmed] = useState<ConfirmedRetailSale[]>([]);
 
   const load = useCallback(async (branchIdArg?: string, counterNoArg?: number, attempt = 0) => {
+    // A newer next-invoice refresh (sale/hold/retrieve/return)
+    // issued while this load is in flight wins over the number
+    // this payload carries — see nextInvoiceSeqRef.
+    const nextInvoiceSeqAtStart = nextInvoiceSeqRef.current;
     loadedScopeRef.current = `${branchIdArg ?? "*"}|${counterNoArg ?? ""}`;
     const params = new URLSearchParams();
     if (branchIdArg) params.set("branchId", branchIdArg);
@@ -1934,6 +1956,12 @@ export default function CounterApp() {
         : null,
     );
     setDepartmentTill(data.departmentTill ?? null);
+    // (owner Dec 22, 2026) Next invoice number beside the
+    // Customer button — from this payload, scope-tagged, and
+    // only when no newer refresh superseded this load.
+    if (nextInvoiceSeqRef.current === nextInvoiceSeqAtStart) {
+      setNextInvoice(parseNextInvoiceState(data));
+    }
     setLoading(false);
   }, [accumulateProducts]);
 
@@ -2613,6 +2641,44 @@ export default function CounterApp() {
     scopedSession && sessionScope && scopedSession.scope === sessionScope
       ? scopedSession.floatPaisa
       : 0;
+  // (owner Dec 22, 2026) "Invoice # N" beside the Customer
+  // button: the exact next number for the branch + counter on
+  // screen, or null (show nothing) while the held value belongs
+  // to another scope. Refreshed from the server after every
+  // sale / hold / retrieve / return and on branch, counter or
+  // session change — never guessed from the last bill.
+  const nextInvoiceNo = nextInvoiceForScope(
+    nextInvoice,
+    branchId,
+    tillCounterNo,
+  );
+  const refreshNextInvoice = useCallback(async () => {
+    if (!branchId || myTillCounterNo === null) return;
+    const seq = ++nextInvoiceSeqRef.current;
+    try {
+      const res = await fetch(
+        `/api/retail/counter/next-invoice?branchId=${encodeURIComponent(branchId)}`,
+      );
+      if (!res.ok) return;
+      const data = await res.json().catch(() => ({}));
+      // Only the latest refresh may paint — an older response
+      // landing late must never rewind the number.
+      if (nextInvoiceSeqRef.current === seq) {
+        setNextInvoice(parseNextInvoiceState(data));
+      }
+    } catch {
+      // Server unreachable: keep the last server number for
+      // this scope; the next trigger re-reads it.
+    }
+  }, [branchId, myTillCounterNo]);
+  const refreshNextInvoiceRef = useRef(refreshNextInvoice);
+  refreshNextInvoiceRef.current = refreshNextInvoice;
+  useEffect(() => {
+    if (!branchResolved || myTillCounterNo === null || !branchId) return;
+    void refreshNextInvoice();
+    // sessionState: opening/closing the session re-reads the
+    // number for the scope that just became (in)active.
+  }, [branchResolved, branchId, myTillCounterNo, sessionState, refreshNextInvoice]);
   // Gate popup: confirmed not-open/closed for THIS branch+counter
   // only. Unknown (branch unresolved / fetch in flight) shows
   // nothing — no flash when the session is already open — while
@@ -6016,6 +6082,9 @@ export default function CounterApp() {
         `Offline sales synced: ${summary.confirmed + summary.duplicates} confirmed${summary.duplicates > 0 ? ` (${summary.duplicates} already on the server)` : ""}.`,
       );
       void loadRecent();
+      // Synced bills consumed invoice numbers on the server —
+      // the till's next number re-reads exact (owner Dec 22).
+      void refreshNextInvoiceRef.current();
     }
     if (summary.failed > 0) {
       setErrorMsg(
@@ -6253,6 +6322,10 @@ export default function CounterApp() {
           setNotice(
             "Bill held — shared with this shop's counters. Resume it from the held bills strip below.",
           );
+          // (owner Dec 22, 2026) A hold consumes no invoice
+          // number, but the fresh bill re-reads the exact next
+          // number so the display can never drift.
+          void refreshNextInvoiceRef.current();
           return true;
         }
         if (res.status === 409) {
@@ -6288,6 +6361,7 @@ export default function CounterApp() {
     setNotice(
       "Bill held on this device — it will sync to the other counters when you're back online.",
     );
+    void refreshNextInvoiceRef.current();
     return true;
   };
   holdCurrentRef.current = holdCurrent;
@@ -6488,6 +6562,11 @@ export default function CounterApp() {
       // over the resumed bill as a stale banner.
       setNotice(null);
     }
+    // (owner Dec 22, 2026) The retrieved bill will take the
+    // next invoice number when it completes — re-read it exact
+    // for this branch + counter (it may have been held on
+    // another counter).
+    void refreshNextInvoiceRef.current();
   };
 
   const discardHeld = async (bill: HeldBill) => {
@@ -6725,6 +6804,10 @@ export default function CounterApp() {
     // The bill landed (or queued offline with this key) — the
     // next bill mints a fresh idempotency key.
     pendingClientRef.current = null;
+    // (owner Dec 22, 2026) The sale consumed an invoice number
+    // (a mixed/bill return rides the same sale row) — re-read
+    // the exact next number for the fresh bill.
+    void refreshNextInvoiceRef.current();
     // Direct print (Nov 2026): with Print ticked, the receipt
     // goes out SILENTLY first; only a failed or unavailable
     // silent send arms the browser dialog. Unticked = no print
@@ -8430,6 +8513,9 @@ export default function CounterApp() {
       setLastReceipt(receipt);
       await load(branchId, counterNo);
       await loadRecent();
+      // (owner Dec 22, 2026) A return re-reads the exact next
+      // invoice number for the fresh bill.
+      void refreshNextInvoiceRef.current();
       return null;
     } catch {
       return "The return could not be recorded. Check the connection and try again.";
@@ -8513,6 +8599,9 @@ export default function CounterApp() {
       setLastReceipt(receipt);
       await load(branchId, counterNo);
       await loadRecent();
+      // (owner Dec 22, 2026) A return re-reads the exact next
+      // invoice number for the fresh bill.
+      void refreshNextInvoiceRef.current();
       return null;
     } catch {
       return "The return could not be recorded. Check the connection and try again.";
@@ -9377,6 +9466,7 @@ export default function CounterApp() {
           onApplyLiveWeight={applyLiveWeight}
           cashierName={cashierName}
           counterNo={tillCounterNo}
+          nextInvoiceNo={nextInvoiceNo}
           branchId={branchId}
           branches={branches}
           onBranchIdChange={(id) => { if (canSwitchBranch) setBranchId(id); }}
@@ -9614,8 +9704,17 @@ export default function CounterApp() {
               subtle background only (one level of definition, no
               box-in-box). */}
           <div className="mt-3 rounded-xl bg-inset/40 p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-faint">
+            <p className="flex items-baseline gap-2 text-xs font-semibold uppercase tracking-wide text-faint">
               Customer
+              {/* (owner Dec 22, 2026) The running invoice number
+                  beside Customer — exact next number for this
+                  branch + counter from the server; hidden while
+                  unknown or scoped to another counter. */}
+              {nextInvoiceNo !== null && (
+                <span className="tnum text-sm font-bold normal-case tracking-normal text-ink">
+                  {nextInvoiceLabel(nextInvoiceNo)}
+                </span>
+              )}
             </p>
             {selectedCustomer ? (
               <div className="mt-2 flex items-center justify-between gap-2">

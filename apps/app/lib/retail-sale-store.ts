@@ -164,6 +164,32 @@ function priceRow<T extends Record<string, unknown>>(row: T): T {
   return row;
 }
 
+/** The next invoice number for one branch+counter (owner
+ *  Dec 22, 2026 — shown beside the Customer button on the
+ *  till). This is the EXACT expression the sale INSERT below
+ *  assigns (COALESCE(MAX(invoice_no),0)+1 per
+ *  tenant+branch+counter, migration 244), read back without
+ *  writing: what the till shows is what the next completed
+ *  bill on this counter will carry. Holds never consume a
+ *  number (retail_held_receipts has none); a return through
+ *  the till is a retail_sales row and does. The unique index
+ *  (tenant_id, branch_id, counter_no, invoice_no) serves the
+ *  MAX, so the read stays cheap at any bill count. */
+export async function fetchNextRetailInvoiceNo(
+  client: PoolClient,
+  tenantId: string,
+  branchId: string,
+  counterNo: number,
+): Promise<number> {
+  const res = await client.query<{ next_invoice_no: string | number }>(
+    `SELECT COALESCE(MAX(invoice_no),0)+1 AS next_invoice_no
+       FROM retail_sales
+      WHERE tenant_id = $1 AND branch_id = $2 AND counter_no = $3`,
+    [tenantId, branchId, counterNo],
+  );
+  return Number(res.rows[0]?.next_invoice_no ?? 1);
+}
+
 /** The counter catalog: active products with their units and the
  *  summed batch stock (in base units), in one round of queries.
  *  (156) Raw materials never appear here: is_sellable = false rows

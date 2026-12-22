@@ -14,7 +14,10 @@ import {
 } from "@/lib/retail-roles-core";
 import { fetchMyPermissions } from "@/lib/retail-permissions";
 import { permissionLabel } from "@/lib/retail-permissions-core";
-import { fetchCounterCatalog } from "@/lib/retail-sale-store";
+import {
+  fetchCounterCatalog,
+  fetchNextRetailInvoiceNo,
+} from "@/lib/retail-sale-store";
 import {
   canSwitchBranch,
   crossBranchSaleRefused,
@@ -648,6 +651,27 @@ export async function GET(req: Request) {
       branchPriceOverrides,
       departmentTill,
       previewBranchId,
+      // (owner Dec 22, 2026) The next invoice number for THIS
+      // till, shown beside the Customer button (Classic +
+      // Cards). Scope-tagged with the branch + counter it was
+      // computed for — the sale stamps the user's own till
+      // identity (tillCounterNo), never the device counter, so
+      // that is the counter the number belongs to. A no-till
+      // account cannot sell and gets no number (null), never a
+      // guess. Lean search slices never carry it; the till
+      // refreshes it through /api/retail/counter/next-invoice
+      // after a sale / hold / retrieve / return.
+      nextInvoiceNo:
+        previewBranchId && tillCounterNo !== null
+          ? await fetchNextRetailInvoiceNo(
+              client,
+              session.tenantId,
+              previewBranchId,
+              tillCounterNo,
+            )
+          : null,
+      nextInvoiceBranchId: previewBranchId,
+      nextInvoiceCounterNo: tillCounterNo,
       // (speed Dec 18) No payable_paisa here any more: the counter
       // header has shown only Prev. Bal since Dec 2, and no other
       // consumer of this route reads the field (the credit /
