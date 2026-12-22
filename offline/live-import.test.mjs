@@ -15,6 +15,7 @@ function fakeDb() {
       source_tenant_id: null,
       full_import_completed_at: null,
       import_progress: null,
+      category_pull_at: null,
     },
     async query(sql, params = []) {
       if (sql.startsWith("ALTER TABLE")) return { rows: [], rowCount: 0 };
@@ -46,6 +47,14 @@ function fakeDb() {
       if (sql.includes("FROM retail_sales WHERE client_ref")) {
         return { rows: [{ client_ref: "local-bill-ref" }], rowCount: 1 };
       }
+      // Selective-sync FK guard existence checks: everything
+      // referenced exists locally in these scenarios.
+      if (sql.includes("id::text AS id FROM")) {
+        return {
+          rows: (params[0] ?? []).map((id) => ({ id: String(id) })),
+          rowCount: (params[0] ?? []).length,
+        };
+      }
       if (sql.startsWith("INSERT INTO")) {
         db.inserts.push({ sql, params });
         return { rows: [], rowCount: 1 };
@@ -56,10 +65,11 @@ function fakeDb() {
           db.state.import_progress = JSON.parse(params[0]);
           db.state.source_tenant_id = params[1];
         }
-        if (sql.includes("last_pull_at = $1")) {
-          db.state.last_pull_at = params[0];
+        if (sql.includes("last_pull_at = COALESCE($1")) {
+          db.state.last_pull_at = params[0] ?? db.state.last_pull_at;
           db.state.import_progress = null;
           db.state.source_tenant_id = params[1];
+          db.state.category_pull_at = JSON.parse(params[2] ?? "{}");
           db.state.full_import_completed_at ??= params[0];
         }
         return { rows: [], rowCount: 1 };
@@ -144,7 +154,7 @@ test("first sync full-imports paginated, maps tenant, archives demo; second is d
   // must match live; a backdated ledger entry would fall behind
   // a created_at delta and khata would farq — slice C).
   for (const call of calls) {
-    if (["stock_batches", "tenant_settings", "credit_transactions", "supplier_transactions"].includes(call.table)) assert.equal(call.since, null);
+    if (["stock_batches", "tenant_settings", "credit_transactions", "supplier_transactions", "retail_held_receipts", "offline_sync_settings"].includes(call.table)) assert.equal(call.since, null);
     else assert.equal(call.since, SNAPSHOT);
   }
 });

@@ -1,0 +1,57 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;font-family:Inter,system-ui,sans-serif}body{margin:0;background:#3a3230;padding:28px}
+.popup{max-width:760px;margin:0 auto;background:#faf8f5;border-radius:24px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.45);color:#2b2624}
+.head{display:flex;align-items:center;gap:12px;background:linear-gradient(90deg,#5d3a36,#8a4a44,#9c554d);color:#fff;padding:16px 20px}
+.ak{width:48px;height:48px;border-radius:16px;background:#d9b96a;color:#5d3a36;display:flex;align-items:center;justify-content:center;font-weight:900}
+.head h2{margin:0;font-size:20px}.head p{margin:2px 0 0;color:#f0e2c4;font-size:13px}
+.body{padding:20px;display:grid;gap:14px}
+.cards{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center}
+.card{background:#fff;border:1px solid #ead9b0;border-radius:16px;padding:12px}
+.card small{color:#8a6d1f;font-weight:800;text-transform:uppercase;font-size:11px;letter-spacing:.04em}
+.card b{display:block;margin-top:4px;color:#92600a}
+.note{background:#f6f1e9;border:1px solid #d9c491;border-radius:16px;padding:12px 16px;font-weight:600;color:#6f5b3e;font-size:14px}
+.btn{background:linear-gradient(90deg,#7d423c,#9c554d);color:#fff;border:0;border-radius:16px;padding:14px;font-weight:900;font-size:16px}
+.rowbtns{display:flex;gap:8px}.rowbtns button,.rowbtns select{flex:1;background:#fff;border:1px solid #ddd3c4;border-radius:12px;padding:10px;font-weight:800;color:#5d3a36}
+.cathead{display:flex;justify-content:space-between;align-items:end;padding:0 4px}
+.cathead h3{margin:0;color:#5d3a36}.cathead p{margin:2px 0 0;color:#8a6d1f;font-size:12px}
+.dirs{display:flex;gap:16px;color:#8a6d1f;font-size:10px;font-weight:900;text-transform:uppercase;text-align:center}
+.dirs span{width:44px}
+.list{background:#fff;border:1px solid #ead9b0;border-radius:16px;overflow:hidden}
+.item{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid #f0e4c4}
+.item:last-child{border-bottom:0}.item .txt{flex:1;min-width:0}
+.item b{font-size:14px}.item p{margin:2px 0 0;color:#8a6d1f;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:900}
+.sw{width:44px;height:24px;border-radius:999px;background:linear-gradient(90deg,#7d423c,#9c554d);position:relative;flex-shrink:0}
+.sw:after{content:"";position:absolute;top:2px;left:22px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.sw.off{background:#e7ddcb}.sw.off:after{left:2px}
+.switches{display:flex;gap:16px}
+.foot{text-align:center;color:#8a6d1f;font-size:12px}
+</style></head><body><div class="popup">
+<div class="head"><div class="ak">AK</div><div><h2>Live Sync</h2><p>Alkareem Cash and Carry · Main computer</p></div></div>
+<div class="body">
+<div class="cards"><div class="card"><small>Connection</small><b>Connected</b></div><div class="card"><small>Last sync</small><b>06:42 PM</b></div><div class="card"><small>Waiting to sync</small><b style="color:#b91c1c">3</b></div></div>
+<div class="note">Live shop data is imported. Only changed data syncs now.</div>
+<button class="btn">Sync Now</button>
+<div class="rowbtns"><button>Sync: ON — tap to turn OFF</button></div>
+<div class="rowbtns"><button>Auto Sync: ON</button><select><option>Every 5 min</option></select></div>
+<div class="cathead"><div><h3>What syncs</h3><p>Choose each category and direction. OFF never loses data — waiting work syncs exact when turned back ON.</p></div>
+<div class="dirs"><span>Live →<br>Offline</span><span>Offline →<br>Live</span></div></div>
+<div class="list" id="list"></div>
+<p style="color:#8a6d1f;font-size:12px;margin:0 4px">Shop and branches always sync so data never mixes. Printer and this computer's device settings never sync. When the same record changes on both sides, the newer change wins and the older one is kept in the conflict log below.</p>
+<div class="note"><b style="color:#5d3a36">Conflict log</b><br>products — kept the live change · 22 Dec, 06:10 PM</div>
+<div class="foot">Only changed data syncs · Background sync · Punching stays fast</div>
+</div></div>
+<script>
+const cats=[
+["Products & Prices","Products, units, barcodes, branch/customer prices and discount schemes.",0,1,1],
+["Stock","Stock quantities, batches, locations, adjustments, counts and transfers.",0,1,1],
+["Customers","Customer records and customer types.",0,1,1],
+["Suppliers","Supplier records.",0,1,1],
+["Sales & Returns","Bills, bill lines, sale returns and voids from every counter.",3,1,1],
+["Purchases & Returns","GRNs (goods received) and purchase returns to suppliers.",0,1,1],
+["Expenses, Payments & Ledgers","Expenses, customer/supplier payments, Head Office, receiving, bank and both ledgers.",0,1,1],
+["Users & Permissions","Users, logins/PINs, roles, permission ticks and salespersons.",0,1,1],
+["Settings & Themes","Shop settings, theme, slip/label designs, payment methods and tax. Printer stays on this PC.",0,1,0],
+["Held Bills & Sessions","Held bills and counter sessions (open, float and close).",0,1,1]];
+document.getElementById('list').innerHTML=cats.map(c=>`<div class="item"><div class="txt"><b>${c[0]}</b> ${c[2]?`<span class="badge">${c[2]} waiting</span>`:''}<p>${c[1]}</p></div><div class="switches"><span class="sw ${c[3]?'':'off'}"></span><span class="sw ${c[4]?'':'off'}"></span></div></div>`).join('');
+</script></body></html>

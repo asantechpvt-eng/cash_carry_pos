@@ -17,9 +17,19 @@ import {
   journalCustomerReceipt,
   journalGrnPost,
   journalOwnerCashOut,
+  journalPurchaseReturn,
+  journalPurchaseReturnReversal,
   journalReceiving,
   journalSupplierPayment,
 } from "@/lib/retail-money-movement-store";
+import {
+  OfflineSyncParkError,
+  receiveOfflineMaster,
+} from "@/lib/offline-master-sync";
+import {
+  RECORD_SYNC_ENTITIES,
+  receiveOfflineRecord,
+} from "@/lib/offline-record-sync";
 import { syncCashVarianceHit } from "@/lib/retail-cash-variance-hit-store";
 import { resolveDefaultGrnLocationId } from "@/lib/retail-stock-store";
 import { voidRetailSale } from "@/lib/retail-sale-void";
@@ -117,17 +127,51 @@ export async function POST(req: Request) {
     // re-posted, till/branch/cashier stamps preserved. A park
     // error rolls the entry back whole and answers 422, so the
     // outbox row parks with its reason, visible, never lost.
-    if (
-      !(MONEY_SYNC_ENTITIES as readonly string[]).includes(
-        String(body.entity),
-      )
-    ) {
+    const entity = String(body.entity);
+    const isMoney = (MONEY_SYNC_ENTITIES as readonly string[]).includes(entity);
+    const isRecord = (RECORD_SYNC_ENTITIES as readonly string[]).includes(entity);
+    if (!isMoney && !isRecord && entity !== "master") {
       return NextResponse.json(
-        { ok: false, error: `entity-not-yet-supported:${String(body.entity)}` },
+        { ok: false, error: `entity-not-yet-supported:${entity}` },
         { status: 422 },
       );
     }
     try {
+      // Master rows (products/prices, customers, suppliers,
+      // users/permissions, settings/themes) and record rows
+      // (purchase returns, stock adjustments/counts/transfers,
+      // held bills, session opens) — owner Dec 22 sync
+      // customization: offline work of every category reaches
+      // live, newer change wins, loser in the conflict log.
+      if (entity === "master" || isRecord) {
+        const outcome = await withTenant(tenantId, (client) =>
+          entity === "master"
+            ? receiveOfflineMaster(client as never, {
+                tenantId,
+                payload: (body.payload ?? {}) as Record<string, unknown>,
+              })
+            : receiveOfflineRecord(client as never, {
+                tenantId,
+                syncUserId: userId,
+                entity,
+                action: typeof body.action === "string" ? body.action : "upsert",
+                payload: (body.payload ?? {}) as Record<string, unknown>,
+                deps: {
+                  journalPurchaseReturn: journalPurchaseReturn as never,
+                  journalPurchaseReturnReversal:
+                    journalPurchaseReturnReversal as never,
+                  audit: audit as never,
+                },
+              }),
+        );
+        return NextResponse.json({
+          ok: true,
+          duplicate: outcome.duplicate,
+          id: outcome.id,
+          ...("note" in outcome && outcome.note ? { note: outcome.note } : {}),
+          ...(outcome.conflict ? { conflict: outcome.conflict } : {}),
+        });
+      }
       const outcome = await withTenant(tenantId, (client) =>
         receiveOfflineMoney(client as never, {
           tenantId,
@@ -164,7 +208,7 @@ export async function POST(req: Request) {
         ...(outcome.note ? { note: outcome.note } : {}),
       });
     } catch (err) {
-      if (err instanceof MoneySyncParkError) {
+      if (err instanceof MoneySyncParkError || err instanceof OfflineSyncParkError) {
         return NextResponse.json(
           { ok: false, error: err.message },
           { status: 422 },

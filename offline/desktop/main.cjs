@@ -1111,6 +1111,10 @@ ipcMain.handle("offline:sync-status", () => {
     configured,
     lastSyncAt: status.lastRunAt || status.lastPullAt || null,
     pending: status.pending ?? null,
+    pendingByCategory: status.pendingByCategory ?? null,
+    categoryPullAt: status.categoryPullAt ?? null,
+    conflicts: status.conflicts ?? null,
+    skippedCategories: status.skippedCategories ?? null,
     pulled: status.pulled ?? null,
     importMode: status.importMode ?? null,
     importCounts: status.importCounts ?? null,
@@ -1151,7 +1155,7 @@ ipcMain.handle("offline:sync-register", async (event, username, password) => {
       JSON.stringify({ serverUrl: body.serverUrl, deviceToken: body.deviceToken }, null, 2),
       { mode: 0o600 },
     );
-    saveSyncSettings({ ...syncSettings(), syncEnabled: true });
+    saveSyncSettings({ ...syncSettings(), syncEnabled: true }, { stamp: false });
     syncNow(false);
     return { ok: true, shopName: body.shopName || "Alkareem Cash and Carry" };
   } catch {
@@ -1165,6 +1169,11 @@ ipcMain.handle("offline:sync-settings", (event, next) => {
     syncEnabled: typeof next?.syncEnabled === "boolean" ? next.syncEnabled : cur.syncEnabled,
     autoSync: typeof next?.autoSync === "boolean" ? next.autoSync : cur.autoSync,
     intervalMinutes: [1,5,10,15,30,60,120,360,720,1440].includes(next?.intervalMinutes) ? next.intervalMinutes : cur.intervalMinutes,
+    // Owner sync customization (Dec 22): per-category direction
+    // toggles. The popup only lets the owner change these and
+    // this IPC already refuses counters; the worker gates the
+    // real queue/push/pull paths with the saved switches.
+    categories: normalizeSyncCategories(next?.categories ?? cur.categories),
   });
   return syncSettings();
 });
@@ -1563,6 +1572,13 @@ function syncNow(manual) {
   // Owner Sync OFF (Dec 18, 2026): no sync at all until turned
   // back ON in the Sync popup — manual Sync Now included.
   if (syncSettings().syncEnabled === false) { log("[sync] Sync is OFF by owner; skipping."); return; }
+  // Settings may have been changed from live since the timer
+  // was set: honour fresh auto/interval on every auto run.
+  if (!manual) {
+    const fresh = syncSettings();
+    if (!fresh.autoSync) return;
+    if (lastSyncRunAt && Date.now() - lastSyncRunAt < fresh.intervalMinutes * 60000 - 5000) return;
+  }
   if (syncRunning) { log("[sync] already running; skipping duplicate."); return; }
   // No sync config yet = nothing to sync; do not spawn a worker
   // process every interval just to discover that (idle CPU/RAM).
@@ -1598,8 +1614,8 @@ function syncNow(manual) {
         const r = JSON.parse(out.trim().split("\n").pop());
         msg = r.ok
           ? `Sync complete (${r.importMode || "delta"}). Imported/updated: ${r.pulled ?? 0}. Pending bills: ${r.pending ?? 0}.`
-          : r.reason === "bills-pending"
-            ? `Bills are still pending (${r.pending ?? 0}); live data will import after they sync. Nothing is lost.`
+          : r.reason === "bills-pending" || r.reason === "stock-waiting-for-pending"
+            ? `Sync done. Stock quantities will refresh after the pending bills/work (${r.pending ?? 0}) sync. Nothing is lost.`
             : "Sync is not connected yet — press Sync in the top header and sign in with the live owner account.";
       } catch { msg = "Sync could not run — please check the internet connection. Bills are safe and sync will retry."; }
       dialog.showMessageBox({ message: msg });
@@ -1610,6 +1626,23 @@ function syncNow(manual) {
 const SYNC_SETTINGS_FILE = () => join(DATA_DIR, "sync-settings.json");
 let syncTimer = null;
 let lastSyncRunAt = null;
+// Category ids mirror offline/sync-categories.mjs (the worker's
+// canonical definition); a parity test pins the two lists equal.
+const SYNC_CATEGORY_IDS = [
+  "products", "stock", "customers", "suppliers", "sales",
+  "purchases", "money", "users", "settings", "held",
+];
+function normalizeSyncCategories(raw) {
+  const out = {};
+  for (const id of SYNC_CATEGORY_IDS) {
+    const v = raw && typeof raw === "object" ? raw[id] : null;
+    out[id] = {
+      pull: !v || typeof v !== "object" ? true : v.pull !== false,
+      push: !v || typeof v !== "object" ? true : v.push !== false,
+    };
+  }
+  return out;
+}
 function syncSettings() {
   try {
     const raw = JSON.parse(readFileSync(SYNC_SETTINGS_FILE(), "utf8"));
@@ -1617,11 +1650,24 @@ function syncSettings() {
       syncEnabled: raw.syncEnabled !== false,
       autoSync: raw.autoSync !== false,
       intervalMinutes: [1,5,10,15,30,60,120,360,720,1440].includes(raw.intervalMinutes) ? raw.intervalMinutes : 5,
+      categories: normalizeSyncCategories(raw.categories),
+      updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : null,
     };
-  } catch { return { syncEnabled: true, autoSync: true, intervalMinutes: 5 }; }
+  } catch {
+    return {
+      syncEnabled: true, autoSync: true, intervalMinutes: 5,
+      categories: normalizeSyncCategories(null),
+      updatedAt: null,
+    };
+  }
 }
-function saveSyncSettings(next) {
-  writeFileSync(SYNC_SETTINGS_FILE(), JSON.stringify(next, null, 2));
+function saveSyncSettings(next, opts) {
+  // Newer change wins live <-> offline (owner Dec 22): every
+  // owner change stamps updatedAt so the other side adopts it.
+  const stamped = opts?.stamp === false
+    ? next
+    : { ...next, updatedAt: new Date().toISOString() };
+  writeFileSync(SYNC_SETTINGS_FILE(), JSON.stringify(stamped, null, 2));
   scheduleSync();
   installMenu();
 }

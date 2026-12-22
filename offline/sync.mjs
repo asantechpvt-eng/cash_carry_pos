@@ -48,14 +48,67 @@ export async function queueOutbox(client, { tenantId, branchId, entity, entityId
   return r.rows[0];
 }
 
-export async function pendingOutbox(client, limit = 100) {
+// Push order (owner Dec 22): master rows first (a product or
+// customer created offline must exist on live before the bill
+// or payment that names it), then purchases/stock, sales,
+// money, held/session-open, and session close last (its figures
+// include the bills). Within master, parents before children.
+const PUSH_ORDER = `
+  CASE entity
+    WHEN 'master' THEN 0
+    WHEN 'grn' THEN 1
+    WHEN 'purchase_return' THEN 1
+    WHEN 'stock_adjustment' THEN 1
+    WHEN 'stock_count' THEN 1
+    WHEN 'stock_transfer' THEN 1
+    WHEN 'sale' THEN 2
+    WHEN 'sale_void' THEN 2
+    WHEN 'expense' THEN 3
+    WHEN 'supplier_entry' THEN 3
+    WHEN 'customer_entry' THEN 3
+    WHEN 'cash_movement' THEN 3
+    WHEN 'held_receipt' THEN 4
+    WHEN 'session_open' THEN 4
+    WHEN 'session_close' THEN 5
+    ELSE 6
+  END,
+  CASE payload ->> 'table'
+    WHEN 'branches' THEN 0
+    WHEN 'roles' THEN 1
+    WHEN 'departments' THEN 2
+    WHEN 'retail_line_items' THEN 2
+    WHEN 'retail_subcategories' THEN 2
+    WHEN 'retail_product_groups' THEN 2
+    WHEN 'stock_locations' THEN 2
+    WHEN 'retail_customer_types' THEN 2
+    WHEN 'suppliers' THEN 3
+    WHEN 'customers' THEN 3
+    WHEN 'users' THEN 4
+    WHEN 'user_credentials' THEN 5
+    WHEN 'retail_salespersons' THEN 5
+    WHEN 'products' THEN 6
+    WHEN 'product_units' THEN 7
+    WHEN 'product_barcodes' THEN 7
+    WHEN 'retail_branch_prices' THEN 8
+    WHEN 'retail_customer_prices' THEN 8
+    WHEN 'retail_schemes' THEN 8
+    WHEN 'retail_banks' THEN 9
+    WHEN 'accounts' THEN 9
+    WHEN 'expense_categories' THEN 9
+    WHEN 'h_office_accounts' THEN 9
+    ELSE 10
+  END,
+  created_at`;
+
+export async function pendingOutbox(client, limit = 100, entities = null) {
   const r = await client.query(
     `SELECT id, tenant_id, branch_id, entity, entity_id, action, payload,
             attempts, created_at
        FROM offline_outbox
       WHERE synced_at IS NULL AND parked_at IS NULL
-      ORDER BY created_at LIMIT $1`,
-    [limit],
+        AND ($2::text[] IS NULL OR entity = ANY($2::text[]))
+      ORDER BY ${PUSH_ORDER} LIMIT $1`,
+    [limit, entities],
   );
   return r.rows;
 }
@@ -65,12 +118,25 @@ export async function pendingOutbox(client, limit = 100) {
  *  than one page of bills used to read as "100 remaining" and,
  *  worse, a page that drained read as 0 while page 2 still held
  *  bills whose stock the pull would resurrect). */
-export async function pendingOutboxCount(client) {
+export async function pendingOutboxCount(client, entities = null) {
   const r = await client.query(
     `SELECT count(*)::int AS n FROM offline_outbox
-      WHERE synced_at IS NULL AND parked_at IS NULL`,
+      WHERE synced_at IS NULL AND parked_at IS NULL
+        AND ($1::text[] IS NULL OR entity = ANY($1::text[]))`,
+    [entities],
   );
   return r.rows[0].n;
+}
+
+/** Pending counts per entity (+ master table) for the popup. */
+export async function pendingOutboxByEntity(client) {
+  const r = await client.query(
+    `SELECT entity, payload ->> 'table' AS table_name, count(*)::int AS n
+       FROM offline_outbox
+      WHERE synced_at IS NULL AND parked_at IS NULL
+      GROUP BY entity, payload ->> 'table'`,
+  ).catch(() => ({ rows: [] }));
+  return r.rows;
 }
 
 export async function parkedOutboxCount(client) {
@@ -118,12 +184,44 @@ export function isPermanentPushFailure(result) {
  */
 export async function pushOutbox(client, send, limit = 100, opts = {}) {
   const maxAttempts = opts.maxAttempts ?? OUTBOX_MAX_ATTEMPTS;
+  // Category push toggles (owner Dec 22): only entities whose
+  // category push is ON leave this computer. The rest stay
+  // queued, counted in the popup, and push exact when turned
+  // back ON. opts.allow(row) decides per row (master rows are
+  // gated by their table's category).
+  const allow = typeof opts.allow === "function" ? opts.allow : null;
   await ensureOutboxQuarantineColumns(client).catch(() => {});
   let pushed = 0;
   let parked = 0;
   let error = null;
   for (;;) {
-    const rows = await pendingOutbox(client, limit);
+    let rows;
+    if (allow) {
+      // Lightweight scan of the whole queue so a large backlog
+      // in an OFF category can never starve allowed rows behind
+      // it; full payloads load only for the page being pushed.
+      const scan = await client.query(
+        `SELECT id, entity, payload ->> 'table' AS table_name
+           FROM offline_outbox
+          WHERE synced_at IS NULL AND parked_at IS NULL
+          ORDER BY ${PUSH_ORDER}`,
+      );
+      const ids = scan.rows
+        .filter((r) => allow({ entity: r.entity, payload: { table: r.table_name } }))
+        .slice(0, limit)
+        .map((r) => r.id);
+      if (!ids.length) break;
+      const full = await client.query(
+        `SELECT id, tenant_id, branch_id, entity, entity_id, action, payload,
+                attempts, created_at
+           FROM offline_outbox WHERE id = ANY($1::uuid[])
+          ORDER BY ${PUSH_ORDER}`,
+        [ids],
+      );
+      rows = full.rows;
+    } else {
+      rows = await pendingOutbox(client, limit);
+    }
     if (!rows.length) break;
     let progress = 0;
     let stopped = false;

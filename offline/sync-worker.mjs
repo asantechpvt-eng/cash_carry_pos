@@ -16,7 +16,20 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import pg from "pg";
-import { pushOutbox, ensureOutboxQuarantineColumns, parkedOutboxCount } from "./sync.mjs";
+import { pushOutbox, ensureOutboxQuarantineColumns, parkedOutboxCount, pendingOutboxByEntity } from "./sync.mjs";
+import {
+  loadSyncSettings,
+  pendingByCategory,
+  pushEnabled,
+} from "./sync-categories.mjs";
+import {
+  ensureMasterSyncTriggers,
+  logSyncConflict,
+  recentSyncConflicts,
+  refreshMasterPayloads,
+} from "./master-queue.mjs";
+import { queueLocalRecords } from "./record-queue.mjs";
+import { reconcileSyncSettings } from "./sync-settings-sync.mjs";
 import { buildSaleSyncPayload } from "./sale-payload.mjs";
 import { queueLocalMoney } from "./money-queue.mjs";
 
@@ -43,15 +56,35 @@ export async function syncStatus(adminUrl) {
     }));
     const state = await client.query(
       `SELECT last_push_at, last_pull_at,
-              to_jsonb(offline_sync_state) ->> 'full_import_completed_at' AS full_import_completed_at
+              to_jsonb(offline_sync_state) ->> 'full_import_completed_at' AS full_import_completed_at,
+              to_jsonb(offline_sync_state) -> 'category_pull_at' AS category_pull_at
          FROM offline_sync_state WHERE id = 1`,
     ).catch(() => ({ rows: [] }));
+    const byEntity = await pendingOutboxByEntity(client).catch(() => []);
+    const conflicts = await recentSyncConflicts(client).catch(() => []);
     return {
       pending: pending.rows[0].n,
+      pendingByCategory: pendingByCategory(
+        byEntity.map((r) => ({
+          entity: r.entity,
+          payload: { table: r.table_name },
+          n: r.n,
+        })),
+      ),
       parked: parked.parked,
       lastError: parked.lastError,
       lastPushAt: state.rows[0]?.last_push_at ?? null,
       lastPullAt: state.rows[0]?.last_pull_at ?? null,
+      categoryPullAt: state.rows[0]?.category_pull_at ?? {},
+      conflicts: conflicts.map((c) => ({
+        category: c.category,
+        entity: c.entity,
+        entityId: c.entity_id,
+        winner: c.winner,
+        winnerAt: c.winner_at,
+        loserAt: c.loser_at,
+        createdAt: c.created_at,
+      })),
       fullImportCompletedAt: state.rows[0]?.full_import_completed_at ?? null,
     };
   } finally {
@@ -163,6 +196,11 @@ export async function queueLocalSales(client) {
 export async function runSync({ adminUrl, dataDir, log = console.log }) {
   const cfg = loadSyncConfig(dataDir);
   if (!cfg) return { ok: false, reason: "sync-not-configured" };
+  // Owner sync customization (Dec 22): per-category direction
+  // toggles gate queueing, pushing and pulling below. Default
+  // is everything ON both ways.
+  let settings = loadSyncSettings(dataDir);
+  let categories = settings.categories;
   const base = cfg.serverUrl.replace(/\/$/, "");
   const client = new pg.Client({ connectionString: adminUrl });
   await client.connect();
@@ -263,34 +301,87 @@ export async function runSync({ adminUrl, dataDir, log = console.log }) {
         ).catch(() => {});
         log(`[sync] invoice renumbered on live: printed ${body.printedInvoiceNo} -> live ${body.invoiceNo} (printed reference kept)`);
       }
+      if (body.conflict) {
+        await logSyncConflict(client, {
+          category: null,
+          entity: body.conflict.entity,
+          entityId: body.conflict.entityId,
+          winner: body.conflict.winner,
+          winnerAt: body.conflict.winnerAt,
+          loserAt: body.conflict.loserAt,
+          detail: { direction: "push" },
+        }).catch(() => {});
+        log(`[sync] conflict on ${body.conflict.entity}: ${body.conflict.winner} change kept, loser logged`);
+      }
       return { ok: true, duplicate: body.duplicate === true };
     };
 
     const before = await syncStatus(adminUrl).catch(() => ({}));
     let imported = null;
+    // Master change capture triggers (local DB only): installed
+    // before anything else so no offline master edit is missed
+    // from this sync onward.
+    await ensureMasterSyncTriggers(client).catch((e) =>
+      log(`[sync] master triggers: ${e.message}`),
+    );
+    // Sync settings newer-wins (owner Dec 22): adopt whichever
+    // side changed last before gating this sync with them.
+    settings = await reconcileSyncSettings(client, dataDir, log)
+      .catch(() => settings);
+    categories = settings.categories;
     // First sync: full live import BEFORE queueing bills, so bill
     // payloads carry live branch/product/customer UUIDs, never
     // demo-seed IDs. Then push, then a delta pull reconciles
     // stock with whatever those bills did on live.
     if (!before.fullImportCompletedAt) {
-      imported = await importLiveData({ client, fetchPage, log });
+      imported = await importLiveData({ client, fetchPage, log, categories });
     }
-    await queueLocalSales(client).catch((e) => log(`[sync] queue: ${e.message}`));
-    await queueLocalMoney(client, log).catch((e) =>
+    if (pushEnabled(categories, "sale")) {
+      await queueLocalSales(client).catch((e) => log(`[sync] queue: ${e.message}`));
+    }
+    await queueLocalMoney(client, log, categories).catch((e) =>
       log(`[sync] queue money: ${e.message}`),
     );
-    const pushed = await pushOutbox(client, send);
-    let pullSkipped = null;
-    if (pushed.remaining > 0) {
-      // Bills still queued: pulling live stock now would resurrect
-      // stock those bills already sold offline. Retry next sync.
-      pullSkipped = "bills-pending";
-    } else {
-      const delta = await importLiveData({ client, fetchPage, log });
-      imported = imported
-        ? { ...delta, mode: "full+delta", imported: imported.imported + delta.imported, counts: delta.counts }
-        : delta;
-    }
+    await queueLocalRecords(client, categories, log).catch((e) =>
+      log(`[sync] queue records: ${e.message}`),
+    );
+    await refreshMasterPayloads(client, log).catch((e) =>
+      log(`[sync] master refresh: ${e.message}`),
+    );
+    const pushed = await pushOutbox(client, send, 100, {
+      allow: (row) => pushEnabled(categories, row.entity, row.payload),
+    });
+    // Pull guards per category (owner Dec 22): pending offline
+    // work protects its own surfaces without blocking the rest.
+    // Stock quantities wait while sales/purchases/stock work is
+    // still queued (live qty would resurrect moved stock);
+    // ledger/held reconcile waits while their entries are queued
+    // (a local row missing from live is unpushed, not deleted).
+    const afterPush = await syncStatus(adminUrl).catch(() => ({}));
+    const pendingCat = afterPush.pendingByCategory ?? {};
+    const skipStockSnapshot =
+      (pendingCat.sales ?? 0) > 0 ||
+      (pendingCat.purchases ?? 0) > 0 ||
+      (pendingCat.stock ?? 0) > 0;
+    const delta = await importLiveData({
+      client,
+      fetchPage,
+      log,
+      categories,
+      reconcileLedgers: (pendingCat.money ?? 0) === 0,
+      reconcileHeld: (pendingCat.held ?? 0) === 0,
+      skipStockSnapshot,
+    });
+    imported = imported
+      ? { ...delta, mode: "full+delta", imported: imported.imported + delta.imported, counts: delta.counts }
+      : delta;
+    // Live may have sent newer Sync settings in this pull.
+    settings = await reconcileSyncSettings(client, dataDir, log)
+      .catch(() => settings);
+    categories = settings.categories;
+    const pullSkipped = skipStockSnapshot && categories.stock.pull
+      ? "stock-waiting-for-pending"
+      : null;
     await client.query(
       "UPDATE offline_sync_state SET server_url = $1 WHERE id = 1",
       [cfg.serverUrl],
@@ -304,6 +395,11 @@ export async function runSync({ adminUrl, dataDir, log = console.log }) {
       importMode: imported?.mode ?? null,
       importCounts: imported?.counts ?? null,
       pending: status.pending,
+      pendingByCategory: status.pendingByCategory ?? {},
+      categoryPullAt: status.categoryPullAt ?? {},
+      conflicts: status.conflicts ?? [],
+      skippedCategories: imported?.skippedCategories ?? [],
+      heldCategories: imported?.heldCategories ?? [],
       parked: status.parked ?? pushed.parked ?? 0,
       lastError: status.lastError ?? pushed.error ?? null,
       fullImportCompletedAt: status.fullImportCompletedAt ?? null,

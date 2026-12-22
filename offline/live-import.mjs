@@ -23,6 +23,13 @@
 import { repairBranchMapping } from "./branch-repair.mjs";
 import { healLocalLogins } from "./local-login-repair.mjs";
 import { normalizeUserName } from "./user-name.mjs";
+import {
+  DEVICE_SETTING_COLUMNS,
+  categoryForPullTable,
+  normalizeCategorySettings,
+  pullEnabled,
+} from "./sync-categories.mjs";
+import { logSyncConflict } from "./master-queue.mjs";
 
 export const IMPORT_TABLES = [
   { table: "tenants", pk: ["id"] },
@@ -48,6 +55,21 @@ export const IMPORT_TABLES = [
   // live qty wins after offline bills have pushed, and batches
   // gone from live are reconciled away locally.
   { table: "stock_batches", pk: ["id"], fullSnapshot: true },
+  // Stock records (owner Dec 22): record-only pull, quantities
+  // ride the batch snapshot so nothing double-moves.
+  { table: "retail_stock_adjustments", pk: ["id"], nullFields: ["batch_id", "count_id"] },
+  { table: "retail_stock_counts", pk: ["id"] },
+  { table: "retail_stock_count_lines", pk: ["id"], nullFields: ["batch_id"] },
+  { table: "stock_transfers", pk: ["id"] },
+  { table: "stock_transfer_items", pk: ["id"], nullFields: ["batch_id"] },
+  { table: "stock_transfer_batches", pk: ["id"] },
+  // Sales & returns (owner Dec 22): live bills arrive offline
+  // exact; the live copy of an offline-origin bill is recognised
+  // by client_ref and skipped, never duplicated.
+  { table: "retail_sales", pk: ["id"] },
+  { table: "retail_sale_items", pk: ["id"] },
+  { table: "retail_sale_returns", pk: ["id"] },
+  { table: "retail_sale_return_items", pk: ["id"] },
   { table: "retail_banks", pk: ["id"] },
   // Money tables (slice C): same order as the server allowlist.
   // Accounts first (expense heads / receiving types), then
@@ -57,6 +79,9 @@ export const IMPORT_TABLES = [
   { table: "expense_categories", pk: ["id"] },
   { table: "h_office_accounts", pk: ["id"] },
   { table: "retail_cash_counts", pk: ["id"] },
+  // Held bills (owner Dec 22): full snapshot + reconcile, so a
+  // hold resumed/discarded on live leaves offline too.
+  { table: "retail_held_receipts", pk: ["id"], fullSnapshot: true },
   { table: "expenses", pk: ["id"], nullFields: ["journal_entry_id"] },
   { table: "retail_cash_movements", pk: ["id"], nullFields: ["journal_entry_id"] },
   // Ledger rows pull in full every sync (slice C): a payment
@@ -82,6 +107,7 @@ export const IMPORT_TABLES = [
   // popup offline nahi aya — retail_negative_stock_mode must
   // match live on every sync, not only when updated_at moves).
   { table: "tenant_settings", pk: ["tenant_id"], fullSnapshot: true },
+  { table: "offline_sync_settings", pk: ["tenant_id"], fullSnapshot: true, nullFields: ["updated_by"] },
   { table: "retail_role_permissions", pk: ["tenant_id", "role", "module"] },
   { table: "retail_user_permissions", pk: ["tenant_id", "user_id", "permission"] },
   // Repair passes: references that could not be set on the first
@@ -122,7 +148,8 @@ function archivedValue(field, value) {
 async function localColumns(client, table) {
   const r = await client.query(
     `SELECT column_name, data_type FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name = $1`,
+      WHERE table_schema = 'public' AND table_name = $1
+        AND is_generated = 'NEVER'`,
     [table],
   );
   return new Map(r.rows.map((row) => [row.column_name, row.data_type]));
@@ -198,7 +225,10 @@ function rowValues(spec, row, columns, localTenantId) {
   for (const field of spec.nullFields ?? []) {
     if (columns.has(field)) out[field] = null;
   }
-  if (spec.table === "stock_batches" && columns.has("offline_imported")) {
+  if (
+    (spec.table === "stock_batches" || spec.table === "retail_held_receipts") &&
+    columns.has("offline_imported")
+  ) {
     out.offline_imported = true;
   }
   if (spec.table === "user_credentials") {
@@ -436,11 +466,296 @@ async function dropCloseLinkedMirrors(client, spec, rows, idMaps) {
   return out;
 }
 
+// Selective-sync FK guards (owner Dec 22): when the owner turns
+// a category pull OFF, a dependent row can reference a master
+// that never arrived. Nullable links are nulled (the snapshot
+// name on the row still shows); rows whose parent is essential
+// are skipped and the category watermark is held, so turning
+// the parent category back ON catches them up exact — the sync
+// never dies on an FK and never silently drops a row.
+const FK_GUARDS = {
+  products: [
+    ["department_id", "departments", "null"],
+    ["group_id", "retail_product_groups", "null"],
+    ["subcategory_id", "retail_subcategories", "null"],
+  ],
+  product_units: [["product_id", "products", "skip"]],
+  product_barcodes: [["product_id", "products", "skip"]],
+  retail_branch_prices: [["product_id", "products", "skip"]],
+  retail_customer_prices: [
+    ["product_id", "products", "skip"],
+    ["customer_id", "customers", "skip"],
+  ],
+  stock_batches: [
+    ["product_id", "products", "skip"],
+    ["location_id", "stock_locations", "null"],
+  ],
+  retail_stock_adjustments: [["product_id", "products", "skip"]],
+  retail_stock_count_lines: [["product_id", "products", "skip"]],
+  stock_transfer_items: [["product_id", "products", "skip"]],
+  stock_transfer_batches: [
+    ["transfer_item_id", "stock_transfer_items", "skip"],
+    ["batch_id", "stock_batches", "skip"],
+  ],
+  retail_sales: [
+    ["cashier_user_id", "users", "skip"],
+    ["customer_id", "customers", "null"],
+    ["salesperson_id", "retail_salespersons", "null"],
+    ["payment_bank_id", "retail_banks", "null"],
+    ["voided_by", "users", "null"],
+  ],
+  retail_sale_items: [
+    ["sale_id", "retail_sales", "skip"],
+    ["product_id", "products", "skip"],
+    ["unit_id", "product_units", "null"],
+  ],
+  retail_sale_returns: [
+    ["sale_id", "retail_sales", "skip"],
+    ["created_by", "users", "null"],
+  ],
+  retail_sale_return_items: [
+    ["return_id", "retail_sale_returns", "skip"],
+    ["sale_item_id", "retail_sale_items", "skip"],
+  ],
+  customers: [["customer_type_id", "retail_customer_types", "null"]],
+  users: [
+    ["role_id", "roles", "null"],
+    ["branch_id", "branches", "null"],
+  ],
+  user_credentials: [["user_id", "users", "skip"]],
+  retail_user_permissions: [["user_id", "users", "skip"]],
+  expenses: [
+    ["account_id", "accounts", "null"],
+    ["category_id", "expense_categories", "null"],
+    ["bank_id", "retail_banks", "null"],
+    ["h_office_account_id", "h_office_accounts", "null"],
+  ],
+  retail_cash_movements: [
+    ["bank_id", "retail_banks", "null"],
+    ["account_head_id", "accounts", "null"],
+    ["h_office_account_id", "h_office_accounts", "null"],
+  ],
+  credit_transactions: [["customer_id", "customers", "skip"]],
+  supplier_transactions: [["supplier_id", "suppliers", "skip"]],
+  retail_grns: [["supplier_id", "suppliers", "null"]],
+  retail_grn_items: [["product_id", "products", "skip"]],
+  retail_purchase_returns: [["supplier_id", "suppliers", "null"]],
+  retail_purchase_return_lines: [["product_id", "products", "skip"]],
+  retail_cash_counts: [["counted_by", "users", "null"]],
+  retail_held_receipts: [
+    ["held_by", "users", "null"],
+    ["branch_id", "branches", "null"],
+  ],
+};
+
+async function applyFkGuards(client, spec, rows, columns) {
+  const guards = (FK_GUARDS[spec.table] ?? []).filter(([col]) => columns.has(col));
+  if (!guards.length || !rows.length) return { rows, skipped: 0 };
+  let out = rows;
+  let skipped = 0;
+  for (const [col, refTable, action] of guards) {
+    const ids = [...new Set(out.map((r) => r[col]).filter(Boolean).map(String))];
+    if (!ids.length) continue;
+    const found = await client
+      .query(`SELECT id::text AS id FROM ${refTable} WHERE id::text = ANY($1::text[])`, [ids])
+      .catch(() => ({ rows: [] }));
+    const present = new Set(found.rows.map((r) => String(r.id)));
+    // Rows in this same batch may satisfy each other only via a
+    // different table, never self-reference here, so a plain
+    // existence check is exact.
+    const next = [];
+    for (const row of out) {
+      const v = row[col];
+      if (v == null || present.has(String(v))) {
+        next.push(row);
+      } else if (action === "null") {
+        next.push({ ...row, [col]: null });
+      } else {
+        skipped++;
+      }
+    }
+    out = next;
+    if (!out.length) break;
+  }
+  return { rows: out, skipped };
+}
+
+// Newer-wins on pull (owner Dec 22): a local row edited after
+// the incoming live row is never clobbered by an older pull —
+// the local change pushes up (or stays, when push is OFF) and
+// the conflict is logged. Excluded: stock_batches (snapshot
+// quantity rules), retail_cash_counts (bucket merge) and
+// tenant_settings (per-column owner-toggle preservation).
+const NEWER_WINS_EXCLUDE = new Set([
+  "stock_batches", "retail_cash_counts", "tenant_settings",
+]);
+
+async function dropOlderIncoming(client, spec, rows, columns) {
+  if (
+    !rows.length ||
+    NEWER_WINS_EXCLUDE.has(spec.table) ||
+    !columns.has("updated_at") ||
+    spec.pk.length !== 1
+  ) {
+    return { rows, conflicts: 0 };
+  }
+  const pk = spec.pk[0];
+  const ids = rows.map((r) => String(r[pk]));
+  const local = await client
+    .query(
+      `SELECT ${pk}::text AS pk, updated_at FROM ${spec.table}
+        WHERE ${pk}::text = ANY($1::text[])`,
+      [ids],
+    )
+    .catch(() => ({ rows: [] }));
+  if (!local.rows.length) return { rows, conflicts: 0 };
+  const localAt = new Map(local.rows.map((r) => [String(r.pk), r.updated_at]));
+  const out = [];
+  let conflicts = 0;
+  for (const row of rows) {
+    const mine = localAt.get(String(row[pk]));
+    const mineMs = Date.parse(mine ?? "");
+    const theirsMs = Date.parse(row.updated_at ?? "");
+    if (Number.isFinite(mineMs) && Number.isFinite(theirsMs) && mineMs > theirsMs) {
+      conflicts++;
+      await logSyncConflict(client, {
+        category: categoryForPullTable(spec.table),
+        entity: spec.table,
+        entityId: String(row[pk]),
+        winner: "offline",
+        winnerAt: mine,
+        loserAt: row.updated_at,
+        detail: { direction: "pull", note: "local change is newer; live row not applied" },
+      });
+      continue;
+    }
+    out.push(row);
+  }
+  return { rows: out, conflicts };
+}
+
+/** Sale mirrors (owner Dec 22): the live copy of a bill already
+ *  recorded offline (same client_ref, different id) is skipped
+ *  with its lines; a live bill whose invoice number collides
+ *  with a different offline bill keeps the number as its
+ *  printed reference instead of failing the whole import. */
+async function transformSales(client, tenantId, rows, idMaps) {
+  const out = [];
+  for (const row of rows) {
+    if (row.client_ref) {
+      const local = await client
+        .query(
+          `SELECT id FROM retail_sales
+            WHERE tenant_id = $1 AND client_ref = $2 AND id::text <> $3 LIMIT 1`,
+          [tenantId, row.client_ref, String(row.id)],
+        )
+        .catch(() => ({ rows: [] }));
+      if (local.rows[0]) {
+        idMaps.sales.set(String(row.id), String(local.rows[0].id));
+        continue;
+      }
+    }
+    let next = row;
+    if (row.invoice_no != null) {
+      const clash = await client
+        .query(
+          `SELECT id FROM retail_sales
+            WHERE tenant_id = $1 AND branch_id IS NOT DISTINCT FROM $2
+              AND counter_no = $3 AND invoice_no = $4 AND id::text <> $5 LIMIT 1`,
+          [tenantId, row.branch_id ?? null, row.counter_no, row.invoice_no, String(row.id)],
+        )
+        .catch(() => ({ rows: [] }));
+      if (clash.rows[0]) {
+        next = {
+          ...row,
+          printed_invoice_no: row.printed_invoice_no ?? row.invoice_no,
+          invoice_no: null,
+        };
+      }
+    }
+    out.push(next);
+  }
+  return out;
+}
+
+async function transformSaleItems(client, rows, idMaps) {
+  const out = [];
+  let skipped = 0;
+  for (const row of rows) {
+    if (idMaps.sales.has(String(row.sale_id))) continue; // mirror lines
+    out.push(row);
+  }
+  return { rows: out, skipped };
+}
+
+async function transformSaleReturns(client, tenantId, rows, idMaps) {
+  const out = [];
+  for (const row of rows) {
+    const localSaleId = idMaps.sales.get(String(row.sale_id));
+    // A return already recorded offline carries the same
+    // return_no against the local copy of the bill: mirror.
+    const byNo = await client
+      .query(
+        `SELECT id, sale_id FROM retail_sale_returns
+          WHERE tenant_id = $1 AND return_no = $2 AND id::text <> $3 LIMIT 1`,
+        [tenantId, row.return_no, String(row.id)],
+      )
+      .catch(() => ({ rows: [] }));
+    if (byNo.rows[0] && localSaleId && String(byNo.rows[0].sale_id) === localSaleId) {
+      idMaps.saleReturns.set(String(row.id), String(byNo.rows[0].id));
+      continue;
+    }
+    let next = row;
+    if (localSaleId) next = { ...next, sale_id: localSaleId };
+    if (byNo.rows[0]) {
+      // Same number, different bill: keep both, mark the live one.
+      next = { ...next, return_no: `${row.return_no}-LIVE` };
+    }
+    out.push(next);
+  }
+  return out;
+}
+
+async function transformSaleReturnItems(client, rows, idMaps) {
+  const out = [];
+  for (const row of rows) {
+    const localReturnId = idMaps.saleReturns.get(String(row.return_id));
+    if (localReturnId) continue; // mirror return lines
+    let next = row;
+    // A live return against an offline-origin bill: its lines
+    // name live sale-item ids, while the local bill lines carry
+    // offline ids. Remap by product on the local bill so the
+    // return lands whole instead of parking on the FK guard.
+    if (row.__sale_client_ref && row.__product_id) {
+      const localSale = await client
+        .query(
+          `SELECT id FROM retail_sales WHERE client_ref = $1 LIMIT 1`,
+          [row.__sale_client_ref],
+        )
+        .catch(() => ({ rows: [] }));
+      if (localSale.rows[0]) {
+        const item = await client
+          .query(
+            `SELECT id FROM retail_sale_items
+              WHERE sale_id = $1 AND product_id = $2
+              ORDER BY created_at, id LIMIT 1`,
+            [localSale.rows[0].id, row.__product_id],
+          )
+          .catch(() => ({ rows: [] }));
+        if (item.rows[0]) next = { ...next, sale_item_id: item.rows[0].id };
+      }
+    }
+    out.push(next);
+  }
+  return out;
+}
+
 async function upsertBatch(client, spec, tenantId, rows, idMaps) {
-  if (!rows.length) return 0;
+  if (!rows.length) return { upserted: 0, skipped: 0 };
   const columns = await localColumns(client, spec.table);
   if (!columns.size) throw new Error(`local table missing: ${spec.table}`);
   let incoming = rows;
+  let skipped = 0;
   if (spec.table === "retail_cash_counts" && idMaps) {
     incoming = await mergeCashCountMirrors(client, tenantId, incoming, idMaps);
   }
@@ -449,11 +764,29 @@ async function upsertBatch(client, spec, tenantId, rows, idMaps) {
     idMaps
   ) {
     incoming = await dropCloseLinkedMirrors(client, spec, incoming, idMaps);
-    if (!incoming.length) return 0;
+    if (!incoming.length) return { upserted: 0, skipped };
   }
   if (spec.table === "credit_transactions") {
     incoming = await dropLocalKhataMirrors(client, incoming);
-    if (!incoming.length) return 0;
+    if (!incoming.length) return { upserted: 0, skipped };
+  }
+  if (spec.table === "retail_sales" && idMaps) {
+    incoming = await transformSales(client, tenantId, incoming, idMaps);
+    if (!incoming.length) return { upserted: 0, skipped };
+  }
+  if (spec.table === "retail_sale_items" && idMaps) {
+    const t = await transformSaleItems(client, incoming, idMaps);
+    incoming = t.rows;
+    skipped += t.skipped;
+    if (!incoming.length) return { upserted: 0, skipped };
+  }
+  if (spec.table === "retail_sale_returns" && idMaps) {
+    incoming = await transformSaleReturns(client, tenantId, incoming, idMaps);
+    if (!incoming.length) return { upserted: 0, skipped };
+  }
+  if (spec.table === "retail_sale_return_items" && idMaps) {
+    incoming = await transformSaleReturnItems(client, incoming, idMaps);
+    if (!incoming.length) return { upserted: 0, skipped };
   }
   if (
     spec.table === "tenant_settings" &&
@@ -473,11 +806,34 @@ async function upsertBatch(client, spec, tenantId, rows, idMaps) {
       preserveNewerOwnerSettings(local.rows[0] ?? null, row),
     );
   }
+  const newer = await dropOlderIncoming(client, spec, incoming, columns);
+  incoming = newer.rows;
+  if (!incoming.length) return { upserted: 0, skipped };
+  const guarded = await applyFkGuards(client, spec, incoming, columns);
+  incoming = guarded.rows;
+  skipped += guarded.skipped;
+  if (!incoming.length) return { upserted: 0, skipped };
   let prepared = incoming.map((row) => rowValues(spec, row, columns, tenantId));
   if (spec.table === "users") {
     prepared = dedupeUserNames(dedupeTillCounterNos(prepared));
   }
-  const cols = Object.keys(prepared[0]).filter((c) => columns.has(c));
+  // Per-PC device columns never travel down: dropping them from
+  // the column list leaves the local printer name / lockout
+  // state exactly as this computer set it.
+  const deviceCols = new Set(DEVICE_SETTING_COLUMNS[spec.table] ?? []);
+  // The local shop slug identifies this computer's tenant;
+  // a live slug must never rename it out from under the app.
+  if (spec.table === "tenants" && columns.has("slug")) {
+    const local = await client
+      .query(`SELECT slug FROM tenants WHERE id = $1`, [tenantId])
+      .catch(() => ({ rows: [] }));
+    if (local.rows[0]) {
+      for (const row of prepared) row.slug = local.rows[0].slug;
+    }
+  }
+  const cols = Object.keys(prepared[0]).filter(
+    (c) => columns.has(c) && !deviceCols.has(c),
+  );
   await archiveConflicts(client, spec, tenantId, prepared, columns);
   if (spec.table === "users") {
     await retireLocalUserNameConflicts(client, tenantId, prepared, columns);
@@ -501,21 +857,36 @@ async function upsertBatch(client, spec, tenantId, rows, idMaps) {
      ${updates ? `DO UPDATE SET ${updates}` : "DO NOTHING"}`,
     values,
   );
-  return prepared.length;
+  return { upserted: prepared.length, skipped };
 }
 
 // fetchPage(table, { since, until, cursor, limit }) must resolve
 // to the pull API response { rows, hasMore, nextCursor,
 // snapshotAt, sourceTenantId }.
-export async function importLiveData({ client, fetchPage, log = () => {}, pageSize = 1000 }) {
+export async function importLiveData({
+  client,
+  fetchPage,
+  log = () => {},
+  pageSize = 1000,
+  categories = null,
+  reconcileLedgers = true,
+  reconcileHeld = true,
+  skipStockSnapshot = false,
+}) {
+  const cats = normalizeCategorySettings(categories);
   await client.query(
     `ALTER TABLE offline_sync_state
        ADD COLUMN IF NOT EXISTS source_tenant_id uuid,
        ADD COLUMN IF NOT EXISTS full_import_completed_at timestamptz,
-       ADD COLUMN IF NOT EXISTS import_progress jsonb`,
+       ADD COLUMN IF NOT EXISTS import_progress jsonb,
+       ADD COLUMN IF NOT EXISTS category_pull_at jsonb`,
   );
   await client.query(
     `ALTER TABLE stock_batches
+       ADD COLUMN IF NOT EXISTS offline_imported boolean NOT NULL DEFAULT false`,
+  ).catch(() => {});
+  await client.query(
+    `ALTER TABLE retail_held_receipts
        ADD COLUMN IF NOT EXISTS offline_imported boolean NOT NULL DEFAULT false`,
   ).catch(() => {});
   const tenant = await client.query(
@@ -526,12 +897,26 @@ export async function importLiveData({ client, fetchPage, log = () => {}, pageSi
   const localTenantId = tenant.rows[0].id;
   const state = (
     await client.query(
-      `SELECT last_pull_at, source_tenant_id, full_import_completed_at, import_progress
+      `SELECT last_pull_at, source_tenant_id, full_import_completed_at,
+              import_progress, category_pull_at
          FROM offline_sync_state WHERE id = 1`,
     )
   ).rows[0] ?? {};
   const mode = state.full_import_completed_at && state.last_pull_at ? "delta" : "full";
-  const since = mode === "delta" ? new Date(state.last_pull_at).toISOString() : null;
+  // Per-category pull watermarks (owner Dec 22): a category
+  // whose pull was OFF keeps its old watermark, so turning it
+  // back ON pulls the exact missed delta. A category never
+  // pulled has no watermark and pulls in full.
+  const categoryPullAt = { ...(state.category_pull_at ?? {}) };
+  const sinceFor = (spec) => {
+    if (spec.fullSnapshot || mode === "full") return null;
+    const cat = categoryForPullTable(spec.table);
+    if (!cat) {
+      return state.last_pull_at ? new Date(state.last_pull_at).toISOString() : null;
+    }
+    const mark = categoryPullAt[cat];
+    return mark ? new Date(mark).toISOString() : null;
+  };
   let progress =
     state.import_progress && state.import_progress.mode === mode
       ? state.import_progress
@@ -539,7 +924,14 @@ export async function importLiveData({ client, fetchPage, log = () => {}, pageSi
   let snapshotAt = progress.snapshotAt ?? null;
   let sourceTenantId = state.source_tenant_id ?? null;
   const counts = {};
-  const idMaps = { retail_cash_counts: new Map() };
+  const idMaps = {
+    retail_cash_counts: new Map(),
+    sales: new Map(),
+    saleReturns: new Map(),
+  };
+  const skippedCategories = new Set();
+  const heldCategories = new Set(); // FK-skipped rows: watermark stays
+  const completedCategories = new Set();
 
   if (mode === "full" && !Object.keys(progress.tables).length) {
     await archiveDemoSeed(client, localTenantId);
@@ -547,9 +939,25 @@ export async function importLiveData({ client, fetchPage, log = () => {}, pageSi
 
   for (const spec of IMPORT_TABLES) {
     const key = spec.key ?? spec.table;
+    const cat = categoryForPullTable(spec.table);
+    if (!pullEnabled(cats, spec.table)) {
+      if (cat) skippedCategories.add(cat);
+      counts[key] = 0;
+      continue;
+    }
+    if (spec.table === "stock_batches" && skipStockSnapshot) {
+      // Offline bills/adjustments are still waiting to push:
+      // pulling live quantities now would resurrect stock they
+      // already moved. Other categories still sync.
+      skippedCategories.add("stock");
+      heldCategories.add("stock");
+      counts[key] = 0;
+      continue;
+    }
     const saved = progress.tables[key] ?? { cursor: null, done: false, count: 0 };
     if (saved.done) {
       counts[key] = saved.count;
+      if (cat) completedCategories.add(cat);
       continue;
     }
     let cursor = saved.cursor ?? null;
@@ -557,7 +965,7 @@ export async function importLiveData({ client, fetchPage, log = () => {}, pageSi
     let snapshotIds = saved.ids ?? [];
     for (;;) {
       const page = await fetchPage(spec.table, {
-        since: spec.fullSnapshot ? null : since,
+        since: sinceFor(spec),
         until: snapshotAt,
         cursor,
         limit: pageSize,
@@ -580,17 +988,24 @@ export async function importLiveData({ client, fetchPage, log = () => {}, pageSi
       }
       await client.query("BEGIN");
       try {
-        count += await upsertBatch(client, spec, localTenantId, page.rows ?? [], idMaps);
-        // Ledger full-snapshot reconcile (owner Dec 21, 2026:
-        // offline reset ke baad suppliers ka record 0 nahi hua):
-        // rows deleted on live (e.g. Data Reset) must also leave
-        // the offline ledger, or the old balance stays forever.
-        // Pull only runs after the outbox push completes, so a
-        // local row missing from live here is a live deletion,
-        // never an unpushed offline entry.
+        // Imported rows must not echo back as offline changes:
+        // the master capture triggers skip app.sync_import=1.
+        await client.query("SELECT set_config('app.sync_import', '1', true)")
+          .catch(() => {});
+        const result = await upsertBatch(client, spec, localTenantId, page.rows ?? [], idMaps);
+        count += result.upserted;
+        if (result.skipped > 0 && cat) heldCategories.add(cat);
+        // Ledger full-snapshot reconcile (owner Dec 21, 2026):
+        // rows deleted on live must also leave the offline
+        // ledger, or the old balance stays forever. Guarded
+        // (owner Dec 22): when offline ledger entries are still
+        // waiting to push — or ledger push is OFF — a local row
+        // missing from live is unpushed work, never a deletion,
+        // so reconcile waits instead of deleting money.
         if (
           spec.fullSnapshot &&
           done &&
+          reconcileLedgers &&
           (spec.table === "credit_transactions" ||
             spec.table === "supplier_transactions")
         ) {
@@ -604,6 +1019,18 @@ export async function importLiveData({ client, fetchPage, log = () => {}, pageSi
         if (spec.fullSnapshot && done && spec.table === "stock_batches") {
           await client.query(
             `DELETE FROM stock_batches
+              WHERE tenant_id = $1 AND offline_imported = true
+                AND NOT (id::text = ANY($2::text[]))`,
+            [localTenantId, snapshotIds],
+          ).catch(() => {});
+        }
+        if (spec.fullSnapshot && done && spec.table === "retail_held_receipts" && reconcileHeld) {
+          // A hold resumed/discarded on live leaves offline too.
+          // Only rows that arrived from live reconcile away; an
+          // offline-created hold that has not pushed yet is
+          // never deleted by a pull.
+          await client.query(
+            `DELETE FROM retail_held_receipts
               WHERE tenant_id = $1 AND offline_imported = true
                 AND NOT (id::text = ANY($2::text[]))`,
             [localTenantId, snapshotIds],
@@ -632,10 +1059,24 @@ export async function importLiveData({ client, fetchPage, log = () => {}, pageSi
       if (done) break;
     }
     counts[key] = count;
+    if (cat) completedCategories.add(cat);
+  }
+
+  // Advance watermarks only for categories that pulled whole
+  // with no FK-held rows. Skipped/held categories keep their
+  // watermark and catch up exact on a later sync.
+  if (snapshotAt) {
+    for (const cat of completedCategories) {
+      if (!skippedCategories.has(cat) && !heldCategories.has(cat)) {
+        categoryPullAt[cat] = snapshotAt;
+      }
+    }
   }
 
   await client.query("BEGIN");
   try {
+    await client.query("SELECT set_config('app.sync_import', '1', true)")
+      .catch(() => {});
     if (mode === "full") {
       // Demo products are archived, but the local logins (Waqas
       // owner + Counter 1/2, login.txt) are PRESERVED active —
@@ -654,11 +1095,13 @@ export async function importLiveData({ client, fetchPage, log = () => {}, pageSi
     await repairBranchMapping(client, localTenantId);
     await client.query(
       `UPDATE offline_sync_state
-          SET last_pull_at = $1, import_progress = NULL,
+          SET last_pull_at = COALESCE($1, last_pull_at),
+              import_progress = NULL,
               source_tenant_id = $2,
+              category_pull_at = $3,
               full_import_completed_at = COALESCE(full_import_completed_at, $1)
         WHERE id = 1`,
-      [snapshotAt, sourceTenantId],
+      [snapshotAt, sourceTenantId, JSON.stringify(categoryPullAt)],
     );
     await client.query("COMMIT");
   } catch (e) {
@@ -666,5 +1109,14 @@ export async function importLiveData({ client, fetchPage, log = () => {}, pageSi
     throw e;
   }
   const imported = Object.values(counts).reduce((a, b) => a + b, 0);
-  return { mode, imported, counts, snapshotAt, sourceTenantId };
+  return {
+    mode,
+    imported,
+    counts,
+    snapshotAt,
+    sourceTenantId,
+    skippedCategories: [...skippedCategories],
+    heldCategories: [...heldCategories],
+    categoryPullAt,
+  };
 }

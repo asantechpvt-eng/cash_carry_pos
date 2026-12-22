@@ -22,6 +22,12 @@ import {
 } from "@/lib/boot-identity";
 import { cacheCurrentDocument } from "@/lib/page-cache";
 import { canOpenSyncPopup } from "@/lib/retail-permissions-core";
+import SyncCategories, {
+  SyncConflictLog,
+  defaultSyncCategories,
+  type SyncCategorySettings,
+  type SyncConflictView,
+} from "./SyncCategories";
 import { NAV_PERMISSIONS } from "@/lib/nav-permissions";
 import {
   classifyUnreachable,
@@ -1136,6 +1142,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     role?: string; pulled?: number | null; importMode?: string | null;
     fullImportCompletedAt?: string | null; lastError?: string | null;
     importCounts?: Record<string, number> | null;
+    categories?: SyncCategorySettings;
+    pendingByCategory?: Record<string, number> | null;
+    categoryPullAt?: Record<string, string> | null;
+    conflicts?: SyncConflictView[] | null;
   } | null>(null);
   const refreshSync = useCallback(async () => {
     const bridge = (window as unknown as {
@@ -1230,6 +1240,65 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (syncOpen && !syncPopupAllowed) setSyncOpen(false);
   }, [syncOpen, syncPopupAllowed]);
+  // Live header Sync (owner Dec 22): on the live site the owner
+  // gets the same Sync popup — same categories/directions/auto/
+  // interval. Settings save to the server and the offline main
+  // adopts them on the next sync; newer change wins both ways.
+  // Owner only; counters/other roles never see it on live.
+  const [liveSyncOpen, setLiveSyncOpen] = useState(false);
+  const [liveSync, setLiveSync] = useState<{
+    settings: {
+      syncEnabled: boolean; autoSync: boolean; intervalMinutes: number;
+      categories: SyncCategorySettings;
+    };
+    settingsUpdatedAt: string | null;
+    configured: boolean;
+    deviceName: string | null;
+    lastSyncAt: string | null;
+    conflicts?: SyncConflictView[] | null;
+  } | null>(null);
+  const [liveSyncMsg, setLiveSyncMsg] = useState<string | null>(null);
+  const isLiveOwnerSync =
+    !syncInfo && retailCompact && me?.role === "owner";
+  const refreshLiveSync = useCallback(async () => {
+    try {
+      const res = await fetch("/api/retail/settings/offline-sync", {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      setLiveSync(await res.json());
+    } catch { /* live sync status is best-effort in the header */ }
+  }, []);
+  useEffect(() => {
+    if (!isLiveOwnerSync) return;
+    void refreshLiveSync();
+    const t = setInterval(() => void refreshLiveSync(), liveSyncOpen ? 15000 : 60000);
+    return () => clearInterval(t);
+  }, [isLiveOwnerSync, liveSyncOpen, refreshLiveSync]);
+  const saveLiveSync = useCallback(async (settings: {
+    syncEnabled: boolean; autoSync: boolean; intervalMinutes: number;
+    categories: SyncCategorySettings;
+  }) => {
+    setLiveSync((cur) => (cur ? { ...cur, settings } : cur));
+    try {
+      const res = await fetch("/api/retail/settings/offline-sync", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings }),
+      });
+      if (!res.ok) throw new Error("save failed");
+      const body = await res.json();
+      setLiveSync((cur) =>
+        cur
+          ? { ...cur, settings: body.settings, settingsUpdatedAt: body.settingsUpdatedAt }
+          : cur,
+      );
+      setLiveSyncMsg("Saved. The offline main computer will adopt these settings on the next sync.");
+    } catch {
+      setLiveSyncMsg("Could not save. Please check the internet and try again.");
+      void refreshLiveSync();
+    }
+  }, [refreshLiveSync]);
   // Retail back arrow override (owner order, 9 Dec 2026): every
   // retail-family header back arrow is icon-only and toggles the
   // sidebar IN PLACE (no Dashboard/parent navigation). On a
@@ -3045,6 +3114,22 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       />
                     </span>
                   ))}
+                  {isLiveOwnerSync && liveSync && (
+                    <button
+                      type="button"
+                      title={liveSync.configured ? (liveSync.lastSyncAt ? `Sync — Offline main connected · Last sync: ${new Date(liveSync.lastSyncAt).toLocaleString()}` : "Sync — Offline main connected") : "Sync — Offline main not connected yet"}
+                      aria-label="Sync"
+                      className="flex h-7 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#7d423c] to-[#9c554d] px-2 text-[11px] font-extrabold leading-none text-white shadow-sm ring-1 ring-[#bfa06f]/70 transition hover:brightness-110"
+                      onClick={() => { setLiveSyncMsg(null); setLiveSyncOpen(true); void refreshLiveSync(); }}
+                    >
+                      <IconRefresh className="h-3 w-3 text-[#f5c542]" />
+                      <span>Sync</span>
+                      <span
+                        aria-hidden="true"
+                        className={`h-2 w-2 shrink-0 rounded-full ring-1 ring-white/40 ${liveSync.configured ? "bg-[#34d399]" : "bg-[#f5c542]"}`}
+                      />
+                    </button>
+                  )}
                   <ThemeToggle storageKey={retailThemeKey} />
                   <NotificationCenter businessType={me?.businessType} />
                   {/* Connectivity pill (layout batch Nov 18 2026, KKR
@@ -3245,7 +3330,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           onClick={() => { setSyncMsg(null); setSyncReconnect(false); setSyncOpen(false); }}
         >
           <div
-            className="max-h-[calc(100vh-2rem)] w-full max-w-xl overflow-y-auto rounded-3xl bg-[#faf8f5] text-[#2b2624] shadow-2xl ring-1 ring-[#bfa06f]/60"
+            className="max-h-[calc(100vh-2rem)] w-full max-w-2xl overflow-y-auto rounded-3xl bg-[#faf8f5] text-[#2b2624] shadow-2xl ring-1 ring-[#bfa06f]/60"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center gap-3 bg-gradient-to-r from-[#5d3a36] via-[#8a4a44] to-[#9c554d] px-5 py-4 text-white">
@@ -3281,7 +3366,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   </p>
                 </div>
                 <div className="rounded-2xl bg-white px-2 py-3 ring-1 ring-[#ead9b0]">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Pending bills</p>
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Waiting to sync</p>
                   <p className={`mt-1 text-sm font-extrabold ${(syncInfo.pending ?? 0) > 0 ? "text-red-700" : "text-[#92600a]"}`}>
                     {syncInfo.pending ?? 0}
                   </p>
@@ -3394,7 +3479,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   </button>
                   <button
                     type="button"
-                    className={`w-full rounded-xl px-3 py-2.5 text-sm font-extrabold ring-1 transition ${syncInfo.syncEnabled === false ? "bg-red-50 text-red-800 ring-red-200 hover:bg-red-100" : "bg-[#f6f1e9] text-[#6f5b3e] ring-[#bfa06f]/50 hover:bg-[#f1eadf]"}`}
+                    disabled={me?.role !== "owner"}
+                    className={`w-full rounded-xl px-3 py-2.5 text-sm font-extrabold ring-1 transition disabled:cursor-not-allowed disabled:opacity-50 ${syncInfo.syncEnabled === false ? "bg-red-50 text-red-800 ring-red-200 hover:bg-red-100" : "bg-[#f6f1e9] text-[#6f5b3e] ring-[#bfa06f]/50 hover:bg-[#f1eadf]"}`}
                     onClick={async () => {
                       const bridge = (window as unknown as { offlineApp?: { syncSettings?: (n: object) => Promise<unknown> } }).offlineApp;
                       await bridge?.syncSettings?.({ syncEnabled: syncInfo.syncEnabled === false }).catch(() => {});
@@ -3406,7 +3492,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      className="flex-1 rounded-xl border border-[#ddd3c4] bg-white px-3 py-2.5 text-sm font-extrabold text-[#5d3a36] transition hover:bg-[#f1eadf]"
+                      disabled={me?.role !== "owner"}
+                      className="flex-1 rounded-xl border border-[#ddd3c4] bg-white px-3 py-2.5 text-sm font-extrabold text-[#5d3a36] transition hover:bg-[#f1eadf] disabled:cursor-not-allowed disabled:opacity-50"
                       onClick={async () => {
                         const bridge = (window as unknown as { offlineApp?: { syncSettings?: (n: object) => Promise<unknown> } }).offlineApp;
                         await bridge?.syncSettings?.({ autoSync: !syncInfo.autoSync }).catch(() => {});
@@ -3416,6 +3503,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       Auto Sync: {syncInfo.autoSync ? "ON" : "OFF"}
                     </button>
                     <select
+                      disabled={me?.role !== "owner"}
                       aria-label="Auto sync interval"
                       className="rounded-xl border border-[#ddd3c4] bg-white px-3 py-2.5 text-sm font-extrabold text-[#5d3a36]"
                       value={syncInfo.intervalMinutes}
@@ -3432,6 +3520,18 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       ))}
                     </select>
                   </div>
+                  <SyncCategories
+                    categories={syncInfo.categories ?? defaultSyncCategories()}
+                    pendingByCategory={syncInfo.pendingByCategory}
+                    categoryPullAt={syncInfo.categoryPullAt}
+                    canEdit={me?.role === "owner"}
+                    onChange={async (next) => {
+                      const bridge = (window as unknown as { offlineApp?: { syncSettings?: (n: object) => Promise<unknown> } }).offlineApp;
+                      await bridge?.syncSettings?.({ categories: next }).catch(() => {});
+                      void refreshSync();
+                    }}
+                  />
+                  <SyncConflictLog conflicts={syncInfo.conflicts} />
                   <button
                     type="button"
                     className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3 py-2.5 text-sm font-extrabold text-[#5d3a36] transition hover:bg-[#f1eadf]"
@@ -3443,6 +3543,113 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               {syncMsg ? (
                 <p className={`rounded-2xl px-4 py-3 text-sm font-bold ring-1 ${syncMsg.ok ? "bg-[#f6f1e9] text-[#6f5b3e] ring-[#bfa06f]/50" : "bg-red-50 text-red-800 ring-red-200"}`}>
                   {syncMsg.text}
+                </p>
+              ) : null}
+              <p className="text-center text-xs font-medium text-[#8a6d1f]">
+                Only changed data syncs · Background sync · Punching stays fast
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+      {liveSyncOpen && liveSync && isLiveOwnerSync && (
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/55 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Live Sync"
+          onClick={() => setLiveSyncOpen(false)}
+        >
+          <div
+            className="max-h-[calc(100vh-2rem)] w-full max-w-2xl overflow-y-auto rounded-3xl bg-[#faf8f5] text-[#2b2624] shadow-2xl ring-1 ring-[#bfa06f]/60"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 bg-gradient-to-r from-[#5d3a36] via-[#8a4a44] to-[#9c554d] px-5 py-4 text-white">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#d9b96a] text-lg font-black tracking-tight text-[#5d3a36] shadow">
+                AK
+              </span>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-xl font-black leading-tight">Live Sync</h2>
+                <p className="truncate text-[13px] font-medium text-[#f0e2c4]">
+                  Alkareem Cash and Carry · Live settings
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close Sync"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-xl font-bold text-white transition hover:bg-white/25"
+                onClick={() => setLiveSyncOpen(false)}
+              >×</button>
+            </div>
+            <div className="space-y-4 px-5 py-5">
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-2xl bg-white px-2 py-3 ring-1 ring-[#ead9b0]">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Offline main</p>
+                  <p className={`mt-1 text-sm font-extrabold ${liveSync.configured ? "text-[#92600a]" : "text-red-700"}`}>
+                    {liveSync.configured ? (liveSync.deviceName || "Connected") : "Not connected"}
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-white px-2 py-3 ring-1 ring-[#ead9b0]">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Last sync</p>
+                  <p className="mt-1 truncate text-sm font-extrabold">
+                    {liveSync.lastSyncAt
+                      ? new Date(liveSync.lastSyncAt).toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
+                      : "Not yet"}
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-white px-2 py-3 ring-1 ring-[#ead9b0]">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Waiting work</p>
+                  <p className="mt-1 text-sm font-extrabold">On offline main</p>
+                </div>
+              </div>
+              <p className="rounded-2xl bg-[#f6f1e9] px-4 py-3 text-sm font-semibold text-[#6f5b3e] ring-1 ring-[#bfa06f]/50">
+                {liveSync.configured
+                  ? "Settings saved here reach the offline main computer on the next sync. The newer change wins — settings changed on the offline main will show here after it syncs. Waiting-work counts are shown on the offline main computer's Sync popup."
+                  : "The offline main computer is not connected yet. Connect it from its header Sync popup; settings saved here will apply when it first syncs."}
+              </p>
+              <button
+                type="button"
+                className={`w-full rounded-xl px-3 py-2.5 text-sm font-extrabold ring-1 transition ${liveSync.settings.syncEnabled === false ? "bg-red-50 text-red-800 ring-red-200 hover:bg-red-100" : "bg-[#f6f1e9] text-[#6f5b3e] ring-[#bfa06f]/50 hover:bg-[#f1eadf]"}`}
+                onClick={() => void saveLiveSync({ ...liveSync.settings, syncEnabled: !liveSync.settings.syncEnabled })}
+              >
+                Sync: {liveSync.settings.syncEnabled === false ? "OFF — tap to turn ON" : "ON — tap to turn OFF"}
+              </button>
+              {liveSync.settings.syncEnabled === false ? (
+                <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 ring-1 ring-amber-200">
+                  Sync OFF applies on the offline main at its next sync. After
+                  that, turn Sync back ON from the offline main computer.
+                </p>
+              ) : null}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="flex-1 rounded-xl border border-[#ddd3c4] bg-white px-3 py-2.5 text-sm font-extrabold text-[#5d3a36] transition hover:bg-[#f1eadf]"
+                  onClick={() => void saveLiveSync({ ...liveSync.settings, autoSync: !liveSync.settings.autoSync })}
+                >
+                  Auto Sync: {liveSync.settings.autoSync ? "ON" : "OFF"}
+                </button>
+                <select
+                  aria-label="Auto sync interval"
+                  className="rounded-xl border border-[#ddd3c4] bg-white px-3 py-2.5 text-sm font-extrabold text-[#5d3a36]"
+                  value={liveSync.settings.intervalMinutes}
+                  onChange={(e) => void saveLiveSync({ ...liveSync.settings, intervalMinutes: Number(e.target.value) })}
+                >
+                  {[1, 5, 10, 15, 30, 60, 120, 360, 720, 1440].map((m) => (
+                    <option key={m} value={m}>
+                      {m < 60 ? `Every ${m} min` : m === 60 ? "Every 1 hour" : `Every ${m / 60} hours`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <SyncCategories
+                categories={liveSync.settings.categories}
+                canEdit
+                onChange={(next) => void saveLiveSync({ ...liveSync.settings, categories: next })}
+              />
+              <SyncConflictLog conflicts={liveSync.conflicts} />
+              {liveSyncMsg ? (
+                <p className="rounded-2xl bg-[#f6f1e9] px-4 py-3 text-sm font-bold text-[#6f5b3e] ring-1 ring-[#bfa06f]/50">
+                  {liveSyncMsg}
                 </p>
               ) : null}
               <p className="text-center text-xs font-medium text-[#8a6d1f]">

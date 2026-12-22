@@ -7,8 +7,10 @@
 // tables (plus the ledger rows that make customer/supplier
 // balances tie), only for the tenant pinned server-side by
 // OFFLINE_SYNC_TENANT_ID. Sales/orders/sessions/audit/platform
-// tables are deliberately absent — offline bills push up through
-// the sale receiver instead, deduped on clientRef.
+// tables are deliberately absent. Sales/returns and held bills
+// DO pull (owner Dec 22: live and offline hold the same data);
+// the importer skips the live copy of a bill already recorded
+// offline (client_ref mirror) so a bill never doubles.
 //
 // pk = primary-key columns (cursor + upsert conflict target).
 // delta = high-water column for delta pulls. nullFields are
@@ -49,6 +51,22 @@ export const OFFLINE_SYNC_TABLES: OfflineSyncTable[] = [
   { table: "retail_branch_prices", pk: ["id"], delta: "updated_at" },
   { table: "retail_customer_prices", pk: ["id"], delta: "updated_at" },
   { table: "stock_batches", pk: ["id"], delta: "updated_at" },
+  // Stock records (owner Dec 22): adjustments/counts/transfers
+  // pull as records; quantities themselves ride the batch
+  // snapshot above, so nothing double-moves.
+  { table: "retail_stock_adjustments", pk: ["id"], delta: "created_at", nullFields: ["batch_id", "count_id"] },
+  { table: "retail_stock_counts", pk: ["id"], delta: "updated_at" },
+  { table: "retail_stock_count_lines", pk: ["id"], delta: "updated_at", nullFields: ["batch_id"] },
+  { table: "stock_transfers", pk: ["id"], delta: "updated_at" },
+  { table: "stock_transfer_items", pk: ["id"], delta: "updated_at", nullFields: ["batch_id"] },
+  { table: "stock_transfer_batches", pk: ["id"], delta: "created_at" },
+  // Sales & returns (owner Dec 22): live bills arrive offline
+  // exact; offline-origin bills are recognised by client_ref
+  // and skipped by the importer, never duplicated.
+  { table: "retail_sales", pk: ["id"], delta: "updated_at" },
+  { table: "retail_sale_items", pk: ["id"], delta: "created_at" },
+  { table: "retail_sale_returns", pk: ["id"], delta: "created_at" },
+  { table: "retail_sale_return_items", pk: ["id"], delta: "created_at" },
   { table: "retail_banks", pk: ["id"], delta: "updated_at" },
   // Money tables (mix audit Dec 18, slice C): live expenses,
   // till Receiving / Head Office movements and session closes
@@ -61,6 +79,10 @@ export const OFFLINE_SYNC_TABLES: OfflineSyncTable[] = [
   { table: "expense_categories", pk: ["id"], delta: "updated_at" },
   { table: "h_office_accounts", pk: ["id"], delta: "updated_at" },
   { table: "retail_cash_counts", pk: ["id"], delta: "updated_at" },
+  // Held bills (owner Dec 22): full-snapshot pull with reconcile
+  // in the importer, so a hold resumed/discarded on live leaves
+  // offline too and can never be punched twice.
+  { table: "retail_held_receipts", pk: ["id"], delta: "updated_at" },
   {
     table: "expenses",
     pk: ["id"],
@@ -108,6 +130,9 @@ export const OFFLINE_SYNC_TABLES: OfflineSyncTable[] = [
   // printer_settings excluded: per-PC device setting, sync
   // must never overwrite the locally set POS-80 name.
   { table: "tenant_settings", pk: ["tenant_id"], delta: "updated_at" },
+  // Sync settings themselves (owner Dec 22): live header Sync
+  // popup writes here, the offline main adopts newer settings.
+  { table: "offline_sync_settings", pk: ["tenant_id"], delta: "updated_at", nullFields: ["updated_by"] },
   { table: "retail_role_permissions", pk: ["tenant_id", "role", "module"], delta: "updated_at" },
   { table: "retail_user_permissions", pk: ["tenant_id", "user_id", "permission"], delta: "updated_at" },
 ];

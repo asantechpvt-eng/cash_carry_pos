@@ -155,11 +155,26 @@ export async function GET(req: Request) {
     // carry the client_ref of the sale that created them, so
     // the importer can skip the live copy of a bill already
     // recorded offline instead of doubling the balance.
+    // Mirror tags (owner Dec 22): sale lines/returns carry the
+    // bill's client_ref so the importer can recognise the live
+    // copy of an offline-origin bill and skip/remap it instead
+    // of duplicating the bill, its lines or its returns.
     const extraSelect =
-      spec.table === "credit_transactions"
+      spec.table === "credit_transactions" || spec.table === "retail_sale_returns"
         ? `, (SELECT s.client_ref FROM retail_sales s
-              WHERE s.id = credit_transactions.sale_id) AS __sale_client_ref`
-        : "";
+              WHERE s.id = ${spec.table}.sale_id) AS __sale_client_ref`
+        : spec.table === "retail_sale_items"
+          ? `, (SELECT s.client_ref FROM retail_sales s
+                WHERE s.id = retail_sale_items.sale_id) AS __sale_client_ref`
+          : spec.table === "retail_sale_return_items"
+            ? `, (SELECT r.return_no FROM retail_sale_returns r
+                  WHERE r.id = retail_sale_return_items.return_id) AS __return_no,
+               (SELECT s.client_ref FROM retail_sale_returns r
+                  JOIN retail_sales s ON s.id = r.sale_id
+                 WHERE r.id = retail_sale_return_items.return_id) AS __sale_client_ref,
+               (SELECT i.product_id FROM retail_sale_items i
+                 WHERE i.id = retail_sale_return_items.sale_item_id) AS __product_id`
+            : "";
     const rows = (
       await client.query(
         `SELECT *, ${spec.delta}::text AS __cursor_delta${extraSelect} FROM ${spec.table}

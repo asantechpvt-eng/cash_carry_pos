@@ -191,3 +191,60 @@ P&L / Account Transactions misses live-origin journal legs
 surfaces); live-side hard deletes (cancelled receiving,
 deleted payment) do not travel down as tombstones; a bill
 voided before its first sync correctly never exists on live.
+
+## Sync customization, both sides (owner Dec 22, 2026)
+
+The header Sync popup exists on live AND on the offline main
+computer with the same settings: ten categories (Products &
+Prices, Stock, Customers, Suppliers, Sales & Returns,
+Purchases & Returns, Expenses/Payments & Ledgers, Users &
+Permissions, Settings & Themes, Held Bills & Sessions), each
+with a Live -> Offline and an Offline -> Live switch, plus
+Sync ON/OFF, Auto Sync ON/OFF + interval, Sync Now (offline),
+last sync and waiting counts per category (offline; live shows
+the connected offline main + last sync). Default is everything
+ON both ways. Only the owner can change settings; counters
+never see sync settings on either side.
+
+Toggles gate the real paths, never UI-only
+(`offline/sync-categories.mjs` is the one definition):
+queueing, outbox push (per entity / master table) and table
+pull all check them. OFF never loses data — pending rows stay
+queued and each category keeps its own pull watermark
+(`offline_sync_state.category_pull_at`), so turning a direction
+back ON catches up the exact delta. Shop/branches and the sync
+settings themselves always travel (control plane), so a
+direction turned OFF from live can be turned back ON from
+live. Sync OFF is the exception: once it applies offline, turn
+it back ON from the offline main.
+
+Settings sync newer-wins: live writes `offline_sync_settings`
+(migration 258), offline writes `sync-settings.json` with an
+`updatedAt` stamp; the row pulls down and master-captures up,
+and `offline/sync-settings-sync.mjs` reconciles before push
+and after pull. The overwritten change is conflict-logged.
+
+Gaps filled so every toggle is real both ways: master rows
+(products/prices, customers, suppliers, users/permissions,
+settings/themes, money masters) are captured offline by local
+DB triggers (`offline/master-queue.mjs`, import rows never echo
+back) and upserted on live newer-wins with a conflict log
+(`lib/offline-master-sync.ts`); live sales/lines/returns and
+held bills pull down (offline-origin bills recognised by
+`client_ref` and skipped, never duplicated; held bills
+full-snapshot reconcile only rows that arrived from live);
+purchase returns, stock adjustments/counts/transfers, held
+bills and session opens push up exact-once
+(`lib/offline-record-sync.ts`). Pull is newer-wins per record
+with a visible conflict log in the popup, FK-safe when a
+parent category is OFF (row held, watermark held, catch-up on
+re-enable), and stock/ledger/held reconcile waits while
+offline work is still unpushed. Per-PC device settings
+(printer names, login lockout) never sync in either direction.
+
+Known residuals: journal entries themselves still do not pull
+(money rows tie on drawer/khata/bank/expense surfaces); a live
+hard-delete of a master row travels only when the delete
+happens offline (tombstone) — live deactivation travels,
+live hard delete does not yet; waiting-work counts are known
+only on the offline main computer.

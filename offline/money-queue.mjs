@@ -16,6 +16,7 @@ import {
   buildSessionCloseSyncPayload,
   buildSupplierEntrySyncPayload,
 } from "./money-payload.mjs";
+import { pushEnabled } from "./sync-categories.mjs";
 
 // Exclusions are the double-count guards, each one a row another
 // replay already creates on live:
@@ -133,10 +134,11 @@ async function queueMoneyDeletes(client, entity, sourceTable, log) {
   return queued;
 }
 
-export async function queueLocalMoney(client, log = console.log) {
+export async function queueLocalMoney(client, log = console.log, categories = null) {
   await ensureOutboxQuarantineColumns(client).catch(() => {});
   let total = 0;
   const run = async (entity, sql, build) => {
+    if (!pushEnabled(categories, entity)) return;
     try {
       const res = await client.query(sql);
       const rows = res.rows.map((r) => ({
@@ -219,7 +221,7 @@ export async function queueLocalMoney(client, log = console.log) {
 
   // Posted GRNs only: a draft/received GRN has moved no stock
   // and no payable yet. Lines ride the header payload.
-  try {
+  if (pushEnabled(categories, "grn")) try {
     const grns = await client.query(
       `SELECT g.*, g.bill_date::text AS bill_date_text,
               g.due_date::text AS due_date_text,
@@ -260,7 +262,7 @@ export async function queueLocalMoney(client, log = console.log) {
   );
 
   // Void of an already-synced bill only (see builder note).
-  try {
+  if (pushEnabled(categories, "sale_void")) try {
     const voids = await client.query(
       `SELECT s.client_ref AS id, s.tenant_id, s.branch_id, s.client_ref,
               s.counter_no, s.cashier_user_id, s.total_paisa,
@@ -284,9 +286,15 @@ export async function queueLocalMoney(client, log = console.log) {
     log(`[sync] queue sale_void: ${e.message}`);
   }
 
-  total += await queueMoneyDeletes(client, "supplier_entry", "supplier_transactions", log);
-  total += await queueMoneyDeletes(client, "customer_entry", "credit_transactions", log);
-  total += await queueMoneyDeletes(client, "cash_movement", "retail_cash_movements", log);
+  if (pushEnabled(categories, "supplier_entry")) {
+    total += await queueMoneyDeletes(client, "supplier_entry", "supplier_transactions", log);
+  }
+  if (pushEnabled(categories, "customer_entry")) {
+    total += await queueMoneyDeletes(client, "customer_entry", "credit_transactions", log);
+  }
+  if (pushEnabled(categories, "cash_movement")) {
+    total += await queueMoneyDeletes(client, "cash_movement", "retail_cash_movements", log);
+  }
   return total;
 }
 
