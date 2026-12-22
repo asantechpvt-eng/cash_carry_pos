@@ -70,6 +70,7 @@ import {
   downloadExportFile,
 } from "../shared";
 import { PremiumFilterBar } from "../../components/PremiumFilterBar";
+import { PartyImportButton } from "../../components/PartyImport";
 import { useMyPermissions } from "../../components/SafeDownload";
 import { canSeeDownload } from "@/lib/retail-download";
 // (Dec 3, owner add-on) Supplier bill prints — per-GRN slip,
@@ -765,6 +766,11 @@ export default function SupplierLedgerApp({
             >
               + Add Supplier
             </button>
+            <PartyImportButton
+              kind="supplier-ledger"
+              party={selected && selected.is_linked ? { id: selected.id, name: selected.name, phone: selected.phone } : null}
+              onImported={() => void refresh()}
+            />
             <ReportFormatMenu label="Generate Report" onPick={generateReport} requiredPermissions={["export_data", "report:supplier-ledgers"]} />
           </>
         }

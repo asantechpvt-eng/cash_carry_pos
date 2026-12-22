@@ -31,6 +31,7 @@ import {
   PremiumFilterBar,
 } from "../components/PremiumFilterBar";
 import { ExportButtons } from "../components/ReportSections";
+import { PartyImportButton } from "../components/PartyImport";
 import {
   Card,
   EmptyNote,
@@ -445,7 +446,10 @@ export default function SuppliersApp() {
           rows !== null ? `${visible.length} of ${rows.length} suppliers` : undefined
         }
         actions={
-          <ExportButtons base="/api/retail/exports/suppliers" query={exportQuery} />
+          <span className="flex flex-wrap items-center justify-end gap-2">
+            <PartyImportButton kind="suppliers" onImported={() => void load()} />
+            <ExportButtons base="/api/retail/exports/suppliers" query={exportQuery} />
+          </span>
         }
         activeChips={[
           ...(query.trim() !== ""

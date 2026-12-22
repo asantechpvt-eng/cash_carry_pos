@@ -63,6 +63,7 @@ import {
   downloadExportFile,
 } from "../shared";
 import { PremiumFilterBar } from "../../components/PremiumFilterBar";
+import { PartyImportButton } from "../../components/PartyImport";
 import { useMyPermissions } from "../../components/SafeDownload";
 import { canSeeDownload } from "@/lib/retail-download";
 import { buildKhataReminderMessage, waLink } from "@/lib/retail-whatsapp";
@@ -146,6 +147,8 @@ export default function CustomerLedgerApp() {
   const [focusId, setFocusId] = useState<string | null>(null);
   const [entries, setEntries] = useState<CustomerEntry[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
+  // Bumped after a ledger import so the open ledger re-reads.
+  const [importTick, setImportTick] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -205,7 +208,7 @@ export default function CustomerLedgerApp() {
     return () => {
       live = false;
     };
-  }, [focusId]);
+  }, [focusId, importTick]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -305,6 +308,14 @@ export default function CustomerLedgerApp() {
             <a href="/retail/credit" className={`${btnCls} whitespace-nowrap`}>
               Receive Payment
             </a>
+            <PartyImportButton
+              kind="customer-ledger"
+              party={selected ? { id: selected.id, name: selected.name, phone: selected.phone } : null}
+              onImported={() => {
+                void load(range, customFrom, customTo);
+                setImportTick((t) => t + 1);
+              }}
+            />
             <ReportFormatMenu label="Generate Report" onPick={generateReport} requiredPermissions={["export_data", "report:customer-ledgers"]} />
           </>
         }
