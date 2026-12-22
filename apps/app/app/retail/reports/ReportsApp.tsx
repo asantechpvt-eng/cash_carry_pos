@@ -110,6 +110,7 @@ import {
 import { CustomReportBuilder } from "../components/CustomReportBuilder";
 import { CounterSessionReportSection } from "./CounterSessionReportSection";
 import { NimbusReportFilter } from "../components/NimbusReportFilter";
+import { SafeDownloadButton } from "../components/SafeDownload";
 
 interface Fact {
   product_id: string;
@@ -973,15 +974,15 @@ function TaxSection() {
             onChange={(e) => setMonth(e.target.value)}
           />
         </label>
-        <a href={`/api/retail/exports/tax?month=${month}`} className={btnGhostCls}>
+        <SafeDownloadButton url={`/api/retail/exports/tax?month=${month}`} className={btnGhostCls}>
           Export CSV — Sales Tax
-        </a>
-        <a href={`/api/retail/exports/tax?month=${month}&format=pdf`} className={btnGhostCls}>
+        </SafeDownloadButton>
+        <SafeDownloadButton url={`/api/retail/exports/tax?month=${month}&format=pdf`} className={btnGhostCls}>
           Export PDF — Sales Tax
-        </a>
-        <a href={`/api/retail/exports/tax?month=${month}&format=xlsx`} className={btnGhostCls}>
+        </SafeDownloadButton>
+        <SafeDownloadButton url={`/api/retail/exports/tax?month=${month}&format=xlsx`} className={btnGhostCls}>
           Export Excel — Sales Tax
-        </a>
+        </SafeDownloadButton>
         <span className="text-xs text-muted">
           Figures are the tax stored on each completed bill in the month.
         </span>
@@ -1525,12 +1526,13 @@ function OwnerCapitalSection() {
             ))}
           </select>
         </label>
-        <a
+        <SafeDownloadButton
           className="text-sm font-semibold underline"
-          href={`/api/retail/reports/owner-capital?from=${range.from}&to=${range.to}&branch=${branch}${person ? `&person=${encodeURIComponent(person)}` : ""}&format=csv`}
+          url={`/api/retail/reports/owner-capital?from=${range.from}&to=${range.to}&branch=${branch}${person ? `&person=${encodeURIComponent(person)}` : ""}&format=csv`}
+          requiredPermissions={["report:owner-capital"]}
         >
           Export CSV
-        </a>
+        </SafeDownloadButton>
         <span className="text-xs text-muted">
           {report
             ? `Capital in ${formatPaisa(report.capital_in_paisa)} · Head Office ${formatPaisa(report.drawings_out_paisa)} · Net ${formatPaisa(report.net_paisa)}`
@@ -1696,12 +1698,13 @@ function HOfficeSection() {
             ))}
           </select>
         </label>
-        <a
+        <SafeDownloadButton
           className="text-sm font-semibold underline"
-          href={`/api/retail/reports/h-office?from=${range.from}&to=${range.to}&branch=${branch}${account ? `&account=${account}` : ""}&format=csv`}
+          url={`/api/retail/reports/h-office?from=${range.from}&to=${range.to}&branch=${branch}${account ? `&account=${account}` : ""}&format=csv`}
+          requiredPermissions={["report:h-office"]}
         >
           Export CSV
-        </a>
+        </SafeDownloadButton>
         <span className="text-xs text-muted">
           {report
             ? `Received ${formatPaisa(report.totals.received_paisa)} · Paid Out ${formatPaisa(report.totals.paid_out_paisa)} · Balance ${formatPaisa(report.totals.balance_paisa)}`
@@ -2128,9 +2131,9 @@ function ExportsCard() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const salesQuery = from || to ? `?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString()}` : "";
-  const salesHref = (format: string) =>
+  const salesUrl = (format: string) =>
     `/api/retail/exports/sales${salesQuery}${salesQuery ? "&" : "?"}format=${format}&via=exports`;
-  const kindHref = (kind: string, format: string) => `/api/retail/exports/${kind}?format=${format}&via=exports`;
+  const kindUrl = (kind: string, format: string) => `/api/retail/exports/${kind}?format=${format}&via=exports`;
   const kinds: { kind: string; label: string }[] = [
     { kind: "sales", label: "Sales (per bill)" },
     { kind: "stock-health", label: "Stock Health" },
@@ -2179,16 +2182,16 @@ function ExportsCard() {
           Sales to
           <input type="date" className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} />
         </label>
-        <a href={salesHref("csv")} className={btnGhostCls}>Export CSV — Sales</a>
-        <a href={salesHref("pdf")} className={btnGhostCls}>Export PDF — Sales</a>
-        <a href={salesHref("xlsx")} className={btnGhostCls}>Export Excel — Sales</a>
+        <SafeDownloadButton url={salesUrl("csv")} className={btnGhostCls}>Export CSV — Sales</SafeDownloadButton>
+        <SafeDownloadButton url={salesUrl("pdf")} className={btnGhostCls}>Export PDF — Sales</SafeDownloadButton>
+        <SafeDownloadButton url={salesUrl("xlsx")} className={btnGhostCls}>Export Excel — Sales</SafeDownloadButton>
       </div>
       <div className="mt-3 flex flex-wrap gap-3">
         {kinds.slice(1).map(({ kind, label }) => (
           <span key={kind} className="flex flex-wrap gap-2">
-            <a href={kindHref(kind, "csv")} className={btnGhostCls}>Export CSV — {label}</a>
-            <a href={kindHref(kind, "pdf")} className={btnGhostCls}>Export PDF — {label}</a>
-            <a href={kindHref(kind, "xlsx")} className={btnGhostCls}>Export Excel — {label}</a>
+            <SafeDownloadButton url={kindUrl(kind, "csv")} className={btnGhostCls}>Export CSV — {label}</SafeDownloadButton>
+            <SafeDownloadButton url={kindUrl(kind, "pdf")} className={btnGhostCls}>Export PDF — {label}</SafeDownloadButton>
+            <SafeDownloadButton url={kindUrl(kind, "xlsx")} className={btnGhostCls}>Export Excel — {label}</SafeDownloadButton>
           </span>
         ))}
       </div>

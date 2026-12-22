@@ -15,6 +15,7 @@
 // Branch lock respected server-side, owner/supervisor only.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePagedRows } from "../components/PagedList";
+import { SafeDownloadButton } from "../components/SafeDownload";
 import { apiGet, apiPost, errorText } from "@/lib/client";
 import { formatPaisa } from "@/lib/money";
 import { CashFlowBadge } from "@/lib/CashFlowBadge";
@@ -248,12 +249,13 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
               />
             </Field>
           </div>
-          <a
+          <SafeDownloadButton
             className={btnGhostCls}
-            href={`/api/retail/accounts/transactions?${qs({ format: "csv" })}`}
+            url={`/api/retail/accounts/transactions?${qs({ format: "csv" })}`}
+            requiredPermissions={["accounts_view"]}
           >
             Download CSV
-          </a>
+          </SafeDownloadButton>
         </div>
       </Card>
 

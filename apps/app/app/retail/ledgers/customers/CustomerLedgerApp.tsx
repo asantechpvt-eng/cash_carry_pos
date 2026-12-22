@@ -60,6 +60,8 @@ import {
   downloadExportFile,
 } from "../shared";
 import { PremiumFilterBar } from "../../components/PremiumFilterBar";
+import { useMyPermissions } from "../../components/SafeDownload";
+import { canSeeDownload } from "@/lib/retail-download";
 import { buildKhataReminderMessage, waLink } from "@/lib/retail-whatsapp";
 
 interface CustomerLedgerRow {
@@ -123,6 +125,11 @@ const TYPE_LABELS: Record<string, string> = {
 };
 
 export default function CustomerLedgerApp() {
+  const myPermissions = useMyPermissions();
+  const canDownloadReport = canSeeDownload(myPermissions, [
+    "export_data",
+    "report:customer-ledgers",
+  ]);
   const [rows, setRows] = useState<CustomerLedgerRow[]>([]);
   const [totals, setTotals] = useState<Totals | null>(null);
   const [businessName, setBusinessName] = useState<string | null>(null);
@@ -296,7 +303,7 @@ export default function CustomerLedgerApp() {
             <a href="/retail/credit" className={`${btnCls} whitespace-nowrap`}>
               Receive Payment
             </a>
-            <ReportFormatMenu label="Generate Report" onPick={generateReport} />
+            <ReportFormatMenu label="Generate Report" onPick={generateReport} requiredPermissions={["export_data", "report:customer-ledgers"]} />
           </>
         }
       />
@@ -411,6 +418,7 @@ export default function CustomerLedgerApp() {
                       <StatusPill status={r.status} />
                     </span>
                   </button>
+                  {canDownloadReport && (
                   <button
                     type="button"
                     title={`Download ${r.name}'s ledger report (${rangeLabel})`}
@@ -427,6 +435,7 @@ export default function CustomerLedgerApp() {
                   >
                     Report
                   </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -492,6 +501,7 @@ export default function CustomerLedgerApp() {
                     Receive Payment
                   </a>
                   <ReportFormatMenu
+                    requiredPermissions={["export_data", "report:customer-ledgers"]}
                     label="Download Report"
                     onPick={(f) =>
                       downloadExportFile(

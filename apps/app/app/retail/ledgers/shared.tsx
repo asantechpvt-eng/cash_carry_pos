@@ -16,6 +16,15 @@ import {
   type LedgerReportFormat,
   type LedgerRowStatus,
 } from "@/lib/retail-ledgers";
+import {
+  downloadFileSafely,
+  showDownloadErrorPopup,
+  useMyPermissions,
+} from "../components/SafeDownload";
+import {
+  canSeeDownload,
+  friendlyDownloadError,
+} from "@/lib/retail-download";
 
 /**
  * One signed ledger figure (Dec 15, client feedback): Debit reads
@@ -313,6 +322,7 @@ export function ReportFormatMenu({
   onPick,
   disabled,
   prominent = false,
+  requiredPermissions = ["export_data"],
 }: {
   label: string;
   onPick: (format: LedgerReportFormat) => void;
@@ -320,7 +330,12 @@ export function ReportFormatMenu({
   /** Solid main-button look (Dec 15: the main button must stand
    *  out clearly from the secondary buttons beside it). */
   prominent?: boolean;
+  /** Ticks the download needs; the menu hides itself when the
+   *  user is known to lack them (owner Dec 22, 2026 — never offer
+   *  a download that can only fail). */
+  requiredPermissions?: readonly string[];
 }) {
+  const permissions = useMyPermissions();
   const [open, setOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -338,6 +353,7 @@ export function ReportFormatMenu({
       document.removeEventListener("keydown", onKey);
     };
   }, [open ]);
+  if (!canSeeDownload(permissions, requiredPermissions)) return null;
   const formats: { key: LedgerReportFormat; label: string }[] = [
     { key: "csv", label: "CSV" },
     { key: "pdf", label: "PDF" },
@@ -385,19 +401,25 @@ export function ReportFormatMenu({
   );
 }
 
-/** Start a server export download (CSV/PDF/Excel) in the browser. */
+/**
+ * Download a server export (CSV/PDF/Excel) by fetch + blob —
+ * never by navigating to the /api URL (owner Dec 22, 2026: a
+ * refused download left a counter screen stuck on raw JSON).
+ * A refusal shows the plain English popup with Back / Go to
+ * Till over the current screen.
+ */
 export function downloadExportFile(
   kind: string,
   params: Record<string, string>,
   format: LedgerReportFormat,
 ) {
   const qs = new URLSearchParams({ ...params, format });
-  const a = document.createElement("a");
-  a.href = `/api/retail/exports/${kind}?${qs.toString()}`;
-  a.rel = "noreferrer";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+  downloadFileSafely(`/api/retail/exports/${kind}?${qs.toString()}`).catch(
+    (e: unknown) =>
+      showDownloadErrorPopup(
+        e instanceof Error ? e.message : friendlyDownloadError({}),
+      ),
+  );
 }
 
 export interface LedgerCardFigure {

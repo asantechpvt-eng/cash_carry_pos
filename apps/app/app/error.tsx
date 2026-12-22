@@ -1,12 +1,34 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
+import ErrorRecovery from "./ErrorRecovery";
 
-// Owner Dec 17, 2026: "This page couldn't load / server error /
-// Reload" screen par app atak jati thi. Ye premium English screen
-// khud dobara khulti hai — Reload dabana nahi padta. Chunk load
-// error (update ke baad purana chunk) par ek dafa full reload,
-// warna reset() se wahi page dobara.
+// Error boundary (owner Dec 17 + Dec 22, 2026): a screen must
+// never get stuck. A chunk error after an update reloads once;
+// any other error retries itself once, then stops and waits on
+// the recovery screen with Back / Go to Till / Try again — it
+// never loops on a full-screen error with no way out. The retry
+// count lives in sessionStorage because reset() remounts this
+// boundary, so a ref alone would forget and loop forever.
+const RETRY_KEY = "retail.errorAutoRetries";
+
+function autoRetriesLeft(): boolean {
+  try {
+    const now = Date.now();
+    const raw = window.sessionStorage.getItem(RETRY_KEY);
+    const saved = raw ? (JSON.parse(raw) as { count: number; at: number }) : null;
+    const count = saved && now - saved.at < 30000 ? saved.count : 0;
+    if (count >= 2) return false;
+    window.sessionStorage.setItem(
+      RETRY_KEY,
+      JSON.stringify({ count: count + 1, at: now }),
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export default function ErrorPage({
   error,
   reset,
@@ -14,15 +36,13 @@ export default function ErrorPage({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  const tried = useRef(0);
-
   useEffect(() => {
     const chunkError = /chunk|loading css|failed to fetch dynamically/i.test(
       String(error?.message || ""),
     );
+    if (!autoRetriesLeft()) return;
     const timer = setTimeout(() => {
-      tried.current += 1;
-      if (chunkError && tried.current === 1) {
+      if (chunkError) {
         window.location.reload();
       } else {
         reset();
@@ -32,44 +52,10 @@ export default function ErrorPage({
   }, [error, reset]);
 
   return (
-    <main
-      style={{
-        minHeight: "100vh",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 10,
-        background: "#2b0a0a",
-        color: "#fff",
-        fontFamily: "Segoe UI, Arial, sans-serif",
-        textAlign: "center",
-        padding: 24,
-      }}
-    >
-      <h1 style={{ margin: 0, fontSize: 26, fontWeight: 900 }}>
-        Alkareem Cash and Carry
-      </h1>
-      <p style={{ margin: 0, opacity: 0.85, fontSize: 16 }}>
-        Opening again automatically. Your shop data is safe.
-      </p>
-      <button
-        type="button"
-        onClick={() => reset()}
-        style={{
-          marginTop: 8,
-          background: "#c9a227",
-          color: "#2b0a0a",
-          border: 0,
-          borderRadius: 10,
-          padding: "10px 22px",
-          fontWeight: 800,
-          fontSize: 15,
-          cursor: "pointer",
-        }}
-      >
-        Open now
-      </button>
-    </main>
+    <ErrorRecovery
+      title="This screen could not open"
+      message="Something went wrong opening this screen. Your shop data is safe. Go back, open the Till, or try this screen again."
+      onRetry={() => reset()}
+    />
   );
 }

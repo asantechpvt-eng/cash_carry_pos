@@ -76,15 +76,28 @@ import {
   sendRetailHtmlDirect,
 } from "@/lib/retail-direct-print";
 import { ReportPager, usePagedRows } from "./PagedList";
+import {
+  SafeDownloadButton,
+  fetchPrintHtmlSafely,
+  showDownloadErrorPopup,
+  useMyPermissions,
+} from "./SafeDownload";
+import {
+  canSeeDownload,
+  friendlyDownloadError,
+  requiredPermissionsForDownloadUrl,
+} from "@/lib/retail-download";
 export { ReportPager, usePagedRows };
 
 // ---------------------------------------------------------------------------
 // Shared export buttons (Phase 5, Xona parity) — every report section
 // offers the same three downloads of the SAME table the screen shows:
-// CSV (the pre-existing format), PDF and Excel. The buttons are plain
-// links to GET /api/retail/exports/[kind]?format=… with the section's
-// own filters in the query string, so the file always matches the
-// figures on screen.
+// CSV (the pre-existing format), PDF and Excel, fetched from
+// GET /api/retail/exports/[kind]?format=… with the section's own
+// filters in the query string, so the file always matches the
+// figures on screen. Fetched as a blob, never a plain link
+// (owner Dec 22, 2026): a refused download must stay on this
+// screen with a plain English popup, never raw JSON.
 // ---------------------------------------------------------------------------
 
 /** Specific-slice search field (owner Dec 14, 2026: any report
@@ -118,35 +131,57 @@ export function ReportSearchField({
 
 export function ExportButtons({ base, query }: { base: string; query?: string }) {
   const [printing, setPrinting] = useState(false);
-  const href = (format: string) => {
+  const permissions = useMyPermissions();
+  const downloadUrl = (format: string) => {
     const params = new URLSearchParams(query ?? "");
     params.set("format", format);
     return `${base}?${params.toString()}`;
   };
+  // No Export / download tick (or no tick for this report) = no
+  // export row at all, Print included — it reads the same gated
+  // export route. Display only; the server enforces the ticks.
+  if (
+    !canSeeDownload(
+      permissions,
+      requiredPermissionsForDownloadUrl(downloadUrl("csv")),
+    )
+  ) {
+    return null;
+  }
   // (237, owner Dec 14) Direct report printing: with an A4 /
   // Report printer configured (Settings -> Printers) the print
   // sheet goes silently to it via QZ Tray; otherwise the sheet
   // opens in a tab with the browser dialog, exactly as before.
+  // The sheet is fetched first (Dec 22): a refusal shows the
+  // plain English popup here instead of a raw JSON tab, and the
+  // tab that does open carries the fetched sheet as a blob.
   const onPrint = async () => {
     if (printing) return;
     setPrinting(true);
     try {
-      const names = await fetchRetailPrinterNames();
+      const html = await fetchPrintHtmlSafely(downloadUrl("print"));
+      const names = await fetchRetailPrinterNames().catch(() => ({
+        bill: null,
+        label: null,
+        report: null,
+      }));
       if (names.report) {
-        const res = await fetch(href("print"));
-        if (res.ok) {
-          const html = await res.text();
-          const sentTo = await sendRetailHtmlDirect({
-            printer: names.report,
-            html,
-            role: "report",
-          });
-          if (sentTo) return;
-        }
+        const sentTo = await sendRetailHtmlDirect({
+          printer: names.report,
+          html,
+          role: "report",
+        });
+        if (sentTo) return;
       }
-      window.open(href("print"), "_blank", "noreferrer");
-    } catch {
-      window.open(href("print"), "_blank", "noreferrer");
+      const blobUrl = URL.createObjectURL(
+        new Blob([html], { type: "text/html;charset=utf-8" }),
+      );
+      window.open(blobUrl, "_blank", "noreferrer");
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    } catch (e) {
+      showDownloadErrorPopup(
+        e instanceof Error ? e.message : friendlyDownloadError({}),
+      );
     } finally {
       setPrinting(false);
     }
@@ -162,9 +197,9 @@ export function ExportButtons({ base, query }: { base: string; query?: string })
   return (
     <span className="no-print ml-auto flex flex-wrap items-center justify-end gap-2">
       <span className="text-xs text-muted">Export:</span>
-      <a href={href("csv")} className={btnGhostCls}>CSV</a>
-      <a href={href("pdf")} className={btnGhostCls}>PDF</a>
-      <a href={href("xlsx")} className={btnGhostCls}>Excel</a>
+      <SafeDownloadButton url={downloadUrl("csv")} className={btnGhostCls}>CSV</SafeDownloadButton>
+      <SafeDownloadButton url={downloadUrl("pdf")} className={btnGhostCls}>PDF</SafeDownloadButton>
+      <SafeDownloadButton url={downloadUrl("xlsx")} className={btnGhostCls}>Excel</SafeDownloadButton>
       <button type="button" onClick={() => void onPrint()} disabled={printing} className={btnGhostCls}>
         {printing ? "Printing…" : "Print"}
       </button>

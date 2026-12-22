@@ -28,6 +28,7 @@
 // the audit trail but never count in any total.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePagedRows } from "../components/PagedList";
+import { SafeDownloadButton } from "../components/SafeDownload";
 import Link from "next/link";
 import { apiDelete, apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
@@ -222,7 +223,7 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
       .map(([name, v]) => ({ name, ...v }))
       .sort((a, b) => b.total - a.total);
   }, [expenses, customRange]);
-  const exportHref = data
+  const exportUrl = data
     ? `/api/retail/exports/expenses?format=pdf&manual=1&from=${customRange ? customRange.from : data.from}&to=${customRange ? customRange.to : data.to}`
     : undefined;
   // The Reports shortcut lands on the A-06 expense report with
@@ -686,13 +687,13 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
             {formatPaisa(totals.total)}
           </span>
         </p>
-        {exportHref && (
-          <a
-            href={exportHref}
+        {exportUrl && (
+          <SafeDownloadButton
+            url={exportUrl}
             className={`${btnGhostCls} inline-flex items-center gap-1.5`}
           >
             PDF Generate {customRange ? "Custom range" : EXPENSE_FILTER_LABELS[filter]} Shop Accounting Transaction / Expense Report (A-06) →
-          </a>
+          </SafeDownloadButton>
         )}
       </div>
       </div>

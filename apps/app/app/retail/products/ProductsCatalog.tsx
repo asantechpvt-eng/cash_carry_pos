@@ -51,6 +51,7 @@ import {
   type GroupingRow,
 } from "@/lib/retail-product-grouping";
 import { RetailProductCard } from "../components/RetailProductCard";
+import { SafeDownloadButton } from "../components/SafeDownload";
 import { DeleteProductButton } from "../components/DeleteProductButton";
 import {
   Card,
@@ -1137,8 +1138,8 @@ export default function ProductsCatalog({
             <Link href="/retail/prices" className={`${btnGhostCls} inline-flex items-center gap-1.5`}>
               Price Control
             </Link>
-            <a
-              href={
+            <SafeDownloadButton
+              url={
                 categoryFilter === null
                   ? "/api/retail/exports/products"
                   : `/api/retail/exports/products?category=${encodeURIComponent(categoryFilter)}`
@@ -1146,7 +1147,7 @@ export default function ProductsCatalog({
               className={`${btnGhostCls} inline-flex items-center gap-1.5`}
             >
               Export CSV
-            </a>
+            </SafeDownloadButton>
             <button type="button" onClick={startNew} className={`${btnCls} inline-flex items-center gap-1.5`}>
               <IconPlus className="h-4 w-4" /> Add product
             </button>

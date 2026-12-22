@@ -19,6 +19,7 @@ import StockTransfersSection from "./StockTransfersSection";
 import DirectPurchasePopup from "./DirectPurchasePopup";
 import { DeleteProductButton } from "../components/DeleteProductButton";
 import { useBranchLock } from "../components/useBranchLock";
+import { SafeDownloadButton } from "../components/SafeDownload";
 import StockBulkActions from "./StockBulkActions";
 import BatchEditPopup, { type BatchEditBatch } from "./BatchEditPopup";
 import { formatPaisa } from "@/lib/money";
@@ -443,11 +444,11 @@ export default function StockApp({
     if (query.trim()) params.set("q", query.trim());
     return params.toString();
   }, [item, supplier, categoryFilter, filter, department, query]);
-  // One href per format (literal format strings, so the three
-  // export links stay greppable); the active filters ride as a
-  // query suffix on each.
+  // One download URL per format (literal format strings, so the
+  // three export buttons stay greppable); the active filters ride
+  // as a query suffix on each. Fetched as blobs, never links.
   const exportSuffix = exportQuery ? `&${exportQuery}` : "";
-  const exportHrefs = {
+  const exportUrls = {
     csv: `/api/retail/exports/stock?format=csv${exportSuffix}`,
     pdf: `/api/retail/exports/stock?format=pdf${exportSuffix}`,
     xlsx: `/api/retail/exports/stock?format=xlsx${exportSuffix}`,
@@ -684,15 +685,15 @@ export default function StockApp({
         action={
           <span className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-muted">Export:</span>
-            <a href={exportHrefs.csv} className={btnGhostCls}>
+            <SafeDownloadButton url={exportUrls.csv} className={btnGhostCls}>
               CSV
-            </a>
-            <a href={exportHrefs.pdf} className={btnGhostCls}>
+            </SafeDownloadButton>
+            <SafeDownloadButton url={exportUrls.pdf} className={btnGhostCls}>
               PDF
-            </a>
-            <a href={exportHrefs.xlsx} className={btnGhostCls}>
+            </SafeDownloadButton>
+            <SafeDownloadButton url={exportUrls.xlsx} className={btnGhostCls}>
               Excel
-            </a>
+            </SafeDownloadButton>
           </span>
         }
       >

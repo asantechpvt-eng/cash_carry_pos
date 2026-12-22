@@ -46,6 +46,8 @@ import {
   useRetailSuppliers,
   type PickerOption,
 } from "./PremiumFilterBar";
+import { SafeDownloadButton, useMyPermissions } from "./SafeDownload";
+import { canSeeDownload } from "@/lib/retail-download";
 
 export interface NimbusPickerField {
   value: PickerOption | null;
@@ -156,8 +158,12 @@ export function NimbusReportFilter({
   // old separate second row is gone: it pushed the
   // second row of fields far below the first.
   const [collapsed, setCollapsed] = useState(true);
+  const myPermissions = useMyPermissions();
 
-  const downloadHref = (format: string) => {
+  // Fetched as a blob by SafeDownloadButton, never a plain link
+  // (owner Dec 22, 2026): a refused download stays on this screen
+  // with a plain English popup, never raw JSON with no way back.
+  const downloadUrl = (format: string) => {
     const params = new URLSearchParams(exportQuery ?? "");
     params.set("format", format);
     return `${exportBase}?${params.toString()}`;
@@ -203,21 +209,21 @@ export function NimbusReportFilter({
           <span className="ml-auto flex flex-wrap items-center gap-1.5">
             {exportBase ? (
               <>
-                <a
-                  href={downloadHref("csv")}
-                  aria-disabled={downloadDisabled}
-                  className={`${actionBtnCls} bg-emerald-600 hover:bg-emerald-700 focus-visible:ring-emerald-500/60 ${downloadDisabled ? "pointer-events-none opacity-50" : ""}`}
+                <SafeDownloadButton
+                  url={downloadUrl("csv")}
+                  disabled={downloadDisabled}
+                  className={`${actionBtnCls} bg-emerald-600 hover:bg-emerald-700 focus-visible:ring-emerald-500/60 disabled:opacity-50`}
                 >
                   <span aria-hidden>↓</span> DOWNLOAD
-                </a>
-                <a href={downloadHref("pdf")} className={filterGhostBtnCls}>
+                </SafeDownloadButton>
+                <SafeDownloadButton url={downloadUrl("pdf")} disabled={downloadDisabled} className={filterGhostBtnCls}>
                   PDF
-                </a>
-                <a href={downloadHref("xlsx")} className={filterGhostBtnCls}>
+                </SafeDownloadButton>
+                <SafeDownloadButton url={downloadUrl("xlsx")} disabled={downloadDisabled} className={filterGhostBtnCls}>
                   Excel
-                </a>
+                </SafeDownloadButton>
               </>
-            ) : onDownloadCsv ? (
+            ) : onDownloadCsv && canSeeDownload(myPermissions, ["export_data"]) ? (
               <button
                 type="button"
                 onClick={onDownloadCsv}

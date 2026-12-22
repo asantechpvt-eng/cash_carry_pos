@@ -66,6 +66,8 @@ import {
   downloadExportFile,
 } from "../shared";
 import { PremiumFilterBar } from "../../components/PremiumFilterBar";
+import { useMyPermissions } from "../../components/SafeDownload";
+import { canSeeDownload } from "@/lib/retail-download";
 // (Dec 3, owner add-on) Supplier bill prints — per-GRN slip,
 // all bills on one slip, one-click Print All Slips. The same
 // silent-first print path as the counter (QZ, browser fallback).
@@ -168,6 +170,11 @@ export default function SupplierLedgerApp({
   /** Deep link (?supplier=<id>) — opens that supplier's own report. */
   initialSupplierId?: string | null;
 }) {
+  const myPermissions = useMyPermissions();
+  const canDownloadReport = canSeeDownload(myPermissions, [
+    "export_data",
+    "report:supplier-ledgers",
+  ]);
   const [rows, setRows] = useState<SupplierLedgerRow[]>([]);
   const [totals, setTotals] = useState<Totals | null>(null);
   const [range, setRange] = useState<LedgerRange>("all-time");
@@ -755,7 +762,7 @@ export default function SupplierLedgerApp({
             >
               + Add Supplier
             </button>
-            <ReportFormatMenu label="Generate Report" onPick={generateReport} />
+            <ReportFormatMenu label="Generate Report" onPick={generateReport} requiredPermissions={["export_data", "report:supplier-ledgers"]} />
           </>
         }
       />
@@ -918,7 +925,9 @@ export default function SupplierLedgerApp({
                   </button>
                   {/* (Dec 7, owner order) Every specific supplier has
                       their own Report shortcut — one tap downloads
-                      that supplier's own report for the range. */}
+                      that supplier's own report for the range.
+                      Hidden without the download tick (Dec 22). */}
+                  {canDownloadReport && (
                   <button
                     type="button"
                     disabled={!r.is_linked}
@@ -932,6 +941,7 @@ export default function SupplierLedgerApp({
                   >
                     Report
                   </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -1004,6 +1014,7 @@ export default function SupplierLedgerApp({
                   {/* (Dec 7, owner order) This supplier's own report
                       as a file — CSV, PDF or Excel, for the range. */}
                   <ReportFormatMenu
+                    requiredPermissions={["export_data", "report:supplier-ledgers"]}
                     label="Download Report"
                     onPick={(f) => downloadSupplierReport(selected.id, f)}
                   />

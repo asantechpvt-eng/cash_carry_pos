@@ -13,6 +13,7 @@
 // integer paisa end to end; forms speak rupees via lib/money.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePagedRows } from "../components/PagedList";
+import { SafeDownloadButton } from "../components/SafeDownload";
 import { apiGet, apiPatch, apiPost } from "@/lib/client";
 import {
   customerCreatePayload,
@@ -842,9 +843,9 @@ export default function CreditApp({
             <a href="/retail/ledgers/suppliers" className={btnGhostCls}>
               Supplier Ledger
             </a>
-            <a href="/api/retail/exports/credit" className={btnGhostCls}>
+            <SafeDownloadButton url="/api/retail/exports/credit" className={btnGhostCls}>
               Export CSV
-            </a>
+            </SafeDownloadButton>
           </>
         }
       />
@@ -993,6 +994,7 @@ export default function CreditApp({
                     {/* (Dec 7, owner order) This customer's own
                         report as a file — CSV, PDF or Excel. */}
                     <ReportFormatMenu
+                      requiredPermissions={["export_data", "report:customer-ledgers"]}
                       label="Download Report"
                       onPick={(f: LedgerReportFormat) =>
                         downloadExportFile(
