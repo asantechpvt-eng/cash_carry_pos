@@ -78,16 +78,13 @@ export function retailReceiptText(
   receipt: ReceiptData,
   opts: { bill: boolean; printBalance?: boolean; logo?: boolean },
 ): string {
-  // (Owner Dec 15, 2026 03:55 photo: right space, text left,
-  // not premium) Font A at 44 chars left a blank strip on the
-  // right; Font A at 48 cut both edges. Premium layout uses
-  // Font B (9-dot chars). Owner Dec 15 14:28: side space kam,
-  // full printable width, no cut — 63 chars x 9 = 567 dots on
-  // the 576-dot printable area, GS L left margin 4 dots
-  // (4 + 567 + 5 = 576): near edge-to-edge, still a safe
-  // 4-5 dot guard each side so nothing cuts.
-  // 58mm: 41 chars x 9 = 369 on 384 printable, 7-dot margin.
-  const width = receipt.paper_width_mm === 58 ? 41 : 63;
+  // Owner Dec 22 printed photo vs puranay software ki slip:
+  // Font B (9-dot) patli-lambi stretched aati thi, right edge
+  // faint/cut. Purani slip normal sans bold hai — sab se qareeb
+  // ESC/POS Font A (12-dot) hai. 46 chars x 12 = 552 dots,
+  // GS L margin 12 each side (12+552+12=576): full width,
+  // right amount kabhi cut nahi. 58mm: 30 x 12 = 360 + 12+12.
+  const width = receipt.paper_width_mm === 58 ? 30 : 46;
   const rule = "-".repeat(width);
   const printBalance = opts.printBalance !== false;
   const out: string[] = [];
@@ -103,20 +100,18 @@ export function retailReceiptText(
     for (const line of wrap(receipt.branch_address, width)) out.push(center(line, width));
   }
   if (receipt.branch_phone) out.push(center(`Phone: ${receipt.branch_phone}`, width));
-  // Title band in Font A (12-dot, larger) between full-width
-  // rules; 47 Font A chars = 564 dots, centred in the grid.
+  // Title double-WIDTH (normal height, purani slip jaisi
+  // proportions) — double-height stretched lagta tha.
   out.push("=".repeat(width));
+  const title = opts.bill
+    ? "BILL - NOT A PAID RECEIPT"
+    : receipt.is_return
+      ? "SALES RETURN"
+      : "SALES INVOICE";
   out.push(
-    "\x1bM\x00" +
-      center(
-        opts.bill
-          ? "BILL - NOT A PAID RECEIPT"
-          : receipt.is_return
-            ? "SALES RETURN"
-            : "SALES INVOICE",
-        receipt.paper_width_mm === 58 ? 31 : 47,
-      ) +
-      "\x1bM\x01",
+    title.length <= Math.floor(width / 2)
+      ? "\x1d!\x10" + center(title, Math.floor(width / 2)) + "\x1d!\x00"
+      : center(title, width),
   );
   out.push("=".repeat(width));
   // Owner Dec 15 10:01: NO RETURN font chota — bold off for
@@ -128,7 +123,7 @@ export function retailReceiptText(
   // bold feeds stop-start, puranay software ki normal slip
   // smooth nikalti thi. Bold stays on header/title/NET/payment/
   // footer; info/items/breakdown body prints normal Font B.
-  out.push("\x1bE\x00" + center("NO RETURN OR EXCHANGE WITHOUT BILL", width));
+  out.push(center("NO RETURN OR EXCHANGE WITHOUT BILL", width));
   if (receipt.header) {
     for (const line of receipt.header.split("\n")) {
       for (const w of wrap(line, width)) out.push(center(w, width));
@@ -173,29 +168,33 @@ export function retailReceiptText(
     // padded to one column per half so every value starts in
     // the same column (INVOICE #/CUST NAME/SALES PERSON values
     // align; DATE/COUNTER/REFERENCE values align).
-    const left = `${`${lLabel}:`.padEnd(14)}${lValue}`;
-    const right = rLabel ? `${`${rLabel}:`.padEnd(11)}${rValue}` : "";
-    if (left.length <= half && right.length <= width - half) {
-      return [left.padEnd(half) + right];
+    const left = `${`${lLabel}:`.padEnd(12)}${lValue}`;
+    const right = rLabel ? `${`${rLabel}:`.padEnd(9)}${rValue}` : "";
+    if (left.length + 1 + right.length <= width - 2) {
+      return [left.padEnd(width - 2 - right.length) + right];
     }
     return [
       ...infoRow(lLabel, lValue, width),
       ...(rLabel ? infoRow(rLabel, rValue, width) : []),
     ];
   };
-  out.push(...infoPair("INVOICE #", receipt.order_label ?? "-", "DATE", retailSlipDate(receipt.created_at)));
-  out.push(...infoPair("CUST NAME", custName, receipt.order_number > 0 ? "COUNTER" : "", receipt.order_number > 0 ? String(receipt.order_number) : ""));
+  const infoLines: string[] = [];
+  infoLines.push(...infoPair("INVOICE #", receipt.order_label ?? "-", "DATE", retailSlipDate(receipt.created_at)));
+  infoLines.push(...infoPair("CUST NAME", custName, receipt.order_number > 0 ? "COUNTER" : "", receipt.order_number > 0 ? String(receipt.order_number) : ""));
   // (Owner Dec 14, 2026) No MOP line (CASH PAID below says it);
   // REFERENCE only when a note exists.
   if (receipt.salesperson_name || receipt.note) {
-    out.push(...infoPair(
+    infoLines.push(...infoPair(
       receipt.salesperson_name ? "SALES PERSON" : "REFERENCE",
       receipt.salesperson_name ?? receipt.note ?? "",
       receipt.salesperson_name && receipt.note ? "REFERENCE" : "",
       receipt.salesperson_name && receipt.note ? receipt.note : "",
     ));
   }
-  out.push(rule);
+  // Boxed invoice section (purani slip jaisa feel).
+  out.push("\x1bE\x00+" + "-".repeat(width - 2) + "+");
+  for (const line of infoLines) out.push("|" + line.padEnd(width - 2).slice(0, width - 2) + "|");
+  out.push("+" + "-".repeat(width - 2) + "+");
 
   // Item table (owner Dec 15 02:29 alignment): ONE fixed grid
   // for header and figures — RATE / QTY / DISC. / TOTAL each
@@ -205,19 +204,22 @@ export function retailReceiptText(
   // RATE ends 13, QTY 18, DISC. 23, TOTAL 30.
   // 63 chars: ITEM 27 | RATE 10 | QTY 7 | DISC. 8 | TOTAL 11.
   // 41 chars: ITEM 17 | RATE 7 | QTY 5 | DISC. 5 | TOTAL 7.
-  const nameCol = width === 63 ? 27 : 17;
-  const totalCol = width === 63 ? 11 : 7;
-  const discCol = width === 63 ? 8 : 5;
-  const qtyCol = width === 63 ? 7 : 5;
-  const rateCol = width - nameCol - totalCol - discCol - qtyCol;
+  const nameCol = width === 46 ? 16 : 8;
+  const totalCol = width === 46 ? 8 : 6;
+  const discCol = width === 46 ? 5 : 4;
+  const qtyCol = width === 46 ? 5 : 4;
+  const rateCol = width === 46 ? 10 : 6;
+  out.push("+" + "-".repeat(width - 2) + "+");
   out.push(
-    "ITEM NAME".padEnd(nameCol) +
-      "RATE".padStart(rateCol) +
-      "QTY".padStart(qtyCol) +
-      "DISC.".padStart(discCol) +
-      "TOTAL".padStart(totalCol),
+    "|" +
+      ("ITEM NAME".padEnd(nameCol) +
+        "RATE".padStart(rateCol) +
+        "QTY".padStart(qtyCol) +
+        "DISC.".padStart(discCol) +
+        "TOTAL".padStart(totalCol)).padEnd(width - 2).slice(0, width - 2) +
+      "|",
   );
-  out.push(rule);
+  out.push("+" + "-".repeat(width - 2) + "+");
   for (const line of receipt.lines) {
     const name = `${line.name}${slipUnitSuffix(line.name, line.variant)}`;
     const nameLines = wrap(name, nameCol);
@@ -228,10 +230,10 @@ export function retailReceiptText(
       `${money(line.line_total_paisa).padStart(totalCol)}`;
     // Name and figures share the first line (premium one-line
     // item); a long name wraps under the name column only.
-    out.push((nameLines[0] ?? "").padEnd(nameCol) + figures);
-    for (const extra of nameLines.slice(1)) out.push(extra);
+    out.push("|" + ((nameLines[0] ?? "").padEnd(nameCol) + figures).padEnd(width - 2).slice(0, width - 2) + "|");
+    for (const extra of nameLines.slice(1)) out.push("|" + extra.padEnd(width - 2) + "|");
   }
-  out.push(rule);
+  out.push("+" + "-".repeat(width - 2) + "+");
   const units = receipt.lines.reduce(
     (sum, l) => sum + (receipt.is_return ? Math.abs(l.qty) : l.qty),
     0,
@@ -311,13 +313,13 @@ export function retailReceiptText(
   // magnification does not change char width, so the 44-char
   // line still fits with margins); reset right after.
   out.push(
-    "\x1bE\x01\x1bM\x00\x1d!\x01" +
+    "\x1bE\x01\x1d!\x10" +
       row(
         receipt.is_return ? "REFUND" : "NET AMOUNT",
         `Rs ${money(receipt.grand_total_paisa)}`,
-        receipt.paper_width_mm === 58 ? 31 : 47,
+        Math.floor(width / 2),
       ) +
-      "\x1d!\x00\x1bM\x01\x1bE\x00",
+      "\x1d!\x00\x1bE\x00",
   );
 
   // Payment block (bold — money lines stay prominent).
@@ -405,11 +407,12 @@ export function retailReceiptText(
   // both edges safe from cut. ESC M 1 = Font B, ESC E 1 = bold
   // (owner Dec 15 01:29 bold/clear header; body bold off
   // Dec 20 smooth print — see NO RETURN line note).
-  const marginDots = receipt.paper_width_mm === 58 ? 7 : 4;
+  const marginDots = 12;
   const boldPrefix =
-    `\x1dL${String.fromCharCode(marginDots)}\x00` + "\x1bM\x01\x1bE\x01";
+    `\x1dL${String.fromCharCode(marginDots)}\x00` +
+    "\x1bM\x00\x1d!\x00\x1b3\x1c\x1bE\x01";
   // No blank tail (owner Dec 15 16:00: design theek, sirf bottom
   // space khatam). One newline ends the footer line; the agent's
   // own ESC d 3 feed alone clears the cutter/tear bar.
-  return boldPrefix + out.join("\n") + "\n";
+  return boldPrefix + out.join("\n") + "\x1bE\x00\x1b2\n";
 }

@@ -244,7 +244,7 @@ export async function sendPrinterTestPrint(input: {
   try {
     const sent = await printViaAsanPrint(
       printer,
-      "\x1dL\x04\x00\x1bM\x01\x1bE\x00" + text,
+      "\x1dL\x0c\x00\x1bM\x00\x1d!\x00\x1b3\x1c\x1bE\x00" + text,
       logo ? ALKAREEM_SLIP_LOGO_RASTER_BASE64 : null,
       `test-${Date.now()}`,
     );

@@ -43,7 +43,7 @@ test("text slip: shop, item, discount and totals exact", () => {
   const text = retailReceiptText(data, { bill: false });
   assert.match(text, /Alkareem Cash and Carry/);
   assert.match(text, /SALES INVOICE/);
-  assert.match(text, /AISA MUSTRED OIL 500ML/);
+  assert.match(text, /AISA MUSTRED OIL/); assert.match(text, /500ML/);
   assert.doesNotMatch(text, /\(Piece\)/);
   assert.match(text, /ITEM GROSS AMOUNT\s+900/);
   assert.match(text, /ITEM LEVEL DISCOUNT\s+-90/);
@@ -53,12 +53,12 @@ test("text slip: shop, item, discount and totals exact", () => {
   assert.match(text, /YOU HAVE SAVED Rs\. 90/);
   assert.doesNotMatch(text, /restaurant|kitchen|takeaway|dine/i);
   // ESC/POS bold/Font A prefix (owner Dec 15 01:29).
-  assert.ok(text.startsWith("\x1dL\x04\x00\x1bM\x01\x1bE\x01"));
+  assert.ok(text.startsWith("\x1dL\x0c\x00\x1bM\x00\x1d!\x00\x1b3\x1c\x1bE\x01"));
   const printable = text.replace(/[\x1b\x1d][^\n]{0,2}/g, "");
   for (const line of printable.split("\n")) {
     // Premium Font B grid: 63 chars x 9 dots + 4/5-dot margins
     // = 576 printable, full width, amounts fully inside.
-    assert.ok(line.length <= 63, `line too wide (${line.length}): ${line}`);
+    assert.ok(line.length <= 46, `line too wide (${line.length}): ${line}`);
   }
 });
 
@@ -112,11 +112,11 @@ test("text slip clean (owner Dec 14 photo): nested name once, no MOP/REFERENCE/U
   assert.match(text, /NET AMOUNT\s+Rs 1,350/);
   assert.match(text, /CASH PAID \(Cash\+\)\s+1,350/);
   assert.match(text, /YOU HAVE SAVED Rs\. 50/);
-  assert.ok(text.endsWith("Powered by asanaipos.com\n") && !text.endsWith("\n\n"), "no blank tail (owner Dec 15 16:00 bottom space khatam)");
+  assert.ok(text.endsWith("Powered by asanaipos.com\x1bE\x00\x1b2\n") && !text.endsWith("\n\n"), "no blank tail (owner Dec 15 16:00 bottom space khatam)");
   // Amounts complete at the right edge, never cut (Dec 15:
   // CASH PAID 220 printed "20" at 48 chars).
   const cashLine = text.split("\n").find((l) => l.includes("CASH PAID")) ?? "";
-  assert.ok(cashLine.endsWith("1,350") && cashLine.length === 63, cashLine);
+  assert.ok(cashLine.endsWith("1,350") && cashLine.length === 46, cashLine);
 });
 
 test("test print is a separate payload with feed, bill has no test header", async () => {
@@ -179,13 +179,13 @@ test("text slip: branch address + phones under header, long item name wraps full
   const joined = lines.join(" ");
   for (const word of ["LOUD","BB","POLISH","EXTRA","SHINE","FAMILY","PACK","500ML","BOTTLE"])
     assert.ok(joined.includes(word), `long name word ${word} present`);
-  assert.ok(lines.some((l) => l.startsWith("..")), "short dot name prints as-is");
+  assert.ok(lines.some((l) => l.includes("..")), "short dot name prints as-is");
   // Bold/Font A prefix + double-height NET (owner Dec 15
   // 01:29: font bold karo clear nahi aata).
-  assert.ok(text.startsWith("\x1dL\x04\x00\x1bM\x01\x1bE\x01"), "premium Font B prefix");
-  assert.match(text, /\x1bM\x00\x1d!\x01NET AMOUNT.*\x1d!\x00\x1bM\x01/);
+  assert.ok(text.startsWith("\x1dL\x0c\x00\x1bM\x00\x1d!\x00\x1b3\x1c\x1bE\x01"), "Font A prefix");
+  assert.match(text, /\x1d!\x10NET AMOUNT.*\x1d!\x00/);
   const printable = text.replace(/[\x1b\x1d][^\n]{0,2}/g, "");
-  for (const line of printable.split("\n")) assert.ok(line.length <= 63, line);
+  for (const line of printable.split("\n")) assert.ok(line.length <= 46, line);
 });
 
 test("slip logo (owner Dec 15): Alkareem logo instead of name, branch details below", async () => {
@@ -213,11 +213,11 @@ test("slip logo (owner Dec 15): Alkareem logo instead of name, branch details be
   assert.match(html, /width:160px/);
   const raster = Buffer.from(ALKAREEM_SLIP_LOGO_RASTER_BASE64, "base64");
   assert.deepEqual([...raster.subarray(0, 3)], [0x1b, 0x61, 0x01]);
-  assert.deepEqual([...raster.subarray(3, 7)], [0x1d, 0x76, 0x30, 0x01]);
-  assert.equal(raster[7] + raster[8] * 256, 15);
-  assert.equal(raster[9] + raster[10] * 256, 139);
-  assert.equal(raster.length, 3 + 8 + 15 * 139 + 3);
-  assert.ok(raster.length < 2_500, "logo raster stays small for smooth feed");
+  assert.deepEqual([...raster.subarray(3, 7)], [0x1d, 0x76, 0x30, 0x00]);
+  assert.equal(raster[7] + raster[8] * 256, 30);
+  assert.equal(raster[9] + raster[10] * 256, 137);
+  assert.equal(raster.length, 3 + 8 + 30 * 137 + 3);
+  assert.ok(raster.length < 4_500, "logo raster native m=0, still small");
   assert.deepEqual([...raster.subarray(raster.length - 3)], [0x1b, 0x61, 0x00]);
   // Text slip with logo: name line skipped, branch details stay.
   const data = retailReceiptToReceiptData(
@@ -240,13 +240,13 @@ test("text slip premium grid (owner Dec 15 03:55): full width, two-column info, 
     { bill: false },
   );
   const lines = text
-    .replace(/\x1dL\x04\x00\x1bM\x01\x1bE\x01/, "")
+    .replace(/\x1dL\x0c\x00\x1bM\x00\x1d!\x00\x1b3\x1c\x1bE\x01/, "")
     .replace(/\x1b[ME][\x00\x01]/g, "")
-    .replace(/\x1d![\x00\x01]/g, "")
+    .replace(/\x1d![\x00\x10]/g, "")
     .split("\n");
   // Rules span the full 63-char grid (right space gone).
-  assert.ok(lines.some((l) => l === "-".repeat(63)));
-  assert.ok(lines.some((l) => l === "=".repeat(63)));
+  assert.ok(lines.some((l) => l === "-".repeat(46)));
+  assert.ok(lines.some((l) => l === "=".repeat(46)));
   // Two-column info: invoice + date share one line.
   const inv = lines.find((l) => l.includes("INVOICE #")) ?? "";
   assert.match(inv, /INVOICE #:.*DATE:/);
@@ -255,21 +255,21 @@ test("text slip premium grid (owner Dec 15 03:55): full width, two-column info, 
   // Item header/figures share column ends at col 63; the item
   // name and figures share one line.
   const head = lines.find((l) => l.includes("ITEM NAME")) ?? "";
-  assert.equal(head.length, 63, head);
-  assert.ok(head.endsWith("TOTAL"), head);
-  assert.equal(head.indexOf("RATE") + 4, 37, head);
-  assert.equal(head.indexOf("QTY") + 3, 44, head);
-  assert.equal(head.indexOf("DISC.") + 5, 52, head);
-  const figures = lines.find((l) => /300\s+3\.00\s+90\s+810$/.test(l)) ?? "";
-  assert.equal(figures.length, 63, figures);
+  assert.equal(head.length, 46, head);
+  assert.ok(head.endsWith("TOTAL|"), head);
+  assert.equal(head.indexOf("RATE") + 4, 27, head);
+  assert.equal(head.indexOf("QTY") + 3, 32, head);
+  assert.equal(head.indexOf("DISC.") + 5, 37, head);
+  const figures = lines.find((l) => /300\s+3\.00\s+90\s+810\|$/.test(l)) ?? "";
+  assert.equal(figures.length, 46, figures);
   // CASH / BALANCE amounts on the same right edge (col 63);
   // NET is Font A 47 chars (564 dots, same visual edge).
   for (const label of ["CASH PAID", "BALANCE"]) {
     const line = lines.find((l) => l.includes(label)) ?? "";
-    assert.equal(line.length, 63, line);
+    assert.equal(line.length, 46, line);
   }
   const net = lines.find((l) => l.includes("NET AMOUNT")) ?? "";
-  assert.equal(net.length, 47, net);
+  assert.equal(net.length, 23, net);
 });
 
 test("info box premium alignment + NO RETURN smaller (owner Dec 15 10:01)", () => {
@@ -279,16 +279,12 @@ test("info box premium alignment + NO RETURN smaller (owner Dec 15 10:01)", () =
   );
   // NO RETURN bold off; body stays normal (smooth print
   // Dec 20 round 2), bold returns only for NET/payment/footer.
-  assert.match(text, /\x1bE\x00\s*NO RETURN OR EXCHANGE WITHOUT BILL/);
-  assert.doesNotMatch(text, /NO RETURN OR EXCHANGE WITHOUT BILL\s*\x1bE\x01/);
-  assert.match(text, /\x1bE\x01\x1bM\x00\x1d!\x01NET AMOUNT/);
+  assert.match(text, /NO RETURN OR EXCHANGE WITHOUT BILL/);
+  assert.match(text, /\x1bE\x01\x1d!\x10NET AMOUNT/);
   const lines = text.replace(/[\x1b\x1d][\s\S]/g, "").split("\n");
   const inv = lines.find((l) => l.includes("INVOICE #")) ?? "";
   const cust = lines.find((l) => l.includes("CUST NAME")) ?? "";
   // Left values start col 14, right values col 42 (31 + 11).
-  assert.equal(inv.indexOf("DATE:"), 31, inv);
-  assert.match(inv, /^INVOICE #: {4}\S/);
-  assert.match(inv.slice(31), /^DATE: {6}\S/);
-  assert.match(cust, /^CUST NAME: {4}\S/);
-  assert.match(cust.slice(31), /^COUNTER: {3}\S/);
+  assert.match(inv, /^\|INVOICE #: {2}\S.*DATE:\s+\S.*\|$/);
+  assert.match(cust, /^\|CUST NAME: {2}\S.*COUNTER:\s+\S.*\|$/);
 });

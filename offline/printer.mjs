@@ -184,8 +184,11 @@ export function buildPrintJob(text, cut = true, logoRasterBase64 = null) {
   const head = Buffer.from([0x1b, 0x40]); // ESC @
   const logo = logoRasterBase64 ? Buffer.from(String(logoRasterBase64), "base64") : Buffer.alloc(0);
   const body = Buffer.concat([logo, Buffer.from(String(text), "utf8")]);
+  // Owner Dec 22 photo: footer agli slip ke TOP par tha —
+  // 4 feeds cutter tak footer clear nahi karte thay. 8 feeds
+  // footer ko cutter se aage le jate hain, phir cut.
   const tail = cut
-    ? Buffer.from([0x0a, 0x0a, 0x0a, 0x0a, 0x1d, 0x56, 0x00]) // feeds + GS V 0
+    ? Buffer.from([0x0a,0x0a,0x0a,0x0a,0x0a,0x0a,0x0a,0x0a, 0x1d, 0x56, 0x00])
     : Buffer.from([0x0a, 0x0a]);
   return Buffer.concat([head, body, tail]);
 }
