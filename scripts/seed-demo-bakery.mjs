@@ -482,8 +482,10 @@ try {
     supplierIds.push(s.rows[0].id);
   }
 
-  // Supplier purchases: one received GRN per raw-material supplier
-  // (3 days ago), items exactly the raw stock above, then a
+  // Supplier purchases: one POSTED GRN per raw-material supplier
+  // (3 days ago; the Supplier Ledger counts only status='posted'
+  // GRNs as payable — 'received' would leave every supplier with
+  // a negative balance), items exactly the raw stock above, then a
   // part payment (1 day ago). The packaging supplier carries an
   // opening balance instead (no stocked goods). Payable ties:
   // Rs 159,725 + 8,500 − 103,225 = Rs 65,000.
@@ -499,10 +501,11 @@ try {
         `INSERT INTO retail_grns
            (tenant_id, branch_id, supplier_id, supplier_name, grn_no,
             status, received_by, received_at, total_cost_paisa,
-            created_by, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,'received',$6,
+            created_by, created_at, updated_at, posted_by, posted_at)
+         VALUES ($1,$2,$3,$4,$5,'posted',$6,
                  now() - interval '3 days',$7,$6,
-                 now() - interval '3 days', now() - interval '3 days')
+                 now() - interval '3 days', now() - interval '3 days',
+                 $6, now() - interval '3 days')
          RETURNING id`,
         [
           tenantId, branchId, supplierIds[s], SUPPLIERS[s],
@@ -663,7 +666,10 @@ try {
   ]);
 
   // Production order PRD-2: Chocolate Cake 1kg, planned 10, in
-  // progress (recipe snapshot taken, nothing consumed yet).
+  // progress (recipe snapshot taken, raw stock ISSUED to Cake
+  // Making exactly like PRD-1's issue leg, nothing consumed yet —
+  // without the issue the app refuses completion with
+  // SECTION_STOCK_SHORT, so a prospect could never finish it).
   const prd2 = await client.query(
     `INSERT INTO bakery_production_orders
        (tenant_id, order_no, recipe_id, planned_qty, status,
@@ -684,6 +690,23 @@ try {
           ingredient_name, qty_per_yield, unit, is_optional)
        VALUES ($1,$2,$3,$4,$5,$6,false)`,
       [tenantId, prd2.rows[0].id, raw.id, rawName, qty, raw.unit],
+    );
+    await client.query(
+      `INSERT INTO bakery_department_stock_movements
+         (tenant_id, department_id, product_id, qty, kind, batch_id,
+          unit_cost_paisa, ref_type, ref_id, note, created_by)
+       VALUES ($1,$2,$3,$4,'issue',$5,$6,'production_order',$7,
+               'Issued for PRD-2',$8)`,
+      [
+        tenantId, sectionIds.get("Cake Making"), raw.id, qty,
+        raw.batchId, raw.cost, prd2.rows[0].id, ownerUserId,
+      ],
+    );
+    await client.query(
+      `UPDATE stock_batches
+          SET qty_on_hand = qty_on_hand - $2, updated_at = now()
+        WHERE id = $1`,
+      [raw.batchId, qty],
     );
   }
 
@@ -966,7 +989,7 @@ try {
   const suppPayable = await client.query(
     `SELECT
        (SELECT COALESCE(SUM(total_cost_paisa),0) FROM retail_grns
-         WHERE tenant_id = $1 AND status = 'received')
+         WHERE tenant_id = $1 AND status = 'posted')
        + (SELECT COALESCE(SUM(amount_paisa),0) FROM supplier_transactions
            WHERE tenant_id = $1) AS payable`,
     [tenantId],
