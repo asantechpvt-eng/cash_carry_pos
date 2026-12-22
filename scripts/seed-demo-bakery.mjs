@@ -1327,12 +1327,18 @@ try {
         [tenantId, categoryName, acc.rows[0].id],
       );
     }
-    const cashAcc = await client.query(
+    let cashAcc = await client.query(
       `SELECT id FROM accounts WHERE tenant_id = $1 AND code = '1000' LIMIT 1`,
       [tenantId],
     );
     if (cashAcc.rowCount === 0) {
-      throw new Error("Cash account 1000 missing for expense seed");
+      // Chart of accounts is lazy (ensureChartOfAccounts); create
+      // the Cash account exactly as the chart seed defines it.
+      cashAcc = await client.query(
+        `INSERT INTO accounts (tenant_id, code, name, type, is_system)
+         VALUES ($1,'1000','Cash','asset',true) RETURNING id`,
+        [tenantId],
+      );
     }
     const entry = await client.query(
       `INSERT INTO journal_entries
