@@ -1046,7 +1046,7 @@ try {
   for (const [section, lines] of Object.entries(SECTION_STOCK)) {
     for (const [rawName, qty] of lines) {
       await issueToSection(
-        section, rawName, qty, "Opening section stock", "opening", null,
+        section, rawName, qty, "Opening section stock", "manual", null,
       );
     }
   }
