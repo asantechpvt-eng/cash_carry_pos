@@ -37,9 +37,9 @@ import { PaymentMethodBadge } from "../../components/PaymentMethodBadge";
 import { billRefForSale } from "@/lib/retail-receipt";
 import {
   buildCustomerLedgerCsv,
-  customerLedgerColumns,
+  ledgerDebitCredit,
+  ledgerDebitCreditTotals,
   inRangeBounds,
-  ledgerColumnTotals,
   ledgerRangeLabel,
   plainLedgerEntryDescription,
   plainLedgerEntryLabel,
@@ -56,7 +56,7 @@ import {
   LedgerRangeFilter,
   LedgerReadingKey,
   ReportFormatMenu,
-  LedgerEntryAmount,
+  LedgerDebitCreditAmount,
   StatusPill,
   defaultCustomRange,
   downloadCsv,
@@ -219,20 +219,19 @@ export default function CustomerLedgerApp() {
   }, [rows, query]);
 
   const selected = rows.find((r) => r.id === focusId) ?? null;
+  // Oldest first (Dec 22, owner): the khata reads top to bottom,
+  // running Balance beside each Debit/Credit row.
   const shownEntries = useMemo(() => {
     const bounds = resolveLedgerBounds(range, customFrom, customTo);
-    return entries.filter((e) => inRangeBounds(e.created_at, bounds));
+    return entries.filter((e) => inRangeBounds(e.created_at, bounds)).reverse();
   }, [entries, range, customFrom, customTo]);
-  const shownTotals = useMemo(
+  const shownDebitCredit = useMemo(
     () =>
-      ledgerColumnTotals(
-        shownEntries.map((e) =>
-          customerLedgerColumns(e.kind, e.amount_paisa, e.balance_after_paisa),
-        ),
+      ledgerDebitCreditTotals(
+        shownEntries.map((e) => ledgerDebitCredit("customer", e.amount_paisa)),
       ),
     [shownEntries],
   );
-
   // Cards follow the focus: one customer's figures when focused,
   // otherwise the whole ledger's totals for the range.
   const displayTotals = useMemo((): Totals | null => {
@@ -543,15 +542,15 @@ export default function CustomerLedgerApp() {
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-faint">Sales ({rangeLabel})</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-faint">Total Debit ({rangeLabel})</p>
                   <p className="mt-1 text-lg">
-                    <LedgerEntryAmount paisa={shownTotals.sales_paisa} positiveLabel="Net removed" negativeLabel="Net added" bold />
+                    <LedgerDebitCreditAmount side="debit" paisa={shownDebitCredit.debit_paisa} bold />
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-faint">Payment ({rangeLabel})</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-faint">Total Credit ({rangeLabel})</p>
                   <p className="mt-1 text-lg">
-                    <LedgerEntryAmount paisa={shownTotals.payment_paisa} positiveLabel="Received" negativeLabel="Paid back" bold />
+                    <LedgerDebitCreditAmount side="credit" paisa={shownDebitCredit.credit_paisa} bold />
                   </p>
                 </div>
                 <div>
@@ -576,18 +575,14 @@ export default function CustomerLedgerApp() {
                         <th className={reportThCls}>Pay Mode</th>
                         <th className={reportThCls}>Ref #</th>
                         <th className={reportThCls}>Description</th>
-                        <th className={reportThNumCls}>Payment Received</th>
-                        <th className={reportThNumCls}>Credit Sales</th>
+                        <th className={reportThNumCls}>Debit</th>
+                        <th className={reportThNumCls}>Credit</th>
                         <th className={reportThNumCls}>Balance (To Receive)</th>
                       </tr>
                     </thead>
                     <tbody>
                       {shownEntries.map((e) => {
-                        const cols = customerLedgerColumns(
-                          e.kind,
-                          e.amount_paisa,
-                          e.balance_after_paisa,
-                        );
+                        const dc = ledgerDebitCredit("customer", e.amount_paisa);
                         return (
                           <tr key={e.id} className={trCls}>
                             <td className={`${tdCls} whitespace-nowrap py-2.5`}>{fmtDateTime(e.created_at)}</td>
@@ -615,10 +610,10 @@ export default function CustomerLedgerApp() {
                               ) : null}
                             </td>
                             <td className={`${tdNumCls} py-2.5`}>
-                              <LedgerEntryAmount paisa={cols.payment_paisa} positiveLabel="Received" negativeLabel="Paid back" />
+                              <LedgerDebitCreditAmount side="debit" paisa={dc.debit_paisa} />
                             </td>
                             <td className={`${tdNumCls} py-2.5`}>
-                              <LedgerEntryAmount paisa={cols.sales_paisa} positiveLabel="Removed" negativeLabel="Added" />
+                              <LedgerDebitCreditAmount side="credit" paisa={dc.credit_paisa} />
                             </td>
                             <td className={`${tdNumCls} py-2.5`}>
                               <LedgerBalanceAmount kind="customer" balancePaisa={e.balance_after_paisa} />
@@ -631,14 +626,14 @@ export default function CustomerLedgerApp() {
                       <tr className={reportTotalsRowCls}>
                         <td className={`${tdCls} py-2.5`} colSpan={5}>Total ({rangeLabel})</td>
                         <td className={`${tdNumCls} py-2.5`}>
-                          <LedgerEntryAmount paisa={shownTotals.payment_paisa} positiveLabel="Received" negativeLabel="Paid back" bold />
+                          <LedgerDebitCreditAmount side="debit" paisa={shownDebitCredit.debit_paisa} bold />
                         </td>
                         <td className={`${tdNumCls} py-2.5`}>
-                          <LedgerEntryAmount paisa={shownTotals.sales_paisa} positiveLabel="Net removed" negativeLabel="Net added" bold />
+                          <LedgerDebitCreditAmount side="credit" paisa={shownDebitCredit.credit_paisa} bold />
                         </td>
                         <td className={`${tdNumCls} py-2.5`}>
                           <LedgerBalanceAmount kind="customer"
-                            balancePaisa={shownEntries[0]?.balance_after_paisa ?? selected.remaining_balance_paisa}
+                            balancePaisa={shownEntries[shownEntries.length - 1]?.balance_after_paisa ?? selected.remaining_balance_paisa}
                           />
                         </td>
                       </tr>

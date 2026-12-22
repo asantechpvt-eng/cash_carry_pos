@@ -61,13 +61,13 @@ import {
   LedgerBalancePlain,
   LedgerReadingKey,
   ReportFormatMenu,
-  LedgerEntryAmount,
+  LedgerDebitCreditAmount,
   downloadExportFile,
 } from "../ledgers/shared";
 import {
-  customerLedgerColumns,
   ledgerBalanceSummary,
-  ledgerColumnTotals,
+  ledgerDebitCredit,
+  ledgerDebitCreditTotals,
   plainLedgerEntryDescription,
   plainLedgerEntryLabel,
   type LedgerReportFormat,
@@ -1115,19 +1115,15 @@ export default function CreditApp({
                           <th className={reportThCls}>Pay Mode</th>
                           <th className={reportThCls}>Ref #</th>
                           <th className={reportThCls}>Description</th>
-                          <th className={reportThNumCls}>Payment Received</th>
-                          <th className={reportThNumCls}>Credit Sales</th>
+                          <th className={reportThNumCls}>Debit</th>
+                          <th className={reportThNumCls}>Credit</th>
                           <th className={reportThNumCls}>Balance (To Receive)</th>
                           <th className={reportThCls}>Print</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {entries.map((e) => {
-                          const cols = customerLedgerColumns(
-                            e.kind,
-                            e.amount_paisa,
-                            e.balance_after_paisa,
-                          );
+                        {[...entries].reverse().map((e) => {
+                          const dc = ledgerDebitCredit("customer", e.amount_paisa);
                           return (
                           <tr key={e.id} className={trCls}>
                             <td className={`${tdCls} whitespace-nowrap py-2.5`}>{fmtDateTime(e.created_at)}</td>
@@ -1157,11 +1153,11 @@ export default function CreditApp({
                               )}
                             </td>
                             <td className={`${tdNumCls} py-2.5`}>
-                              <LedgerEntryAmount paisa={cols.payment_paisa} positiveLabel="Received" negativeLabel="Paid back" />
-                              {e.kind === "payment" ? <CashFlowBadge direction={isCashMethod(e.payment_method) ? "in" : null} /> : null}
+                              <LedgerDebitCreditAmount side="debit" paisa={dc.debit_paisa} />
                             </td>
                             <td className={`${tdNumCls} py-2.5`}>
-                              <LedgerEntryAmount paisa={cols.sales_paisa} positiveLabel="Removed" negativeLabel="Added" />
+                              <LedgerDebitCreditAmount side="credit" paisa={dc.credit_paisa} />
+                              {e.kind === "payment" ? <CashFlowBadge direction={isCashMethod(e.payment_method) ? "in" : null} /> : null}
                             </td>
                             <td className={`${tdNumCls} py-2.5`}>
                               <LedgerBalanceAmount kind="customer" balancePaisa={e.balance_after_paisa} />
@@ -1208,10 +1204,10 @@ export default function CreditApp({
                         <tr className={reportTotalsRowCls}>
                           <td className={`${tdCls} py-2.5`} colSpan={5}>Total</td>
                           <td className={`${tdNumCls} py-2.5`}>
-                            <LedgerEntryAmount paisa={ledgerColumnTotals(entries.map((e) => customerLedgerColumns(e.kind, e.amount_paisa, e.balance_after_paisa))).payment_paisa} positiveLabel="Received" negativeLabel="Paid back" bold />
+                            <LedgerDebitCreditAmount side="debit" paisa={ledgerDebitCreditTotals(entries.map((e) => ledgerDebitCredit("customer", e.amount_paisa))).debit_paisa} bold />
                           </td>
                           <td className={`${tdNumCls} py-2.5`}>
-                            <LedgerEntryAmount paisa={ledgerColumnTotals(entries.map((e) => customerLedgerColumns(e.kind, e.amount_paisa, e.balance_after_paisa))).sales_paisa} positiveLabel="Net removed" negativeLabel="Net added" bold />
+                            <LedgerDebitCreditAmount side="credit" paisa={ledgerDebitCreditTotals(entries.map((e) => ledgerDebitCredit("customer", e.amount_paisa))).credit_paisa} bold />
                           </td>
                           <td className={`${tdNumCls} py-2.5`}>
                             <LedgerBalanceAmount kind="customer" balancePaisa={entries[0]?.balance_after_paisa ?? selected.outstanding_paisa} />
@@ -1688,24 +1684,19 @@ export default function CreditApp({
                     <th className="px-2 py-1.5">Pay Mode</th>
                     <th className="px-2 py-1.5">Ref #</th>
                     <th className="px-2 py-1.5">Description</th>
-                    <th className="px-2 py-1.5 text-right">Payment Received</th>
-                    <th className="px-2 py-1.5 text-right">Credit Sales</th>
+                    <th className="px-2 py-1.5 text-right">Debit</th>
+                    <th className="px-2 py-1.5 text-right">Credit</th>
                     <th className="px-2 py-1.5 text-right">Balance (To Receive)</th>
                   </tr>
                 </thead>
                 <tbody>
                   {[...entries].reverse().map((e) => {
-                    const cols = customerLedgerColumns(e.kind, e.amount_paisa, e.balance_after_paisa);
-                    const plain = (paisa: number, positiveLabel: string, negativeLabel: string) =>
+                    const dc = ledgerDebitCredit("customer", e.amount_paisa);
+                    const plain = (paisa: number, cls: string) =>
                       paisa === 0 ? (
                         <span className="text-neutral-400">—</span>
                       ) : (
-                        <span className="font-semibold text-neutral-900">
-                          {formatPaisa(Math.abs(paisa))}
-                          <span className="block text-[11px] font-bold text-neutral-600">
-                            {paisa > 0 ? positiveLabel : negativeLabel}
-                          </span>
-                        </span>
+                        <span className={`font-semibold ${cls}`}>{formatPaisa(paisa)}</span>
                       );
                     const balanceSummary = ledgerBalanceSummary("customer", e.balance_after_paisa);
                     return (
@@ -1721,8 +1712,8 @@ export default function CreditApp({
                       </td>
                       <td className="px-2 py-1">{e.sale_id ? billRefForSale(e.sale_id) : "—"}</td>
                       <td className="px-2 py-1">{plainLedgerEntryDescription({ partyKind: "customer", kind: e.kind, amountPaisa: e.amount_paisa, note: e.note }) || "—"}</td>
-                      <td className="px-2 py-1 text-right">{plain(cols.payment_paisa, "Received", "Paid back")}</td>
-                      <td className="px-2 py-1 text-right">{plain(cols.sales_paisa, "Removed", "Added")}</td>
+                      <td className="px-2 py-1 text-right">{plain(dc.debit_paisa, "text-red-600")}</td>
+                      <td className="px-2 py-1 text-right">{plain(dc.credit_paisa, "text-emerald-700")}</td>
                       <td className="px-2 py-1 text-right"><span className={`font-bold ${balanceSummary.tone === "advance" ? "text-emerald-700" : balanceSummary.tone === "outstanding" ? "text-red-600" : "text-neutral-600"}`}>
                           {formatPaisa(balanceSummary.amountPaisa)}
                           <span className="block text-[11px]">{balanceSummary.tone === "advance" ? "Advance — to pay back" : balanceSummary.shortLabel}</span>
@@ -1735,10 +1726,10 @@ export default function CreditApp({
                   <tr className="border-t-2 border-emerald-700 bg-emerald-50 font-bold">
                     <td className="px-2 py-1.5" colSpan={5}>Total</td>
                     <td className="px-2 py-1.5 text-right">
-                      {formatPaisa(ledgerColumnTotals(entries.map((e) => customerLedgerColumns(e.kind, e.amount_paisa, e.balance_after_paisa))).payment_paisa)}
+                      {formatPaisa(ledgerDebitCreditTotals(entries.map((e) => ledgerDebitCredit("customer", e.amount_paisa))).debit_paisa)}
                     </td>
                     <td className="px-2 py-1.5 text-right">
-                      {formatPaisa(Math.abs(ledgerColumnTotals(entries.map((e) => customerLedgerColumns(e.kind, e.amount_paisa, e.balance_after_paisa))).sales_paisa))}
+                      {formatPaisa(ledgerDebitCreditTotals(entries.map((e) => ledgerDebitCredit("customer", e.amount_paisa))).credit_paisa)}
                     </td>
                     <td className="px-2 py-1.5 text-right">
                       {formatPaisa(Math.abs(selected.outstanding_paisa))}
@@ -1748,7 +1739,7 @@ export default function CreditApp({
                 </tfoot>
               </table>
               <p className="mt-2 text-xs text-neutral-600">
-                Added = credit sale, balance to receive went up · Removed = payment received / void / return, balance went down ·
+                Debit = credit sale, balance to receive went up · Credit = payment received / void / return, balance went down ·
                 Balance — To receive = still to receive from customer ·
                 Balance — Advance = advance from customer, to pay back.
               </p>

@@ -134,6 +134,34 @@ export function LedgerEntryAmount({
 }
 
 /**
+ * One Debit or Credit figure (Dec 22, owner: credit/debit easily
+ * samajh aaye): Debit red, Credit green, always a positive amount
+ * with no sign to decode — the column header says the direction.
+ * A blank side stays a faint dash.
+ */
+export function LedgerDebitCreditAmount({
+  side,
+  paisa,
+  bold = false,
+}: {
+  side: "debit" | "credit";
+  /** Positive magnitude paisa (0 = blank). */
+  paisa: number;
+  bold?: boolean;
+}) {
+  if (paisa === 0) return <span className="text-faint">—</span>;
+  return (
+    <span
+      className={`tnum whitespace-nowrap ${bold ? "font-extrabold" : "font-semibold"} ${
+        side === "debit" ? "text-red-500" : "text-emerald-600"
+      }`}
+    >
+      {formatPaisa(paisa)}
+    </span>
+  );
+}
+
+/**
  * Header / list balance in plain words (Dec 22, ledger clarity):
  * always a POSITIVE Rs amount — "To receive from customer:
  * Rs 12,540" / "To pay supplier: Rs 34,400" — red while money is
@@ -175,15 +203,15 @@ export function LedgerReadingKey({ kind }: { kind: "supplier" | "customer" }) {
   return (
     <p className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium text-muted">
       <span>
-        <span className="font-extrabold text-ink">Added</span>
+        <span className="font-extrabold text-red-500">Debit</span>
         {kind === "supplier"
-          ? " = supplies received, balance to pay went up"
+          ? " = payment made / purchase return, balance to pay went down"
           : " = credit sale, balance to receive went up"}
       </span>
       <span>
-        <span className="font-extrabold text-ink">Removed</span>
+        <span className="font-extrabold text-emerald-600">Credit</span>
         {kind === "supplier"
-          ? " = payment made / purchase return, balance went down"
+          ? " = supplies received, balance to pay went up"
           : " = payment received / void / return, balance went down"}
       </span>
       <span>

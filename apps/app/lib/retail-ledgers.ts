@@ -669,6 +669,55 @@ export function ledgerColumnTotals(
 }
 
 // ---------------------------------------------------------------------------
+// Debit / Credit columns (Dec 22, owner: "320 ke aage 3700 confuse
+// kar raha hai — credit debit easily samajh aaye"). The ledger now
+// reads like a khata: Date | Description | Debit | Credit | Balance,
+// oldest entry first, running balance beside each row.
+//   customer: credit sale / opening = DEBIT (red, balance to
+//             receive went up); payment / void / return = CREDIT
+//             (green, balance went down). Debit - Credit = balance
+//             to receive.
+//   supplier: purchase / opening = CREDIT (balance to pay went
+//             up); payment / purchase return = DEBIT (balance went
+//             down). Credit - Debit = balance to pay.
+// Amounts are always positive magnitudes; the column says the
+// direction. DISPLAY ONLY — stored signs and formulas unchanged.
+// ---------------------------------------------------------------------------
+
+export interface LedgerDebitCredit {
+  debit_paisa: number;
+  credit_paisa: number;
+}
+
+export function ledgerDebitCredit(
+  partyKind: LedgerPartyKind,
+  amountPaisa: number,
+): LedgerDebitCredit {
+  // Internal sign (unchanged): customer sale positive, payment
+  // negative; supplier purchase positive, payment negative.
+  if (partyKind === "customer") {
+    return amountPaisa >= 0
+      ? { debit_paisa: amountPaisa, credit_paisa: 0 }
+      : { debit_paisa: 0, credit_paisa: -amountPaisa };
+  }
+  return amountPaisa >= 0
+    ? { debit_paisa: 0, credit_paisa: amountPaisa }
+    : { debit_paisa: -amountPaisa, credit_paisa: 0 };
+}
+
+export function ledgerDebitCreditTotals(
+  rows: readonly LedgerDebitCredit[],
+): LedgerDebitCredit {
+  return rows.reduce<LedgerDebitCredit>(
+    (acc, r) => ({
+      debit_paisa: acc.debit_paisa + r.debit_paisa,
+      credit_paisa: acc.credit_paisa + r.credit_paisa,
+    }),
+    { debit_paisa: 0, credit_paisa: 0 },
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Plain-words balance summary + descriptions (Dec 22, owner:
 // ledger confusion — "customer se lena hai" amount must read as a
 // clear positive figure, never a bare minus). DISPLAY ONLY: no

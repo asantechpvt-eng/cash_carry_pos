@@ -21,13 +21,12 @@ import ExcelJS from "exceljs";
 import { buildCsv, paisaToRupeesText } from "./retail-csv.ts";
 import { formatPaisa } from "./money.ts";
 import {
-  customerLedgerColumns,
+  ledgerDebitCredit,
+  ledgerDebitCreditTotals,
   ledgerBalanceSummary,
-  ledgerColumnTotals,
   plainLedgerEntryDescription,
   plainLedgerEntryLabel,
   stripLedgerUuids,
-  supplierLedgerColumns,
 } from "./retail-ledgers.ts";
 import { cashFlowLabel, cashFlowOfAmount } from "./cash-flow-label.ts";
 import { saleMethodDisplay } from "./retail-sales-page.ts";
@@ -1232,16 +1231,12 @@ function partyLedgerExportTable(
   entries: readonly LedgerPartyEntryExportRow[],
   rangeLabel: string,
 ): ExportTable {
-  const columnsOf = (e: LedgerPartyEntryExportRow) => {
-    const kind =
-      e.kind ??
-      (e.amount_paisa < 0 ? "payment" : partyKind === "supplier" ? "purchase" : "credit_sale");
-    return partyKind === "supplier"
-      ? supplierLedgerColumns(kind, e.amount_paisa, e.balance_after_paisa)
-      : customerLedgerColumns(kind, e.amount_paisa, e.balance_after_paisa);
-  };
-  const entryColumns = entries.map(columnsOf);
-  const totals = ledgerColumnTotals(entryColumns);
+  // Oldest first (Dec 22, owner): khata reads top to bottom with
+  // the running Balance beside each Debit/Credit row. Entries
+  // arrive newest-first.
+  const ordered = [...entries].reverse();
+  const entryColumns = ordered.map((e) => ledgerDebitCredit(partyKind, e.amount_paisa));
+  const totals = ledgerDebitCreditTotals(entryColumns);
   // The totals row's Balance cell carries the FINAL running balance
   // (entries arrive newest-first, so the first row is the latest) —
   // never a blank that the CSV renders as 0.00. With no entries in
@@ -1251,10 +1246,8 @@ function partyLedgerExportTable(
       ? entries[0].balance_after_paisa
       : summary.remainingBalancePaisa;
   const finalSummary = ledgerBalanceSummary(partyKind, finalBalancePaisa);
-  const secondHeader =
-    partyKind === "supplier" ? "Supplies Received (Rs)" : "Credit Sales (Rs)";
-  const paymentHeader =
-    partyKind === "supplier" ? "Payment Made (Rs)" : "Payment Received (Rs)";
+  const debitHeader = "Debit (Rs)";
+  const creditHeader = "Credit (Rs)";
   const balanceHeader =
     partyKind === "supplier" ? "Balance — To Pay (Rs)" : "Balance — To Receive (Rs)";
   // (Dec 22, ledger clarity) Header summary and every running
@@ -1262,19 +1255,19 @@ function partyLedgerExportTable(
   const plain = ledgerBalanceSummary(partyKind, summary.remainingBalancePaisa);
   return {
     title,
-    subtitle: `${partyName}${partyPhone ? ` · ${partyPhone}` : ""} — ${rangeLabel}. ${plain.label}: ${formatPaisa(plain.amountPaisa)} (all-time). All amounts are positive; Balance Type says which way the money goes — ${partyKind === "supplier" ? "To pay = still to pay supplier, Advance = advance paid to receive back" : "To receive = still to receive from customer, Advance = advance from customer to pay back"}.`,
+    subtitle: `${partyName}${partyPhone ? ` · ${partyPhone}` : ""} — ${rangeLabel}. ${plain.label}: ${formatPaisa(plain.amountPaisa)} (all-time). ${partyKind === "supplier" ? "Credit = supplies received (balance to pay went up), Debit = payment made / purchase return (balance went down). Credit total minus Debit total = Balance to pay" : "Debit = credit sale (balance to receive went up), Credit = payment received / void / return (balance went down). Debit total minus Credit total = Balance to receive"}.`,
     columns: [
       { key: "created_at", header: "Date" },
       { key: "label", header: "Type" },
       { key: "pay_mode", header: "Pay Mode" },
       { key: "ref", header: "Ref #" },
       { key: "description", header: "Description" },
-      { key: "payment_paisa", header: paymentHeader, format: "money" },
-      { key: "second_paisa", header: secondHeader, format: "money" },
+      { key: "debit_paisa", header: debitHeader, format: "money" },
+      { key: "credit_paisa", header: creditHeader, format: "money" },
       { key: "balance_paisa", header: balanceHeader, format: "money" },
       { key: "balance_type", header: "Balance Type" },
     ],
-    rows: entries.map((e, i) => [
+    rows: ordered.map((e, i) => [
       ledgerEntryDate(e.created_at),
       // Plain Type + Description, never a UUID (Dec 22) — the
       // same words the ledger screen shows for this row.
@@ -1291,12 +1284,8 @@ function partyLedgerExportTable(
         amountPaisa: e.amount_paisa,
         note: e.description,
       }) || "—",
-      Math.abs(entryColumns[i].payment_paisa),
-      Math.abs(
-        partyKind === "supplier"
-          ? entryColumns[i].supplies_paisa
-          : entryColumns[i].sales_paisa,
-      ),
+      entryColumns[i].debit_paisa,
+      entryColumns[i].credit_paisa,
       Math.abs(e.balance_after_paisa),
       ledgerBalanceSummary(partyKind, e.balance_after_paisa).shortLabel,
     ]),
@@ -1306,8 +1295,8 @@ function partyLedgerExportTable(
       "",
       "",
       "",
-      Math.abs(totals.payment_paisa),
-      Math.abs(partyKind === "supplier" ? totals.supplies_paisa : totals.sales_paisa),
+      totals.debit_paisa,
+      totals.credit_paisa,
       finalSummary.amountPaisa,
       finalSummary.shortLabel,
     ],

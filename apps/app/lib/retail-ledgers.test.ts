@@ -17,6 +17,8 @@ import {
   plainLedgerEntryLabel,
   stripLedgerUuids,
   ledgerColumnTotals,
+  ledgerDebitCredit,
+  ledgerDebitCreditTotals,
   supplierLedgerColumns,
   customLedgerBounds,
   inRangeBounds,
@@ -499,4 +501,29 @@ test("list CSV header says To Receive / To Pay, figures unchanged (Dec 22)", () 
   );
   assert.match(supplierCsv, /To Pay Supplier \(Rs, All Time; negative = advance paid\)/);
   assert.match(supplierCsv, /24400\.00,Due/);
+});
+
+test("Debit/Credit khata columns: owner figures tie exact (Dec 22)", () => {
+  // Owner screenshot: credit sales 1850 + 1850 + 300 + 320,
+  // void adjustments 300 + 320 back -> To receive Rs 3,700.
+  const customerAmounts = [185000, 185000, 30000, 32000, -30000, -32000];
+  const rows = customerAmounts.map((a) => ledgerDebitCredit("customer", a));
+  assert.deepEqual(rows[0], { debit_paisa: 185000, credit_paisa: 0 });
+  assert.deepEqual(rows[4], { debit_paisa: 0, credit_paisa: 30000 });
+  const totals = ledgerDebitCreditTotals(rows);
+  assert.deepEqual(totals, { debit_paisa: 432000, credit_paisa: 62000 });
+  assert.equal(totals.debit_paisa - totals.credit_paisa, 370000);
+  // Running balance oldest-first reads 1850, 3700, 4000, 4320,
+  // 4020, 3700 — each step beside its Debit/Credit row.
+  let bal = 0;
+  const running = rows.map((r) => (bal += r.debit_paisa - r.credit_paisa));
+  assert.deepEqual(running, [185000, 370000, 400000, 432000, 402000, 370000]);
+  // Supplier: purchase = Credit, payment / return = Debit.
+  assert.deepEqual(ledgerDebitCredit("supplier", 2700000), { debit_paisa: 0, credit_paisa: 2700000 });
+  assert.deepEqual(ledgerDebitCredit("supplier", -500000), { debit_paisa: 500000, credit_paisa: 0 });
+  const sup = ledgerDebitCreditTotals([
+    ledgerDebitCredit("supplier", 2700000),
+    ledgerDebitCredit("supplier", -500000),
+  ]);
+  assert.equal(sup.credit_paisa - sup.debit_paisa, 2200000);
 });

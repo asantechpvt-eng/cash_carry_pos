@@ -60,11 +60,13 @@ test("one party's ledger export: totals Balance is the final running balance, no
   // never a minus the owner has to decode.
   assert.deepEqual(
     table.columns.map((c) => c.header),
-    ["Date", "Type", "Pay Mode", "Ref #", "Description", "Payment Received (Rs)", "Credit Sales (Rs)", "Balance — To Receive (Rs)", "Balance Type"],
+    ["Date", "Type", "Pay Mode", "Ref #", "Description", "Debit (Rs)", "Credit (Rs)", "Balance — To Receive (Rs)", "Balance Type"],
   );
-  assert.deepEqual(table.totals, ["", "Total", "", "", "", 0, 1254000, 1254000, "To receive"]);
+  assert.deepEqual(table.totals, ["", "Total", "", "", "", 1254000, 0, 1254000, "To receive"]);
+  // Oldest first: opening row on top, running balance grows down.
+  assert.deepEqual(table.rows.map((r) => r[7]), [1200000, 1254000]);
   const csv = renderCsv(table);
-  assert.match(csv, /,Total,,,,0\.00,12540\.00,12540\.00,To receive/);
+  assert.match(csv, /,Total,,,,12540\.00,0\.00,12540\.00,To receive/);
   assert.ok(!csv.includes("-12540"), "no negative balance in CSV");
   // No entries in range: the all-time balance still stands.
   const empty = customerLedgerExportTable(
@@ -710,18 +712,19 @@ test("ledger export plain summary + void row without UUID, figures tie exact (De
   );
   // Header summary: plain label, positive amount.
   assert.match(table.subtitle ?? "", /To receive from customer: Rs 8,000 \(all-time\)/);
-  assert.match(table.subtitle ?? "", /To receive = still to receive from customer/);
+  assert.match(table.subtitle ?? "", /Debit total minus Credit total = Balance to receive/);
   // Void row: plain Type + Description, no UUID anywhere.
-  assert.equal(table.rows[0][1], "Void Adjustment");
-  assert.equal(table.rows[0][4], "Bill voided — amount removed from customer balance");
+  // Oldest first: credit sale, payment, then the void adjustment.
+  assert.equal(table.rows[2][1], "Void Adjustment");
+  assert.equal(table.rows[2][4], "Bill voided — amount removed from customer balance");
   const csv = renderCsv(table);
   assert.ok(!csv.includes(uuid), "no UUID in CSV");
   assert.ok(!/credit reversed/i.test(csv), "no internal wording in CSV");
-  // Exact tie, all positive: Payment received 254000, net Credit
-  // Sales 1254000 - 200000 void = 1054000; Balance 800000 To receive.
-  assert.deepEqual(table.totals, ["", "Total", "", "", "", 254000, 1054000, 800000, "To receive"]);
-  assert.deepEqual(table.rows[0].slice(5), [0, 200000, 800000, "To receive"]);
-  assert.match(csv, /,Total,,,,2540\.00,10540\.00,8000\.00,To receive/);
+  // Exact tie: Debit 1254000 (credit sale), Credit 254000 payment
+  // + 200000 void = 454000; Debit - Credit = 800000 To receive.
+  assert.deepEqual(table.totals, ["", "Total", "", "", "", 1254000, 454000, 800000, "To receive"]);
+  assert.deepEqual(table.rows[2].slice(5), [0, 200000, 800000, "To receive"]);
+  assert.match(csv, /,Total,,,,12540\.00,4540\.00,8000\.00,To receive/);
   assert.ok(!/-8000/.test(csv), "no negative balance in CSV");
   // Print HTML carries the same plain words and figures.
   const print = renderPrintHtml(table);
@@ -741,8 +744,10 @@ test("supplier ledger export: positive amounts + Balance Type To pay / Advance (
     "All Time",
   );
   assert.deepEqual(table.columns.map((c) => c.header).slice(5),
-    ["Payment Made (Rs)", "Supplies Received (Rs)", "Balance — To Pay (Rs)", "Balance Type"]);
-  assert.deepEqual(table.rows[0].slice(5), [500000, 0, 2200000, "To pay"]);
+    ["Debit (Rs)", "Credit (Rs)", "Balance — To Pay (Rs)", "Balance Type"]);
+  // Oldest first: purchase (Credit) on top, payment (Debit) below.
+  assert.deepEqual(table.rows[0].slice(5), [0, 2700000, 2700000, "To pay"]);
+  assert.deepEqual(table.rows[1].slice(5), [500000, 0, 2200000, "To pay"]);
   assert.deepEqual(table.totals, ["", "Total", "", "", "", 500000, 2700000, 2200000, "To pay"]);
   const csv = renderCsv(table);
   assert.ok(!/-22000/.test(csv), "no negative balance in supplier CSV");
