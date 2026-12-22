@@ -62,7 +62,7 @@ export default function KarkhanaSettingsApp() {
       const data = await apiGet<{ fields: BakeryCustomFields }>("/api/bakery/settings");
       setFields(data.fields ?? emptyBakeryCustomFields());
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load karkhana settings");
+      setError(e instanceof Error ? e.message : "Failed to load production settings");
     } finally {
       setLoaded(true);
     }
@@ -138,7 +138,7 @@ export default function KarkhanaSettingsApp() {
         body: JSON.stringify({ fields }),
       });
       setFields(data.fields);
-      setNotice("Karkhana settings saved — the fields now appear on the matching forms");
+      setNotice("Production settings saved — the fields now appear on the matching forms");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save settings");
     } finally {
@@ -149,8 +149,8 @@ export default function KarkhanaSettingsApp() {
   return (
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
-        title="Karkhana Settings"
-        subtitle="Extra fields for karkhana records — add a field, rename it, or change its unit. The fields appear on the matching forms."
+        title="Production Settings"
+        subtitle="Extra fields for production records — add a field, rename it, or change its unit. The fields appear on the matching forms."
         back="sidebar"
       />
       <div className="retail-scroll space-y-4">

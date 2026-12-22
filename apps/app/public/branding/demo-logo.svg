@@ -1,6 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" role="img" aria-label="Demo Cash and Carry">
-  <rect x="8" y="8" width="176" height="176" rx="36" fill="#2563eb"/>
-  <path d="M48 62h14l10 62a10 10 0 0 0 10 8h52a10 10 0 0 0 10-8l8-44H76" fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="88" cy="152" r="9" fill="#ffffff"/>
-  <circle cx="134" cy="152" r="9" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" role="img" aria-label="Demo Bakery">
+  <rect x="8" y="8" width="176" height="176" rx="36" fill="#7c4a21"/>
+  <path d="M36 96c0-24 27-40 60-40s60 16 60 40c0 10-6 16-14 20v22a8 8 0 0 1-8 8H58a8 8 0 0 1-8-8v-22c-8-4-14-10-14-20Z" fill="#f3e2c7"/>
+  <path d="M64 82l14 12M92 76l14 12M120 82l14 12" fill="none" stroke="#7c4a21" stroke-width="9" stroke-linecap="round"/>
 </svg>

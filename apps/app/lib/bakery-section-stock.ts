@@ -32,7 +32,7 @@ export const BAKERY_DEPARTMENT_STOCK_KIND_LABELS: Record<
   string
 > = {
   issue: "Issued to section",
-  return: "Returned to karkhana",
+  return: "Returned to Production",
   consume: "Used in production",
   adjust: "Count correction",
   wastage: "Wastage",

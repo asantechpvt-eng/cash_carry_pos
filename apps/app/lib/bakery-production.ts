@@ -189,7 +189,7 @@ export function parseProductionPatchBody(
     else return { error: "Department must be a valid department or empty" };
   }
   if (Object.keys(patch).length === 0) {
-    return { error: "Nothing to update — change quantity, recipe, karigar or department" };
+    return { error: "Nothing to update — change quantity, recipe, baker or department" };
   }
   return { patch };
 }

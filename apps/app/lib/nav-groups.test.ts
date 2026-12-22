@@ -6,8 +6,10 @@ import {
   accordionRetailNavGroupState,
   NAV_GROUPS,
   NAV_GROUP_BY_HREF,
+  BAKERY_NAV_GROUPS,
   RETAIL_NAV_GROUPS,
   RETAIL_NAV_GROUP_BY_HREF,
+  groupBakeryNavItems,
   groupNavItems,
   groupRetailNavItems,
   navGroupsAreValid,
@@ -291,4 +293,38 @@ test("retail menu accordion: dusra open, pichla close (owner Dec 22)", () => {
     parseRetailNavGroupState('{"customer":true,"supplier":true,"products":true}'),
     { customer: true },
   );
+test("bakery menu: retail groups same-to-same plus one Production group (Dec 22, 2026)", () => {
+  assert.deepEqual(
+    BAKERY_NAV_GROUPS.map((g) => g.label),
+    [
+      "Counter", "Dashboard", "Sales", "Customer", "Supplier",
+      "Products", "Stock", "Production", "Purchase", "Finance",
+      "Reports", "Staff", "Shop Setup", "Help",
+    ],
+  );
+  const bakeryHrefs = [
+    "/bakery/karkhana", "/bakery/raw-materials", "/bakery/production",
+    "/bakery/recipes", "/bakery/sections", "/bakery/demands",
+    "/bakery/my-section", "/bakery/bake-plan", "/bakery/cakes",
+    "/bakery/advance-orders", "/bakery/deliveries", "/bakery/leftovers",
+    "/bakery/performance", "/bakery/settings",
+  ];
+  const grouped = groupBakeryNavItems(
+    [
+      { href: "/retail/customers" },
+      { href: "/retail/credit" },
+      { href: "/retail/suppliers" },
+      { href: "/retail/ledgers/suppliers" },
+      ...bakeryHrefs.map((href) => ({ href })),
+    ],
+  );
+  const byId = new Map(grouped.map((g) => [g.id, g.items.map((i) => i.href)]));
+  assert.deepEqual(byId.get("customer"), ["/retail/customers", "/retail/credit"]);
+  assert.deepEqual(byId.get("supplier"), [
+    "/retail/suppliers",
+    "/retail/ledgers/suppliers",
+  ]);
+  assert.deepEqual(byId.get("production"), bakeryHrefs);
+  const flat = grouped.flatMap((g) => g.items.map((i) => i.href));
+  assert.equal(new Set(flat).size, flat.length, "no duplicate entries");
 });

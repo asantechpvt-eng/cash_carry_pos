@@ -51,7 +51,7 @@ test("the canonical list carries section_staff (076) with its label", () => {
 
 test("the canonical list carries karigar (148/149, Phase B/D4) with its label", () => {
   assert.equal(isStaffRole("karigar"), true);
-  assert.equal(STAFF_ROLE_LABELS.karigar, "Karigar");
+  assert.equal(STAFF_ROLE_LABELS.karigar, "Baker"); // English label, key unchanged (Dec 22, 2026)
 });
 
 test("retail-family tenants are never offered the restaurant-floor roles (owner Dec 5, 2026)", () => {

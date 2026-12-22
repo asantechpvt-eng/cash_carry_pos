@@ -10,7 +10,7 @@ export type RosterStation = "counter" | "karkhana" | "shop" | "delivery" | "offi
 
 export const ROSTER_STATIONS: readonly { key: RosterStation; label: string }[] = [
   { key: "counter", label: "Counter" },
-  { key: "karkhana", label: "Karkhana" },
+  { key: "karkhana", label: "Production" },
   { key: "shop", label: "Shop floor" },
   { key: "delivery", label: "Delivery" },
   { key: "office", label: "Office" },
@@ -66,7 +66,7 @@ export function parseRosterBody(
     return { ok: false, error: "Shift end must be after shift start." };
   }
   if (typeof b.station !== "string" || !ROSTER_STATIONS.some((s) => s.key === b.station)) {
-    return { ok: false, error: "Choose where this shift works — Counter, Karkhana, Shop floor, Delivery or Office." };
+    return { ok: false, error: "Choose where this shift works — Counter, Production, Shop floor, Delivery or Office." };
   }
   if (b.notes !== undefined && b.notes !== null && typeof b.notes !== "string") {
     return { ok: false, error: "Notes must be text." };

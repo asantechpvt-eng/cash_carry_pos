@@ -290,7 +290,7 @@ export default function ProductionApp() {
         action === "start"
           ? `Order ${data.order.orderNo} started — raw stock is still untouched until completion`
           : action === "complete"
-            ? `Order ${data.order.orderNo} completed — finished batch at the Karkhana, move it to the shop from Transfers`
+            ? `Order ${data.order.orderNo} completed — finished batch at Production, move it to the shop from Transfers`
             : `Order ${data.order.orderNo} cancelled — nothing was deducted`,
       );
       setStartPin("");
@@ -321,7 +321,7 @@ export default function ProductionApp() {
     <div className="retail-neat retail-fit">
       <PageHeader
         title="Production"
-        subtitle="Karkhana production orders — start checks raw stock, complete deducts FEFO and creates the finished batch at the Karkhana. Move finished goods to the shop from Transfers."
+        subtitle="Production production orders — start checks raw stock, complete deducts FEFO and creates the finished batch at Production. Move finished goods to the shop from Transfers."
         back="sidebar"
       />
       <div className="retail-scroll">
@@ -515,7 +515,7 @@ export default function ProductionApp() {
                       <th className={thCls}>Planned</th>
                       <th className={thCls}>Actual</th>
                       <th className={thCls}>Status</th>
-                      <th className={thCls}>Karigar</th>
+                      <th className={thCls}>Baker</th>
                       <th className={thCls}></th>
                     </tr>
                   </thead>

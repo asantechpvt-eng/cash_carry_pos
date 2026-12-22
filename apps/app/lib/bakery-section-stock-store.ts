@@ -312,7 +312,7 @@ export async function issueToDepartment(
     return { error: "Raw material not found", status: 404, missing: true };
   const karkhana = await fetchKarkhanaLocation(client, session.tenantId);
   if (!karkhana)
-    return { error: "No karkhana godown is set up — add a godown location first", status: 400 };
+    return { error: "No production store is set up — add a store room location first", status: 400 };
   const batchesRes = await client.query<{
     id: string;
     qty_on_hand: string;

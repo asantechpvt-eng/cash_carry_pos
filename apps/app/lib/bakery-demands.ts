@@ -156,7 +156,7 @@ export function parseBakeryDemandSettingsPatch(
   }
   if (body?.sectionStockVisibleToKarigar !== undefined && body.sectionStockVisibleToKarigar !== null) {
     if (typeof body.sectionStockVisibleToKarigar !== "boolean")
-      return { patch, error: "Karigar stock visibility must be on or off" };
+      return { patch, error: "Baker stock visibility must be on or off" };
     patch.sectionStockVisibleToKarigar = body.sectionStockVisibleToKarigar;
   }
   return { patch };
@@ -271,7 +271,7 @@ export function parseDemandDecisionBody(
     if (reason === undefined)
       return { decision: empty, error: "Rejection reason is too long — keep it under 500 characters" };
     if (!reason)
-      return { decision: empty, error: "Give a reason for rejecting this demand — the karigar needs to know what to fix" };
+      return { decision: empty, error: "Give a reason for rejecting this demand — the baker needs to know what to fix" };
     return { decision: { approvedLines: [], rejectReason: reason } };
   }
   if (body.action !== "approve")

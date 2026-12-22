@@ -100,7 +100,7 @@ test("parseDemandDecisionBody: approve needs lines, reject needs a reason", () =
   );
   assert.equal(
     parseDemandDecisionBody({ action: "reject" }).error,
-    "Give a reason for rejecting this demand — the karigar needs to know what to fix",
+    "Give a reason for rejecting this demand — the baker needs to know what to fix",
   );
   const rejected = parseDemandDecisionBody({ action: "reject", rejectReason: "Too much" });
   assert.ok(!("error" in rejected));

@@ -1,6 +1,7 @@
-// Demo Cash & Carry mode (owner Dec 21, 2026: "demo cash and carry
-// ka bnana h demo name sy without branding" — a marketing demo
-// account with a demo name and NO client/platform branding).
+// Demo Bakery mode (owner Dec 22, 2026: copy the retail demo
+// same-to-same, add ALL bakery features, name only "Demo
+// Bakery", English only, no branding — a marketing demo account
+// with a demo name and NO client/platform branding).
 //
 // One flag drives everything demo-specific on this branch:
 //   NEXT_PUBLIC_DEMO_MODE=1  (build-time; readable in the browser
@@ -10,9 +11,10 @@
 // a pass-through and the app behaves exactly as the live build.
 //
 // Branding rule: in demo mode the only visible shop name is
-// "Demo Cash & Carry" and platform branding (AsanTech / AsanAI /
-// asanaipos.com / Alkareem) is replaced by neutral demo wording on
-// the retail surfaces (login, sidebar, slip, reports, exports).
+// "Demo Bakery" and platform branding (AsanTech / AsanAI /
+// asanaipos.com / Alkareem / New Khan) is replaced by neutral
+// demo wording on the retail + bakery surfaces (login, sidebar,
+// slip, reports, exports).
 // Access rule (owner Dec 21, 2026: "owner account bnana owner pas
 // to full access hoti h"): demo1 is a proper OWNER with FULL
 // access — every screen/feature exactly like a real owner (till,
@@ -20,17 +22,18 @@
 // own password/PIN change). NOTHING tenant-side is blocked or
 // hidden in demo mode; this flag drives branding + concurrent
 // shared-login sessions only. The one protection is the nightly
-// auto-reset (scripts/reset-demo-retail.sh re-runs the seed:
+// auto-reset (scripts/reset-demo-bakery.sh re-runs the seed:
 // fresh sample data, demo1 credentials restored from env,
 // prospect-created users/data removed). Platform-admin remains
 // separate — demo users hold no platform session.
 
-export const DEMO_SHOP_NAME = "Demo Cash & Carry";
-export const DEMO_TAGLINE = "Demo Store • Sample Data";
-export const DEMO_POWERED_BY = "Demo store — sample data only";
-/** Neutral demo accent (blue) — never the AK red/gold. */
-export const DEMO_BRAND_COLOR = "#2563eb";
-export const DEMO_TENANT_SLUG = "demo-retail";
+export const DEMO_SHOP_NAME = "Demo Bakery";
+export const DEMO_TAGLINE = "Demo Bakery • Sample Data";
+export const DEMO_POWERED_BY = "Demo bakery — sample data only";
+/** Neutral demo accent (premium bakery cocoa) — never the AK
+ *  red/gold and never any client bakery branding. */
+export const DEMO_BRAND_COLOR = "#7c4a21";
+export const DEMO_TENANT_SLUG = "demo-bakery";
 /** The ONE demo login (owner Dec 21, 2026): plain username, owner
  *  role. Password/PIN are env-only at seed time — never in git. */
 export const DEMO_OWNER_USERNAME = "demo1";

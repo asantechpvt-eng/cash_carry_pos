@@ -148,5 +148,5 @@ test("an unknown karigar is refused", async () => {
   const out = await updateProductionOrder(client as never, session, ORDER_ID, {
     producedBy: "99999999-9999-4999-8999-999999999999",
   });
-  assert.match((out as { error: string }).error, /Karigar not found/);
+  assert.match((out as { error: string }).error, /Baker not found/);
 });

@@ -409,7 +409,7 @@ export default function DemandsApp() {
   async function submitReject() {
     if (!decideDemand) return;
     if (!rejectReason.trim()) {
-      setPopupError("Give a reason for rejecting — the karigar needs to know what to fix");
+      setPopupError("Give a reason for rejecting — the baker needs to know what to fix");
       return;
     }
     setPopupError(null);
@@ -432,7 +432,7 @@ export default function DemandsApp() {
   async function issueDemand(d: DemandRow) {
     if (
       !window.confirm(
-        `Issue everything approved on this demand to ${d.departmentName}? The karkhana godown stock falls by the same amounts, and the issue either happens in full or not at all.`,
+        `Issue everything approved on this demand to ${d.departmentName}? The production store stock falls by the same amounts, and the issue either happens in full or not at all.`,
       )
     )
       return;
@@ -637,7 +637,7 @@ export default function DemandsApp() {
     <div className="retail-neat retail-fit">
       <PageHeader
         title="Demands"
-        subtitle="Karigar demands per section — raised, decided, then issued from the karkhana godown. Nobody decides or issues their own demand."
+        subtitle="Baker demands per section — raised, decided, then issued from the production store. Nobody decides or issues their own demand."
         back="sidebar"
         actions={
           <button type="button" className={btnCls} onClick={openRaise}>
@@ -664,7 +664,7 @@ export default function DemandsApp() {
                 ref={searchRef}
                 className={inputCls}
                 type="search"
-                placeholder="Search by section, karigar or material…"
+                placeholder="Search by section, baker or material…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 aria-label="Search demands"
@@ -893,7 +893,7 @@ export default function DemandsApp() {
       {raiseOpen ? (
         <BakeryPopup
           title="Raise a demand"
-          subtitle="Ask the karkhana for raw material for one section. The owner or supervisor decides, then issues it from the godown."
+          subtitle="Ask Production for raw material for one section. The owner or supervisor decides, then issues it from the store room."
           onClose={() => setRaiseOpen(false)}
           onSubmit={() => void submitRaise()}
           submitLabel="Raise demand"
@@ -956,7 +956,7 @@ export default function DemandsApp() {
       {decideDemand ? (
         <BakeryPopup
           title={`Decide the ${decideDemand.departmentName} demand`}
-          subtitle="Approve each line as asked, or trim it down — never above what was asked. Rejecting needs a reason, so the karigar knows what to fix."
+          subtitle="Approve each line as asked, or trim it down — never above what was asked. Rejecting needs a reason, so the baker knows what to fix."
           onClose={() => setDecideDemand(null)}
           error={popupError}
           size="lg"
@@ -1068,7 +1068,7 @@ export default function DemandsApp() {
       {fieldsDemand ? (
         <BakeryPopup
           title="Extra fields — this demand"
-          subtitle="Owner-defined fields for demands (set them up in Karkhana Settings)."
+          subtitle="Owner-defined fields for demands (set them up in Production Settings)."
           onClose={() => setFieldsDemand(null)}
           onSubmit={() => void saveFields()}
           submitLabel="Save extra fields"

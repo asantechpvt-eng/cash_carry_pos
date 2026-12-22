@@ -108,6 +108,11 @@ export const COUNTER_FORBIDDEN_NAV_HREFS: ReadonlySet<string> = new Set([
   "/self-orders",
   "/staff/roster",
   "/bakery/performance",
+  "/bakery/bake-plan",
+  "/bakery/cakes",
+  "/bakery/deliveries",
+  "/bakery/leftovers",
+  "/bakery/settings",
   "/bakery/karkhana",
   "/bakery/raw-materials",
   "/bakery/production",
@@ -691,9 +696,10 @@ export function isRetailNavAllowed(href: string): boolean {
  * Retail Settings instead), so a bakery has no branch management.
  */
 export const BAKERY_NAV_ALLOWLIST = [
-  // Help entries are retail-only (owner Dec 16 Cash & Carry menu);
-  // bakery sidebar stays exactly as before.
-  ...RETAIL_NAV_ALLOWLIST.filter((h) => h !== "/assistant" && h !== "/feedback"),
+  // Demo Bakery (owner Dec 22, 2026): the bakery sidebar is the
+  // retail sidebar same-to-same (Customer / Supplier groups and
+  // the Help entries included) PLUS every bakery screen below.
+  ...RETAIL_NAV_ALLOWLIST,
   "/bakery/karkhana",
   "/bakery/raw-materials",
   "/bakery/recipes",
@@ -708,14 +714,14 @@ export const BAKERY_NAV_ALLOWLIST = [
   "/bakery/sections",
   "/bakery/demands",
   "/bakery/my-section",
-  // (166, Phase 3 People/Shop) — the roster (shared with the chain)
-  // and karigar performance. "/staff" is the staff surface the
-  // roster links from ("/retail/branches" arrives via the retail
+  // (166, Phase 3 People/Shop) — baker performance. "/staff" is
+  // the staff surface ("/retail/branches" arrives via the retail
   // spread but stays hidden for a bakery — see the allowlist
   // header). "/payroll" used to be listed here explicitly; it now
-  // arrives via the retail spread above (Dec 3 2026).
+  // arrives via the retail spread above (Dec 3 2026). No Roster:
+  // owner Dec 22, 2026 — no restaurant screens (Menu / Roster /
+  // tables / waiter) in the bakery sidebar.
   "/staff",
-  "/staff/roster",
   "/bakery/performance",
 ] as const;
 

@@ -33,7 +33,7 @@ interface P1Settings {
   bakery_leftover_enabled: boolean;
 }
 
-/** Demand settings (169): how karigar demands are decided. */
+/** Demand settings (169): how baker demands are decided. */
 interface DemandSettings {
   approvalMode: "required" | "auto_under_limit";
   autoApproveLimitPaisa: number | null;
@@ -243,12 +243,12 @@ export default function BakerySettingsApp() {
 
           <Card title="True cost">
             <p className="mb-3 text-sm text-ink2">
-              The true cost of a recipe is ingredients + karigar time +
-              packaging + overhead. Set the karigar rate and the overhead
+              The true cost of a recipe is ingredients + baker time +
+              packaging + overhead. Set the baker rate and the overhead
               here — recipes show their true cost right away.
             </p>
             <div className="grid gap-4 md:grid-cols-2">
-              <Field label="Karigar rate (Rs per hour)" hint="0 = karigar time is not costed.">
+              <Field label="Baker rate (Rs per hour)" hint="0 = baker time is not costed.">
                 <input
                   type="number"
                   min={0}
@@ -300,9 +300,9 @@ export default function BakerySettingsApp() {
       {demandSettings ? (
         <Card title="Demand settings">
           <p className="mb-3 text-sm text-ink2">
-            How karigar demands are decided. A karigar raises a demand for their own section;
+            How baker demands are decided. A baker raises a demand for their own section;
             the owner or supervisor approves it (trimming quantities if needed), then issues
-            it from the karkhana godown.
+            it from the production store.
           </p>
           <div className="grid gap-4 md:grid-cols-2">
             <Field
@@ -363,8 +363,8 @@ export default function BakerySettingsApp() {
               </select>
             </Field>
             <Field
-              label="Karigar sees section stock"
-              hint="A karigar sees their own section's quantities. Money values are never shown to a karigar, whatever this says."
+              label="Baker sees section stock"
+              hint="A baker sees their own section's quantities. Money values are never shown to a baker, whatever this says."
             >
               <select
                 className={selectCls}

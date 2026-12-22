@@ -46,9 +46,9 @@ export const RETAIL_MODULES = [
   { key: "products", label: "Product Definition", href: "/retail/products" },
   { key: "departments", label: "Departments", href: "/retail/departments" },
   { key: "branches", label: "Branches", href: "/retail/branches" },
-  { key: "karkhana", label: "Karkhana", href: "/bakery/karkhana" },
+  { key: "karkhana", label: "Production", href: "/bakery/karkhana" },
   { key: "raw_materials", label: "Raw Materials", href: "/bakery/raw-materials" },
-  { key: "production", label: "Production", href: "/bakery/production" },
+  { key: "production", label: "Production Orders", href: "/bakery/production" },
   { key: "recipes", label: "Recipes", href: "/bakery/recipes" },
   // 169 — departments-as-sections: Sections (departments as
   // production teams), Demands, Section Stock, My Section (karigar).
@@ -62,6 +62,14 @@ export const RETAIL_MODULES = [
   { key: "demands", label: "Demands", href: "/bakery/demands" },
   { key: "my_section", label: "My Section", href: "/bakery/my-section" },
   { key: "advance_orders", label: "Advance Orders", href: "/bakery/advance-orders" },
+  // (164, Bakery P1 + Demo Bakery Dec 22, 2026) the remaining
+  // bakery screens get their own matrix tick, English labels.
+  { key: "bake_plan", label: "Bake Plan", href: "/bakery/bake-plan" },
+  { key: "cakes", label: "Cakes", href: "/bakery/cakes" },
+  { key: "deliveries", label: "Deliveries", href: "/bakery/deliveries" },
+  { key: "leftovers", label: "Leftovers", href: "/bakery/leftovers" },
+  { key: "bakery_performance", label: "Baker Performance", href: "/bakery/performance" },
+  { key: "bakery_settings", label: "Bakery Settings", href: "/bakery/settings" },
   { key: "categories", label: "Categories", href: "/retail/categories" },
   { key: "prices", label: "Product Price", href: "/retail/prices" },
   { key: "branch_prices", label: "Branch Prices", href: "/retail/branch-prices" },
@@ -123,7 +131,7 @@ export const RETAIL_MATRIX_ROLE_LABELS: Record<RetailMatrixRole, string> = {
   counter: "Counter",
   salesman: "Salesman",
   stock_keeper: "Stock Keeper",
-  karigar: "Karigar",
+  karigar: "Baker",
   accountant: "Accountant",
   purchaser: "Purchase Officer",
 };

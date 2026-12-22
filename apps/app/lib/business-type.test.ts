@@ -867,12 +867,12 @@ test("bakery keys are ON only for bakery", () => {
   assert.equal(gateFeatureKey("bakery_karkhana", false, "bakery"), false);
 });
 
-test("bakery nav allowlist is the retail allowlist plus Departments, the thirteen /bakery/* entries (D4.5 adds the Karkhana dashboard + Raw Materials; P1 adds Bake Plan, Cakes, Deliveries, Leftovers, Settings; 169 adds Sections, Demands, My Section), and the Phase 3 people/shop entries (Staff, Roster, Karigar Performance, Payroll)", () => {
+test("bakery nav allowlist is the retail allowlist same-to-same (Help included, owner Dec 22 2026) plus the thirteen /bakery/* entries (Production dashboard + Raw Materials; Bake Plan, Cakes, Deliveries, Leftovers, Settings; Sections, Demands, My Section), and Staff + Baker Performance — no Roster (no restaurant screens)", () => {
   assert.deepEqual(
     [...BAKERY_NAV_ALLOWLIST],
     [
-      // Retail Help entries excluded — bakery unchanged.
-      ...RETAIL_NAV_ALLOWLIST.filter((h) => h !== "/assistant" && h !== "/feedback"),
+      // Retail same-to-same, Help entries included (Dec 22, 2026).
+      ...RETAIL_NAV_ALLOWLIST,
       "/bakery/karkhana",
       "/bakery/raw-materials",
       "/bakery/recipes",
@@ -887,7 +887,6 @@ test("bakery nav allowlist is the retail allowlist plus Departments, the thirtee
       "/bakery/demands",
       "/bakery/my-section",
       "/staff",
-      "/staff/roster",
       "/bakery/performance",
     ],
   );
@@ -902,7 +901,7 @@ test("bakery nav allowlist is the retail allowlist plus Departments, the thirtee
   // `multi_branch` feature key and the gate forces that key OFF
   // for a bakery (single-shop). Departments renders for a bakery
   // (D2 correction, spec §7 Q8).
-  for (const href of ["/till", "/orders", "/menu", "/kds", "/future-module"]) {
+  for (const href of ["/till", "/orders", "/menu", "/kds", "/staff/roster", "/future-module"]) {
     assert.equal(navHiddenByBusinessType(href, "bakery"), true, href);
   }
   assert.equal(gateFeatureKey("multi_branch", true, "bakery"), false);
@@ -936,6 +935,12 @@ test("department-store nav allowlist is the retail allowlist (now including Depa
 });
 
 test("bakery and department_store navs hide the whole restaurant suite, incl. Till, Orders and Menu", () => {
+  // Help (AI Assistant + Feedback) is retail same-to-same for a
+  // bakery since Dec 22, 2026; a department store still hides it.
+  assert.equal(navHiddenByBusinessType("/assistant", "bakery"), false);
+  assert.equal(navHiddenByBusinessType("/feedback", "bakery"), false);
+  assert.equal(navHiddenByBusinessType("/assistant", "department_store"), true);
+  assert.equal(navHiddenByBusinessType("/feedback", "department_store"), true);
   const hiddenForBoth = [
     "/till",
     "/orders",
@@ -946,14 +951,12 @@ test("bakery and department_store navs hide the whole restaurant suite, incl. Ti
     "/delivery",
     "/reservations",
     "/owner-dashboard",
-    "/assistant",
     "/reports",
     "/customers",
     "/accounting",
     "/inventory",
     "/loyalty",
     "/promotions",
-    "/feedback",
     "/settings",
   ];
   for (const href of hiddenForBoth) {

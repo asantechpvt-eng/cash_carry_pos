@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  DEMO_BRAND_COLOR,
   DEMO_OWNER_USERNAME,
+  DEMO_TAGLINE,
+  DEMO_TENANT_SLUG,
   DEMO_POWERED_BY,
   DEMO_SHOP_NAME,
   demoConcurrentSessionsAllowed,
@@ -64,4 +67,12 @@ test("demo shared login: concurrent demo1 sessions only in demo mode", () => {
 test("demo login username is plain demo1, no @ (owner Dec 21)", () => {
   assert.equal(DEMO_OWNER_USERNAME, "demo1");
   assert.ok(!DEMO_OWNER_USERNAME.includes("@"));
+});
+
+test("demo identity is Demo Bakery only, English, no branding (Dec 22, 2026)", () => {
+  assert.equal(DEMO_SHOP_NAME, "Demo Bakery");
+  assert.equal(DEMO_TENANT_SLUG, "demo-bakery");
+  assert.equal(DEMO_TAGLINE, "Demo Bakery \u2022 Sample Data");
+  assert.equal(DEMO_POWERED_BY, "Demo bakery \u2014 sample data only");
+  assert.equal(DEMO_BRAND_COLOR, "#7c4a21");
 });

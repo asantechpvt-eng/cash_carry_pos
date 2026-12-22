@@ -117,7 +117,7 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   desi_special_orders: "Desi Special Orders (Phase 2)",
   desi_buffet: "Desi Buffet (Phase 2)",
   desi_section_inventory: "Desi Section Inventory & Demands",
-  bakery_karkhana: "Bakery Karkhana (Production)",
+  bakery_karkhana: "Bakery Production",
   bakery_advance_orders: "Bakery Advance Orders",
   departments: "Departments",
   multi_branch: "Multi-Branch Chain",

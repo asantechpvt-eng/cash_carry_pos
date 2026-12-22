@@ -65,12 +65,12 @@ export const BRAND_COPY_RETAIL: BrandCopy = {
 /** Brand copy for a business type. Accepts the RAW value (unknown)
  *  exactly as the boot identity / /api/me stores it. */
 export function getBrandCopy(businessType: unknown): BrandCopy {
-  // Demo Cash & Carry (owner Dec 21, 2026): no platform branding —
+  // Demo Bakery (owner Dec 22, 2026): no platform branding —
   // the lockup is the demo shop name only (lib/demo-mode.ts).
   if (isDemoMode()) {
     return {
       title: DEMO_SHOP_NAME,
-      subtitle: "Demo Store",
+      subtitle: "Sample Data",
       fullName: DEMO_SHOP_NAME,
     };
   }

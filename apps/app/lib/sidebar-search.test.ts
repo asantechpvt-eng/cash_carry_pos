@@ -15,9 +15,9 @@ import {
 const ITEMS = [
   { href: "/retail/dashboard", label: "Dashboard" },
   { href: "/retail/counter", label: "Sale Counter" },
-  { href: "/bakery/karkhana", label: "Karkhana" },
+  { href: "/bakery/karkhana", label: "Production" },
   { href: "/bakery/raw-materials", label: "Raw Materials" },
-  { href: "/bakery/production", label: "Production" },
+  { href: "/bakery/production", label: "Production Orders" },
   { href: "/bakery/recipes", label: "Recipes" },
   { href: "/retail/stock", label: "Stock" },
   { href: "/retail/products", label: "Products" },
@@ -29,48 +29,51 @@ test("empty query returns every item in NAV order", () => {
 });
 
 test("typing filters the list by label", () => {
-  assert.deepEqual(filterSidebarItems(ITEMS, "kark"), [
-    { href: "/bakery/karkhana", label: "Karkhana" },
+  assert.deepEqual(filterSidebarItems(ITEMS, "production"), [
+    { href: "/bakery/karkhana", label: "Production" },
+    { href: "/bakery/production", label: "Production Orders" },
   ]);
   assert.deepEqual(filterSidebarItems(ITEMS, "stock"), [
     { href: "/retail/stock", label: "Stock" },
   ]);
   // Substring, not just prefix: "tion" matches Production.
   assert.deepEqual(filterSidebarItems(ITEMS, "tion"), [
-    { href: "/bakery/production", label: "Production" },
+    { href: "/bakery/karkhana", label: "Production" },
+    { href: "/bakery/production", label: "Production Orders" },
   ]);
 });
 
 test("matching is case-insensitive and ignores surrounding spaces", () => {
-  assert.deepEqual(filterSidebarItems(ITEMS, "KARK"), [
-    { href: "/bakery/karkhana", label: "Karkhana" },
+  assert.deepEqual(filterSidebarItems(ITEMS, "PRODUCTION"), [
+    { href: "/bakery/karkhana", label: "Production" },
+    { href: "/bakery/production", label: "Production Orders" },
   ]);
   assert.deepEqual(filterSidebarItems(ITEMS, "  stock  "), [
     { href: "/retail/stock", label: "Stock" },
   ]);
-  assert.equal(normalizeSidebarQuery("  Kark "), "kark");
+  assert.equal(normalizeSidebarQuery("  Prod "), "prod");
 });
 
 test("no match returns an empty list", () => {
   assert.deepEqual(filterSidebarItems(ITEMS, "zzzz"), []);
-  assert.deepEqual(filterSidebarItems(ITEMS, "karkhanaa"), []);
+  assert.deepEqual(filterSidebarItems(ITEMS, "productionn"), []);
 });
 
 test("clearing the query restores the full list", () => {
-  const filtered = filterSidebarItems(ITEMS, "kark");
-  assert.equal(filtered.length, 1);
+  const filtered = filterSidebarItems(ITEMS, "production");
+  assert.equal(filtered.length, 2);
   assert.deepEqual(filterSidebarItems(ITEMS, ""), ITEMS);
 });
 
 test("Enter navigates to the first match in NAV order", () => {
-  assert.deepEqual(firstSidebarMatch(ITEMS, "kark"), {
+  assert.deepEqual(firstSidebarMatch(ITEMS, "production"), {
     href: "/bakery/karkhana",
-    label: "Karkhana",
+    label: "Production",
   });
   // "pro" matches two labels — the first in NAV order wins
   // (Production comes before Products).
   assert.deepEqual(firstSidebarMatch(ITEMS, "pro"), {
-    href: "/bakery/production",
+    href: "/bakery/karkhana",
     label: "Production",
   });
   assert.equal(firstSidebarMatch(ITEMS, "zzzz"), null);

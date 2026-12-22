@@ -77,7 +77,7 @@ interface RecipeRow {
     totalCostPaisa: number | null;
     perUnitCostPaisa: number | null;
   };
-  /** Karigar minutes for one yield (164). */
+  /** Baker minutes for one yield (164). */
   labourMinutes: number;
   /** Box / bag cost for one yield, integer paisa (164). */
   packagingCostPaisa: number;
@@ -368,7 +368,7 @@ export default function RecipesApp() {
     <div className="retail-neat retail-fit">
       <PageHeader
         title="Recipes"
-        subtitle="Karkhana recipes — one sellable finished product from raw materials. Cost is a preview from current batch costs, never a stored price."
+        subtitle="Production recipes — one sellable finished product from raw materials. Cost is a preview from current batch costs, never a stored price."
         back="sidebar"
       />
       <div className="retail-scroll">
@@ -446,7 +446,7 @@ export default function RecipesApp() {
                     placeholder="piece"
                   />
                 </Field>
-                <Field label="Karigar minutes (per yield)">
+                <Field label="Baker minutes (per yield)">
                   <input
                     className={inputCls}
                     type="number"
@@ -489,7 +489,7 @@ export default function RecipesApp() {
                   className={inputCls}
                   value={form.notes}
                   onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                  placeholder="Optional notes for the karigar"
+                  placeholder="Optional notes for the baker"
                 />
               </Field>
               <h3 style={{ margin: "12px 0 8px" }}>Ingredients (raw materials)</h3>
@@ -687,8 +687,8 @@ export default function RecipesApp() {
               </div>
             )}
             <p style={{ fontSize: 13, opacity: 0.8, marginTop: 8 }}>
-              True cost = ingredients + karigar time + packaging + overhead.
-              Set the karigar rate and overhead in Bakery Settings.
+              True cost = ingredients + baker time + packaging + overhead.
+              Set the baker rate and overhead in Bakery Settings.
             </p>
           </Card>
 

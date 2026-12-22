@@ -218,8 +218,8 @@ export default function RawMaterialsApp() {
             <a href="/retail/products" className={btnGhostCls}>
               Add raw material in Products
             </a>
-            <a href="/bakery/karkhana" className={btnGhostCls}>
-              Karkhana
+            <a href="/bakery/production" className={btnGhostCls}>
+              Production Orders
             </a>
           </div>
         }
@@ -377,7 +377,7 @@ export default function RawMaterialsApp() {
           </div>
           <p className="mt-3 text-sm text-muted">
             Raw materials are products with Sellable off — they never appear on the counter and
-            can never be sold. Add or edit one in Products; this page only shows the karkhana
+            can never be sold. Add or edit one in Products; this page only shows the production
             view of them.
           </p>
             </>
@@ -396,7 +396,7 @@ export default function RawMaterialsApp() {
           }
           subtitle={
             stockKind === "issue"
-              ? "Issued from the karkhana godown, oldest batch first. The section's stock rises by the same amount."
+              ? "Issued from the production store, oldest batch first. The section's stock rises by the same amount."
               : "Enter the counted quantity in that section — the difference is recorded with your reason, never as an edit."
           }
           onClose={() => setStockMaterial(null)}
@@ -407,7 +407,7 @@ export default function RawMaterialsApp() {
         >
           <div style={{ display: "grid", gap: 12 }}>
             <p style={{ margin: 0 }}>
-              {stockMaterial.name} — on hand in the godown:{" "}
+              {stockMaterial.name} — on hand in the store room:{" "}
               <strong>
                 {qty(stockMaterial.onHand)} {stockMaterial.baseUnit}
               </strong>

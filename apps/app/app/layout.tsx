@@ -39,12 +39,12 @@ export async function generateMetadata(): Promise<Metadata> {
   const h = await headers();
   const host = h.get("host") ?? h.get("x-forwarded-host");
   const branded = getTenantBrandingByHostname(host);
-  // Demo Cash & Carry (owner Dec 21, 2026): demo name + placeholder
+  // Demo Bakery (owner Dec 22, 2026): demo name + placeholder
   // icon only, no platform branding in title/description/favicon.
   if (isDemoMode()) {
     return {
       title: DEMO_SHOP_NAME,
-      description: "Demo Cash & Carry — demo store with sample data",
+      description: "Demo Bakery — demo bakery with sample data",
       icons: {
         icon: [{ url: "/branding/demo-logo.svg", type: "image/svg+xml" }],
         apple: [{ url: "/branding/demo-logo.svg", type: "image/svg+xml" }],

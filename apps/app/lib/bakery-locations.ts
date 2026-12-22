@@ -17,8 +17,10 @@ export interface KarkhanaLocation {
 }
 
 /**
- * The karkhana: the Main Branch's godown named "Karkhana" first,
- * then any godown on the Main Branch, then any godown at all.
+ * The production store: the Main Branch's store-room location
+ * named "Production" first (the legacy name "Karkhana" still
+ * matches, so an older tenant keeps working), then any store
+ * room on the Main Branch, then any store room at all.
  * Returns null when the tenant has no godown — production then
  * refuses with a plain message instead of guessing a location.
  */
@@ -48,7 +50,7 @@ export async function fetchKarkhanaLocation(
       (l) =>
         l.kind === "godown" &&
         l.branch_id === mainBranchId &&
-        l.name.toLowerCase() === "karkhana",
+        ["production", "karkhana"].includes(l.name.toLowerCase()),
     ) ??
     rows.find((l) => l.kind === "godown" && l.branch_id === mainBranchId) ??
     rows.find((l) => l.kind === "godown");

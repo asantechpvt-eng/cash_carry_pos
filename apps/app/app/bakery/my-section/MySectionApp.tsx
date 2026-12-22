@@ -234,8 +234,8 @@ export default function MySectionApp() {
             You are not assigned to a department yet — ask the owner to assign you to one
             first. Until then you cannot raise a demand or see section stock.
           </p>
-          <a href="/bakery/karkhana" className={btnGhostCls}>
-            Go to Karkhana
+          <a href="/bakery/production" className={btnGhostCls}>
+            Go to Production
           </a>
         </Card>
       ) : (
@@ -311,7 +311,7 @@ export default function MySectionApp() {
             </div>
             {section.balances.length === 0 ? (
               <EmptyNote>
-                No stock issued to your section yet — raise a demand and the karkhana will
+                No stock issued to your section yet — raise a demand and the production will
                 issue it.
               </EmptyNote>
             ) : visibleBalances.length === 0 ? (
@@ -399,7 +399,7 @@ export default function MySectionApp() {
       {raiseOpen && section ? (
         <BakeryPopup
           title={`Raise a demand — ${section.departmentName}`}
-          subtitle="Ask the karkhana for raw material for your section. The owner or supervisor decides, then issues it from the godown."
+          subtitle="Ask Production for raw material for your section. The owner or supervisor decides, then issues it from the store room."
           onClose={() => setRaiseOpen(false)}
           onSubmit={() => void submitRaise()}
           submitLabel="Raise demand"

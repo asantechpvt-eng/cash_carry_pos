@@ -183,6 +183,7 @@ export type RetailNavGroupId =
   | "supplier"
   | "products"
   | "stock"
+  | "production"
   | "purchase"
   | "finance"
   | "reports"
@@ -288,6 +289,24 @@ export const RETAIL_NAV_GROUP_BY_HREF: Readonly<
   // Help
   "/assistant": "help",
   "/feedback": "help",
+  // Production (Demo Bakery, owner Dec 22, 2026) — every bakery
+  // screen in one group. A retail tenant never renders these
+  // hrefs (business-type allowlist), so the retail 13-group menu
+  // is unchanged; the bakery menu below inserts the group.
+  "/bakery/karkhana": "production",
+  "/bakery/raw-materials": "production",
+  "/bakery/production": "production",
+  "/bakery/recipes": "production",
+  "/bakery/sections": "production",
+  "/bakery/demands": "production",
+  "/bakery/my-section": "production",
+  "/bakery/bake-plan": "production",
+  "/bakery/cakes": "production",
+  "/bakery/advance-orders": "production",
+  "/bakery/deliveries": "production",
+  "/bakery/leftovers": "production",
+  "/bakery/performance": "production",
+  "/bakery/settings": "production",
 };
 
 /** Groups open on first visit — NONE (owner Dec 16, 2026: "Menu
@@ -360,6 +379,46 @@ export function retailNavGroupOpen(
 /** Which retail group an href belongs to (query stripped). */
 export function retailNavGroupForHref(href: string): RetailNavGroupId {
   return RETAIL_NAV_GROUP_BY_HREF[href.split("?")[0]] ?? "dashboard";
+}
+
+/** Bakery menu (owner Dec 22, 2026): the retail 13 groups
+ * same-to-same — Counter, Dashboard, Sales, Customer, Supplier,
+ * Products, Stock — plus ONE Production group holding every
+ * bakery screen, then Purchase, Finance, Reports, Staff, Shop
+ * Setup, Help. Empty groups are omitted, so a role without
+ * production access never sees an empty header. */
+export const BAKERY_NAV_GROUPS: readonly RetailNavGroup[] = [
+  ...RETAIL_NAV_GROUPS.slice(0, 7),
+  { id: "production", label: "Production", icon: "production" },
+  ...RETAIL_NAV_GROUPS.slice(7),
+];
+
+/** Group a bakery tenant's visible nav into the retail groups
+ * plus Production (NAV order kept inside a group, empty groups
+ * omitted, nothing dropped, nothing duplicated). */
+export function groupBakeryNavItems<T extends { href: string }>(
+  items: readonly T[],
+): { id: RetailNavGroupId; label: string; icon: string; items: T[] }[] {
+  const byGroup = new Map<RetailNavGroupId, T[]>();
+  for (const item of items) {
+    const group = retailNavGroupForHref(item.href);
+    const list = byGroup.get(group);
+    if (list) list.push(item);
+    else byGroup.set(group, [item]);
+  }
+  const out: {
+    id: RetailNavGroupId;
+    label: string;
+    icon: string;
+    items: T[];
+  }[] = [];
+  for (const g of BAKERY_NAV_GROUPS) {
+    const list = byGroup.get(g.id);
+    if (list && list.length > 0) {
+      out.push({ id: g.id, label: g.label, icon: g.icon, items: list });
+    }
+  }
+  return out;
 }
 
 /** Group a retail tenant's visible nav into the 13 groups (NAV

@@ -100,7 +100,7 @@ export default function InstallPrompt({ flush = false }: { flush?: boolean }) {
     if (!document.querySelector('meta[name="theme-color"]')) {
       const meta = document.createElement("meta");
       meta.name = "theme-color";
-      meta.content = isDemoMode() ? "#2563eb" : "#059669";
+      meta.content = isDemoMode() ? "#7c4a21" : "#059669";
       document.head.appendChild(meta);
     }
     const apple = document.querySelector('link[rel="apple-touch-icon"]');

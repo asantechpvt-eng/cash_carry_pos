@@ -1,8 +1,11 @@
 // English only in Cash & Carry (owner Dec 15, 2026: "roman urdu
 // na likhi ho kahi b"). Retail screens, slips and errors carry no
 // Roman-Urdu words. Internal keys (udhaar/khata/godown kind) and
-// comments are not UI text and stay; the bakery-only Karigar role
-// name stays for bakery tenants. This pins the visible strings
+// comments are not UI text and stay. Demo Bakery (owner Dec 22,
+// 2026) extends the same rule to every bakery screen: visible
+// Karkhana/Karigar/godown became Production/Baker/store room
+// (internal keys, routes and the "karigar" role key stay). This
+// pins the visible strings
 // the Dec 15 sweep fixed so they cannot come back.
 // Run: node --test lib/retail-english-only.test.ts (from apps/app).
 import { test } from "node:test";
@@ -31,6 +34,7 @@ const FILES = [
 // the plural in sentences are banned here.
 const BANNED = [
   /\bmaal\b/i, /\bgodowns\b/i, /"Godown"/, />Godown</, /\bkarkhana\b/i,
+  /\bkarigar\b/i, /\bkarigars\b/i, /\bgodown\b/i,
   // Distinctive Roman-Urdu visible phrases (owner Dec 16: Main
   // computer connect screen English only, all screens + offline
   // launcher). Comments are stripped before scanning; internal
@@ -68,7 +72,13 @@ test("retail UI strings carry no Roman Urdu (Dec 15 sweep)", () => {
     const src = read(rel)
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .split("\n")
-      .filter((l) => !l.trim().startsWith("//"))
+      .filter(
+        (l) =>
+          !l.trim().startsWith("//") &&
+          !l.includes('"godown"') &&
+          !l.includes("'godown'") &&
+          !l.includes("godown:"),
+      )
       .join("\n");
     for (const banned of BANNED) {
       assert.ok(!banned.test(src), `${rel} still shows Roman Urdu: ${banned}`);
@@ -79,6 +89,7 @@ test("retail UI strings carry no Roman Urdu (Dec 15 sweep)", () => {
 test("all retail screens and offline launcher screens are English only", () => {
   const roots = [
     join(here, "../app/retail"),
+    join(here, "../app/bakery"),
     join(here, "../app/components"),
     join(here, "../app/login"),
     join(here, "../app/settings/sections"),
@@ -90,10 +101,27 @@ test("all retail screens and offline launcher screens are English only", () => {
   ];
   assert.ok(files.length > 100, `guard scanned only ${files.length} files`);
   for (const path of files) {
-    // Bakery-only Karkhana nav/keys are not Cash & Carry screens.
+    // Internal keys/routes are not visible text: the
+    // /bakery/karkhana URL, bakery_karkhana feature key, the
+    // "karigar" role key, .karigars data fields, kind "godown".
     const src = visibleSource(path)
       .split("\n")
-      .filter((l) => !l.includes("/bakery/karkhana") && !l.includes('label: "Karkhana"'))
+      .filter(
+        (l) =>
+          !l.includes("/bakery/karkhana") &&
+          !l.includes("karkhana-date") &&
+          !l.includes("bakery_karkhana") &&
+          !l.includes('"karigar"') &&
+          !l.includes(".karigars") &&
+          !l.includes("karigars:") &&
+          !l.includes("{ karigars") &&
+          !l.includes("/karigars") &&
+          !l.includes("karigar-performance") &&
+          !l.includes('kind === "godown"') &&
+          !l.includes("godown:") &&
+          !l.includes('"godown"') &&
+          !l.includes("'godown'"),
+      )
       .join("\n");
     for (const banned of BANNED) {
       assert.ok(!banned.test(src), `${path} still shows Roman Urdu: ${banned}`);

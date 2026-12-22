@@ -936,7 +936,7 @@ function productionActorRefusal(
   if (role === "karigar") {
     if (order.produced_by && order.produced_by !== session.userId) {
       return {
-        error: "A karigar can only work on their own production orders",
+        error: "A baker can only work on their own production orders",
         status: 403,
       };
     }
@@ -1029,7 +1029,7 @@ export async function updateProductionOrder(
     const producer = await client.query("SELECT id FROM users WHERE id = $1", [
       patch.producedBy,
     ]);
-    if (producer.rowCount === 0) return { error: "Karigar not found", status: 400 };
+    if (producer.rowCount === 0) return { error: "Baker not found", status: 400 };
   }
   const sets: string[] = [];
   const params: unknown[] = [];
@@ -1118,7 +1118,7 @@ export async function startProductionOrder(
   const karkhana = await fetchKarkhanaLocation(client, session.tenantId);
   if (!karkhana) {
     return {
-      error: "Set up a Karkhana location first — add a godown location named “Karkhana” in Stock Locations",
+      error: "Set up a Production location first — add a store room location named “Production” in Stock Locations",
       status: 400,
     };
   }
@@ -1313,7 +1313,7 @@ export async function completeProductionOrder(
   const karkhana = await fetchKarkhanaLocation(client, session.tenantId);
   if (!karkhana) {
     return {
-      error: "Set up a Karkhana location first — add a godown location named “Karkhana” in Stock Locations",
+      error: "Set up a Production location first — add a store room location named “Production” in Stock Locations",
       status: 400,
     };
   }

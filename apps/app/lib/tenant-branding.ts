@@ -77,13 +77,13 @@ const TENANT_BRANDING: Record<string, TenantBranding> = {
   // slug is "demo-retail" and its hostname is
   // demo-retail.asanaipos.com, so both the slug lookup and the
   // hostname lookup resolve here. See lib/demo-mode.ts.
-  "demo-retail": {
-    slug: "demo-retail",
-    displayName: "Demo Cash & Carry",
-    tagline: "Demo Store • Sample Data",
+  "demo-bakery": {
+    slug: "demo-bakery",
+    displayName: "Demo Bakery",
+    tagline: "Demo Bakery • Sample Data",
     logoSrc: "/branding/demo-logo.svg",
     iconSrc: "/branding/demo-logo.svg",
-    color: "#2563eb",
+    color: "#7c4a21",
   },
 };
 
@@ -131,7 +131,7 @@ export function brandingSlugFromHostname(hostname: unknown): string | null {
   // Demo stack (lib/demo-mode.ts): a local/private hostname is the
   // DEMO shop there, never Alkareem.
   const localSlug =
-    process.env.NEXT_PUBLIC_DEMO_MODE === "1" ? "demo-retail" : "cashcarry";
+    process.env.NEXT_PUBLIC_DEMO_MODE === "1" ? "demo-bakery" : "cashcarry";
   if (host === "localhost" || host.endsWith(".local")) return localSlug;
   const octets = host.split(".").map((part) => Number(part));
   if (

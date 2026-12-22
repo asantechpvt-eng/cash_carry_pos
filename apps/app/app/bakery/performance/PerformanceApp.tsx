@@ -52,7 +52,7 @@ export default function PerformanceApp() {
       const res = await apiGet<PerformanceResponse>(`/api/bakery/karigar-performance?preset=${p}`);
       setData(res);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load karigar performance");
+      setError(e instanceof Error ? e.message : "Failed to load baker performance");
     } finally {
       setLoaded(true);
     }
@@ -69,8 +69,8 @@ export default function PerformanceApp() {
   return (
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
-        title="Karigar Performance"
-        subtitle="Who made what in the karkhana — orders completed, units made, and wastage. Completed orders count on the day the work finished."
+        title="Baker Performance"
+        subtitle="Who made what in Production — orders completed, units made, and wastage. Completed orders count on the day the work finished."
         back="sidebar"
       />
       <div className="retail-scroll space-y-4">
@@ -93,7 +93,7 @@ export default function PerformanceApp() {
       {t && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {[
-            { label: "Karigars", value: String(t.karigars) },
+            { label: "Bakers", value: String(t.karigars) },
             { label: "Orders completed", value: String(t.completedOrders) },
             { label: "Units made", value: String(t.unitsProduced) },
             { label: "Units wasted", value: String(t.unitsWasted) },
@@ -106,14 +106,14 @@ export default function PerformanceApp() {
         </div>
       )}
 
-      <Card title="Per karigar">
+      <Card title="Per baker">
         <div className="mb-3 max-w-xs">
           <input
             className={inputCls}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Find a karigar…"
-            aria-label="Find a karigar"
+            placeholder="Find a baker…"
+            aria-label="Find a baker"
           />
         </div>
         {!loaded ? (
@@ -121,15 +121,15 @@ export default function PerformanceApp() {
         ) : rows.length === 0 ? (
           <EmptyNote>
             {(data?.rows ?? []).length === 0
-              ? "No karigar has completed a production order in this period yet. Orders completed in the karkhana show up here."
-              : "No karigar matches that search."}
+              ? "No baker has completed a production order in this period yet. Orders completed in Production show up here."
+              : "No baker matches that search."}
           </EmptyNote>
         ) : (
           <div className={tableWrapCls}>
             <table className="w-full text-sm">
               <thead className={theadCls}>
                 <tr>
-                  <th className={thCls}>Karigar</th>
+                  <th className={thCls}>Baker</th>
                   <th className={thCls}>Orders completed</th>
                   <th className={thCls}>Units made</th>
                   <th className={thCls}>Units wasted</th>

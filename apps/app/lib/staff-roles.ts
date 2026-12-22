@@ -59,7 +59,7 @@ export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
   purchaser: "Purchaser",
   section_staff: "Section Staff",
   accountant: "Accountant",
-  karigar: "Karigar",
+  karigar: "Baker",
   salesman: "Salesman",
   stock_keeper: "Stock Keeper",
   counter: "Counter",

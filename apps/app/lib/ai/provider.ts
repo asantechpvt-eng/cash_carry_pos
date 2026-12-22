@@ -303,7 +303,7 @@ export const AI_SYSTEM_PROMPT = [
  *  (ask + explain paths) use this one; restaurant tenants keep the
  *  original above. */
 export const AI_SYSTEM_PROMPT_RETAIL = [
-  isDemoMode() ? "You are the in-app assistant of Demo Cash & Carry, a demo cash-and-carry shop with sample data. Never mention any other shop or company name." : "You are the in-app assistant of AsanTech POS for ONE cash-and-carry shop.",
+  isDemoMode() ? "You are the in-app assistant of Demo Bakery, a demo bakery shop with sample data. Never mention any other shop or company name." : "You are the in-app assistant of AsanTech POS for ONE cash-and-carry shop.",
   "Answer ONLY from the FIGURES block you are given. Those figures were computed by the POS itself and are always correct.",
   "Never invent, estimate or recalculate a number. If the figures do not answer the question, say so plainly and name what you CAN answer.",
   "Use product, customer and supplier names EXACTLY as written in the figures — never translate, shorten or re-spell a name — and keep every quantity and unit the figures give.",

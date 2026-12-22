@@ -292,7 +292,7 @@ export default function KarkhanaApp() {
       );
       setDashboard(data.dashboard);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load the karkhana dashboard");
+      setError(e instanceof Error ? e.message : "Failed to load the production dashboard");
     } finally {
       setLoaded(true);
     }
@@ -433,7 +433,7 @@ export default function KarkhanaApp() {
         action === "start"
           ? `Order ${data.order.orderNo} started — raw stock is still untouched until completion`
           : action === "complete"
-            ? `Order ${data.order.orderNo} completed — finished batch at the Karkhana, move it to the shop from Transfers`
+            ? `Order ${data.order.orderNo} completed — finished batch at Production, move it to the shop from Transfers`
             : `Order ${data.order.orderNo} cancelled — nothing was deducted`,
       );
       load(date);
@@ -642,7 +642,7 @@ export default function KarkhanaApp() {
   return (
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
-        title="Karkhana"
+        title="Production"
         subtitle="What is being made, what is ready, and what is running low — everything else is under Details."
         back="sidebar"
         actions={
@@ -678,11 +678,11 @@ export default function KarkhanaApp() {
       <ErrorBox error={error} />
       {notice ? <p style={{ color: "var(--success, green)" }}>{notice}</p> : null}
       {!loaded ? (
-        <EmptyNote>Loading the karkhana…</EmptyNote>
+        <EmptyNote>Loading the production…</EmptyNote>
       ) : dashboard ? (
         <>
           {dashboard.karkhanaLocation === null && (
-            <ErrorBox error="No Karkhana location is set up yet — set up a godown location named “Karkhana” before starting production." />
+            <ErrorBox error="No Production location is set up yet — set up a store room location named “Production” before starting production." />
           )}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Card title="In progress">
@@ -782,7 +782,7 @@ export default function KarkhanaApp() {
                         <p className="text-sm text-muted">
                           {o.orderNo} · {o.recipeName} ·{" "}
                           {o.departmentName ? `${o.departmentName} · ` : ""}
-                          {o.producedByName ? `by ${o.producedByName}` : "no karigar yet"}
+                          {o.producedByName ? `by ${o.producedByName}` : "no baker yet"}
                         </p>
                       </div>
                       <Pill tone={statusTone(o.status)}>{statusLabel(o.status)}</Pill>
@@ -891,7 +891,7 @@ export default function KarkhanaApp() {
                             </select>
                           </Field>
                         )}
-                        <Field label="Karigar">
+                        <Field label="Baker">
                           <select
                             className={selectCls}
                             value={editForm.producedBy}
@@ -899,7 +899,7 @@ export default function KarkhanaApp() {
                               setEditForm({ ...editForm, producedBy: e.target.value })
                             }
                           >
-                            <option value="">No karigar yet</option>
+                            <option value="">No baker yet</option>
                             {staff
                               .filter((s) => s.role === "karigar" || s.role === "owner" || s.role === "supervisor")
                               .map((s) => (

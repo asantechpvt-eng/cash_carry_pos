@@ -278,14 +278,14 @@ export default function SectionsApp() {
       );
       setKarigarUsers(data.karigars ?? []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load karigars");
+      setError(e instanceof Error ? e.message : "Failed to load bakers");
       setKarigarUsers([]);
     }
   }
 
   async function assignKarigar() {
     if (!assignSection || !assignUserId) {
-      setError("Pick a karigar to assign first");
+      setError("Pick a baker to assign first");
       return;
     }
     setError(null);
@@ -294,11 +294,11 @@ export default function SectionsApp() {
       await apiPost(`/api/bakery/sections/${assignSection.id}/karigars`, {
         userId: assignUserId,
       });
-      setNotice("Karigar assigned to this section");
+      setNotice("Baker assigned to this section");
       setAssignSection(null);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not assign the karigar");
+      setError(e instanceof Error ? e.message : "Could not assign the baker");
     } finally {
       setBusy(false);
     }
@@ -319,7 +319,7 @@ export default function SectionsApp() {
       );
       setKarigarUsers(data.karigars ?? []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not remove the karigar");
+      setError(e instanceof Error ? e.message : "Could not remove the baker");
     }
   }
 
@@ -388,7 +388,7 @@ export default function SectionsApp() {
         stockAction.kind === "issue"
           ? `${qty(amount)} ${stockAction.unit} of ${stockAction.productName} issued to ${stockSection.name}`
           : stockAction.kind === "return"
-            ? `${qty(amount)} ${stockAction.unit} of ${stockAction.productName} returned to the godown`
+            ? `${qty(amount)} ${stockAction.unit} of ${stockAction.productName} returned to the store room`
             : stockAction.kind === "adjust"
               ? `${stockAction.productName} in ${stockSection.name} adjusted to ${qty(amount)} ${stockAction.unit}`
               : `${qty(amount)} ${stockAction.unit} of ${stockAction.productName} written off as wastage`,
@@ -439,7 +439,7 @@ export default function SectionsApp() {
     stockAction?.kind === "issue"
       ? `Issue ${stockAction.productName} to ${stockSection?.name ?? ""}`
       : stockAction?.kind === "return"
-        ? `Return ${stockAction.productName} to the godown`
+        ? `Return ${stockAction.productName} to the store room`
         : stockAction?.kind === "adjust"
           ? `Adjust ${stockAction.productName} in ${stockSection?.name ?? ""}`
           : `Write off ${stockAction?.productName ?? ""} as wastage`;
@@ -448,7 +448,7 @@ export default function SectionsApp() {
     <div className="retail-neat retail-fit">
       <PageHeader
         title="Sections"
-        subtitle="Karkhana teams — departments are the sections. Each karigar belongs to one section, recipes live inside a section, and raw stock is issued to a section."
+        subtitle="Production teams — departments are the sections. Each baker belongs to one section, recipes live inside a section, and raw stock is issued to a section."
         back="sidebar"
         actions={
           <button
@@ -517,7 +517,7 @@ export default function SectionsApp() {
                   <tr>
                     <th className={thCls}>Section</th>
                     <th className={thCls}>Manager</th>
-                    <th className={thCls}>Karigars</th>
+                    <th className={thCls}>Bakers</th>
                     <th className={thCls}>Recipes</th>
                     <th className={thCls}>Stock value</th>
                     <th className={thCls}>Open demands</th>
@@ -565,7 +565,7 @@ export default function SectionsApp() {
                             className={btnGhostCls}
                             onClick={() => void openAssign(s)}
                           >
-                            Assign karigar
+                            Assign baker
                           </button>
                           <a
                             href={`/bakery/recipes?departmentId=${s.id}`}
@@ -678,23 +678,23 @@ export default function SectionsApp() {
 
       {assignSection ? (
         <BakeryPopup
-          title={`Assign a karigar to ${assignSection.name}`}
-          subtitle="One karigar belongs to one section — assigning them here moves them from their old section."
+          title={`Assign a baker to ${assignSection.name}`}
+          subtitle="One baker belongs to one section — assigning them here moves them from their old section."
           onClose={() => setAssignSection(null)}
           onSubmit={() => void assignKarigar()}
-          submitLabel="Assign karigar"
+          submitLabel="Assign baker"
           busy={busy}
           error={error}
         >
           <div style={{ display: "grid", gap: 12 }}>
-            <Field label="Karigar">
+            <Field label="Baker">
               <select
                 className={selectCls}
                 value={assignUserId}
                 onChange={(e) => setAssignUserId(e.target.value)}
                 autoFocus
               >
-                <option value="">Select a karigar…</option>
+                <option value="">Select a baker…</option>
                 {karigarUsers.map((k) => (
                   <option key={k.id} value={k.id}>
                     {k.name}
@@ -704,9 +704,9 @@ export default function SectionsApp() {
               </select>
             </Field>
             <div>
-              <h3 style={{ margin: "4px 0 8px" }}>Karigars in this section now</h3>
+              <h3 style={{ margin: "4px 0 8px" }}>Bakers in this section now</h3>
               {assignSection.karigars.length === 0 ? (
-                <EmptyNote>No karigar assigned yet.</EmptyNote>
+                <EmptyNote>No baker assigned yet.</EmptyNote>
               ) : (
                 <div style={{ display: "grid", gap: 6 }}>
                   {assignSection.karigars.map((k) => (
@@ -734,7 +734,7 @@ export default function SectionsApp() {
       {stockSection && !stockAction ? (
         <BakeryPopup
           title={`${stockSection.name} — section stock`}
-          subtitle="What this section holds, and what moved in or out. Issue adds from the karkhana godown; return sends unused stock back."
+          subtitle="What this section holds, and what moved in or out. Issue adds from the production store; return sends unused stock back."
           onClose={() => setStockSection(null)}
           size="lg"
         >
@@ -847,9 +847,9 @@ export default function SectionsApp() {
             stockAction.kind === "adjust"
               ? "Enter the counted quantity — the difference is recorded with your reason, never as an edit."
               : stockAction.kind === "issue"
-                ? "Issued from the karkhana godown, oldest batch first."
+                ? "Issued from the production store, oldest batch first."
                 : stockAction.kind === "return"
-                  ? "Unused stock goes back to the karkhana godown."
+                  ? "Unused stock goes back to the production store."
                   : "Spoiled or expired section stock, written off with a reason."
           }
           onClose={() => setStockAction(null)}
@@ -909,7 +909,7 @@ export default function SectionsApp() {
       {fieldsSection ? (
         <BakeryPopup
           title={`Extra fields — ${fieldsSection.name}`}
-          subtitle="Owner-defined fields for this section (set them up in Karkhana Settings)."
+          subtitle="Owner-defined fields for this section (set them up in Production Settings)."
           onClose={() => setFieldsSection(null)}
           onSubmit={() => void saveFields()}
           submitLabel="Save extra fields"

@@ -677,10 +677,10 @@ export async function issueDemand(
   if (!canIssueDemand(demand.status))
     return { error: `This demand is ${demand.status} — only an approved demand can be issued`, status: 400 };
   if (isOwnDemand(demand.requestedBy, session.userId))
-    return { error: "You cannot issue your own demand — the karkhana issues it to you", status: 403 };
+    return { error: "You cannot issue your own demand — Production issues it to you", status: 403 };
   const karkhana = await fetchKarkhanaLocation(client, session.tenantId);
   if (!karkhana)
-    return { error: "No karkhana godown is set up — add a godown location first", status: 400 };
+    return { error: "No production store is set up — add a store room location first", status: 400 };
   // ALL-OR-NOTHING: check every line's karkhana stock BEFORE issuing
   // any of them, so a short line never leaves a half-issued demand.
   for (const line of demand.lines) {

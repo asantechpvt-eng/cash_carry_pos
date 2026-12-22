@@ -177,6 +177,7 @@ import {
 } from "@/lib/business-type";
 import {
   accordionRetailNavGroupState,
+  groupBakeryNavItems,
   groupNavItems,
   groupRetailNavItems,
   parseRetailNavGroupState,
@@ -303,9 +304,9 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // (D4.5) The Karkhana dashboard is the section landing, Raw
   // Materials its catalogue view — same key, same roles as
   // Production/Recipes below.
-  { href: "/bakery/karkhana", label: "Karkhana", icon: IconInventory },
+  { href: "/bakery/karkhana", label: "Production", icon: IconInventory },
   { href: "/bakery/raw-materials", label: "Raw Materials", icon: IconProducts },
-  { href: "/bakery/production", label: "Production", icon: IconInventory },
+  { href: "/bakery/production", label: "Production Orders", icon: IconInventory },
   { href: "/bakery/recipes", label: "Recipes", icon: IconProducts },
   // (169) Departments-as-sections: Sections (departments as
   // production teams), Demands, My Section (karigar) — bakery only,
@@ -319,11 +320,20 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // (150, Phase B/D5) Advance / cake orders — bakery only, behind
   // the bakery_advance_orders key.
   { href: "/bakery/advance-orders", label: "Advance Orders", icon: IconProducts },
+  // (164, Bakery P1 + Demo Bakery Dec 22, 2026) Bake Plan, Cakes,
+  // Deliveries, Leftovers and Bakery Settings were built with
+  // pages + bakery allowlist entries but no sidebar entry, so no
+  // one could reach them from the shell. English labels only.
+  { href: "/bakery/bake-plan", label: "Bake Plan", icon: IconInventory },
+  { href: "/bakery/cakes", label: "Cakes", icon: IconProducts },
+  { href: "/bakery/deliveries", label: "Deliveries", icon: IconPin },
+  { href: "/bakery/leftovers", label: "Leftovers", icon: IconInventory },
+  { href: "/bakery/settings", label: "Bakery Settings", icon: IconSettings },
   // (166, Phase 3 People/Shop — overnight merge): karigar
   // performance was built with its API + page + bakery allowlist
   // but no sidebar entry. Bakery only (allowlist); the API is
   // full-access for now, so no NAV_ROLES entry here.
-  { href: "/bakery/performance", label: "Karigar Performance", icon: IconCustomers },  { href: "/retail/categories", label: "Categories", icon: IconProducts },  { href: "/retail/prices", label: "Product Price", icon: IconProducts },
+  { href: "/bakery/performance", label: "Baker Performance", icon: IconCustomers },  { href: "/retail/categories", label: "Categories", icon: IconProducts },  { href: "/retail/prices", label: "Product Price", icon: IconProducts },
   // Phase 4 (168): per-branch price overrides — owner only, like
   // Price Control (see NAV_ROLES below).
   { href: "/retail/branch-prices", label: "Branch Prices", icon: IconProducts },
@@ -358,6 +368,7 @@ const RETAIL_GROUP_ICONS: Record<string, Icon> = {
   store: IconStore,
   products: IconProducts,
   inventory: IconInventory,
+  production: IconInventory,
   orders: IconOrders,
   accounting: IconAccounting,
   reports: IconReports,
@@ -527,11 +538,20 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   // the owner/supervisor use Sections / Demands instead.
   "/bakery/sections": ["owner", "supervisor", "karigar"],
   "/bakery/demands": ["owner", "supervisor", "karigar"],
-  "/bakery/my-section": ["karigar"],
+  "/bakery/my-section": ["owner", "supervisor", "karigar"], // API allows all three; owner demo must reach every bakery screen (Dec 22, 2026)
   // Advance orders (160): the cashier takes the order and collects
   // the advance at the counter; cancel stays owner/supervisor (the
   // cancel API enforces that, not the sidebar).
   "/bakery/advance-orders": ["owner", "supervisor", "cashier"],
+  // (164, Bakery P1) Bake Plan / Leftovers are production work
+  // (owner/supervisor run it, the baker works it); Cakes /
+  // Deliveries sit with Advance Orders at the counter; Bakery
+  // Settings is owner/supervisor, like its settings APIs.
+  "/bakery/bake-plan": ["owner", "supervisor", "karigar"],
+  "/bakery/cakes": ["owner", "supervisor", "cashier"],
+  "/bakery/deliveries": ["owner", "supervisor", "cashier"],
+  "/bakery/leftovers": ["owner", "supervisor", "karigar"],
+  "/bakery/settings": ["owner", "supervisor"],
   // Retail stock (038): stock management is owner/supervisor work,
   // matching the GRN write roles (reads also allow cashier at the API).
   "/retail/stock": ["owner", "supervisor"],
@@ -665,7 +685,14 @@ const NAV_RETAIL_ONLY: ReadonlySet<string> = new Set([
   "/bakery/sections",
   "/bakery/demands",
   "/bakery/my-section",
-  "/bakery/advance-orders",  "/retail/categories",  "/retail/stock",
+  "/bakery/advance-orders",
+  "/bakery/bake-plan",
+  "/bakery/cakes",
+  "/bakery/deliveries",
+  "/bakery/leftovers",
+  "/bakery/settings",
+  "/bakery/performance",
+  "/retail/categories",  "/retail/stock",
   "/retail/purchases",
   "/retail/purchase-returns",
   "/retail/transfers",
@@ -752,6 +779,14 @@ const NAV_FEATURES: Record<string, FeatureKey> = {
   "/bakery/my-section": "bakery_karkhana",
   // (160) Advance orders hide behind bakery_advance_orders.
   "/bakery/advance-orders": "bakery_advance_orders",
+  // (164, Bakery P1) Bake Plan / Leftovers hide behind the
+  // production key; Cakes / Deliveries behind advance orders.
+  // Bakery Settings has no feature key — it must stay reachable
+  // to switch the modules back on.
+  "/bakery/bake-plan": "bakery_karkhana",
+  "/bakery/leftovers": "bakery_karkhana",
+  "/bakery/cakes": "bakery_advance_orders",
+  "/bakery/deliveries": "bakery_advance_orders",
   "/retail/stock": "retail_catalog",
   "/retail/transfers": "retail_catalog",
   "/retail/counter": "retail_counter",
@@ -2208,7 +2243,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // every group closed (arriving there resets the menu; a click
   // afterwards still opens a group by hand).
   useEffect(() => {
-    if (me?.businessType !== "retail") return;
+    if (me?.businessType !== "retail" && me?.businessType !== "bakery") return;
     if (pathname === "/" || pathname === "/retail/dashboard") {
       setRetailGroupState((prev) =>
         Object.keys(prev).length === 0 ? prev : {},
@@ -2426,21 +2461,21 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       return {
         cls: "border-amber-500/25 bg-amber-500/[0.08] text-amber-200",
         iconCls: "text-amber-300",
-        text: isDemoMode() ? "Demo store — sample data only. The demo resets every night." : `Your AsanTech subscription ends on ${fmtDate(sub.endsOn)}${days ? ` (${days.toLowerCase()})` : ""}. Please contact AsanTech to renew — everything keeps working.`,
+        text: isDemoMode() ? "Demo bakery — sample data only. The demo resets every night." : `Your AsanTech subscription ends on ${fmtDate(sub.endsOn)}${days ? ` (${days.toLowerCase()})` : ""}. Please contact AsanTech to renew — everything keeps working.`,
       };
     }
     if (sub.status === "expired" && sub.endsOn) {
       return {
         cls: "border-red-500/25 bg-red-500/[0.07] text-red-200",
         iconCls: "text-red-300",
-        text: isDemoMode() ? "Demo store — sample data only. The demo resets every night." : `Your AsanTech subscription ended on ${fmtDate(sub.endsOn)}. Please contact AsanTech to renew — everything keeps working.`,
+        text: isDemoMode() ? "Demo bakery — sample data only. The demo resets every night." : `Your AsanTech subscription ended on ${fmtDate(sub.endsOn)}. Please contact AsanTech to renew — everything keeps working.`,
       };
     }
     if (sub.status === "cancelled") {
       return {
         cls: "border-line bg-raised/60 text-muted",
         iconCls: "text-faint",
-        text: isDemoMode() ? "Demo store — sample data only. The demo resets every night." : "Your AsanTech subscription was cancelled. Please contact AsanTech to renew — everything keeps working.",
+        text: isDemoMode() ? "Demo bakery — sample data only. The demo resets every night." : "Your AsanTech subscription was cancelled. Please contact AsanTech to renew — everything keeps working.",
       };
     }
     return null;
@@ -2830,8 +2865,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             // red/gold. Search auto-expands every matching group.
             // Non-retail keeps the grouped sidebar below (25 Oct
             // 2026): plain-text section headers, labels only.
-            me?.businessType === "retail" ? (
-              groupRetailNavItems(searchedNavItems).map((group) => {
+            me?.businessType === "retail" || me?.businessType === "bakery" ? (
+              (me?.businessType === "bakery"
+                ? groupBakeryNavItems(searchedNavItems)
+                : groupRetailNavItems(searchedNavItems)
+              ).map((group) => {
                 const searching = navQuery.trim() !== "";
                 const open =
                   searching || retailNavGroupOpen(retailGroupState, group.id);
@@ -3427,7 +3465,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           >
             <div className="flex items-center gap-3 bg-gradient-to-r from-[#5d3a36] via-[#8a4a44] to-[#9c554d] px-4 py-2 text-white">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#d9b96a] text-sm font-black tracking-tight text-[#5d3a36] shadow">
-                {isDemoMode() ? "DC" : "AK"}
+                {isDemoMode() ? "DB" : "AK"}
               </span>
               <div className="min-w-0 flex-1">
                 <h2 className="text-base font-black leading-tight">Live Sync</h2>
