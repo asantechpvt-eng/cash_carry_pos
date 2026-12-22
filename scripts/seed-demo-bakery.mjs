@@ -285,6 +285,13 @@ try {
   await client.query(
     "ALTER TABLE audit_log DISABLE TRIGGER audit_log_immutable",
   );
+  // Same for the deferred journal-balance trigger: deleting the
+  // old demo tenant cascade-deletes its journal lines, and the
+  // deferred check then fails the whole reset at COMMIT once the
+  // demo has any expense/journal rows (found Dec 22 second reset).
+  await client.query(
+    "ALTER TABLE journal_lines DISABLE TRIGGER journal_lines_balance",
+  );
   await client.query(
     "DELETE FROM audit_log WHERE tenant_id IN (SELECT id FROM tenants WHERE slug = $1)",
     [SLUG],
@@ -292,6 +299,9 @@ try {
   await client.query("DELETE FROM tenants WHERE slug = $1", [SLUG]);
   await client.query(
     "ALTER TABLE audit_log ENABLE TRIGGER audit_log_immutable",
+  );
+  await client.query(
+    "ALTER TABLE journal_lines ENABLE TRIGGER journal_lines_balance",
   );
 
   const ownerHash = await bcrypt.hash(OWNER_PASSWORD, 10);
