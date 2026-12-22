@@ -375,6 +375,32 @@ export function resolveColorSchemeVars(input: {
   vars["--color-raised"] = surface;
   vars["--color-ink"] = text;
   vars["--color-ink2"] = `color-mix(in oklab, ${text} 88%, ${surface} 12%)`;
+    if (input.mode === "dark") {
+    // Owner Dec 22, 2026: dark mode text was gray/dull — main text
+    // must read WHITE and clear, secondary text clearly readable,
+    // never gray-on-dark. The CSS defaults for muted/faint/lines
+    // are mint-tinted, so under a saved scheme (e.g. Demo Bakery
+    // cocoa) they stayed dull gray-green on brown. Derive every
+    // quiet token from the scheme's own text/surface instead:
+    // ink2 near-white, muted light, faint still readable, borders
+    // and inset in the scheme's family. Light mode untouched.
+    vars["--color-ink2"] =
+      `color-mix(in oklab, ${text} 90%, ${surface} 10%)`;
+    vars["--color-muted"] =
+      `color-mix(in oklab, ${text} 78%, ${surface} 22%)`;
+    vars["--color-faint"] =
+      `color-mix(in oklab, ${text} 64%, ${surface} 36%)`;
+    vars["--color-inset"] =
+      `color-mix(in oklab, ${background} 72%, ${surface} 28%)`;
+    vars["--color-line"] =
+      `color-mix(in oklab, ${surface} 82%, ${text} 18%)`;
+    vars["--color-line2"] =
+      `color-mix(in oklab, ${surface} 74%, ${text} 26%)`;
+    vars["--color-line3"] =
+      `color-mix(in oklab, ${surface} 64%, ${text} 36%)`;
+    vars["--color-shimmer"] =
+      `color-mix(in oklab, ${surface} 86%, ${text} 14%)`;
+  }
   if (isAlkareem) {
     // Neutral AK surface tokens: the CSS defaults for inset/lines/
     // muted text are mint-green tinted, so without these the

@@ -203,7 +203,7 @@ const COLOR_SCHEME = {
   dark: {
     primary: "#2563eb", buttonBg: "#2563eb", buttonText: "#ffffff",
     accent: "#60a5fa", success: "#10b981", background: "#0b1220",
-    surface: "#111827", text: "#f1f5f9",
+    surface: "#111827", text: "#ffffff", // owner Dec 22: dark text white
   },
 };
 
