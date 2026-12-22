@@ -228,7 +228,25 @@ test("popup guard: Payment short / too much alertdialogs block a second End", ()
     "modal alertdialogs count as open counter popups",
   );
   assert.ok(
-    counterApp.includes('cashShortPopup.kind === "short" ? "Payment short" : "Payment too much"'),
+    counterApp.includes('"Type Cash Paid first"') && counterApp.includes('"Payment short"'),
     "the short/over popup is the labelled alertdialog the guard sees",
   );
+});
+
+test("empty Cash Paid: End never completes a cash sale (owner Dec 22)", async () => {
+  const { isCashPaidMissing } = await import("./retail-cash-short.ts");
+  // Cash bill, nothing typed: blocked, plain English popup.
+  assert.equal(isCashPaidMissing({ method: "cash", paymentStatus: "paid", totalPaisa: 200500, receivedPaisa: null }), true);
+  assert.equal(isCashPaidMissing({ method: "cash", paymentStatus: "partial", totalPaisa: 200500, receivedPaisa: null }), true);
+  // Typed exact / over within limit: allowed.
+  assert.equal(isCashPaidMissing({ method: "cash", paymentStatus: "paid", totalPaisa: 200500, receivedPaisa: 200500 }), false);
+  // Exact-charge tenders and full credit need no Cash Paid.
+  for (const method of ["bank", "card", "jazzcash", "easypaisa", "cod"]) {
+    assert.equal(isCashPaidMissing({ method, paymentStatus: "paid", totalPaisa: 200500, receivedPaisa: null }), false, method);
+  }
+  assert.equal(isCashPaidMissing({ method: "udhaar", paymentStatus: "unpaid", totalPaisa: 200500, receivedPaisa: null }), false);
+  // The pay path must not turn empty into exact payment again.
+  assert.ok(!counterApp.includes("receivedPaisa ?? netPayable"), "empty Cash Paid is never exact payment");
+  assert.ok(counterApp.includes("showCashPaidMissingPopup(netPayable)"), "empty Cash Paid shows the popup");
+  assert.ok(counterApp.includes("Type Cash Paid first"), "popup is plain English");
 });

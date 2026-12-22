@@ -15,6 +15,24 @@ export function paymentShortPaisa(
   return Math.max(totalPaisa - received, 0);
 }
 
+/** Cash Paid not typed at all (owner Dec 22, 2026): End/Pay on a
+ *  cash bill must never complete with an empty Cash Paid field —
+ *  empty is NOT exact payment. Exact-charge tenders (Bank, Card,
+ *  JazzCash, EasyPaisa, COD) and full credit never need Cash Paid. */
+export function isCashPaidMissing(args: {
+  method: string;
+  paymentStatus: string;
+  totalPaisa: number;
+  receivedPaisa: number | null;
+}): boolean {
+  return (
+    args.method === "cash" &&
+    (args.paymentStatus === "paid" || args.paymentStatus === "partial") &&
+    args.totalPaisa > 0 &&
+    args.receivedPaisa === null
+  );
+}
+
 /** PAID cash sale short? Partial/credit explicit flows never. */
 export function isCashShortPaid(args: {
   method: string;

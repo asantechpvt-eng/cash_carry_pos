@@ -5074,6 +5074,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                     }
                     railEnterNext(() => null)(e);
                   }}
+                  data-cash-paid="1"
                   aria-label="Cash paid in rupees"
                 />
               </dd>

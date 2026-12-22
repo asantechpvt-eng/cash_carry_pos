@@ -214,6 +214,7 @@ import { grossProfitEstimatePaisa, selectedLineProfitPaisa } from "@/lib/retail-
 import { nextF8ProfitMode, type F8ProfitMode } from "@/lib/retail-f8-profit-cycle";
 import {
   isCashOverPaid,
+  isCashPaidMissing,
   isCashShortPaid,
   paymentOverPaisa,
   paymentShortPaisa,
@@ -1548,7 +1549,7 @@ export default function CounterApp() {
   // saaf, KOI button nahi; Esc / click outside band, cashier cash
   // theek kare. No rounding tolerance.
   const [cashShortPopup, setCashShortPopup] = useState<{
-    kind: "short" | "over";
+    kind: "short" | "over" | "missing";
     amountPaisa: number;
     totalPaisa: number;
     receivedPaisa: number;
@@ -1572,6 +1573,31 @@ export default function CounterApp() {
       receivedPaisa,
     });
     playPaymentShortSound();
+  };
+  // (Owner Dec 22, 2026) Cash Paid khaali ho to End/Pay sale
+  // nahi karega — plain English popup, koi button nahi, band
+  // karne par focus Cash Paid field par wapas.
+  const showCashPaidMissingPopup = (totalPaisa: number) => {
+    setCashShortPopup({
+      kind: "missing",
+      amountPaisa: totalPaisa,
+      totalPaisa,
+      receivedPaisa: 0,
+    });
+    playPaymentShortSound();
+  };
+  const closeCashShortPopup = () => {
+    const wasMissing = cashShortPopup?.kind === "missing";
+    setCashShortPopup(null);
+    if (wasMissing) {
+      window.setTimeout(() => {
+        const fields = document.querySelectorAll<HTMLInputElement>(
+          'input[data-cash-paid="1"]',
+        );
+        (Array.from(fields).find((f) => f.offsetParent !== null) ??
+          fields[0])?.focus();
+      }, 0);
+    }
   };
   // (Owner Dec 9 2026 ~08:38, Nimbus-style) Punch-time Yes/No:
   // an add that takes the bill past the branch on-hand parks
@@ -3268,7 +3294,7 @@ export default function CounterApp() {
   useEscapeClose(negativeStockConfirm !== null, () =>
     setNegativeStockConfirm(null),
   );
-  useEscapeClose(cashShortPopup !== null, () => setCashShortPopup(null));
+  useEscapeClose(cashShortPopup !== null, closeCashShortPopup);
   // Price/cost + discount popup (owner Dec 16): focus OK par,
   // Enter aur Esc dono band karein — Esc shared stack se,
   // Enter OK button ka native click (PopupArrowKeys alertdialog
@@ -3282,7 +3308,7 @@ export default function CounterApp() {
       if (e.key !== "Enter") return;
       e.preventDefault();
       e.stopPropagation();
-      setCashShortPopup(null);
+      closeCashShortPopup();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -7505,6 +7531,16 @@ export default function CounterApp() {
           return "failed";
         }
       } else if (
+        isCashPaidMissing({
+          method: effMethod,
+          paymentStatus: effStatus,
+          totalPaisa: netPayable,
+          receivedPaisa: effReceivedPaisa,
+        })
+      ) {
+        showCashPaidMissingPopup(netPayable);
+        return "failed";
+      } else if (
         isCashShortPaid({
           method: effMethod,
           paymentStatus: effStatus,
@@ -7993,7 +8029,7 @@ export default function CounterApp() {
   // complete the sale straight from the rail — NO checkout modal
   // (the Nov 14 cash-direct-print rule, restored; batch (a) had
   // routed every tender through the modal). Tendered is the rail
-  // Cash Paid input (empty = exact total, change 0); print rides
+  // Cash Paid input (empty blocks: type Cash Paid first); print rides
   // afterSale exactly as the modal path (Print checkbox → QZ
   // silent, browser dialog only when the silent send fails). A
   // SHORT tender opens the modal (the partial/credit + PIN path),
@@ -8076,7 +8112,11 @@ export default function CounterApp() {
       // payable: a mixed bill's tender covers sale − returns,
       // so comparing with the sale total would always fall
       // back to the modal.
-      const tendered = receivedPaisa ?? netPayable;
+      if (receivedPaisa === null) {
+        showCashPaidMissingPopup(netPayable);
+        return;
+      }
+      const tendered = receivedPaisa;
       if (tendered >= netPayable) {
         void (async () => {
           const result = await completeCheckoutSale(undefined, {
@@ -10841,6 +10881,7 @@ export default function CounterApp() {
                           e.stopPropagation();
                         }
                       }}
+                      data-cash-paid="1"
                       aria-label="Cash paid in rupees"
                     />
                   </dd>
@@ -11923,9 +11964,13 @@ export default function CounterApp() {
           role="alertdialog"
           aria-modal="true"
           aria-label={
-            cashShortPopup.kind === "short" ? "Payment short" : "Payment too much"
+            cashShortPopup.kind === "short"
+              ? "Payment short"
+              : cashShortPopup.kind === "missing"
+                ? "Type Cash Paid first"
+                : "Payment too much"
           }
-          onClick={() => setCashShortPopup(null)}
+          onClick={closeCashShortPopup}
         >
           <div
             className="w-[min(380px,94vw)] rounded-[5px] border-2 border-red-600 bg-panel p-5 text-center shadow-2xl"
@@ -11934,12 +11979,16 @@ export default function CounterApp() {
             <h2 className="text-xl font-black text-red-600">
               {cashShortPopup.kind === "short"
                 ? "Payment short"
-                : "Payment too much"}
+                : cashShortPopup.kind === "missing"
+                  ? "Type Cash Paid first"
+                  : "Payment too much"}
             </h2>
             <p className="mt-2 text-base font-bold text-ink">
               {cashShortPopup.kind === "short"
                 ? `Cash is short by ${formatPaisa(cashShortPopup.amountPaisa)}`
-                : `Cash is ${formatPaisa(cashShortPopup.amountPaisa)} too much`}
+                : cashShortPopup.kind === "missing"
+                  ? "Cash Paid is empty. Type the cash received, then press End."
+                  : `Cash is ${formatPaisa(cashShortPopup.amountPaisa)} too much`}
             </p>
             <div className="mt-3 space-y-1 text-sm text-muted">
               <p>
@@ -11958,7 +12007,9 @@ export default function CounterApp() {
             <p className="mt-4 text-xs text-muted">
               {cashShortPopup.kind === "short"
                 ? "Take the full cash first. Press Esc or click outside to close."
-                : "Extra cash can be at most Rs 4,999. Press Esc or click outside to close."}
+                : cashShortPopup.kind === "missing"
+                  ? "Press Esc or click outside to close, then type Cash Paid."
+                  : "Extra cash can be at most Rs 4,999. Press Esc or click outside to close."}
             </p>
           </div>
         </div>
