@@ -92,9 +92,9 @@ test("normalize clamps every field to a safe range", () => {
     headerText: "  Hello  \n\n World ",
   });
   assert.equal(s.copies, 5);
-  assert.equal(s.bottomFeedLines, 0);
+  assert.equal(s.bottomFeedLines, -4);
   assert.equal(s.topFeedLines, 10);
-  assert.equal(s.leftMarginMm, 8);
+  assert.equal(s.leftMarginMm, 10);
   assert.equal(s.rightMarginMm, 1.5);
   assert.equal(s.paperWidthMm, 80);
   assert.equal(s.fontSize, "normal");
@@ -305,4 +305,30 @@ test("owner Dec 22: Add header line keeps the new empty line while editing", () 
   assert.match(card, /addHeaderLineDraft\(headerLines\)/);
   assert.match(card, /headerDraft \?\? settings\.headerLines/);
   assert.doesNotMatch(card, /headerLines: \[\.\.\.settings\.headerLines, ""\]/);
+});
+
+test("owner Dec 22: margin minus mein de sakun — all four sides", () => {
+  const s = normalizePrinterSettings({
+    leftMarginMm: -6, rightMarginMm: -3.5,
+    topFeedLines: -5, bottomFeedLines: -2,
+  });
+  assert.equal(s.leftMarginMm, -6);
+  assert.equal(s.rightMarginMm, -3.5);
+  assert.equal(s.topFeedLines, -5);
+  assert.equal(s.bottomFeedLines, -2);
+  // Beyond the safe range clamps, never breaks the slip.
+  const over = normalizePrinterSettings({
+    leftMarginMm: -99, rightMarginMm: 99,
+    topFeedLines: -99, bottomFeedLines: 99,
+  });
+  assert.equal(over.leftMarginMm, -6);
+  assert.equal(over.rightMarginMm, 10);
+  assert.equal(over.topFeedLines, -5);
+  assert.equal(over.bottomFeedLines, 10);
+  // Minus margins widen the printed grid.
+  assert.ok(charsPerLine(s) > charsPerLine(normalizePrinterSettings({})));
+  // The popup field must keep the typed "-" draft, not snap back.
+  const card = read("../app/retail/settings/PrintersCard.tsx");
+  assert.match(card, /NumberDraftField/);
+  assert.match(card, /draft \?\? String\(value\)/);
 });

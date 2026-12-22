@@ -70,11 +70,11 @@ export interface RetailPrinterSettings {
   copies: number;
   autoCut: boolean;
   /** Extra blank lines fed after the footer before the cut
-   *  (0-10). 0 = the standard full feed that already clears
+   *  (-5 to 10, minus = less space). 0 = the standard full feed that already clears
    *  the cutter / tear bar; add lines only if the footer still
    *  sits in the cutter on this printer. */
   bottomFeedLines: number;
-  /** Blank lines before the slip text (0-10). With a logo the
+  /** Blank lines before the slip text (-5 to 10, minus = less space). With a logo the
    *  logo prints first, so this space sits under the logo. */
   topFeedLines: number;
   leftMarginMm: number;
@@ -187,11 +187,11 @@ export function normalizePrinterSettings(
     copies: Math.round(clampNumber(r.copies, d.copies, 1, 5)),
     autoCut: typeof r.autoCut === "boolean" ? r.autoCut : d.autoCut,
     bottomFeedLines: Math.round(
-      clampNumber(r.bottomFeedLines, d.bottomFeedLines, 0, 10),
+      clampNumber(r.bottomFeedLines, d.bottomFeedLines, -5, 10),
     ),
-    topFeedLines: Math.round(clampNumber(r.topFeedLines, d.topFeedLines, 0, 10)),
-    leftMarginMm: clampNumber(r.leftMarginMm, d.leftMarginMm, -4, 8, 0.5),
-    rightMarginMm: clampNumber(r.rightMarginMm, d.rightMarginMm, -4, 8, 0.5),
+    topFeedLines: Math.round(clampNumber(r.topFeedLines, d.topFeedLines, -5, 10)),
+    leftMarginMm: clampNumber(r.leftMarginMm, d.leftMarginMm, -6, 10, 0.5),
+    rightMarginMm: clampNumber(r.rightMarginMm, d.rightMarginMm, -6, 10, 0.5),
     lineSpacing: (() => { const v = clampNumber(r.lineSpacingValue, r.lineSpacing === "tight" ? 1.25 : r.lineSpacing === "loose" ? 1.7 : 1.45, 1, 2.2, 0.05); return v <= 1.32 ? "tight" : v >= 1.6 ? "loose" : "normal"; })(),
     lineSpacingValue: clampNumber(r.lineSpacingValue, r.lineSpacing === "tight" ? 1.25 : r.lineSpacing === "loose" ? 1.7 : 1.45, 1, 2.2, 0.05),
     headerLines: (Array.isArray(r.headerLines) ? r.headerLines : cleanText(r.headerText).split("\n"))
@@ -317,7 +317,7 @@ export function charWidthDots(fontSize: PrinterFontSize): number {
 }
 
 export function marginDots(marginMm: number): number {
-  return Math.round(clampNumber(marginMm, 1.5, -4, 8, 0.5) * 8);
+  return Math.round(clampNumber(marginMm, 1.5, -6, 10, 0.5) * 8);
 }
 
 /** Characters that fit on one line with these settings.

@@ -103,8 +103,8 @@ export function RetailReceipt({
         className="receipt-print retail-receipt-print mx-auto rounded-sm bg-white font-sans text-neutral-900"
         style={{
           maxWidth: printerSettings?.paperWidthMm === 58 ? 268 : 372,
-          paddingTop: 12 + (printerSettings?.topFeedLines ?? 0) * 14,
-          paddingBottom: 12 + (printerSettings?.bottomFeedLines ?? 0) * 14,
+          paddingTop: Math.max(0, 12 + (printerSettings?.topFeedLines ?? 0) * 14),
+          paddingBottom: Math.max(0, 12 + (printerSettings?.bottomFeedLines ?? 0) * 14),
           paddingLeft: Math.round((printerSettings?.leftMarginMm ?? 1.5) * 4),
           paddingRight: Math.round((printerSettings?.rightMarginMm ?? 1.5) * 4),
           fontSize:

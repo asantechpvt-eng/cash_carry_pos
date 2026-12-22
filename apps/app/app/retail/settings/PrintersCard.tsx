@@ -99,6 +99,47 @@ const TEMPLATES: { key: SlipTemplate; label: string; hint: string }[] = [
   },
 ];
 
+/** Number input that keeps the typed draft (owner Dec 22:
+ *  "margin minus mein deni ho to de sakun"). A controlled
+ *  type=number value snapped back to the old number the
+ *  moment "-" was typed (Number("-") is NaN -> default), so
+ *  a minus margin could never be typed. The draft text stays
+ *  while typing ("-", "-2", "-2."), valid numbers commit at
+ *  once for the live preview, and blur shows the saved value. */
+function NumberDraftField({
+  label, value, min, max, step, onCommit,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onCommit: (n: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      step={step}
+      value={draft ?? String(value)}
+      onFocus={(e) => { setDraft(String(value)); e.target.select(); }}
+      onChange={(e) => {
+        const text = e.target.value;
+        if (!/^-?\d*(\.\d*)?$/.test(text)) return;
+        setDraft(text);
+        const n = Number(text);
+        if (text !== "" && text !== "-" && text !== "." && text !== "-." && Number.isFinite(n)) {
+          onCommit(Math.min(max, Math.max(min, n)));
+        }
+      }}
+      onBlur={() => setDraft(null)}
+      className={inputCls}
+      aria-label={label}
+    />
+  );
+}
+
 export default function PrintersCard({
   inSettings = true,
 }: {
@@ -558,16 +599,13 @@ export default function PrintersCard({
     step: number,
   ) => (
     <Field label={label} hint={hint}>
-      <input
-        type="number"
-        inputMode="decimal"
+      <NumberDraftField
+        label={label}
+        value={value}
         min={min}
         max={max}
         step={step}
-        value={value}
-        onChange={(e) => update(patch(Number(e.target.value)))}
-        className={inputCls}
-        aria-label={label}
+        onCommit={(n) => update(patch(n))}
       />
     </Field>
   );
@@ -700,31 +738,31 @@ export default function PrintersCard({
               <div className="grid gap-4 sm:grid-cols-2">
                 {numberField(
                   "Top space (blank lines)",
-                  "Blank lines before the slip text. With a logo, this space sits under the logo.",
+                  "Blank lines before the slip text. Minus gives less space. With a logo, this space sits under the logo.",
                   settings.topFeedLines,
                   (n) => ({ topFeedLines: n }),
-                  0, 10, 1,
+                  -5, 10, 1,
                 )}
                 {numberField(
                   "Bottom space (blank lines)",
-                  "Extra blank lines after the footer. 0 already feeds the footer fully past the cutter — add lines only if the footer still sits in the cutter.",
+                  "Extra blank lines after the footer. Minus gives less space. 0 already feeds the footer fully past the cutter.",
                   settings.bottomFeedLines,
                   (n) => ({ bottomFeedLines: n }),
-                  0, 10, 1,
+                  -5, 10, 1,
                 )}
                 {numberField(
                   "Left margin (mm)",
                   "Space on the left edge. Minus widens the slip, plus narrows it.",
                   settings.leftMarginMm,
                   (n) => ({ leftMarginMm: n }),
-                  -4, 8, 0.5,
+                  -6, 10, 0.5,
                 )}
                 {numberField(
                   "Right margin (mm)",
                   "Space on the right edge. Minus widens the slip, plus narrows it.",
                   settings.rightMarginMm,
                   (n) => ({ rightMarginMm: n }),
-                  -4, 8, 0.5,
+                  -6, 10, 0.5,
                 )}
               </div>
             </section>
