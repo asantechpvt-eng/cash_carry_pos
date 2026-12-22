@@ -93,7 +93,7 @@ test("normalize clamps every field to a safe range", () => {
   });
   assert.equal(s.copies, 5);
   assert.equal(s.bottomFeedLines, -4);
-  assert.equal(s.topFeedLines, 10);
+  assert.equal(s.topFeedLines, 50);
   assert.equal(s.leftMarginMm, 10);
   assert.equal(s.rightMarginMm, 1.5);
   assert.equal(s.paperWidthMm, 80);
@@ -310,12 +310,12 @@ test("owner Dec 22: Add header line keeps the new empty line while editing", () 
 test("owner Dec 22: margin minus mein de sakun — all four sides", () => {
   const s = normalizePrinterSettings({
     leftMarginMm: -6, rightMarginMm: -3.5,
-    topFeedLines: -5, bottomFeedLines: -2,
+    topFeedLines: -50, bottomFeedLines: -50,
   });
   assert.equal(s.leftMarginMm, -6);
   assert.equal(s.rightMarginMm, -3.5);
-  assert.equal(s.topFeedLines, -5);
-  assert.equal(s.bottomFeedLines, -2);
+  assert.equal(s.topFeedLines, -50);
+  assert.equal(s.bottomFeedLines, -50);
   // Beyond the safe range clamps, never breaks the slip.
   const over = normalizePrinterSettings({
     leftMarginMm: -99, rightMarginMm: 99,
@@ -323,8 +323,8 @@ test("owner Dec 22: margin minus mein de sakun — all four sides", () => {
   });
   assert.equal(over.leftMarginMm, -6);
   assert.equal(over.rightMarginMm, 10);
-  assert.equal(over.topFeedLines, -5);
-  assert.equal(over.bottomFeedLines, 10);
+  assert.equal(over.topFeedLines, -50);
+  assert.equal(over.bottomFeedLines, 50);
   // Minus margins widen the printed grid.
   assert.ok(charsPerLine(s) > charsPerLine(normalizePrinterSettings({})));
   // The popup field must keep the typed "-" draft, not snap back.

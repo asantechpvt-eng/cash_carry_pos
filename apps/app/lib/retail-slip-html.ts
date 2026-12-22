@@ -55,8 +55,9 @@ function docWrap(
   const weight = s ? fontWeightValue(s.fontWeight) : 400;
   const family = s ? fontFamilyCss(s.fontFamily) : "Arial, Helvetica, sans-serif";
   const lineHeight = s ? `line-height:${s.lineSpacingValue};` : "";
-  const padTop = s ? Math.max(0, 8 + s.topFeedLines * 14) : 8;
+  const padTop = s ? Math.max(0, 8 + Math.min(0, s.topFeedLines) * 2 + Math.max(0, s.topFeedLines) * 14) : 8;
   const padBottom = s ? Math.max(0, s.bottomFeedLines * 14) : 0;
+  const marginBottom = s && s.bottomFeedLines < 0 ? s.bottomFeedLines * 2 : 0; // -50 visibly pulls slip up
   const padLeft = s ? Math.round(s.leftMarginMm * 4) : 4;
   const padRight = s ? Math.round(s.rightMarginMm * 4) : 4; // minus margin allowed: owner can widen slip
   return (
@@ -65,7 +66,7 @@ function docWrap(
     // Safe side margins, NO bottom padding by default (owner
     // Dec 15 16:00: bottom space khatam). Printer settings can
     // add top/bottom/side space on this PC.
-    `<body><div style="width:${widthPx}px;margin:0 auto;padding:${s ? `${padTop}px ${padRight}px ${padBottom}px ${padLeft}px` : "8px 4px 0"};page-break-after:always;">${body}</div></body></html>`
+    `<body><div style="width:${widthPx}px;margin:0 auto ${marginBottom}px;padding:${s ? `${padTop}px ${padRight}px ${padBottom}px ${padLeft}px` : "8px 4px 0"};page-break-after:always;">${body}</div></body></html>`
   );
 }
 

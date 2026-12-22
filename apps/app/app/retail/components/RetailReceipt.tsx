@@ -104,7 +104,8 @@ export function RetailReceipt({
         style={{
           maxWidth: printerSettings?.paperWidthMm === 58 ? 268 : 372,
           paddingTop: Math.max(0, 12 + (printerSettings?.topFeedLines ?? 0) * 14),
-          paddingBottom: Math.max(0, 12 + (printerSettings?.bottomFeedLines ?? 0) * 14),
+          paddingBottom: Math.max(0, 12 + Math.max(0, printerSettings?.bottomFeedLines ?? 0) * 14),
+          marginBottom: Math.min(0, (printerSettings?.bottomFeedLines ?? 0) * 2),
           paddingLeft: Math.round((printerSettings?.leftMarginMm ?? 1.5) * 4),
           paddingRight: Math.round((printerSettings?.rightMarginMm ?? 1.5) * 4),
           fontSize:
