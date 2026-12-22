@@ -3,7 +3,7 @@
 // as a plain literal (owner Dec 15: D: install "psql failed").
 import test from "node:test";
 import assert from "node:assert/strict";
-import { prepareMigrationSql, isAlreadyExistsError, healDecision, pgBinNeedsRuntimeCopy, initdbArgs } from "./launcher.mjs";
+import { prepareMigrationSql, isAlreadyExistsError, healDecision, pgBinNeedsRuntimeCopy, initdbArgs, readyStateMatches } from "./launcher.mjs";
 
 test("strips psql meta-commands and substitutes password", () => {
   const sql = [
@@ -87,4 +87,15 @@ test("database recovery 57P03 retry, real errors throw", () => {
   assert.equal(isDatabaseStartingError({ code: "ECONNREFUSED" }), true);
   assert.equal(isDatabaseStartingError({ code: "28P01" }), false);
   assert.equal(isDatabaseStartingError(new Error("boom")), false);
+});
+
+test("cached ready state only for same version, migrations, shop and seed", () => {
+  const state = { version: "1.1.124", appliedCount: 257, tenantSlug: "cashcarry" };
+  const facts = { version: "1.1.124", appliedCount: 257, tenantSlug: "cashcarry", seedChecked: true };
+  assert.equal(readyStateMatches(state, facts), true);
+  assert.equal(readyStateMatches(state, { ...facts, version: "1.1.125" }), false);
+  assert.equal(readyStateMatches(state, { ...facts, appliedCount: 256 }), false);
+  assert.equal(readyStateMatches(state, { ...facts, tenantSlug: "offline-demo" }), false);
+  assert.equal(readyStateMatches(state, { ...facts, seedChecked: false }), false);
+  assert.equal(readyStateMatches(null, facts), false);
 });

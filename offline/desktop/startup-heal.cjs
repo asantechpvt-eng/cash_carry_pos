@@ -12,9 +12,8 @@
 // recovery se agli start aur slow — loop amplifier. Ab pehli
 // boot ko poora mauqa, heal sirf asal atakne par.
 const STARTUP_ATTEMPTS = [
-  { waitMs: 120_000, label: "first start" },
-  { waitMs: 75_000, label: "heal relaunch 1" },
-  { waitMs: 75_000, label: "heal relaunch 2" },
+  { waitMs: 90_000, label: "first start" },
+  { waitMs: 45_000, label: "heal relaunch" },
 ];
 
 function shouldHeal(attemptIndex) {
@@ -41,14 +40,14 @@ function startupReason({ attempt, label, launcherAlive, appPortOpen, dbPortOpen,
 function shouldExtendStartup({ elapsedMs, timeoutMs, launcherAlive, statusAgeMs }) {
   if (!launcherAlive) return false;
   if (elapsedMs <= timeoutMs) return false;
-  if (elapsedMs >= 300_000) return false;
+  if (elapsedMs >= 120_000) return false;
   // Status 45s se purana honay ka matlab stuck nahi: launcher
   // ke spawnSync kaam (pg_ctl, initdb, runtime copy) heartbeat
   // timer ko rok dete hain, status wahi purana reh jata hai jab
   // ke kaam asal mein chal raha hota hai. 120s tak launcher
   // zinda ho to progress mana jayega; us se zyada purana status
   // asal atakna hai, tab heal.
-  return Number.isFinite(statusAgeMs) && statusAgeMs < 120_000;
+  return Number.isFinite(statusAgeMs) && statusAgeMs < 30_000;
 }
 
 // Heal mein healthy database kabhi band nahi (owner Dec 18

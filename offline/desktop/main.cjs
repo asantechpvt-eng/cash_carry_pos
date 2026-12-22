@@ -130,6 +130,22 @@ function killProcessTree(pid, { verifyIdentity = false } = {}) {
   return true;
 }
 
+// Stop only the launcher supervisor, never its whole tree, when
+// the database is healthy. Windows taskkill /T also killed the
+// PostgreSQL child, forcing WAL recovery on the next start and
+// turning a short heal into minutes of "Starting database".
+function killLauncherOnly(pid) {
+  if (!pid || pid === process.pid) return false;
+  if (IS_WINDOWS) {
+    spawnSync("taskkill", ["/PID", String(pid), "/F"], {
+      windowsHide: true, timeout: 15_000,
+    });
+    return true;
+  }
+  try { process.kill(pid, "SIGTERM"); return true; }
+  catch { return false; }
+}
+
 const DATA_DIR = join(app.getPath("appData"), "CashCarryOfflinePOS");
 const LOG_FILE = join(DATA_DIR, "offline-pos.log");
 
@@ -442,7 +458,21 @@ function rotateLog() {
 // app + database running in the background eating CPU/RAM, and the
 // next start then fights them for the ports (owner Dec 15: system
 // slow, duplicate processes). Kill exactly the recorded stale tree.
-function killStaleLauncher() {
+function killRecordedApp() {
+  let pid = 0;
+  try { pid = Number(readFileSync(join(DATA_DIR, "app.pid"), "utf8").trim()); } catch { return; }
+  if (!pid || pid === process.pid) return;
+  try { process.kill(pid, 0); } catch { return; }
+  if (IS_WINDOWS) {
+    const check = spawnSync("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"],
+      { windowsHide: true, timeout: 4_000, encoding: "utf8" });
+    if (!/Cash|Carry|Offline POS|electron/i.test(String(check.stdout || ""))) return;
+  }
+  log(`Stopping stale POS app process (pid ${pid}); database stays running.`);
+  killProcessTree(pid, { verifyIdentity: IS_LINUX });
+  try { rmSync(join(DATA_DIR, "app.pid"), { force: true }); } catch { /* best effort */ }
+}
+function killStaleLauncher({ preserveDatabase = false } = {}) {
   let pid = 0;
   try { pid = Number(readFileSync(LAUNCHER_PID_FILE, "utf8").trim()); } catch { return; }
   if (!pid || pid === process.pid) return;
@@ -461,8 +491,14 @@ function killStaleLauncher() {
       return;
     }
   }
-  log(`Stopping stale POS process tree from a previous run (pid ${pid}).`);
-  killProcessTree(pid, { verifyIdentity: IS_LINUX });
+  if (preserveDatabase) {
+    killRecordedApp();
+    log(`Stopping stale POS launcher only (pid ${pid}); healthy database stays running.`);
+    killLauncherOnly(pid);
+  } else {
+    log(`Stopping stale POS process tree from a previous run (pid ${pid}).`);
+    killProcessTree(pid, { verifyIdentity: IS_LINUX });
+  }
   try { rmSync(LAUNCHER_PID_FILE, { force: true }); } catch { /* best effort */ }
 }
 
@@ -528,7 +564,7 @@ function waitForApp(timeoutMs = 75_000, onProgress = null) {
             // health pehle aa jaye to bhi window database+seed
             // ready honay par hi khule (launcher status). 90s se
             // zyada kabhi splash par nahi rukna.
-            if (launcher && elapsed < 90_000) {
+            if (launcher) {
               let ready = false;
               try {
                 const st = JSON.parse(readFileSync(join(DATA_DIR, "startup-status.json"), "utf8"));
@@ -576,6 +612,18 @@ function runCommand(cmd, args, timeoutMs = 20_000) {
   });
 }
 
+function runCommandCode(cmd, args, timeoutMs = 20_000) {
+  return new Promise((resolveRun) => {
+    const child = spawn(cmd, args, { windowsHide: true, stdio: "ignore" });
+    const timer = setTimeout(() => {
+      try { child.kill(); } catch { /* already gone */ }
+      resolveRun(null);
+    }, timeoutMs);
+    child.on("error", () => { clearTimeout(timer); resolveRun(null); });
+    child.on("exit", (code) => { clearTimeout(timer); resolveRun(code); });
+  });
+}
+
 async function healStartupProcesses(reason) {
   healingStartup = true;
   const [appPortOpen, dbPortOpen, printerPortOpen] = await Promise.all([
@@ -604,8 +652,14 @@ async function healStartupProcesses(reason) {
   if (pgCtl && dbPortOpen) {
     const pgIsReady = join(pgCtl, "..", IS_WINDOWS ? "pg_isready.exe" : "pg_isready");
     if (existsSync(pgIsReady)) {
-      dbAnswering = await runCommand(pgIsReady,
+      const readyCode = await runCommandCode(pgIsReady,
         ["-h", "127.0.0.1", "-p", String(activePgPort()), "-t", "5"], 8_000);
+      // pg_isready: 0 ready, 1 starting/recovering, 2 no response.
+      // Recovery must never be stopped and replayed again.
+      dbAnswering = readyCode === 0 || readyCode === 1;
+      if (readyCode === 1) {
+        log("Database is recovering after shutdown; heal will not stop it. Shop data is safe.");
+      }
     }
   }
   const plan = healPlan({ dbAnswering });
@@ -624,10 +678,14 @@ async function healStartupProcesses(reason) {
     counterPrinter = null;
   }
   if (launcher && launcher.pid) {
-    killProcessTree(launcher.pid);
+    if (plan.stopDatabase) killProcessTree(launcher.pid);
+    else {
+      killRecordedApp();
+      killLauncherOnly(launcher.pid);
+    }
     launcher = null;
   }
-  killStaleLauncher();
+  killStaleLauncher({ preserveDatabase: !plan.stopDatabase });
   for (let i = 0; i < 30; i++) {
     const appBusy = await portOpen(INTERNAL_APP_PORT);
     const dbBusy = plan.stopDatabase ? await portOpen(activePgPort()) : false;
@@ -647,6 +705,16 @@ let autoHealTimer = null;
 let autoHealCycle = 0;
 function scheduleAutoHeal(reason) {
   if (quitting || autoHealTimer) return;
+  if (autoHealCycle >= 3) {
+    log(`Auto heal stopped after 3 cycles: ${reason}. Shop data is safe; log file: ${LOG_FILE}`);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.executeJavaScript(
+        "document.getElementById('status') && (document.getElementById('status').textContent = 'POS could not open after automatic healing. Shop data is safe. Please restart this computer once.')",
+      ).catch(() => {});
+      if (!mainWindow.isVisible()) mainWindow.show();
+    }
+    return;
+  }
   autoHealCycle += 1;
   const delayMs = Math.min(30_000, 2_000 * autoHealCycle);
   log(`Auto heal cycle ${autoHealCycle} in ${delayMs}ms (no Retry screen): ${reason}`);
@@ -1304,18 +1372,22 @@ function startLanUpdateServer() {
     return false;
   };
   const ensurePackage = async () => {
-    const results = await Promise.all([
-      ensureOnePackage("win32"), ensureOnePackage("linux"),
-    ]);
-    return results.every(Boolean);
+    // One platform at a time, after the shop is open: downloading
+    // both installers during cold start starved database/Next.
+    const win = await ensureOnePackage("win32");
+    const linux = await ensureOnePackage("linux");
+    return win && linux;
   };
-  void ensurePackage().then((ready) => {
-    if (ready) return;
-    const retry = setInterval(() => {
-      void ensurePackage().then((done) => { if (done) clearInterval(retry); });
-    }, 60_000);
-    if (retry.unref) retry.unref();
-  });
+  const packageTimer = setTimeout(() => {
+    void ensurePackage().then((ready) => {
+      if (ready) return;
+      const retry = setInterval(() => {
+        void ensurePackage().then((done) => { if (done) clearInterval(retry); });
+      }, 600_000);
+      if (retry.unref) retry.unref();
+    });
+  }, 600_000);
+  if (packageTimer.unref) packageTimer.unref();
 }
 
 function lanUpdatingHtml(version) {
@@ -2225,7 +2297,7 @@ async function bootCounter(cfg) {
       // ek dafa.
       const sweep = connectedHost === null && sweepDue(lastSweepAt, Date.now());
       if (sweep) lastSweepAt = Date.now();
-      const found = await discoverMain(cfg, 6000, sweep);
+      const found = await discoverMain(cfg, cfg.mainHost ? 2500 : 6000, sweep);
       if (loopStale()) return;
       // No saved-address fallback (Dec 15 retest): a counter may
       // connect only when the main computer answers discovery NOW
@@ -2583,7 +2655,14 @@ async function bootInner() {
         await healStartupProcesses({ attempt, label: plan.label, message: "previous POS on counter port", lastStatus: 200 });
       }
       if (alreadyRunning) log("POS already running on this computer; opening it.");
-      else { killStaleLauncher(); startLauncher(); }
+      else {
+        // A healthy database from the previous run stays running;
+        // only the stale launcher/app are replaced. Killing the
+        // whole tree forced WAL recovery every cold open.
+        const dbPortOpen = await portOpen(activePgPort());
+        killStaleLauncher({ preserveDatabase: dbPortOpen });
+        startLauncher();
+      }
       log(`Startup benchmark: launcher phase at ${Date.now() - BOOT_STARTED_AT}ms (alreadyRunning=${alreadyRunning}).`);
       await waitForApp(plan.waitMs, (seconds) => {
         if (seconds > 0 && seconds % 2 === 0) {
@@ -2598,7 +2677,9 @@ async function bootInner() {
             else if (/POS app/.test(msg)) phase = "Opening the POS";
             else if (/printer|Printer/.test(msg)) phase = "Starting printer";
           } catch { /* status abhi nahi */ }
-          setSplashStatus(`${phase}… ${seconds}s`);
+          setSplashStatus(seconds >= 30
+            ? `${phase}… ${seconds}s. Shop data is safe; this computer is still starting.`
+            : `${phase}… ${seconds}s`);
         }
         if (seconds > 0 && seconds % 10 === 0) {
           log(`Startup waiting: attempt ${attempt + 1}, ${seconds}s, launcher=${launcher ? "running" : "exited"}.`);
@@ -2691,18 +2772,18 @@ async function bootInner() {
   setInterval(() => { void refreshOwnerReady(); }, 5_000);
   mainWindow.webContents.on("did-navigate", trackOwnerLogin);
   mainWindow.webContents.on("did-navigate-in-page", trackOwnerLogin);
-  // Page slow ho to sirf page reload — healthy database/Next ko
-  // heal mein band karna hi "Starting database" loop tha.
+  // Slow first page: do not reload it. Reloading restarted the
+  // heavy dashboard/login render and made a slow cold open look
+  // like another database load. The original navigation keeps
+  // loading; renderer recovery handles a truly blank page.
   try {
-    await loadUrlTimeout(mainWindow, `http://127.0.0.1:${APP_PORT}/`, 12_000);
+    await loadUrlTimeout(mainWindow, `http://127.0.0.1:${APP_PORT}/`, 30_000);
   } catch (e) {
-    log(`POS page slow to open (${e.message}); reloading page only, database stays up.`);
-    await new Promise((r) => setTimeout(r, 3_000));
-    await loadUrlTimeout(mainWindow, `http://127.0.0.1:${APP_PORT}/`, 20_000).catch(() => {});
+    log(`POS page is still opening (${e.message}); keeping the same page loading, database stays up.`);
   }
-  setTimeout(() => checkForUpdates(false), 180_000).unref?.();
+  setTimeout(() => checkForUpdates(false), 420_000).unref?.();
   scheduleFeedUpdateRecheck();
-  setTimeout(() => syncNow(false), 120_000).unref?.();
+  setTimeout(() => syncNow(false), 300_000).unref?.();
   scheduleSync();
   installTray();
   autoHealCycle = 0;

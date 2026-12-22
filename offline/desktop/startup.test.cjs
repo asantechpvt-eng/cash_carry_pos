@@ -89,14 +89,13 @@ test("installer writes Run entry and actual uninstall removes it", () => {
 });
 
 test("startup watchdog heals and relaunches instead of hanging on splash", () => {
-  assert.equal(STARTUP_ATTEMPTS.length, 3);
+  assert.equal(STARTUP_ATTEMPTS.length, 2);
   // Pehli boot (update ke baad) 120s: 75s par heal healthy
   // database band karke loop banata tha (owner Dec 18 74s).
-  assert.equal(STARTUP_ATTEMPTS[0].waitMs, 120_000);
-  assert.ok(STARTUP_ATTEMPTS.slice(1).every((a) => a.waitMs <= 75_000));
+  assert.equal(STARTUP_ATTEMPTS[0].waitMs, 90_000);
+  assert.ok(STARTUP_ATTEMPTS.slice(1).every((a) => a.waitMs <= 45_000));
   assert.equal(shouldHeal(0), true);
-  assert.equal(shouldHeal(1), true);
-  assert.equal(shouldHeal(2), false);
+  assert.equal(shouldHeal(1), false);
   const reason = startupReason({
     attempt: 0, label: "first start", launcherAlive: true,
     appPortOpen: false, dbPortOpen: true, printerPortOpen: true, lastStatus: 500,
@@ -158,12 +157,12 @@ test("progressing launcher is never killed mid-migration (5-minute loop)", () =>
   assert.equal(shouldExtendStartup({ elapsedMs: 80_000, timeoutMs: 75_000, launcherAlive: true, statusAgeMs: 5_000 }), true);
   // spawnSync kaam heartbeat rokta hai: 60s purana status bhi
   // progress hai, heal nahi. 120s se purana = asal atakna.
-  assert.equal(shouldExtendStartup({ elapsedMs: 80_000, timeoutMs: 75_000, launcherAlive: true, statusAgeMs: 60_000 }), true);
+  assert.equal(shouldExtendStartup({ elapsedMs: 80_000, timeoutMs: 75_000, launcherAlive: true, statusAgeMs: 60_000 }), false);
   assert.equal(shouldExtendStartup({ elapsedMs: 200_000, timeoutMs: 120_000, launcherAlive: true, statusAgeMs: 130_000 }), false);
   // Launcher dead: heal immediately.
   assert.equal(shouldExtendStartup({ elapsedMs: 80_000, timeoutMs: 75_000, launcherAlive: false, statusAgeMs: 1_000 }), false);
   // Hard cap 5 minutes even with progress.
-  assert.equal(shouldExtendStartup({ elapsedMs: 300_000, timeoutMs: 75_000, launcherAlive: true, statusAgeMs: 1_000 }), false);
+  assert.equal(shouldExtendStartup({ elapsedMs: 120_000, timeoutMs: 90_000, launcherAlive: true, statusAgeMs: 1_000 }), false);
   const launcher = readFileSync(join(__dirname, "..", "launcher.mjs"), "utf8");
   assert.match(launcher, /fast start/);
   assert.match(launcher, /startup-status\.json/);
@@ -277,7 +276,22 @@ test("fast open: POS app database ke saath parallel, window ready par (58s cold 
   const setupAt = launcher.indexOf("await setupDatabase()");
   const readyAt = launcher.indexOf('log("POS ready to open.")');
   assert.ok(spawnAt > 0 && setupAt > spawnAt && readyAt > setupAt);
-  assert.match(launcher, /checkpoint_timeout=5min -c max_wal_size=256MB/);
+  assert.match(launcher, /checkpoint_timeout=1min -c max_wal_size=64MB/);
   const main = readFileSync(join(__dirname, "main.cjs"), "utf8");
   assert.match(main, /launcherReadyToOpen\(st, BOOT_STARTED_AT\)/);
+});
+
+test("permanent fast open: cached ready, healthy database never tree-killed", () => {
+  const launcher = readFileSync(join(__dirname, "..", "launcher.mjs"), "utf8");
+  assert.match(launcher, /startup-ready\.json/);
+  assert.match(launcher, /verifyCachedReadyState/);
+  assert.match(launcher, /opening without repeating database load/);
+  assert.match(launcher, /readyCached/);
+  assert.match(launcher, /CHECKPOINT/);
+  const main = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  assert.match(main, /killLauncherOnly/);
+  assert.match(main, /preserveDatabase: dbPortOpen/);
+  assert.match(main, /preserveDatabase: !plan\.stopDatabase/);
+  assert.match(main, /healthy database stays running/);
+  assert.doesNotMatch(main, /reloading page only/);
 });

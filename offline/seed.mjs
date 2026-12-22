@@ -318,6 +318,11 @@ export async function seedShop(adminUrl, offlineDir) {
       { mode: 0o600 },
     );
     chmodSync(loginFile, 0o600);
+    try {
+      writeFileSync(
+        join(offlineDir, `.seed-checked-${process.env.OFFLINE_VERSION || "dev"}`),
+        new Date().toISOString());
+    } catch { /* best effort */ }
     console.log("[offline-pos] Alkareem Cash and Carry shop created. Login details: login.txt in the app data folder.");
     return { seeded: true, tenantId, branchId };
   } catch (e) {

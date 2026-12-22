@@ -60,17 +60,28 @@ try {
 const PG_LIMITS =
   "-c shared_buffers=128MB -c work_mem=4MB -c maintenance_work_mem=64MB " +
   "-c effective_cache_size=512MB -c max_connections=30 " +
-  // Chhota checkpoint/WAL: system band honay ke baad cold start
-  // par WAL replay kam, database jaldi ready (owner Dec 21, 58s).
-  "-c checkpoint_timeout=5min -c max_wal_size=256MB " +
-  "-c checkpoint_completion_target=0.9 -c wal_compression=on";
+  // Permanent fast cold open (owner Dec 22: database load 5-10
+  // minute): checkpoint every minute and keep WAL small, so a
+  // power cut / Windows shutdown replays at most about a minute
+  // of WAL instead of a large backlog. fsync and synchronous
+  // commit stay at their safe defaults; shop data is not traded
+  // for speed.
+  "-c checkpoint_timeout=1min -c max_wal_size=64MB -c min_wal_size=32MB " +
+  "-c checkpoint_completion_target=0.9 -c wal_writer_delay=200ms " +
+  "-c bgwriter_delay=100ms -c wal_compression=on";
 
 const STARTED_AT = Date.now();
 let lastStatusMsg = "Starting database";
+let statusPhaseStartedAt = Date.now();
+let statusSeq = 0;
 function writeStartupStatus() {
   try {
     writeFileSync(join(HOME_DIR, "startup-status.json"),
-      JSON.stringify({ at: Date.now(), elapsedMs: Date.now() - STARTED_AT, msg: lastStatusMsg }));
+      JSON.stringify({
+        at: Date.now(), elapsedMs: Date.now() - STARTED_AT,
+        msg: lastStatusMsg, phaseStartedAt: statusPhaseStartedAt,
+        seq: statusSeq,
+      }));
   } catch { /* status is best-effort */ }
 }
 function log(msg) {
@@ -79,7 +90,11 @@ function log(msg) {
   // progress kar raha hai (migrations chal rahi hain) — progress
   // wale launcher ko beech mein kill karna hi 5-minute loop tha:
   // heal database band karta, migration rollback, dobara shuru.
-  lastStatusMsg = msg;
+  if (msg !== lastStatusMsg) {
+    lastStatusMsg = msg;
+    statusPhaseStartedAt = Date.now();
+    statusSeq += 1;
+  }
   writeStartupStatus();
 }
 // Heartbeat (Dec 18 solid fix): a long migration / WAL recovery /
@@ -101,6 +116,37 @@ export function stopStartupHeartbeat() {
 }
 function logPhase(name, since) {
   log(`Startup phase ${name}: ${Date.now() - since}ms (total ${Date.now() - STARTED_AT}ms)`);
+}
+
+// Cached ready state (owner Dec 22): after one complete start for
+// this exact app version, later starts must not repeat the full
+// migration directory scan + shop seed/heal queries. The cache is
+// trusted only after one small database query proves the applied
+// migration count and the real shop tenant still match it. An
+// update, a restored older database, or a missing seed marker
+// falls back to the full check automatically.
+export function readyStateMatches(state, facts) {
+  return !!state && !!facts &&
+    state.version === facts.version &&
+    Number(state.appliedCount) === Number(facts.appliedCount) &&
+    state.tenantSlug === "cashcarry" &&
+    facts.tenantSlug === "cashcarry" &&
+    facts.seedChecked === true;
+}
+function readReadyState() {
+  try {
+    return JSON.parse(readFileSync(join(HOME_DIR, "startup-ready.json"), "utf8"));
+  } catch { return null; }
+}
+function writeReadyState(appliedCount) {
+  try {
+    writeFileSync(join(HOME_DIR, "startup-ready.json"), JSON.stringify({
+      version: process.env.OFFLINE_VERSION || "dev",
+      appliedCount,
+      tenantSlug: "cashcarry",
+      at: Date.now(),
+    }));
+  } catch { /* cache is best-effort; full check still works */ }
 }
 
 function pgBinDir() {
@@ -335,7 +381,14 @@ export function prepareMigrationSql(sql, dbPassword) {
     .replaceAll(":'pos_app_password'", `'${dbPassword}'`);
 }
 
-async function databaseAnswersQuery() {
+export function databaseStateFromError(e) {
+  if (!e) return "ready";
+  if (e.code === "57P03" || /database system is starting up/i.test(String(e.message || ""))) {
+    return "recovering";
+  }
+  return "down";
+}
+async function databaseState() {
   // Short, hard-bounded probe: purana 5s race + client.end() hang
   // ho sakta tha (connection attempt 10s tak), aur slow-but-healthy
   // database ko "not answering" samajh kar heal restart kar deta
@@ -347,16 +400,34 @@ async function databaseAnswersQuery() {
       statement_timeout: 2_000, lock_timeout: 2_000,
     });
     await client.query("SELECT 1");
-    return true;
-  } catch {
+    return "ready";
+  } catch (e) {
     try { client?.connection?.stream?.destroy(); } catch { /* gone */ }
-    return false;
+    return databaseStateFromError(e);
   } finally {
     if (client) await Promise.race([
       client.end().catch(() => {}),
       new Promise((r) => setTimeout(r, 500)),
     ]);
   }
+}
+
+async function databaseAnswersQuery() {
+  return (await databaseState()) === "ready";
+}
+async function waitForDatabaseReady(timeoutMs = 120_000) {
+  const started = Date.now();
+  let logged = false;
+  while (Date.now() - started < timeoutMs) {
+    const state = await databaseState();
+    if (state === "ready") return true;
+    if (state === "recovering" && !logged) {
+      logged = true;
+      log("Database is recovering after shutdown. Waiting for it to finish; shop data is safe.");
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return false;
 }
 
 // Database abhi recovery mein hai (power cut / Windows shutdown
@@ -456,6 +527,38 @@ async function healPartialDatabase() {
   return true;
 }
 
+async function verifyCachedReadyState() {
+  const state = readReadyState();
+  if (!state || state.version !== (process.env.OFFLINE_VERSION || "dev")) return false;
+  const seedMarkerName = `.seed-checked-${process.env.OFFLINE_VERSION || "dev"}`;
+  const seedChecked = [HOME_DIR, process.env.OFFLINE_SEED_DIR, HERE]
+    .filter(Boolean)
+    .some((dir) => existsSync(join(dir, seedMarkerName)));
+  if (!seedChecked) return false;
+  let client = null;
+  try {
+    client = await pgClient(DB_NAME, {
+      retryUntilReadyMs: 180_000,
+      connectionTimeoutMillis: 5_000, query_timeout: 10_000,
+      statement_timeout: 10_000, lock_timeout: 5_000,
+    });
+    const r = await client.query(
+      `SELECT (SELECT count(*)::int FROM _offline_applied) AS applied_count,
+              (SELECT slug FROM tenants WHERE slug = 'cashcarry' LIMIT 1) AS tenant_slug`,
+    );
+    return readyStateMatches(state, {
+      version: process.env.OFFLINE_VERSION || "dev",
+      appliedCount: r.rows[0]?.applied_count,
+      tenantSlug: r.rows[0]?.tenant_slug,
+      seedChecked,
+    });
+  } catch {
+    return false;
+  } finally {
+    if (client) await client.end().catch(() => {});
+  }
+}
+
 async function applyMigrations(env, attempt = 0) {
   // Warm path ek hi connection (audit Dec 17): pehle admin connect
   // + query + disconnect, phir doosra connect — roz ke start par
@@ -535,7 +638,7 @@ async function applyMigrations(env, attempt = 0) {
             finally { await bg.end().catch(() => {}); }
           })
           .catch(() => {});
-      }, 120_000).unref?.();
+      }, 300_000).unref?.();
     }
     // Keep the app role password in step with this PC's settings
     // file: if .env.local was ever regenerated (or the role came
@@ -661,6 +764,11 @@ export async function setupDatabase() {
         }
       }
     }
+    if (status.status === 0 && await portOpen(PG_PORT) &&
+        (await databaseState()) === "recovering") {
+      // Recovery is not wedged: restarting it replays WAL again.
+      await waitForDatabaseReady();
+    }
     if (status.status === 0 && await portOpen(PG_PORT) && !(await databaseAnswersQuery())) {
       log("Database port is open but queries do not answer; healing with a clean database restart. Shop data is safe.");
       runPg(binDir, "pg_ctl", ["-D", PGDATA, "-m", "fast", "-w", "-t", "20", "stop"],
@@ -711,12 +819,17 @@ export async function setupDatabase() {
   }
   logPhase("database", dbPhaseAt);
   try { writeFileSync(join(HOME_DIR, "pg-port.txt"), String(PG_PORT)); } catch { /* best effort */ }
-  log("Checking database files...");
   const migPhaseAt = Date.now();
+  if (await verifyCachedReadyState()) {
+    log("Database already checked for this version; opening without repeating database load.");
+    logPhase("cached-ready", migPhaseAt);
+    return { binDir, env, readyCached: true };
+  }
+  log("Checking database files...");
   await applyMigrations(env);
   logPhase("migrations", migPhaseAt);
   log("Database check complete.");
-  return { binDir, env };
+  return { binDir, env, readyCached: false };
 }
 
 export function databaseUrls(env) {
@@ -832,7 +945,11 @@ async function main() {
         NODE_OPTIONS: "--max-old-space-size=768",
       },
     });
+    try { writeFileSync(join(HOME_DIR, "app.pid"), String(child.pid)); } catch { /* best effort */ }
     child.on("exit", async (code) => {
+      if (child === app) {
+        try { rmSync(join(HOME_DIR, "app.pid"), { force: true }); } catch { /* best effort */ }
+      }
       if (stopping || child !== app) return;
       if (!readyToOpen) {
         // Database tayyar honay se pehle POS app band ho jaye to
@@ -874,7 +991,11 @@ async function main() {
     try { printer.close(); } catch { /* already closed */ }
     setTimeout(() => {
       if (binDirForStop) {
-        runPg(binDirForStop, "pg_ctl", ["-D", PGDATA, "-m", "fast", "stop"], { allowFail: true });
+        // Fast shutdown checkpoints first, so the next cold open
+        // has almost no WAL to replay.
+        runPg(binDirForStop, "pg_ctl",
+          ["-D", PGDATA, "-m", "fast", "-w", "-t", "20", "stop"],
+          { allowFail: true, timeout: 25_000 });
       }
       process.exit(code);
     }, 800);
@@ -887,17 +1008,30 @@ async function main() {
     log(`POS app loading in parallel with the database (port ${APP_PORT}).`);
   }
 
-  let binDir; let env;
+  let binDir; let env; let readyCached = false;
   try {
-    ({ binDir, env } = await setupDatabase());
+    ({ binDir, env, readyCached } = await setupDatabase());
     binDirForStop = binDir;
-    const urls = databaseUrls(env);
-    const { seedShop } = await import("./seed.mjs");
-    log("Checking shop account and settings...");
-    const seedPhaseAt = Date.now();
-    await seedShop(urls.admin, process.env.OFFLINE_SEED_DIR || HERE);
-    logPhase("shop-check", seedPhaseAt);
-    log("Shop check complete.");
+    if (readyCached) {
+      log("Shop account and settings already checked for this version.");
+    } else {
+      const urls = databaseUrls(env);
+      const { seedShop } = await import("./seed.mjs");
+      log("Checking shop account and settings...");
+      const seedPhaseAt = Date.now();
+      await seedShop(urls.admin, process.env.OFFLINE_SEED_DIR || HERE);
+      logPhase("shop-check", seedPhaseAt);
+      log("Shop check complete.");
+      // Cache only after migrations AND seed/heal completed.
+      const client = await pgClient(DB_NAME, { retryUntilReadyMs: 60_000 });
+      try {
+        const r = await client.query(
+          "SELECT count(*)::int AS applied_count FROM _offline_applied");
+        writeReadyState(r.rows[0]?.applied_count);
+      } finally {
+        await client.end().catch(() => {});
+      }
+    }
   } catch (e) {
     // Parallel POS app orphan na reh jaye: setup fail ho to app
     // band karke error upar, watchdog saaf relaunch karega.
@@ -929,6 +1063,29 @@ async function main() {
   readyToOpen = true;
   log("POS ready to open.");
   log(`Open the POS in the browser: http://127.0.0.1:${APP_PORT}`);
+  // Warm the login route in the background so the first window
+  // does not pay Next's cold route load. Never blocks opening.
+  setTimeout(() => {
+    const req = http.get(
+      { host: "127.0.0.1", port: APP_PORT, path: "/login", timeout: 10_000 },
+      (res) => res.resume(),
+    );
+    req.on("error", () => {});
+    req.on("timeout", () => req.destroy());
+  }, 250).unref?.();
+  // Keep WAL short while the shop is open. checkpoint_timeout is
+  // already 1 minute; this explicit background checkpoint also
+  // covers a database started by an older version with old limits.
+  const checkpointTimer = setInterval(() => {
+    pgClient(DB_NAME, {
+      connectionTimeoutMillis: 5_000, query_timeout: 30_000,
+      statement_timeout: 30_000,
+    }).then(async (client) => {
+      try { await client.query("CHECKPOINT"); }
+      finally { await client.end().catch(() => {}); }
+    }).catch(() => {});
+  }, 5 * 60 * 1000);
+  checkpointTimer.unref?.();
   // Heartbeat chalta rehta hai: Next ka cold start bhi lamba ho
   // sakta hai aur watchdog use beech mein kill na kare (300s
   // hard cap phir bhi heal kar deta hai agar asal mein atka ho).
@@ -937,7 +1094,7 @@ async function main() {
   // the new day's backup. Never blocks punching.
   // Backup khulne ke 3 minute baad: subah pehle open par pg_dump
   // aur POS cold start ek sath CPU kha kar 70s laga dete thay.
-  setTimeout(() => { void dailyBackup(binDir); }, 180_000).unref?.();
+  setTimeout(() => { void dailyBackup(binDir); }, 600_000).unref?.();
   const backupTimer = setInterval(() => { void dailyBackup(binDir); }, 60 * 60 * 1000);
   backupTimer.unref?.();
 }
