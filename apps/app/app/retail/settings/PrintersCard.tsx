@@ -4,7 +4,7 @@
 // Dec 22, 2026). Bill / Label / A4 printer select from this
 // PC's own printer list, printer service status, and a
 // "Slip design & space settings" popup: template
-// (Classic / Premium / Compact), paper width, font size and
+// (10 professional templates), paper width, font size and
 // weight, logo on/off and size, top/bottom/left/right space,
 // header/footer text, copies and auto cut — with a live slip
 // preview beside the controls.
@@ -30,6 +30,7 @@ import {
 import {
   DEFAULT_PRINTER_SETTINGS,
   MAX_HEADER_LINES,
+  SLIP_TEMPLATES,
   addHeaderLineDraft,
   applySlipTemplate,
   moveHeaderLineDraft,
@@ -81,23 +82,7 @@ const ROLES: {
   },
 ];
 
-const TEMPLATES: { key: SlipTemplate; label: string; hint: string }[] = [
-  {
-    key: "classic",
-    label: "Classic",
-    hint: "Today's boxed slip, normal font, logo on.",
-  },
-  {
-    key: "premium",
-    label: "Premium",
-    hint: "Bold slip, bigger logo, strong title band.",
-  },
-  {
-    key: "compact",
-    label: "Compact",
-    hint: "Small tight slip — uses less paper.",
-  },
-];
+const TEMPLATES = SLIP_TEMPLATES;
 
 /** Number input that keeps the typed draft (owner Dec 22:
  *  "margin minus mein deni ho to de sakun"). A controlled

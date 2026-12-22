@@ -37,7 +37,21 @@ export type PrinterPaperWidthMm = 58 | 80;
  *  title band and boxed footer, Compact = small tight slip that
  *  uses less paper. Choosing one also applies its preset below;
  *  every control can still be changed afterwards. */
-export type SlipTemplate = "classic" | "premium" | "compact";
+export type SlipTemplate =
+  | "classic" | "premium" | "compact" | "modern" | "minimal"
+  | "boxed" | "elegant" | "bold" | "narrow" | "ledger";
+export const SLIP_TEMPLATES: { key: SlipTemplate; label: string; hint: string }[] = [
+  { key: "classic", label: "Classic", hint: "Boxed slip, normal font, logo on." },
+  { key: "premium", label: "Premium", hint: "Bold slip, bigger logo, strong title." },
+  { key: "compact", label: "Compact", hint: "Small tight slip, less paper." },
+  { key: "modern", label: "Modern", hint: "Clean modern font, open spacing." },
+  { key: "minimal", label: "Minimal", hint: "Light simple slip, no logo." },
+  { key: "boxed", label: "Boxed", hint: "Strong boxes around every section." },
+  { key: "elegant", label: "Elegant", hint: "Serif font, refined spacing." },
+  { key: "bold", label: "Bold", hint: "Extra bold, easy to read." },
+  { key: "narrow", label: "Narrow", hint: "Narrow font, more text per line." },
+  { key: "ledger", label: "Ledger", hint: "Mono khata style, ruled lines." },
+];
 
 export interface RetailPrinterSettings {
   /** Bill / slip printer name on this PC ("" = automatic). */
@@ -192,7 +206,7 @@ export function normalizePrinterSettings(
     labelPrinter: cleanName(r.labelPrinter),
     reportPrinter: cleanName(r.reportPrinter),
     paperWidthMm: r.paperWidthMm === 58 ? 58 : 80,
-    template: oneOf(r.template, ["classic", "premium", "compact"], d.template),
+    template: oneOf(r.template, SLIP_TEMPLATES.map((t) => t.key), d.template),
     fontWeight: fontWeightName(clampNumber(r.fontWeightValue, fontWeightPresetValue(oneOf(r.fontWeight, ["light", "normal", "medium", "semibold", "bold", "extrabold"], d.fontWeight)), 100, 900, 10)),
     fontWeightValue: clampNumber(r.fontWeightValue, fontWeightPresetValue(oneOf(r.fontWeight, ["light", "normal", "medium", "semibold", "bold", "extrabold"], d.fontWeight)), 100, 900, 10),
     fontFamily: oneOf(r.fontFamily, ["sans", "modern", "clean", "narrow", "geometric", "rounded", "serif", "classic-serif", "slab", "mono", "typewriter"], d.fontFamily),
@@ -418,23 +432,22 @@ export function applySlipTemplate(
   template: SlipTemplate,
 ): RetailPrinterSettings {
   const s = normalizePrinterSettings(settings);
-  if (template === "premium") {
-    return normalizePrinterSettings({
-      ...s, template, fontWeight: "bold", fontWeightValue: 700, fontSizePt: 13, logo: true, logoSize: "large", logoWidthMm: 27, lineSpacingValue: 1.45,
-      topFeedLines: 0, bottomFeedLines: 1,
-      leftMarginMm: 1.5, rightMarginMm: 1.5,
-    });
-  }
-  if (template === "compact") {
-    return normalizePrinterSettings({
-      ...s, template, fontWeight: "normal", fontWeightValue: 400, fontSizePt: 11, logoSize: "small", logoWidthMm: 14, lineSpacingValue: 1.25,
-      topFeedLines: 0, bottomFeedLines: 0,
-      leftMarginMm: 1, rightMarginMm: 1,
-    });
-  }
+  const presets: Record<SlipTemplate, Partial<RetailPrinterSettings>> = {
+    classic: { fontFamily: "sans", fontWeightValue: 400, fontSizePt: 13, logo: true, logoWidthMm: 20, lineSpacingValue: 1.45, leftMarginMm: 1.5, rightMarginMm: 1.5, bottomFeedLines: 0 },
+    premium: { fontFamily: "geometric", fontWeightValue: 700, fontSizePt: 13, logo: true, logoWidthMm: 27, lineSpacingValue: 1.45, leftMarginMm: 1.5, rightMarginMm: 1.5, bottomFeedLines: 1 },
+    compact: { fontFamily: "clean", fontWeightValue: 400, fontSizePt: 11, logo: true, logoWidthMm: 14, lineSpacingValue: 1.25, leftMarginMm: 1, rightMarginMm: 1, bottomFeedLines: 0 },
+    modern: { fontFamily: "modern", fontWeightValue: 500, fontSizePt: 13, logo: true, logoWidthMm: 22, lineSpacingValue: 1.6, leftMarginMm: 2, rightMarginMm: 2, bottomFeedLines: 0 },
+    minimal: { fontFamily: "clean", fontWeightValue: 300, fontSizePt: 12, logo: false, logoWidthMm: 16, lineSpacingValue: 1.5, leftMarginMm: 2.5, rightMarginMm: 2.5, bottomFeedLines: 0 },
+    boxed: { fontFamily: "sans", fontWeightValue: 600, fontSizePt: 13, logo: true, logoWidthMm: 20, lineSpacingValue: 1.4, leftMarginMm: 1, rightMarginMm: 1, bottomFeedLines: 0 },
+    elegant: { fontFamily: "serif", fontWeightValue: 500, fontSizePt: 13, logo: true, logoWidthMm: 24, lineSpacingValue: 1.65, leftMarginMm: 2.5, rightMarginMm: 2.5, bottomFeedLines: 1 },
+    bold: { fontFamily: "sans", fontWeightValue: 800, fontSizePt: 14, logo: true, logoWidthMm: 24, lineSpacingValue: 1.5, leftMarginMm: 1.5, rightMarginMm: 1.5, bottomFeedLines: 0 },
+    narrow: { fontFamily: "narrow", fontWeightValue: 500, fontSizePt: 12, logo: true, logoWidthMm: 16, lineSpacingValue: 1.3, leftMarginMm: 0.5, rightMarginMm: 0.5, bottomFeedLines: 0 },
+    ledger: { fontFamily: "mono", fontWeightValue: 600, fontSizePt: 12, logo: false, logoWidthMm: 16, lineSpacingValue: 1.35, leftMarginMm: 1, rightMarginMm: 1, bottomFeedLines: 0 },
+  };
+  const preset = presets[template];
   return normalizePrinterSettings({
-    ...s, template, fontWeight: "normal", fontWeightValue: 400, fontSizePt: 13, logo: true, logoSize: "normal", logoWidthMm: 20, lineSpacingValue: 1.45,
-    topFeedLines: 0, bottomFeedLines: 0,
-    leftMarginMm: 1.5, rightMarginMm: 1.5,
+    ...s, ...preset, template, topFeedLines: 0,
+    fontWeight: fontWeightName(preset.fontWeightValue ?? 400),
+    logoSize: (preset.logoWidthMm ?? 20) <= 14 ? "small" : (preset.logoWidthMm ?? 20) >= 27 ? "large" : "normal",
   });
 }

@@ -59,7 +59,7 @@ export function premiumSlipHeaderHtml(input: {
    *  the slip template. Absent = today's header exactly. */
   logo?: boolean;
   logoWidthPx?: number;
-  template?: "classic" | "premium" | "compact";
+  template?: "classic" | "premium" | "compact" | "modern" | "minimal" | "boxed" | "elegant" | "bold" | "narrow" | "ledger";
 }): string {
   const nameSize = input.shopNameSmall ? 13 : 17;
   // Owner Dec 15: Alkareem logo at the top instead of the shop
@@ -82,11 +82,23 @@ export function premiumSlipHeaderHtml(input: {
       ? `<div style="font-size:12px;">Phone: ${escPremium(input.branchPhone)}</div>`
       : "") +
     `</div>` +
-    (input.template === "premium"
-      ? `<div style="text-align:center;border-top:2px solid #111;border-bottom:2px solid #111;margin:12px 0 0;padding:8px 0;font-size:17px;font-weight:800;letter-spacing:3px;">${escPremium(input.title)}</div>`
-      : input.template === "compact"
-        ? `<div style="text-align:center;border-top:1px solid #111;border-bottom:1px solid #111;margin:6px 0 0;padding:3px 0;font-size:13px;font-weight:800;letter-spacing:1.5px;">${escPremium(input.title)}</div>`
-        : premiumSlipTitleHtml(input.title))
+    (() => {
+      const styles: Record<string, string> = {
+        premium: "border-top:2px solid #111;border-bottom:2px solid #111;margin:12px 0 0;padding:8px 0;font-size:17px;font-weight:800;letter-spacing:3px;",
+        compact: "border-top:1px solid #111;border-bottom:1px solid #111;margin:6px 0 0;padding:3px 0;font-size:13px;font-weight:800;letter-spacing:1.5px;",
+        modern: "border-top:1px solid #111;margin:12px 0 0;padding:8px 0 2px;font-size:16px;font-weight:700;letter-spacing:4px;",
+        minimal: "margin:10px 0 0;padding:2px 0;font-size:14px;font-weight:600;letter-spacing:2px;",
+        boxed: "border:2px solid #111;margin:10px 0 0;padding:7px 0;font-size:15px;font-weight:800;letter-spacing:2px;",
+        elegant: "border-top:1px solid #111;border-bottom:3px double #111;margin:12px 0 0;padding:7px 0;font-size:16px;font-weight:700;letter-spacing:3px;",
+        bold: "border-top:3px solid #111;border-bottom:3px solid #111;margin:10px 0 0;padding:8px 0;font-size:18px;font-weight:900;letter-spacing:2px;",
+        narrow: "border-top:1px dashed #111;border-bottom:1px dashed #111;margin:8px 0 0;padding:4px 0;font-size:14px;font-weight:700;letter-spacing:1px;",
+        ledger: "border-top:1px solid #111;border-bottom:1px solid #111;margin:8px 0 0;padding:5px 0;font-size:14px;font-weight:700;letter-spacing:1px;",
+      };
+      const style = styles[input.template ?? "classic"];
+      return style
+        ? `<div style="text-align:center;${style}">${escPremium(input.title)}</div>`
+        : premiumSlipTitleHtml(input.title);
+    })()
   );
 }
 

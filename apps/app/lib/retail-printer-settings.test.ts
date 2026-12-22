@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   DEFAULT_PRINTER_SETTINGS,
+  SLIP_TEMPLATES,
   MAX_HEADER_LINES,
   addHeaderLineDraft,
   applySlipTemplate,
@@ -247,9 +248,9 @@ test("wiring: popup, per-PC save, sync exclusion, all print paths", () => {
   const card = read("../app/retail/settings/PrintersCard.tsx");
   assert.match(card, /Open slip design settings/);
   assert.match(card, /Live slip preview/);
-  assert.match(card, /Classic/);
-  assert.match(card, /Premium/);
-  assert.match(card, /Compact/);
+  assert.match(card, /SLIP_TEMPLATES/);
+  assert.equal(SLIP_TEMPLATES.length, 10);
+  assert.deepEqual(SLIP_TEMPLATES.map((t) => t.label), ["Classic","Premium","Compact","Modern","Minimal","Boxed","Elegant","Bold","Narrow","Ledger"]);
   assert.match(card, /writeLocalPrinterSettings/);
   assert.match(card, /Reset to default design/);
   assert.match(card, /Test full slip/);

@@ -129,7 +129,7 @@ export function retailReceiptText(
   if (receipt.branch_phone) out.push(center(`Phone: ${receipt.branch_phone}`, width));
   // Title double-WIDTH (normal height, purani slip jaisi
   // proportions) — double-height stretched lagta tha.
-  out.push((template === "premium" ? "#" : template === "compact" ? "-" : "=").repeat(width));
+  out.push((template === "premium" || template === "bold" ? "#" : template === "compact" || template === "minimal" || template === "narrow" ? "-" : template === "ledger" ? "." : template === "modern" ? "_" : "=").repeat(width));
   const title = opts.bill
     ? "BILL - NOT A PAID RECEIPT"
     : receipt.is_return
@@ -140,7 +140,7 @@ export function retailReceiptText(
       ? "\x1d!" + sizeDoubleWidth + center(title, Math.floor(width / 2)) + "\x1d!" + sizeReset
       : center(title, width),
   );
-  out.push((template === "premium" ? "#" : template === "compact" ? "-" : "=").repeat(width));
+  out.push((template === "premium" || template === "bold" ? "#" : template === "compact" || template === "minimal" || template === "narrow" ? "-" : template === "ledger" ? "." : template === "modern" ? "_" : "=").repeat(width));
   // Owner Dec 15 10:01: NO RETURN font chota — bold off for
   // this line only (Font B regular reads smaller/lighter than
   // the bold body), centred, then bold back on.
@@ -233,7 +233,7 @@ export function retailReceiptText(
   }
   // Boxed invoice section (purani slip jaisa feel).
   const bodyBoldCode = bodyBold ? "\x1bE\x01" : "\x1bE\x00";
-  if (template === "compact") {
+  if (template === "compact" || template === "minimal" || template === "modern") {
     out.push(bodyBoldCode + "-".repeat(width));
     for (const line of infoLines) out.push(line.slice(0, width));
   } else {
@@ -255,7 +255,7 @@ export function retailReceiptText(
   const qtyCol = width >= 40 ? 5 : 4;
   const rateCol = width >= 40 ? 10 : 6;
   const nameCol = Math.max(8, width - 2 - rateCol - qtyCol - discCol - totalCol);
-  const box = template !== "compact";
+  const box = !["compact", "minimal", "modern"].includes(template);
   const frame = (inner: string) =>
     box ? "|" + inner.padEnd(width - 2).slice(0, width - 2) + "|" : inner.slice(0, width);
   out.push(box ? "+" + "-".repeat(width - 2) + "+" : "-".repeat(width));
@@ -454,7 +454,7 @@ export function retailReceiptText(
       for (const w of wrap(line, width)) out.push(center(w, width));
     }
   }
-  if (template === "premium") {
+  if (template === "premium" || template === "boxed" || template === "ledger") {
     out.push("+" + "-".repeat(width - 2) + "+");
     out.push("|" + center("Powered by asanaipos.com", width - 2).padEnd(width - 2) + "|");
     out.push("+" + "-".repeat(width - 2) + "+");
