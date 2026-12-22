@@ -731,17 +731,17 @@ export default function PrintersCard({
               <div className="grid gap-4 sm:grid-cols-2">
                 {numberField(
                   "Top space (blank lines)",
-                  "Blank lines before the slip text. Minus gives less space. With a logo, this space sits under the logo.",
+                  "Blank lines before the slip text. Minus gives less space, down to -50. With a logo, this space sits under the logo.",
                   settings.topFeedLines,
                   (n) => ({ topFeedLines: n }),
-                  -5, 10, 1,
+                  -50, 50, 1,
                 )}
                 {numberField(
                   "Bottom space (blank lines)",
-                  "Extra blank lines after the footer. Minus gives less space. 0 already feeds the footer fully past the cutter.",
+                  "Extra blank lines after the footer. Minus gives less space, down to -50. 0 already feeds the footer fully past the cutter.",
                   settings.bottomFeedLines,
                   (n) => ({ bottomFeedLines: n }),
-                  -5, 10, 1,
+                  -50, 50, 1,
                 )}
                 {numberField(
                   "Left margin (mm)",

@@ -260,12 +260,14 @@ export function slipTextWithSettings(
     (settings.fontWeightValue >= 600 ? "\x1bE\x01" : "\x1bE\x00");
   const top =
     settings.topFeedLines > 0
-      ? `\x1bd${String.fromCharCode(settings.topFeedLines)}`
+      ? `\x1bd${String.fromCharCode(Math.min(50, settings.topFeedLines))}`
       : "";
   const bottom =
     settings.bottomFeedLines > 0
-      ? `\x1bd${String.fromCharCode(settings.bottomFeedLines)}`
-      : "";
+      ? `\x1bd${String.fromCharCode(Math.min(50, settings.bottomFeedLines))}`
+      : settings.bottomFeedLines < 0
+        ? `\x1be${String.fromCharCode(Math.min(8, Math.ceil(Math.abs(settings.bottomFeedLines) / 6)))}`
+        : "";
   return (
     prefix + top + text + "\n" +
     extra(settings.footerText) + "\x1bE\x00\x1b2\n" + bottom
