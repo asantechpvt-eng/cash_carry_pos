@@ -321,18 +321,20 @@ test("owner Dec 22: margin minus mein de sakun — all four sides", () => {
   // Beyond the safe range clamps, never breaks the slip.
   const over = normalizePrinterSettings({
     leftMarginMm: -99, rightMarginMm: 99,
-    topFeedLines: -99, bottomFeedLines: 99,
+    topFeedLines: -999, bottomFeedLines: -9999,
   });
   assert.equal(over.leftMarginMm, -6);
   assert.equal(over.rightMarginMm, 10);
-  assert.equal(over.topFeedLines, -50);
-  assert.equal(over.bottomFeedLines, 50);
+  assert.equal(over.topFeedLines, -999);
+  assert.equal(over.bottomFeedLines, -9999);
   // Minus margins widen the printed grid.
   assert.ok(charsPerLine(s) > charsPerLine(normalizePrinterSettings({})));
   // The popup field must keep the typed "-" draft, not snap back.
   const card = read("../app/retail/settings/PrintersCard.tsx");
   assert.match(card, /NumberDraftField/);
   assert.match(card, /draft \?\? String\(value\)/);
+  assert.match(card, /-9999, 9999/);
+  assert.match(card, /bottomFeedLines\)\) \* 2/);
 });
 
 test("owner Dec 22: manual font weight 100-900, more families, clean 1.45", () => {

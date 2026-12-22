@@ -56,8 +56,8 @@ function docWrap(
   const family = s ? fontFamilyCss(s.fontFamily) : "Arial, Helvetica, sans-serif";
   const lineHeight = s ? `line-height:${s.lineSpacingValue};` : "";
   const padTop = s ? Math.max(0, 8 + Math.min(0, s.topFeedLines) * 2 + Math.max(0, s.topFeedLines) * 14) : 8;
-  const padBottom = s ? Math.max(0, s.bottomFeedLines * 14) : 0;
-  const marginBottom = s && s.bottomFeedLines < 0 ? s.bottomFeedLines * 2 : 0; // -50 visibly pulls slip up
+  const padBottom = s ? Math.min(700, Math.max(0, s.bottomFeedLines * 14)) : 0;
+  const marginBottom = s && s.bottomFeedLines < 0 ? Math.max(-160, s.bottomFeedLines * 2) : 0; // minus visibly pulls slip up (visual cap, value unlimited)
   const padLeft = s ? Math.round(s.leftMarginMm * 4) : 4;
   const padRight = s ? Math.round(s.rightMarginMm * 4) : 4; // minus margin allowed: owner can widen slip
   return (

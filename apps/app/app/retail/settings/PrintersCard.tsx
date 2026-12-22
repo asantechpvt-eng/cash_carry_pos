@@ -731,17 +731,17 @@ export default function PrintersCard({
               <div className="grid gap-4 sm:grid-cols-2">
                 {numberField(
                   "Top space (blank lines)",
-                  "Blank lines before the slip text. Minus gives less space, down to -50. With a logo, this space sits under the logo.",
+                  "Blank lines before the slip text. Minus gives less space, as much minus as you want. With a logo, this space sits under the logo.",
                   settings.topFeedLines,
                   (n) => ({ topFeedLines: n }),
-                  -50, 50, 1,
+                  -9999, 9999, 1,
                 )}
                 {numberField(
                   "Bottom space (blank lines)",
-                  "Extra blank lines after the footer. Minus gives less space, down to -50. 0 already feeds the footer fully past the cutter.",
+                  "Extra blank lines after the footer. Minus gives less space, as much minus as you want. 0 already feeds the footer fully past the cutter.",
                   settings.bottomFeedLines,
                   (n) => ({ bottomFeedLines: n }),
-                  -50, 50, 1,
+                  -9999, 9999, 1,
                 )}
                 {numberField(
                   "Left margin (mm)",
@@ -899,7 +899,8 @@ export default function PrintersCard({
                 title="Live slip preview"
                 srcDoc={previewHtml}
                 scrolling="no"
-                className="mx-auto block h-[640px] w-[384px] max-w-full border-0 bg-white"
+                style={{ height: Math.max(220, 640 + Math.max(-210, Math.min(50, settings.bottomFeedLines)) * 2) }}
+                className="mx-auto block w-[384px] max-w-full border-0 bg-white transition-[height] duration-150"
               />
             </div>
             <p className="mt-2 text-xs text-muted">
