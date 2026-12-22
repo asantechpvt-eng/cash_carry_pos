@@ -59,8 +59,8 @@
 //   Customer ledger: receivable Rs 9,250 (Rs 1,000 + 4,500 +
 //     3,750) − advance credit Rs 5,000 (Rs 2,000 + 1,500 + 1,500)
 //     = net balance Rs 4,250.
-//   Supplier payable: GRN purchases Rs 159,725 + opening
-//     Rs 8,500 − payments Rs 103,225 = Rs 65,000.
+//   Supplier payable: GRN purchases Rs 177,725 + opening
+//     Rs 8,500 − payments Rs 121,225 = Rs 65,000.
 
 import bcrypt from "bcryptjs";
 import { Client } from "pg";
@@ -168,12 +168,12 @@ const CATALOGUE = [
 // supplier index]. is_sellable = false, so they never appear on
 // the counter. Stock sits in the Production store. Each
 // supplier's raw lines are exactly that supplier's received GRN
-// below, so purchase total = raw stock value (Rs 159,725).
+// below, so purchase total = raw stock value (Rs 177,725).
 const RAW_MATERIALS = [
   ["Refined Flour", "kg", 150, 100, 0],
   ["Whole Wheat Flour", "kg", 140, 50, 0],
   ["Yeast", "kg", 900, 5, 0],
-  ["Butter", "kg", 1800, 20, 1],
+  ["Butter", "kg", 1800, 30, 1],
   ["Milk", "litre", 220, 40, 1],
   ["Fresh Cream", "litre", 800, 15, 1],
   ["Sugar", "kg", 165, 75, 2],
@@ -231,7 +231,7 @@ const SUPPLIERS = [
 // Supplier payments (Rs) against the GRNs / opening above.
 // Payable per supplier: 10,000 / 20,000 / 5,000 / 15,000 /
 // 10,000 / 5,000 = Rs 65,000 total.
-const SUPPLIER_PAYMENTS_RS = [16500, 36800, 7975, 21700, 16750, 3500];
+const SUPPLIER_PAYMENTS_RS = [16500, 54800, 7975, 21700, 16750, 3500];
 const SUPPLIER_OPENING_RS = [0, 0, 0, 0, 0, 8500];
 
 // Feature keys forced OFF for a bakery tenant (mirror of
@@ -506,7 +506,7 @@ try {
   // a negative balance), items exactly the raw stock above, then a
   // part payment (1 day ago). The packaging supplier carries an
   // opening balance instead (no stocked goods). Payable ties:
-  // Rs 159,725 + 8,500 − 103,225 = Rs 65,000.
+  // Rs 177,725 + 8,500 − 121,225 = Rs 65,000.
   let purchasesPaisa = 0;
   for (let s = 0; s < SUPPLIERS.length; s++) {
     const lines = RAW_MATERIALS.filter((r) => r[4] === s);
@@ -1493,7 +1493,7 @@ try {
     receivablePaisa: paisa(9250),
     advanceCreditPaisa: paisa(5000),
     supplierPayablePaisa: paisa(65000),
-    purchasesPaisa: paisa(159725),
+    purchasesPaisa: paisa(177725),
   };
   const actual = {
     salesTotalPaisa,

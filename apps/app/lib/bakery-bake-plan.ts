@@ -80,7 +80,7 @@ export function suggestBakePlan(
       rawShort: input.shortIngredientName !== null && suggestedQty > 0,
       rawShortNote:
         input.shortIngredientName !== null && suggestedQty > 0
-          ? `Not enough ${input.shortIngredientName} in the Karkhana for ${suggestedQty} — receive more stock first, or lower the planned quantity`
+          ? `Not enough ${input.shortIngredientName} in the Production store for ${suggestedQty} — receive more stock first, or lower the planned quantity`
           : null,
     };
   });

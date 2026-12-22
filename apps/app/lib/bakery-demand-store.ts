@@ -540,7 +540,7 @@ export async function createDemand(
   if (dept.rows[0].is_active !== true)
     return { error: `${dept.rows[0].name} is inactive`, status: 400 };
   if (dept.rows[0].is_production_section !== true)
-    return { error: `${dept.rows[0].name} is not a production department — demands are for karkhana sections only`, status: 400 };
+    return { error: `${dept.rows[0].name} is not a production department — demands are for production sections only`, status: 400 };
   const scopeError = await karigarDepartmentCheck(client, session, input.departmentId);
   if (scopeError) return { error: scopeError, status: 403 };
   const lineError = await validateDemandLines(client, session.tenantId, input.lines);
@@ -695,7 +695,7 @@ export async function issueDemand(
     );
     if (num(onHand.rows[0]?.total) < qtyApproved) {
       return {
-        error: `Not enough ${line.rawMaterialName} in the karkhana — ${fmtQty(num(onHand.rows[0]?.total), line.unit)} on hand, ${fmtQty(qtyApproved, line.unit)} approved. Nothing was issued; ask for a smaller quantity or add stock first.`,
+        error: `Not enough ${line.rawMaterialName} in the Production store — ${fmtQty(num(onHand.rows[0]?.total), line.unit)} on hand, ${fmtQty(qtyApproved, line.unit)} approved. Nothing was issued; ask for a smaller quantity or add stock first.`,
         status: 400,
         code: "SECTION_STOCK_SHORT",
       };
