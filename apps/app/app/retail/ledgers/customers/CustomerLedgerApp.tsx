@@ -56,7 +56,7 @@ import {
   LedgerRangeFilter,
   LedgerReadingKey,
   ReportFormatMenu,
-  SignedLedgerAmount,
+  LedgerEntryAmount,
   StatusPill,
   defaultCustomRange,
   downloadCsv,
@@ -545,13 +545,13 @@ export default function CustomerLedgerApp() {
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-faint">Sales ({rangeLabel})</p>
                   <p className="mt-1 text-lg">
-                    <SignedLedgerAmount paisa={shownTotals.sales_paisa} bold />
+                    <LedgerEntryAmount paisa={shownTotals.sales_paisa} positiveLabel="Net removed" negativeLabel="Net added" bold />
                   </p>
                 </div>
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-faint">Payment ({rangeLabel})</p>
                   <p className="mt-1 text-lg">
-                    <SignedLedgerAmount paisa={shownTotals.payment_paisa} bold />
+                    <LedgerEntryAmount paisa={shownTotals.payment_paisa} positiveLabel="Received" negativeLabel="Paid back" bold />
                   </p>
                 </div>
                 <div>
@@ -576,9 +576,9 @@ export default function CustomerLedgerApp() {
                         <th className={reportThCls}>Pay Mode</th>
                         <th className={reportThCls}>Ref #</th>
                         <th className={reportThCls}>Description</th>
-                        <th className={reportThNumCls}>Payment</th>
-                        <th className={reportThNumCls}>Sales</th>
-                        <th className={reportThNumCls}>Balance</th>
+                        <th className={reportThNumCls}>Payment Received</th>
+                        <th className={reportThNumCls}>Credit Sales</th>
+                        <th className={reportThNumCls}>Balance (To Receive)</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -615,13 +615,13 @@ export default function CustomerLedgerApp() {
                               ) : null}
                             </td>
                             <td className={`${tdNumCls} py-2.5`}>
-                              <SignedLedgerAmount paisa={cols.payment_paisa} />
+                              <LedgerEntryAmount paisa={cols.payment_paisa} positiveLabel="Received" negativeLabel="Paid back" />
                             </td>
                             <td className={`${tdNumCls} py-2.5`}>
-                              <SignedLedgerAmount paisa={cols.sales_paisa} />
+                              <LedgerEntryAmount paisa={cols.sales_paisa} positiveLabel="Removed" negativeLabel="Added" />
                             </td>
                             <td className={`${tdNumCls} py-2.5`}>
-                              <LedgerBalanceAmount balancePaisa={e.balance_after_paisa} />
+                              <LedgerBalanceAmount kind="customer" balancePaisa={e.balance_after_paisa} />
                             </td>
                           </tr>
                         );
@@ -631,13 +631,13 @@ export default function CustomerLedgerApp() {
                       <tr className={reportTotalsRowCls}>
                         <td className={`${tdCls} py-2.5`} colSpan={5}>Total ({rangeLabel})</td>
                         <td className={`${tdNumCls} py-2.5`}>
-                          <SignedLedgerAmount paisa={shownTotals.payment_paisa} bold />
+                          <LedgerEntryAmount paisa={shownTotals.payment_paisa} positiveLabel="Received" negativeLabel="Paid back" bold />
                         </td>
                         <td className={`${tdNumCls} py-2.5`}>
-                          <SignedLedgerAmount paisa={shownTotals.sales_paisa} bold />
+                          <LedgerEntryAmount paisa={shownTotals.sales_paisa} positiveLabel="Net removed" negativeLabel="Net added" bold />
                         </td>
                         <td className={`${tdNumCls} py-2.5`}>
-                          <LedgerBalanceAmount
+                          <LedgerBalanceAmount kind="customer"
                             balancePaisa={shownEntries[0]?.balance_after_paisa ?? selected.remaining_balance_paisa}
                           />
                         </td>

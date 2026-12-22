@@ -22,7 +22,6 @@ import { buildCsv, paisaToRupeesText } from "./retail-csv.ts";
 import { formatPaisa } from "./money.ts";
 import {
   customerLedgerColumns,
-  ledgerBalanceDisplayPaisa,
   ledgerBalanceSummary,
   ledgerColumnTotals,
   plainLedgerEntryDescription,
@@ -1219,9 +1218,9 @@ export interface LedgerPartySummary {
  * One party's ledger as Candela A-03/A-04 read it (Dec 15, client
  * feedback): Date | Type | Pay Mode | Ref # | Description |
  * Payment | Supplies (supplier) or Sales (customer) | Balance,
- * totals at the bottom. Debit red minus, Credit green plus,
- * Balance red minus while outstanding, green plus in advance —
- * the same signed columns the ledger screens show
+ * totals at the bottom. Every amount positive with a Balance
+ * Type column (To receive / To pay / Advance / Settled) —
+ * the same plain reading the ledger screens show
  * (lib/retail-ledgers), so print/PDF/Excel/CSV tie exact.
  */
 function partyLedgerExportTable(
@@ -1247,27 +1246,33 @@ function partyLedgerExportTable(
   // (entries arrive newest-first, so the first row is the latest) —
   // never a blank that the CSV renders as 0.00. With no entries in
   // the range the all-time balance stands.
-  const finalBalance =
+  const finalBalancePaisa =
     entries.length > 0
-      ? entryColumns[0].balance_paisa
-      : ledgerBalanceDisplayPaisa(summary.remainingBalancePaisa);
-  const secondHeader = partyKind === "supplier" ? "Supplies (Rs)" : "Sales (Rs)";
-  // (Dec 22, ledger clarity) Header summary in plain words with
-  // a positive Rs amount; the running Balance column below keeps
-  // its signed reading, explained in the same plain words.
+      ? entries[0].balance_after_paisa
+      : summary.remainingBalancePaisa;
+  const finalSummary = ledgerBalanceSummary(partyKind, finalBalancePaisa);
+  const secondHeader =
+    partyKind === "supplier" ? "Supplies Received (Rs)" : "Credit Sales (Rs)";
+  const paymentHeader =
+    partyKind === "supplier" ? "Payment Made (Rs)" : "Payment Received (Rs)";
+  const balanceHeader =
+    partyKind === "supplier" ? "Balance — To Pay (Rs)" : "Balance — To Receive (Rs)";
+  // (Dec 22, ledger clarity) Header summary and every running
+  // Balance in plain words with positive Rs amounts.
   const plain = ledgerBalanceSummary(partyKind, summary.remainingBalancePaisa);
   return {
     title,
-    subtitle: `${partyName}${partyPhone ? ` · ${partyPhone}` : ""} — ${rangeLabel}. ${plain.label}: ${formatPaisa(plain.amountPaisa)} (all-time). Red minus = ${partyKind === "supplier" ? "amount removed (payment made / purchase return)" : "amount added (credit sale)"}, green plus = ${partyKind === "supplier" ? "amount added (supplies received)" : "amount removed (payment received / void / return)"}. Balance − (red) = ${partyKind === "supplier" ? "still to pay supplier" : "still to receive from customer"}, Balance + (green) = advance.`,
+    subtitle: `${partyName}${partyPhone ? ` · ${partyPhone}` : ""} — ${rangeLabel}. ${plain.label}: ${formatPaisa(plain.amountPaisa)} (all-time). All amounts are positive; Balance Type says which way the money goes — ${partyKind === "supplier" ? "To pay = still to pay supplier, Advance = advance paid to receive back" : "To receive = still to receive from customer, Advance = advance from customer to pay back"}.`,
     columns: [
       { key: "created_at", header: "Date" },
       { key: "label", header: "Type" },
       { key: "pay_mode", header: "Pay Mode" },
       { key: "ref", header: "Ref #" },
       { key: "description", header: "Description" },
-      { key: "payment_paisa", header: "Payment (Rs)", format: "money" },
+      { key: "payment_paisa", header: paymentHeader, format: "money" },
       { key: "second_paisa", header: secondHeader, format: "money" },
-      { key: "balance_paisa", header: "Balance (Rs)", format: "money" },
+      { key: "balance_paisa", header: balanceHeader, format: "money" },
+      { key: "balance_type", header: "Balance Type" },
     ],
     rows: entries.map((e, i) => [
       ledgerEntryDate(e.created_at),
@@ -1286,11 +1291,14 @@ function partyLedgerExportTable(
         amountPaisa: e.amount_paisa,
         note: e.description,
       }) || "—",
-      entryColumns[i].payment_paisa,
-      partyKind === "supplier"
-        ? entryColumns[i].supplies_paisa
-        : entryColumns[i].sales_paisa,
-      entryColumns[i].balance_paisa,
+      Math.abs(entryColumns[i].payment_paisa),
+      Math.abs(
+        partyKind === "supplier"
+          ? entryColumns[i].supplies_paisa
+          : entryColumns[i].sales_paisa,
+      ),
+      Math.abs(e.balance_after_paisa),
+      ledgerBalanceSummary(partyKind, e.balance_after_paisa).shortLabel,
     ]),
     totals: [
       "",
@@ -1298,9 +1306,10 @@ function partyLedgerExportTable(
       "",
       "",
       "",
-      totals.payment_paisa,
-      partyKind === "supplier" ? totals.supplies_paisa : totals.sales_paisa,
-      finalBalance,
+      Math.abs(totals.payment_paisa),
+      Math.abs(partyKind === "supplier" ? totals.supplies_paisa : totals.sales_paisa),
+      finalSummary.amountPaisa,
+      finalSummary.shortLabel,
     ],
   };
 }

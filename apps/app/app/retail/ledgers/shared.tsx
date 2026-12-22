@@ -10,7 +10,6 @@ import { formatPaisa } from "@/lib/money";
 import {
   LEDGER_RANGES,
   LEDGER_RANGE_LABELS,
-  ledgerBalanceDisplayPaisa,
   ledgerBalanceSummary,
   ledgerRangeLabel,
   type LedgerPartyKind,
@@ -55,27 +54,83 @@ export function SignedLedgerAmount({
 }
 
 /**
- * Running / remaining balance (Dec 15): red minus while money is
- * outstanding (Candela A-04 "-34,400.00"), green plus in advance,
- * plain zero when settled.
+ * Running balance in plain words (Dec 22, owner screenshot:
+ * "-Rs 3,700" in the Balance column still confused). Always a
+ * POSITIVE amount with the direction written under it:
+ * "Rs 3,700 / To receive" (customer) or "Rs 34,400 / To pay"
+ * (supplier), green "Advance" the opposite way, "Settled" at
+ * zero. No minus sign to decode anywhere in the column.
  */
 export function LedgerBalanceAmount({
+  kind,
   balancePaisa,
   bold = true,
 }: {
+  kind: LedgerPartyKind;
   /** Internal outstanding (positive = still outstanding). */
   balancePaisa: number;
   bold?: boolean;
 }) {
-  const display = ledgerBalanceDisplayPaisa(balancePaisa);
-  if (display === 0) {
-    return (
-      <span className={`tnum whitespace-nowrap text-muted ${bold ? "font-extrabold" : "font-semibold"}`}>
-        {formatPaisa(0)}
+  const summary = ledgerBalanceSummary(kind, balancePaisa);
+  const cls =
+    summary.tone === "outstanding"
+      ? "text-red-500"
+      : summary.tone === "advance"
+        ? "text-emerald-600"
+        : "text-muted";
+  const label =
+    summary.tone === "advance"
+      ? kind === "customer"
+        ? "Advance — to pay back"
+        : "Advance — to receive back"
+      : summary.shortLabel;
+  return (
+    <span className={`inline-block text-right ${cls}`}>
+      <span className={`tnum block whitespace-nowrap ${bold ? "font-extrabold" : "font-semibold"}`}>
+        {formatPaisa(summary.amountPaisa)}
       </span>
-    );
-  }
-  return <SignedLedgerAmount paisa={display} bold={bold} />;
+      <span className="block whitespace-nowrap text-[11px] font-bold leading-tight">
+        {label}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * One Payment / Sales / Supplies figure in plain words: always a
+ * POSITIVE amount, with what it did to the balance written under
+ * it ("Added" / "Removed" / "Received" / "Paid") instead of a
+ * plus/minus sign. `effect` is decided by the caller from the
+ * signed display column (lib/retail-ledgers) — display only.
+ */
+export function LedgerEntryAmount({
+  paisa,
+  positiveLabel,
+  negativeLabel,
+  bold = false,
+}: {
+  /** Signed display paisa from the ledger columns helper. */
+  paisa: number;
+  /** Label when the figure increased the balance owed. */
+  positiveLabel: string;
+  /** Label when the figure decreased the balance owed. */
+  negativeLabel: string;
+  bold?: boolean;
+}) {
+  if (paisa === 0) return <span className="text-faint">—</span>;
+  // Callers pass the plain label for each sign of their column.
+  return (
+    <span className="inline-block text-right">
+      <span
+        className={`tnum block whitespace-nowrap ${bold ? "font-extrabold" : "font-semibold"} text-ink`}
+      >
+        {formatPaisa(Math.abs(paisa))}
+      </span>
+      <span className="block whitespace-nowrap text-[11px] font-bold leading-tight text-muted">
+        {paisa > 0 ? positiveLabel : negativeLabel}
+      </span>
+    </span>
+  );
 }
 
 /**
@@ -115,30 +170,35 @@ export function LedgerBalancePlain({
 }
 
 /** The one-line reading key under every ledger table (English).
- *  Plain words (Dec 22): the running Balance sign is explained by
- *  which way the money still has to go. */
+ *  Plain words only — no plus/minus signs to decode. */
 export function LedgerReadingKey({ kind }: { kind: "supplier" | "customer" }) {
   return (
     <p className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium text-muted">
       <span>
-        <span className="font-extrabold text-red-500">− Red minus</span>
-        {kind === "supplier" ? " = Amount removed (payment made / purchase return)" : " = Amount added (credit sale)"}
+        <span className="font-extrabold text-ink">Added</span>
+        {kind === "supplier"
+          ? " = supplies received, balance to pay went up"
+          : " = credit sale, balance to receive went up"}
       </span>
       <span>
-        <span className="font-extrabold text-emerald-600">+ Green plus</span>
-        {kind === "supplier" ? " = Amount added (supplies received)" : " = Amount removed (payment received / void / return)"}
+        <span className="font-extrabold text-ink">Removed</span>
+        {kind === "supplier"
+          ? " = payment made / purchase return, balance went down"
+          : " = payment received / void / return, balance went down"}
       </span>
       <span>
-        <span className="font-extrabold text-red-500">Balance − (red)</span>
+        <span className="font-extrabold text-red-500">
+          Balance — {kind === "supplier" ? "To pay" : "To receive"}
+        </span>
         {kind === "supplier"
           ? " = still to pay supplier"
           : " = still to receive from customer"}
       </span>
       <span>
-        <span className="font-extrabold text-emerald-600">Balance + (green)</span>
+        <span className="font-extrabold text-emerald-600">Balance — Advance</span>
         {kind === "supplier"
-          ? " = advance paid — to receive back"
-          : " = advance from customer — to pay back"}
+          ? " = advance paid, to receive back"
+          : " = advance from customer, to pay back"}
       </span>
     </p>
   );

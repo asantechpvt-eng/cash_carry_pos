@@ -56,14 +56,16 @@ test("one party's ledger export: totals Balance is the final running balance, no
   );
   assert.equal(table.title, "Customer Ledger (A-03) — Bilal Kiryana Store");
   assert.match(table.subtitle ?? "", /Bilal Kiryana Store/);
-  // A-03 columns (Dec 15): Payment | Sales | Balance, debit minus.
+  // A-03 columns (Dec 22 plain): positive amounts + Balance Type,
+  // never a minus the owner has to decode.
   assert.deepEqual(
     table.columns.map((c) => c.header),
-    ["Date", "Type", "Pay Mode", "Ref #", "Description", "Payment (Rs)", "Sales (Rs)", "Balance (Rs)"],
+    ["Date", "Type", "Pay Mode", "Ref #", "Description", "Payment Received (Rs)", "Credit Sales (Rs)", "Balance — To Receive (Rs)", "Balance Type"],
   );
-  assert.deepEqual(table.totals, ["", "Total", "", "", "", 0, -1254000, -1254000]);
+  assert.deepEqual(table.totals, ["", "Total", "", "", "", 0, 1254000, 1254000, "To receive"]);
   const csv = renderCsv(table);
-  assert.match(csv, /Total,,,,,0\.00,-12540\.00,-12540\.00/);
+  assert.match(csv, /,Total,,,,0\.00,12540\.00,12540\.00,To receive/);
+  assert.ok(!csv.includes("-12540"), "no negative balance in CSV");
   // No entries in range: the all-time balance still stands.
   const empty = customerLedgerExportTable(
     { name: "Bilal Kiryana Store", phone: "" },
@@ -71,7 +73,7 @@ test("one party's ledger export: totals Balance is the final running balance, no
     [],
     "Custom: 1 Dec – 7 Dec 2026",
   );
-  assert.deepEqual(empty.totals, ["", "Total", "", "", "", 0, 0, -1254000]);
+  assert.deepEqual(empty.totals, ["", "Total", "", "", "", 0, 0, 1254000, "To receive"]);
 });
 
 test("sales CSV: a split row's Payment cell carries the tender breakdown (Dec 3)", () => {
@@ -708,19 +710,40 @@ test("ledger export plain summary + void row without UUID, figures tie exact (De
   );
   // Header summary: plain label, positive amount.
   assert.match(table.subtitle ?? "", /To receive from customer: Rs 8,000 \(all-time\)/);
-  assert.match(table.subtitle ?? "", /Balance − \(red\) = still to receive from customer/);
+  assert.match(table.subtitle ?? "", /To receive = still to receive from customer/);
   // Void row: plain Type + Description, no UUID anywhere.
   assert.equal(table.rows[0][1], "Void Adjustment");
   assert.equal(table.rows[0][4], "Bill voided — amount removed from customer balance");
   const csv = renderCsv(table);
   assert.ok(!csv.includes(uuid), "no UUID in CSV");
   assert.ok(!/credit reversed/i.test(csv), "no internal wording in CSV");
-  // Exact tie: Payment +254000, Sales -1254000 + 200000 (void
-  // adjustment nets in Sales) = -1054000; Balance -800000.
-  assert.deepEqual(table.totals, ["", "Total", "", "", "", 254000, -1054000, -800000]);
-  assert.match(csv, /,Total,,,,2540\.00,-10540\.00,-8000\.00/);
+  // Exact tie, all positive: Payment received 254000, net Credit
+  // Sales 1254000 - 200000 void = 1054000; Balance 800000 To receive.
+  assert.deepEqual(table.totals, ["", "Total", "", "", "", 254000, 1054000, 800000, "To receive"]);
+  assert.deepEqual(table.rows[0].slice(5), [0, 200000, 800000, "To receive"]);
+  assert.match(csv, /,Total,,,,2540\.00,10540\.00,8000\.00,To receive/);
+  assert.ok(!/-8000/.test(csv), "no negative balance in CSV");
   // Print HTML carries the same plain words and figures.
   const print = renderPrintHtml(table);
   assert.match(print, /To receive from customer: Rs 8,000/);
   assert.ok(!print.includes(uuid), "no UUID in print");
+});
+
+test("supplier ledger export: positive amounts + Balance Type To pay / Advance (Dec 22)", async () => {
+  const { supplierLedgerExportTable } = await import("./retail-export.ts");
+  const table = supplierLedgerExportTable(
+    { name: "Amin Traders", phone: "" },
+    { totalBilledPaisa: 2700000, salesPendingPaisa: 2700000, manualPendingPaisa: 0, manualPaidPaisa: 500000, remainingBalancePaisa: 2200000 },
+    [
+      { created_at: "2026-12-02T10:00:00Z", kind: "payment", label: "Payment", pay_mode: "Cash", ref: "", description: "", amount_paisa: -500000, balance_after_paisa: 2200000 },
+      { created_at: "2026-12-01T10:00:00Z", kind: "purchase", label: "Purchase", pay_mode: "Credit", ref: "GRN-1", description: "", amount_paisa: 2700000, balance_after_paisa: 2700000 },
+    ],
+    "All Time",
+  );
+  assert.deepEqual(table.columns.map((c) => c.header).slice(5),
+    ["Payment Made (Rs)", "Supplies Received (Rs)", "Balance — To Pay (Rs)", "Balance Type"]);
+  assert.deepEqual(table.rows[0].slice(5), [500000, 0, 2200000, "To pay"]);
+  assert.deepEqual(table.totals, ["", "Total", "", "", "", 500000, 2700000, 2200000, "To pay"]);
+  const csv = renderCsv(table);
+  assert.ok(!/-22000/.test(csv), "no negative balance in supplier CSV");
 });
