@@ -321,10 +321,32 @@ export function parseRetailNavGroupState(
         out[key as RetailNavGroupId] = value;
       }
     }
+    // Accordion (owner Dec 22, 2026): dusra dropdown open karein
+    // to pichla close ho — at most ONE group open. Older stored
+    // state may carry several `true`s; keep only the first open
+    // group in menu order so the sidebar never loads multi-open.
+    let keptOpen = false;
+    for (const group of RETAIL_NAV_GROUPS) {
+      if (out[group.id] === true) {
+        if (keptOpen) delete out[group.id];
+        else keptOpen = true;
+      }
+    }
     return out;
   } catch {
     return {};
   }
+}
+
+/** Accordion state after toggling one group (owner Dec 22,
+ * 2026): opening a group closes every other group; closing the
+ * open group leaves all closed. The active page's group is
+ * re-opened alone on navigation (AppShell). */
+export function accordionRetailNavGroupState(
+  id: RetailNavGroupId,
+  open: boolean,
+): Partial<Record<RetailNavGroupId, boolean>> {
+  return open ? {} : { [id]: true };
 }
 
 /** Is a retail group open? Stored choice wins; else the defaults. */

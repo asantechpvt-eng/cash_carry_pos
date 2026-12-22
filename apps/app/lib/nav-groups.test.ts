@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  accordionRetailNavGroupState,
   NAV_GROUPS,
   NAV_GROUP_BY_HREF,
   RETAIL_NAV_GROUPS,
@@ -276,4 +277,18 @@ test("retail menu: ALL groups closed by default, stored choice wins", () => {
   });
   assert.deepEqual(parseRetailNavGroupState("not json"), {});
   assert.deepEqual(parseRetailNavGroupState(null), {});
+});
+
+test("retail menu accordion: dusra open, pichla close (owner Dec 22)", () => {
+  // Opening Supplier while Customer is open closes Customer.
+  assert.deepEqual(accordionRetailNavGroupState("supplier", false), {
+    supplier: true,
+  });
+  // Closing the open group leaves all closed.
+  assert.deepEqual(accordionRetailNavGroupState("supplier", true), {});
+  // Stored multi-open state from before the fix loads as one open.
+  assert.deepEqual(
+    parseRetailNavGroupState('{"customer":true,"supplier":true,"products":true}'),
+    { customer: true },
+  );
 });

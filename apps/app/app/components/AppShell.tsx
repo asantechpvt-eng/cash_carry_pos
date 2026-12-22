@@ -169,6 +169,7 @@ import {
   type BusinessType,
 } from "@/lib/business-type";
 import {
+  accordionRetailNavGroupState,
   groupNavItems,
   groupRetailNavItems,
   parseRetailNavGroupState,
@@ -2125,18 +2126,18 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, []);
   const toggleRetailGroup = (id: RetailNavGroupId, open: boolean) => {
-    setRetailGroupState((prev) => {
-      const next = { ...prev, [id]: !open };
-      try {
-        window.localStorage.setItem(
-          RETAIL_NAV_GROUPS_STORAGE_KEY,
-          JSON.stringify(next),
-        );
-      } catch {
-        /* best-effort */
-      }
-      return next;
-    });
+    // Accordion (owner Dec 22, 2026): dusra dropdown open karein
+    // to pichla close ho — opening one group closes all others.
+    const next = accordionRetailNavGroupState(id, open);
+    setRetailGroupState(next);
+    try {
+      window.localStorage.setItem(
+        RETAIL_NAV_GROUPS_STORAGE_KEY,
+        JSON.stringify(next),
+      );
+    } catch {
+      /* best-effort */
+    }
   };
   // Owner Dec 16: "Menu groups default close click submenu
   // neeche" — all groups closed by default; clicking a header
@@ -2154,8 +2155,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       return;
     }
     const id = retailNavGroupForHref(pathname);
+    // Active page's group stays open — alone (accordion): every
+    // other group closes on navigation.
     setRetailGroupState((prev) =>
-      prev[id] === true ? prev : { ...prev, [id]: true },
+      prev[id] === true &&
+      Object.values(prev).filter(Boolean).length === 1
+        ? prev
+        : { [id]: true },
     );
   }, [pathname, me?.businessType]);
   // AK shell (owner order 16 Dec 2026): the cashcarry tenant — live
@@ -2773,7 +2779,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       type="button"
                       data-nav-group={group.id}
                       aria-expanded={open}
-                      onClick={() => toggleRetailGroup(group.id, open)}
+                      onClick={() => {
+                        // While Find filters, matching groups stay
+                        // expanded; a header click must not store
+                        // a bogus closed state.
+                        if (!searching) toggleRetailGroup(group.id, open);
+                      }}
                       className={`shell-navgroup ak-navgroup flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-extrabold uppercase tracking-[0.08em] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-ring-strong)] ${
                         hasActive ? "ak-navgroup-active" : "text-faint"
                       }`}
