@@ -475,15 +475,17 @@ export function retailReceiptText(
     `\x1bM${fontCode}\x1d!${sizeReset}\x1b3${String.fromCharCode(spacing)}\x1bE\x01`;
   const topFeed =
     settings && settings.topFeedLines > 0
-      ? `\x1bd${String.fromCharCode(settings.topFeedLines)}`
+      ? `\x1bd${String.fromCharCode(Math.min(50, settings.topFeedLines))}`
       : "";
   // Bottom feed: ESC d feeds extra blank lines after the
   // footer. Default 0 = the agent's standard full feed alone
   // clears the cutter/tear bar, exactly as today.
   const bottomFeed =
     settings && settings.bottomFeedLines > 0
-      ? `\x1bd${String.fromCharCode(settings.bottomFeedLines)}`
-      : "";
+      ? `\x1bd${String.fromCharCode(Math.min(50, settings.bottomFeedLines))}`
+      : settings && settings.bottomFeedLines < 0
+        ? `\x1be${String.fromCharCode(Math.min(8, Math.ceil(Math.abs(settings.bottomFeedLines) / 6)))}`
+        : "";
   // No blank tail (owner Dec 15 16:00: design theek, sirf bottom
   // space khatam). One newline ends the footer line; the agent's
   // own ESC d 3 feed alone clears the cutter/tear bar.
