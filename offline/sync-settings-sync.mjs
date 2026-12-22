@@ -23,6 +23,7 @@ export function settingsPayload(settings) {
     autoSync: s.autoSync,
     intervalMinutes: s.intervalMinutes,
     categories: s.categories,
+    syncRequest: s.syncRequest ?? null,
   };
 }
 

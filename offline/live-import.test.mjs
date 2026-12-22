@@ -65,7 +65,7 @@ function fakeDb() {
           db.state.import_progress = JSON.parse(params[0]);
           db.state.source_tenant_id = params[1];
         }
-        if (sql.includes("last_pull_at = COALESCE($1")) {
+        if (sql.includes("full_import_completed_at = CASE WHEN $4")) {
           db.state.last_pull_at = params[0] ?? db.state.last_pull_at;
           db.state.import_progress = null;
           db.state.source_tenant_id = params[1];

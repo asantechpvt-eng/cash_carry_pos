@@ -13,11 +13,13 @@
 // No password or token is baked into the app files. Without the
 // config file the POS simply stays offline and selling continues.
 
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import pg from "pg";
 import { pushOutbox, ensureOutboxQuarantineColumns, parkedOutboxCount, pendingOutboxByEntity } from "./sync.mjs";
 import {
+  allCategoriesOn,
+  decideSyncRun,
   loadSyncSettings,
   pendingByCategory,
   pushEnabled,
@@ -193,7 +195,7 @@ export async function queueLocalSales(client) {
   return queued;
 }
 
-export async function runSync({ adminUrl, dataDir, log = console.log }) {
+export async function runSync({ adminUrl, dataDir, log = console.log, mode = "selected" }) {
   const cfg = loadSyncConfig(dataDir);
   if (!cfg) return { ok: false, reason: "sync-not-configured" };
   // Owner sync customization (Dec 22): per-category direction
@@ -328,7 +330,61 @@ export async function runSync({ adminUrl, dataDir, log = console.log }) {
     // side changed last before gating this sync with them.
     settings = await reconcileSyncSettings(client, dataDir, log)
       .catch(() => settings);
-    categories = settings.categories;
+    // Explicit-choice rule (owner Dec 22): popup/connect/auto
+    // never start the first import. Auto waits until the owner
+    // presses Sync Now / Import All / Full Everything (here or
+    // on live); after that auto is delta-only.
+    const handledFile = join(dataDir, "sync-request-handled.json");
+    let handledRequestAt = null;
+    try {
+      handledRequestAt = JSON.parse(readFileSync(handledFile, "utf8")).requestedAt ?? null;
+    } catch { /* no live request handled yet */ }
+    let decision = decideSyncRun({
+      mode,
+      fullImportCompletedAt: before.fullImportCompletedAt,
+      syncRequest: settings.syncRequest,
+      handledRequestAt,
+    });
+    if (decision.wait) {
+      // The owner may have pressed Import All on LIVE. Fetch only
+      // the sync-settings row (shop identity + settings, no shop
+      // data) so that explicit choice is seen; still no import
+      // without it.
+      const noneOn = Object.fromEntries(
+        Object.keys(settings.categories).map((id) => [id, { pull: false, push: false }]),
+      );
+      await importLiveData({
+        client, fetchPage, log, categories: noneOn, markFullComplete: false,
+      })
+        .catch(() => null);
+      settings = await reconcileSyncSettings(client, dataDir, log)
+        .catch(() => settings);
+      decision = decideSyncRun({
+        mode,
+        fullImportCompletedAt: before.fullImportCompletedAt,
+        syncRequest: settings.syncRequest,
+        handledRequestAt,
+      });
+    }
+    if (decision.wait) {
+      const result = {
+        ok: false, reason: decision.reason, pushed: null, pulled: 0,
+        importMode: null, pending: before.pending ?? 0,
+        pendingByCategory: before.pendingByCategory ?? {},
+        fullImportCompletedAt: null,
+      };
+      writeFileSync(
+        join(dataDir, "sync-status.json"),
+        JSON.stringify({ ...before, lastRunAt: new Date().toISOString(), ...result }, null, 2),
+      );
+      log("[sync] waiting for owner import choice; nothing imported");
+      return result;
+    }
+    const runMode = decision.mode;
+    const forceFull = runMode === "import-all" || runMode === "full-everything";
+    categories = runMode === "full-everything"
+      ? allCategoriesOn()
+      : settings.categories;
     // First sync: full live import BEFORE queueing bills, so bill
     // payloads carry live branch/product/customer UUIDs, never
     // demo-seed IDs. Then push, then a delta pull reconciles
@@ -371,10 +427,20 @@ export async function runSync({ adminUrl, dataDir, log = console.log }) {
       reconcileLedgers: (pendingCat.money ?? 0) === 0,
       reconcileHeld: (pendingCat.held ?? 0) === 0,
       skipStockSnapshot,
+      // Import All / Full Everything after the first import:
+      // push already happened above, now pull everything again.
+      forceFull: forceFull && Boolean(before.fullImportCompletedAt),
     });
     imported = imported
       ? { ...delta, mode: "full+delta", imported: imported.imported + delta.imported, counts: delta.counts }
       : delta;
+    if (decision.request) {
+      try {
+        writeFileSync(handledFile, JSON.stringify({
+          requestedAt: decision.request.requestedAt, mode: decision.request.mode,
+        }, null, 2));
+      } catch { /* request would simply run again, upserts dedupe */ }
+    }
     // Live may have sent newer Sync settings in this pull.
     settings = await reconcileSyncSettings(client, dataDir, log)
       .catch(() => settings);
@@ -393,6 +459,7 @@ export async function runSync({ adminUrl, dataDir, log = console.log }) {
       pushed,
       pulled: imported?.imported ?? 0,
       importMode: imported?.mode ?? null,
+      runMode,
       importCounts: imported?.counts ?? null,
       pending: status.pending,
       pendingByCategory: status.pendingByCategory ?? {},

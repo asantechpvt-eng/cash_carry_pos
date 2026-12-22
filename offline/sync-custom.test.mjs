@@ -211,7 +211,7 @@ function fakeDb(overrides = {}) {
         if (sql.includes("import_progress = $1")) {
           db.state.import_progress = JSON.parse(params[0]);
         }
-        if (sql.includes("last_pull_at = COALESCE($1")) {
+        if (sql.includes("full_import_completed_at = CASE WHEN $4")) {
           db.state.last_pull_at = params[0] ?? db.state.last_pull_at;
           db.state.import_progress = null;
           db.state.category_pull_at = JSON.parse(params[2] ?? "{}");
@@ -462,4 +462,50 @@ test("sync settings newer-wins decision both ways", async () => {
   assert.equal(pullEnabled(cats, "offline_sync_settings"), true);
   assert.equal(pushEnabled(cats, "master", { table: "offline_sync_settings" }), true);
   assert.equal(pullEnabled(cats, "tenant_settings"), false);
+});
+
+test("explicit choice: auto never first-imports; buttons/request run once", async () => {
+  const { decideSyncRun, normalizeSyncRequest, allCategoriesOn } =
+    await import("./sync-categories.mjs");
+  // Auto before first import: wait, import nothing.
+  assert.deepEqual(
+    decideSyncRun({ mode: "auto", fullImportCompletedAt: null }),
+    { wait: true, reason: "waiting-import-choice" },
+  );
+  // Auto after first import: delta selected only.
+  assert.equal(
+    decideSyncRun({ mode: "auto", fullImportCompletedAt: "2026-12-22T10:00:00Z" }).mode,
+    "selected",
+  );
+  // Explicit buttons run their mode even before first import.
+  for (const mode of ["selected", "import-all", "full-everything"]) {
+    assert.equal(decideSyncRun({ mode, fullImportCompletedAt: null }).mode, mode);
+  }
+  // Live request honoured once, then not again.
+  const req = { mode: "import-all", requestedAt: "2026-12-22T15:00:00.000Z" };
+  assert.equal(
+    decideSyncRun({ mode: "auto", fullImportCompletedAt: null, syncRequest: req }).mode,
+    "import-all",
+  );
+  assert.equal(
+    decideSyncRun({
+      mode: "auto", fullImportCompletedAt: "2026-12-22T16:00:00Z",
+      syncRequest: req, handledRequestAt: req.requestedAt,
+    }).mode,
+    "selected",
+  );
+  assert.equal(normalizeSyncRequest({ mode: "bogus", requestedAt: req.requestedAt }), null);
+  for (const id of SYNC_CATEGORY_IDS) {
+    assert.deepEqual(allCategoriesOn()[id], { pull: true, push: true });
+  }
+  // Popup/connect/tray never import by themselves (source pins).
+  const main = read("./desktop/main.cjs");
+  assert.ok(!main.includes("Connect & Import"), "no connect-and-import");
+  assert.ok(main.includes("Sync Options…"), "menu opens options popup");
+  assert.ok(main.includes('syncNow(false, "auto")'), "timer/startup are auto delta");
+  const shell = read("../apps/app/app/components/AppShell.tsx");
+  assert.ok(shell.includes("Import All from Live"));
+  assert.ok(shell.includes("Full Everything"));
+  assert.ok(shell.includes("nothing starts by itself"));
+  assert.ok(!shell.includes("Connect & Import Live Data"));
 });

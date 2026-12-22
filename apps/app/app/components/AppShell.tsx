@@ -1165,6 +1165,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     return () => clearInterval(t);
   }, [refreshSync, syncOpen]);
   useEffect(() => {
+    const bridge = (window as unknown as {
+      offlineApp?: { onOpenSync?: (cb: () => void) => void };
+    }).offlineApp;
+    bridge?.onOpenSync?.(() => {
+      setSyncMsg(null); setSyncReconnect(false); setSyncOpen(true);
+      void refreshSync();
+    });
+  }, [refreshSync]);
+  useEffect(() => {
     if (!syncOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") { setSyncMsg(null); setSyncReconnect(false); setSyncOpen(false); }
@@ -1250,6 +1259,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     settings: {
       syncEnabled: boolean; autoSync: boolean; intervalMinutes: number;
       categories: SyncCategorySettings;
+      syncRequest?: { mode: string; requestedAt: string } | null;
     };
     settingsUpdatedAt: string | null;
     configured: boolean;
@@ -1278,6 +1288,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const saveLiveSync = useCallback(async (settings: {
     syncEnabled: boolean; autoSync: boolean; intervalMinutes: number;
     categories: SyncCategorySettings;
+    syncRequest?: { mode: string; requestedAt: string } | null;
   }) => {
     setLiveSync((cur) => (cur ? { ...cur, settings } : cur));
     try {
@@ -3394,7 +3405,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     if (result?.ok) {
                       setSyncPassword("");
                       setSyncReconnect(false);
-                      setSyncMsg({ ok: true, text: "Connected. Live shop data is importing now — first import can take a few minutes." });
+                      setSyncMsg({ ok: true, text: "Connected. Nothing is imported yet — choose Sync Now, Import All, or Full Everything below." });
                       setTimeout(() => void refreshSync(), 1200);
                     } else {
                       setSyncMsg({ ok: false, text: result?.error || "Could not connect. Please try again." });
@@ -3433,7 +3444,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     disabled={syncBusy || !syncUsername.trim() || !syncPassword}
                     className="w-full rounded-2xl bg-gradient-to-r from-[#7d423c] to-[#9c554d] px-4 py-3.5 text-base font-black text-white shadow ring-1 ring-[#bfa06f]/70 transition hover:brightness-110 disabled:opacity-50"
                   >
-                    {syncBusy ? "Connecting…" : syncInfo.configured ? "Reconnect Main Computer" : "Connect & Import Live Data"}
+                    {syncBusy ? "Connecting…" : syncInfo.configured ? "Reconnect Main Computer" : "Connect Main Computer"}
                   </button>
                   {syncInfo.configured ? (
                     <button
@@ -3452,7 +3463,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       ? "Sync is running in the background. Punching will not slow down."
                       : syncInfo.fullImportCompletedAt
                         ? "Live shop data is imported. Only changed data syncs now."
-                        : "Connected. First live-data import is ready to run."}
+                        : "Connected. Nothing imports by itself — press Sync Now, Import All, or Full Everything when you are ready."}
                   </p>
                   {syncInfo.lastError ? (
                     <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-bold text-red-800 ring-1 ring-red-200">
@@ -3464,19 +3475,35 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       Imported products: {syncInfo.importCounts.products.toLocaleString()}
                     </p>
                   ) : null}
-                  <button
-                    type="button"
-                    disabled={syncInfo.running || syncInfo.syncEnabled === false}
-                    className="w-full rounded-2xl bg-gradient-to-r from-[#7d423c] to-[#9c554d] px-4 py-3.5 text-base font-black text-white shadow ring-1 ring-[#bfa06f]/70 transition hover:brightness-110 disabled:opacity-60"
-                    onClick={async () => {
-                      const bridge = (window as unknown as { offlineApp?: { syncNow?: (quiet: boolean) => Promise<boolean> } }).offlineApp;
-                      await bridge?.syncNow?.(true).catch(() => {});
-                      setSyncMsg({ ok: true, text: "Sync started in the background." });
-                      setTimeout(() => void refreshSync(), 1200);
-                    }}
-                  >
-                    {syncInfo.syncEnabled === false ? "Sync is OFF" : syncInfo.running ? "Syncing…" : "Sync Now"}
-                  </button>
+                  <div className="space-y-2">
+                    <p className="text-xs font-bold uppercase tracking-wide text-[#8a6d1f]">
+                      Choose what to sync — nothing starts by itself
+                    </p>
+                    {([
+                      ["selected", "Sync Now", "Ticked categories only, both ways. Live changes come here, offline work goes live."],
+                      ["import-all", "Import All from Live", "Full live data import into this computer for the ticked categories."],
+                      ["full-everything", "Full Everything", "Every category, both ways, one time. Live and offline become the same."],
+                    ] as const).map(([mode, label, hint]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        disabled={syncInfo.running || syncInfo.syncEnabled === false}
+                        className={`w-full rounded-2xl px-4 py-3 text-left shadow ring-1 transition disabled:opacity-60 ${mode === "selected" ? "bg-gradient-to-r from-[#7d423c] to-[#9c554d] text-white ring-[#bfa06f]/70 hover:brightness-110" : "bg-white text-[#5d3a36] ring-[#ddd3c4] hover:bg-[#f1eadf]"}`}
+                        onClick={async () => {
+                          if (mode !== "selected" && !window.confirm(`${label}? This can take a few minutes. Punching stays fast and no data is deleted.`)) return;
+                          const bridge = (window as unknown as { offlineApp?: { syncNow?: (quiet: boolean, mode: string) => Promise<boolean> } }).offlineApp;
+                          await bridge?.syncNow?.(true, mode).catch(() => {});
+                          setSyncMsg({ ok: true, text: `${label} started in the background.` });
+                          setTimeout(() => void refreshSync(), 1200);
+                        }}
+                      >
+                        <span className="block text-base font-black">
+                          {syncInfo.syncEnabled === false ? "Sync is OFF" : syncInfo.running ? "Syncing…" : label}
+                        </span>
+                        <span className={`block text-xs font-semibold ${mode === "selected" ? "text-[#f0e2c4]" : "text-[#8a6d1f]"}`}>{hint}</span>
+                      </button>
+                    ))}
+                  </div>
                   <button
                     type="button"
                     disabled={me?.role !== "owner"}
@@ -3640,6 +3667,34 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     </option>
                   ))}
                 </select>
+              </div>
+              <div className="space-y-2">
+                <p className="text-xs font-bold uppercase tracking-wide text-[#8a6d1f]">
+                  Choose what to sync — nothing starts by itself
+                </p>
+                {([
+                  ["selected", "Sync Now", "Ticked categories only, both ways, on the offline main's next sync."],
+                  ["import-all", "Import All from Live", "Full live data import into the offline main for the ticked categories."],
+                  ["full-everything", "Full Everything", "Every category, both ways, one time. Live and offline become the same."],
+                ] as const).map(([mode, label, hint]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    disabled={liveSync.settings.syncEnabled === false}
+                    className={`w-full rounded-2xl px-4 py-3 text-left shadow ring-1 transition disabled:opacity-60 ${mode === "selected" ? "bg-gradient-to-r from-[#7d423c] to-[#9c554d] text-white ring-[#bfa06f]/70 hover:brightness-110" : "bg-white text-[#5d3a36] ring-[#ddd3c4] hover:bg-[#f1eadf]"}`}
+                    onClick={() => {
+                      if (mode !== "selected" && !window.confirm(`${label}? The offline main computer will run it on its next sync.`)) return;
+                      void saveLiveSync({
+                        ...liveSync.settings,
+                        syncRequest: { mode, requestedAt: new Date().toISOString() },
+                      });
+                      setLiveSyncMsg(`${label} requested. The offline main computer will run it on its next sync — if Auto Sync is OFF, press Sync there.`);
+                    }}
+                  >
+                    <span className="block text-base font-black">{label}</span>
+                    <span className={`block text-xs font-semibold ${mode === "selected" ? "text-[#f0e2c4]" : "text-[#8a6d1f]"}`}>{hint}</span>
+                  </button>
+                ))}
               </div>
               <SyncCategories
                 categories={liveSync.settings.categories}

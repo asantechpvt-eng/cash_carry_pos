@@ -22,6 +22,9 @@ export interface OfflineSyncSettings {
   autoSync: boolean;
   intervalMinutes: number;
   categories: Record<string, SyncCategorySwitch>;
+  // Owner pressed Sync Now / Import All / Full Everything on
+  // live; the offline main honours it once on its next sync.
+  syncRequest: { mode: string; requestedAt: string } | null;
 }
 
 export const SYNC_INTERVALS = [1, 5, 10, 15, 30, 60, 120, 360, 720, 1440];
@@ -52,5 +55,13 @@ export function normalizeOfflineSyncSettings(
       ? Number(r.intervalMinutes)
       : 5,
     categories,
+    syncRequest: (() => {
+      const req = r.syncRequest as Record<string, unknown> | null;
+      if (!req || typeof req !== "object") return null;
+      if (!["selected", "import-all", "full-everything"].includes(String(req.mode))) return null;
+      const at = typeof req.requestedAt === "string" ? req.requestedAt : null;
+      if (!at || !Number.isFinite(Date.parse(at))) return null;
+      return { mode: String(req.mode), requestedAt: at };
+    })(),
   };
 }

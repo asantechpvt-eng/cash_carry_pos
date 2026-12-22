@@ -1122,13 +1122,17 @@ ipcMain.handle("offline:sync-status", () => {
     lastError: status.ok === false && status.reason ? String(status.reason) : null,
   };
 });
-ipcMain.handle("offline:sync-now", (event, quiet) => {
+ipcMain.handle("offline:sync-now", (event, quiet, mode) => {
   // Popup actions only from the local/LAN app (the UI itself is
   // gated by the Sync popup permission — owner default, tick to
   // grant; registration stays live-owner-credential only).
   if (!localAppSenderOk(event)) return false;
   if (currentRole !== "main") return false;
-  syncNow(quiet !== true);
+  // Only an explicit owner button reaches here: Sync Now
+  // (selected), Import All, or Full Everything.
+  const m = ["selected", "import-all", "full-everything"].includes(mode)
+    ? mode : "selected";
+  syncNow(quiet !== true, m);
   return true;
 });
 ipcMain.handle("offline:sync-register", async (event, username, password) => {
@@ -1156,7 +1160,9 @@ ipcMain.handle("offline:sync-register", async (event, username, password) => {
       { mode: 0o600 },
     );
     saveSyncSettings({ ...syncSettings(), syncEnabled: true }, { stamp: false });
-    syncNow(false);
+    // Owner Dec 22: connecting must NOT start importing. The
+    // popup now shows the choices; import starts only when the
+    // owner presses Sync Now / Import All / Full Everything.
     return { ok: true, shopName: body.shopName || "Alkareem Cash and Carry" };
   } catch {
     return { ok: false, error: "Could not connect. Please check the internet and try again." };
@@ -1563,7 +1569,7 @@ async function lanUpdateFromMain(found) {
   }
 }
 
-function syncNow(manual) {
+function syncNow(manual, mode = "selected") {
   // Sync runs on the main computer only (owner Dec 16/17). A
   // computer switched main -> counter still holds its old
   // sync-config.json; it must never push/pull against its stale
@@ -1586,7 +1592,7 @@ function syncNow(manual) {
   syncRunning = true;
   const worker = join(RES, "offline", "sync-worker.mjs");
   const script = `import(${JSON.stringify(pathToFileURL(worker).href)}).then(async (m) => {
-    const r = await m.runSync({ adminUrl: process.env.OFFLINE_ADMIN_URL, dataDir: process.env.OFFLINE_DATA_HOME });
+    const r = await m.runSync({ adminUrl: process.env.OFFLINE_ADMIN_URL, dataDir: process.env.OFFLINE_DATA_HOME, mode: ${JSON.stringify(mode)} });
     console.log(JSON.stringify(r));
   }).catch((e) => { console.error(e.message); process.exit(1); });`;
   const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
@@ -1616,7 +1622,9 @@ function syncNow(manual) {
           ? `Sync complete (${r.importMode || "delta"}). Imported/updated: ${r.pulled ?? 0}. Pending bills: ${r.pending ?? 0}.`
           : r.reason === "bills-pending" || r.reason === "stock-waiting-for-pending"
             ? `Sync done. Stock quantities will refresh after the pending bills/work (${r.pending ?? 0}) sync. Nothing is lost.`
-            : "Sync is not connected yet — press Sync in the top header and sign in with the live owner account.";
+            : r.reason === "waiting-import-choice"
+              ? "Nothing imported yet. Press Sync in the top header and choose Sync Now, Import All, or Full Everything."
+              : "Sync is not connected yet — press Sync in the top header and sign in with the live owner account.";
       } catch { msg = "Sync could not run — please check the internet connection. Bills are safe and sync will retry."; }
       dialog.showMessageBox({ message: msg });
     }
@@ -1675,7 +1683,7 @@ function scheduleSync() {
   if (syncTimer) clearInterval(syncTimer);
   const s = syncSettings();
   if (s.syncEnabled === false || !s.autoSync) return;
-  syncTimer = setInterval(() => syncNow(false), s.intervalMinutes * 60 * 1000);
+  syncTimer = setInterval(() => syncNow(false, "auto"), s.intervalMinutes * 60 * 1000);
 }
 
 // Per-system folders (owner Dec 15): Backup/<system>/Daily/... and
@@ -1719,6 +1727,13 @@ function backupNow() {
   });
 }
 
+function openSyncPopup() {
+  // Menu/tray Sync only opens the options popup (owner Dec 22);
+  // importing starts from the explicit buttons inside it.
+  showMainWindow();
+  mainWindow?.webContents.send("offline:open-sync");
+}
+
 function installMenu() {
   const s = syncSettings();
   const nextIn = s.autoSync && lastSyncRunAt
@@ -1728,7 +1743,7 @@ function installMenu() {
     { label: "POS", submenu: [
       { label: `Version ${VERSION}`, enabled: false },
       { label: "Check for Updates", click: () => checkForUpdates(true) },
-      { label: "Sync / Import Live Data", click: () => syncNow(true) },
+      { label: "Sync Options…", click: () => openSyncPopup() },
       { type: "separator" },
       { label: lastBackupLabel(), enabled: false },
       { label: "Backup Now", click: () => backupNow() },
@@ -2860,7 +2875,7 @@ async function bootInner() {
   }
   setTimeout(() => checkForUpdates(false), 420_000).unref?.();
   scheduleFeedUpdateRecheck();
-  setTimeout(() => syncNow(false), 300_000).unref?.();
+  setTimeout(() => syncNow(false, "auto"), 300_000).unref?.();
   scheduleSync();
   installTray();
   autoHealCycle = 0;

@@ -872,6 +872,10 @@ export async function importLiveData({
   reconcileLedgers = true,
   reconcileHeld = true,
   skipStockSnapshot = false,
+  forceFull = false,
+  // Settings-only fetch (checking for a live Import All request)
+  // must not mark the first import complete or archive the seed.
+  markFullComplete = true,
 }) {
   const cats = normalizeCategorySettings(categories);
   await client.query(
@@ -902,7 +906,12 @@ export async function importLiveData({
          FROM offline_sync_state WHERE id = 1`,
     )
   ).rows[0] ?? {};
-  const mode = state.full_import_completed_at && state.last_pull_at ? "delta" : "full";
+  // forceFull = owner pressed Import All / Full Everything:
+  // pull every ticked table from the start again (upserts by id,
+  // so nothing duplicates) instead of only the changed delta.
+  const mode = forceFull
+    ? "full"
+    : state.full_import_completed_at && state.last_pull_at ? "delta" : "full";
   // Per-category pull watermarks (owner Dec 22): a category
   // whose pull was OFF keeps its old watermark, so turning it
   // back ON pulls the exact missed delta. A category never
@@ -918,9 +927,14 @@ export async function importLiveData({
     return mark ? new Date(mark).toISOString() : null;
   };
   let progress =
-    state.import_progress && state.import_progress.mode === mode
+    state.import_progress && state.import_progress.mode === mode &&
+    // A completed first import leaves no progress; a forced full
+    // re-import must start fresh, not skip "done" tables. An
+    // interrupted forced run keeps its progress and resumes.
+    !(forceFull && state.full_import_completed_at &&
+      state.import_progress?.forced !== true)
       ? state.import_progress
-      : { mode, snapshotAt: null, tables: {} };
+      : { mode, snapshotAt: null, tables: {}, forced: forceFull === true };
   let snapshotAt = progress.snapshotAt ?? null;
   let sourceTenantId = state.source_tenant_id ?? null;
   const counts = {};
@@ -933,7 +947,8 @@ export async function importLiveData({
   const heldCategories = new Set(); // FK-skipped rows: watermark stays
   const completedCategories = new Set();
 
-  if (mode === "full" && !Object.keys(progress.tables).length) {
+  if (mode === "full" && markFullComplete && !state.full_import_completed_at &&
+      !Object.keys(progress.tables).length) {
     await archiveDemoSeed(client, localTenantId);
   }
 
@@ -1038,6 +1053,7 @@ export async function importLiveData({
         }
         progress = {
           mode,
+          forced: forceFull === true,
           snapshotAt,
           tables: {
             ...progress.tables,
@@ -1077,7 +1093,7 @@ export async function importLiveData({
   try {
     await client.query("SELECT set_config('app.sync_import', '1', true)")
       .catch(() => {});
-    if (mode === "full") {
+    if (mode === "full" && markFullComplete) {
       // Demo products are archived, but the local logins (Waqas
       // owner + Counter 1/2, login.txt) are PRESERVED active —
       // deactivating them broke logout->login (owner Dec 16).
@@ -1095,13 +1111,15 @@ export async function importLiveData({
     await repairBranchMapping(client, localTenantId);
     await client.query(
       `UPDATE offline_sync_state
-          SET last_pull_at = COALESCE($1, last_pull_at),
-              import_progress = NULL,
+          SET last_pull_at = CASE WHEN $4 THEN COALESCE($1, last_pull_at) ELSE last_pull_at END,
+              import_progress = CASE WHEN $4 THEN NULL ELSE import_progress END,
               source_tenant_id = $2,
               category_pull_at = $3,
-              full_import_completed_at = COALESCE(full_import_completed_at, $1)
+              full_import_completed_at = CASE WHEN $4
+                THEN COALESCE(full_import_completed_at, $1)
+                ELSE full_import_completed_at END
         WHERE id = 1`,
-      [snapshotAt, sourceTenantId, JSON.stringify(categoryPullAt)],
+      [snapshotAt, sourceTenantId, JSON.stringify(categoryPullAt), markFullComplete],
     );
     await client.query("COMMIT");
   } catch (e) {

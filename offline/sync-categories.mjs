@@ -213,6 +213,48 @@ export function normalizeCategorySettings(raw) {
 
 export const SYNC_INTERVALS = [1, 5, 10, 15, 30, 60, 120, 360, 720, 1440];
 
+// Explicit sync choices (owner Dec 22, 2026): opening the Sync
+// popup or connecting NEVER imports by itself. The owner presses
+// one of these: "selected" = Sync Now with the ticked categories,
+// "import-all" = full live -> offline import of the ticked pull
+// categories, "full-everything" = every category both ways for
+// this one run. "auto" is the background timer: delta only, and
+// it never runs the first full import on its own.
+export const SYNC_MODES = ["selected", "import-all", "full-everything", "auto"];
+
+export function normalizeSyncRequest(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  if (!["selected", "import-all", "full-everything"].includes(raw.mode)) return null;
+  const at = typeof raw.requestedAt === "string" ? raw.requestedAt : null;
+  if (!at || !Number.isFinite(Date.parse(at))) return null;
+  return { mode: raw.mode, requestedAt: at };
+}
+
+/**
+ * Pure run decision. Returns the effective mode, or
+ * { wait: true } when an auto run must not import because the
+ * owner has not chosen an import option yet. A live-side request
+ * (owner pressed Import All / Full Everything on live) counts as
+ * the owner's explicit choice and is honoured once.
+ */
+export function decideSyncRun({ mode, fullImportCompletedAt, syncRequest, handledRequestAt }) {
+  const req = normalizeSyncRequest(syncRequest);
+  const reqFresh = req && req.requestedAt !== handledRequestAt;
+  if (mode === "auto") {
+    if (reqFresh) return { mode: req.mode, request: req };
+    if (!fullImportCompletedAt) return { wait: true, reason: "waiting-import-choice" };
+    return { mode: "selected", request: null };
+  }
+  const m = SYNC_MODES.includes(mode) ? mode : "selected";
+  return { mode: m, request: reqFresh ? req : null };
+}
+
+export function allCategoriesOn() {
+  const out = {};
+  for (const id of SYNC_CATEGORY_IDS) out[id] = { pull: true, push: true };
+  return out;
+}
+
 /** Whole sync-settings.json shape, normalized with defaults. */
 export function normalizeSyncSettings(raw = {}) {
   const r = raw && typeof raw === "object" ? raw : {};
@@ -229,6 +271,9 @@ export function normalizeSyncSettings(raw = {}) {
       typeof r.updatedAt === "string" && Number.isFinite(Date.parse(r.updatedAt))
         ? r.updatedAt
         : null,
+    // Owner pressed Import All / Full Everything on live; the
+    // offline main honours it once on its next sync run.
+    syncRequest: normalizeSyncRequest(r.syncRequest),
   };
 }
 
