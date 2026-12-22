@@ -9,7 +9,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   DEFAULT_PRINTER_SETTINGS,
+  MAX_HEADER_LINES,
+  addHeaderLineDraft,
   applySlipTemplate,
+  moveHeaderLineDraft,
   canEditPrinterSettings,
   charsPerLine,
   effectiveCopies,
@@ -282,4 +285,24 @@ test("owner Dec 22: manual font/logo/spacing, minus margin, header lines layouts
   assert.equal(s.headerLayout, "inline");
   assert.equal(s.headerText, "Timing 9-11\n0300-1234567\nHome delivery");
   assert.ok(charsPerLine(s) > charsPerLine(normalizePrinterSettings({})));
+});
+
+test("owner Dec 22: Add header line keeps the new empty line while editing", () => {
+  // The button looked dead: update() normalized [...lines, ""]
+  // and the empty line was filtered out before it ever showed.
+  // The editing draft must keep it; only preview/save clean it.
+  assert.deepEqual(addHeaderLineDraft([]), [""]);
+  assert.deepEqual(addHeaderLineDraft(["Timing 9-11"]), ["Timing 9-11", ""]);
+  const full = Array.from({ length: MAX_HEADER_LINES }, (_, i) => `L${i}`);
+  assert.equal(addHeaderLineDraft(full).length, MAX_HEADER_LINES);
+  assert.deepEqual(moveHeaderLineDraft(["a", "", "b"], 1, 1), ["a", "b", ""]);
+  assert.deepEqual(moveHeaderLineDraft(["a", "b"], 0, -1), ["a", "b"]);
+  // Cleaned copy for preview/save still drops empties/spaces.
+  const s = normalizePrinterSettings({ headerLines: [" Timing 9-11 ", "", "  "] });
+  assert.deepEqual(s.headerLines, ["Timing 9-11"]);
+  // Wiring: the card edits the draft, not the cleaned settings.
+  const card = read("../app/retail/settings/PrintersCard.tsx");
+  assert.match(card, /addHeaderLineDraft\(headerLines\)/);
+  assert.match(card, /headerDraft \?\? settings\.headerLines/);
+  assert.doesNotMatch(card, /headerLines: \[\.\.\.settings\.headerLines, ""\]/);
 });

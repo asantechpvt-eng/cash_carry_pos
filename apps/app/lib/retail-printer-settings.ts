@@ -202,6 +202,28 @@ export function normalizePrinterSettings(
   };
 }
 
+/** Extra header lines while EDITING (owner Dec 22, 2026: the
+ *  "+ Add header line" button looked dead). The draft keeps the
+ *  new EMPTY line and typed spaces so the input stays on screen;
+ *  normalizePrinterSettings drops empties only for preview/save. */
+export const MAX_HEADER_LINES = 8;
+
+export function addHeaderLineDraft(lines: string[]): string[] {
+  return lines.length >= MAX_HEADER_LINES ? lines : [...lines, ""];
+}
+
+export function moveHeaderLineDraft(
+  lines: string[],
+  index: number,
+  dir: -1 | 1,
+): string[] {
+  const next = [...lines];
+  const target = index + dir;
+  if (target < 0 || target >= next.length) return next;
+  [next[index], next[target]] = [next[target], next[index]];
+  return next;
+}
+
 /** Shop-wide default printer names saved by the owner. */
 export interface PrinterNameDefaults {
   bill?: string | null;

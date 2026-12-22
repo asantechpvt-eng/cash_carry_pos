@@ -15,7 +15,7 @@
 // shop-wide default printer NAMES on the server; a PC that has
 // never saved its own settings starts from those names.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   asanPrintPrinters,
   clearAsanPrintCache,
@@ -29,7 +29,10 @@ import {
 } from "@/lib/retail-direct-print";
 import {
   DEFAULT_PRINTER_SETTINGS,
+  MAX_HEADER_LINES,
+  addHeaderLineDraft,
   applySlipTemplate,
+  moveHeaderLineDraft,
   clearLocalPrinterSettings,
   normalizePrinterSettings,
   readLocalPrinterSettings,
@@ -120,6 +123,21 @@ export default function PrintersCard({
   const [pcPrinters, setPcPrinters] = useState<string[] | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
   const [popupOpen, setPopupOpen] = useState(false);
+  // Header lines being edited. The draft keeps a new EMPTY line
+  // (and typed spaces) on screen; settings.headerLines is the
+  // cleaned copy used for preview/save, where empties drop out.
+  // Without the draft, "+ Add header line" added "" and the
+  // normalize filter removed it at once — the button looked dead.
+  const [headerDraft, setHeaderDraft] = useState<string[] | null>(null);
+  const headerInputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const [focusHeaderLine, setFocusHeaderLine] = useState<number | null>(null);
+  const headerLines = headerDraft ?? settings.headerLines;
+
+  useEffect(() => {
+    if (focusHeaderLine === null) return;
+    headerInputRefs.current[focusHeaderLine]?.focus();
+    setFocusHeaderLine(null);
+  }, [focusHeaderLine, headerLines.length]);
 
   const checkStatus = useCallback(async () => {
     clearAsanPrintCache();
@@ -185,6 +203,11 @@ export default function PrintersCard({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [popupOpen]);
+
+  const setHeaderLines = (next: string[]) => {
+    setHeaderDraft(next);
+    update({ headerLines: next });
+  };
 
   const update = (patch: Partial<RetailPrinterSettings>) => {
     setSettings((prev) => normalizePrinterSettings({ ...prev, ...patch }));
@@ -255,6 +278,7 @@ export default function PrintersCard({
   }
 
   function onResetThisPc() {
+    setHeaderDraft(null);
     clearLocalPrinterSettings();
     setHasLocal(false);
     setDirty(false);
@@ -265,6 +289,7 @@ export default function PrintersCard({
   }
 
   function onResetDesign() {
+    setHeaderDraft(null);
     update({
       ...DEFAULT_PRINTER_SETTINGS,
       billPrinter: settings.billPrinter,
@@ -652,20 +677,22 @@ export default function PrintersCard({
                 <div className="space-y-2">
                   <p className="text-sm font-medium text-ink2">Extra header lines</p>
                   <p className="text-xs text-muted">Add more lines under Branch, address and phone — for example another phone, timing or offer. Move lines up/down, remove any line.</p>
-                  {settings.headerLines.map((line, i) => (
+                  {headerLines.map((line, i) => (
                     <div key={i} className="flex items-center gap-1.5">
                       <input value={line} maxLength={80} aria-label={`Header line ${i + 1}`} className={inputCls}
-                        onChange={(e) => { const next=[...settings.headerLines]; next[i]=e.target.value; update({ headerLines: next }); }} />
+                        ref={(el) => { headerInputRefs.current[i] = el; }}
+                        placeholder="Type the header line"
+                        onChange={(e) => { const next=[...headerLines]; next[i]=e.target.value; setHeaderLines(next); }} />
                       <button type="button" className={btnGhostCls} aria-label="Move line up" disabled={i===0}
-                        onClick={() => { const next=[...settings.headerLines]; [next[i-1],next[i]]=[next[i],next[i-1]]; update({ headerLines: next }); }}>↑</button>
-                      <button type="button" className={btnGhostCls} aria-label="Move line down" disabled={i===settings.headerLines.length-1}
-                        onClick={() => { const next=[...settings.headerLines]; [next[i+1],next[i]]=[next[i],next[i+1]]; update({ headerLines: next }); }}>↓</button>
+                        onClick={() => setHeaderLines(moveHeaderLineDraft(headerLines, i, -1))}>↑</button>
+                      <button type="button" className={btnGhostCls} aria-label="Move line down" disabled={i===headerLines.length-1}
+                        onClick={() => setHeaderLines(moveHeaderLineDraft(headerLines, i, 1))}>↓</button>
                       <button type="button" className={btnGhostCls} aria-label="Remove line"
-                        onClick={() => update({ headerLines: settings.headerLines.filter((_,x)=>x!==i) })}>Remove</button>
+                        onClick={() => setHeaderLines(headerLines.filter((_,x)=>x!==i))}>Remove</button>
                     </div>
                   ))}
-                  {settings.headerLines.length < 8 && (
-                    <button type="button" className={btnGhostCls} onClick={() => update({ headerLines: [...settings.headerLines, ""] })}>+ Add header line</button>
+                  {headerLines.length < MAX_HEADER_LINES && (
+                    <button type="button" className={btnGhostCls} onClick={() => { setHeaderLines(addHeaderLineDraft(headerLines)); setFocusHeaderLine(headerLines.length); }}>+ Add header line</button>
                   )}
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Header lines layout" hint="Separate lines, two columns side by side, or all inline on one line.">
