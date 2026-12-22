@@ -568,55 +568,26 @@ export default function PrintersCard({
                     <option value={58}>58mm (small)</option>
                   </select>
                 </Field>
-                <Field label="Font size" hint="Small fits more on each line. Large prints taller letters.">
-                  <select
-                    value={settings.fontSize}
-                    onChange={(e) =>
-                      update({
-                        fontSize: e.target.value as RetailPrinterSettings["fontSize"],
-                      })
-                    }
-                    className={selectCls}
-                    aria-label="Font size"
-                  >
-                    <option value="small">Small</option>
-                    <option value="normal">Normal</option>
-                    <option value="large">Large</option>
+                {numberField("Font size (type your own)", "Type any size 8 to 20. 13 is the standard slip. The printer uses the closest size it can print.", settings.fontSizePt, (n) => ({ fontSizePt: n }), 8, 20, 0.5)}
+                <Field label="Font family" hint="Letter style on the slip preview and A4. The thermal printer uses its closest built-in font.">
+                  <select value={settings.fontFamily} onChange={(e) => update({ fontFamily: e.target.value as RetailPrinterSettings["fontFamily"] })} className={selectCls} aria-label="Font family">
+                    <option value="sans">Sans (standard)</option>
+                    <option value="serif">Serif</option>
+                    <option value="mono">Mono (typewriter)</option>
+                    <option value="rounded">Rounded</option>
                   </select>
                 </Field>
-                <Field label="Font weight" hint="Normal keeps headings bold and the bill lines normal, like the standard slip. Bold makes the whole slip bold.">
-                  <select
-                    value={settings.fontWeight}
-                    onChange={(e) =>
-                      update({
-                        fontWeight:
-                          e.target.value as RetailPrinterSettings["fontWeight"],
-                      })
-                    }
-                    className={selectCls}
-                    aria-label="Font weight"
-                  >
+                <Field label="Font weight" hint="How dark/thick the letters print. Normal keeps headings bold and bill lines normal.">
+                  <select value={settings.fontWeight} onChange={(e) => update({ fontWeight: e.target.value as RetailPrinterSettings["fontWeight"] })} className={selectCls} aria-label="Font weight">
+                    <option value="light">Light</option>
                     <option value="normal">Normal (headings bold)</option>
+                    <option value="medium">Medium</option>
+                    <option value="semibold">Semi-bold</option>
                     <option value="bold">Bold (whole slip)</option>
+                    <option value="extrabold">Extra bold</option>
                   </select>
                 </Field>
-                <Field label="Line spacing" hint="Space between slip lines.">
-                  <select
-                    value={settings.lineSpacing}
-                    onChange={(e) =>
-                      update({
-                        lineSpacing:
-                          e.target.value as RetailPrinterSettings["lineSpacing"],
-                      })
-                    }
-                    className={selectCls}
-                    aria-label="Line spacing"
-                  >
-                    <option value="tight">Tight</option>
-                    <option value="normal">Normal</option>
-                    <option value="loose">Loose</option>
-                  </select>
-                </Field>
+                {numberField("Line spacing (type your own)", "Space between lines. 1.45 is standard — smaller is tighter, bigger is more open.", settings.lineSpacingValue, (n) => ({ lineSpacingValue: n }), 1, 2.2, 0.05)}
               </div>
             </section>
 
@@ -637,23 +608,7 @@ export default function PrintersCard({
                     </span>
                   </span>
                 </label>
-                <Field label="Logo size" hint="Size of the logo at the top of the slip.">
-                  <select
-                    value={settings.logoSize}
-                    disabled={!settings.logo}
-                    onChange={(e) =>
-                      update({
-                        logoSize: e.target.value as RetailPrinterSettings["logoSize"],
-                      })
-                    }
-                    className={selectCls}
-                    aria-label="Logo size"
-                  >
-                    <option value="small">Small</option>
-                    <option value="normal">Normal</option>
-                    <option value="large">Large</option>
-                  </select>
-                </Field>
+                {numberField("Logo width (mm, type your own)", "Make the logo smaller or bigger. 20mm is standard.", settings.logoWidthMm, (n) => ({ logoWidthMm: n }), 10, 70, 1)}
               </div>
             </section>
 
@@ -676,17 +631,17 @@ export default function PrintersCard({
                 )}
                 {numberField(
                   "Left margin (mm)",
-                  "Space on the left edge of the paper.",
+                  "Space on the left edge. Minus widens the slip, plus narrows it.",
                   settings.leftMarginMm,
                   (n) => ({ leftMarginMm: n }),
-                  0, 8, 0.5,
+                  -4, 8, 0.5,
                 )}
                 {numberField(
                   "Right margin (mm)",
-                  "Space on the right edge, so amounts never cut off.",
+                  "Space on the right edge. Minus widens the slip, plus narrows it.",
                   settings.rightMarginMm,
                   (n) => ({ rightMarginMm: n }),
-                  0, 8, 0.5,
+                  -4, 8, 0.5,
                 )}
               </div>
             </section>
@@ -694,17 +649,41 @@ export default function PrintersCard({
             <section>
               <h3 className="mb-2 text-sm font-semibold text-ink">Header &amp; footer text</h3>
               <div className="grid gap-4">
-                <Field label="Header text" hint="Extra line printed under the shop header, for example a branch offer. Leave empty for none.">
-                  <textarea
-                    value={settings.headerText}
-                    onChange={(e) => update({ headerText: e.target.value })}
-                    className={inputCls}
-                    rows={2}
-                    maxLength={240}
-                    placeholder="e.g. Home delivery available"
-                    aria-label="Header text"
-                  />
-                </Field>
+                <div className="space-y-2">
+                  <p className="text-sm font-medium text-ink2">Extra header lines</p>
+                  <p className="text-xs text-muted">Add more lines under Branch, address and phone — for example another phone, timing or offer. Move lines up/down, remove any line.</p>
+                  {settings.headerLines.map((line, i) => (
+                    <div key={i} className="flex items-center gap-1.5">
+                      <input value={line} maxLength={80} aria-label={`Header line ${i + 1}`} className={inputCls}
+                        onChange={(e) => { const next=[...settings.headerLines]; next[i]=e.target.value; update({ headerLines: next }); }} />
+                      <button type="button" className={btnGhostCls} aria-label="Move line up" disabled={i===0}
+                        onClick={() => { const next=[...settings.headerLines]; [next[i-1],next[i]]=[next[i],next[i-1]]; update({ headerLines: next }); }}>↑</button>
+                      <button type="button" className={btnGhostCls} aria-label="Move line down" disabled={i===settings.headerLines.length-1}
+                        onClick={() => { const next=[...settings.headerLines]; [next[i+1],next[i]]=[next[i],next[i+1]]; update({ headerLines: next }); }}>↓</button>
+                      <button type="button" className={btnGhostCls} aria-label="Remove line"
+                        onClick={() => update({ headerLines: settings.headerLines.filter((_,x)=>x!==i) })}>Remove</button>
+                    </div>
+                  ))}
+                  {settings.headerLines.length < 8 && (
+                    <button type="button" className={btnGhostCls} onClick={() => update({ headerLines: [...settings.headerLines, ""] })}>+ Add header line</button>
+                  )}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Header lines layout" hint="Separate lines, two columns side by side, or all inline on one line.">
+                      <select value={settings.headerLayout} onChange={(e) => update({ headerLayout: e.target.value as RetailPrinterSettings["headerLayout"] })} className={selectCls} aria-label="Header lines layout">
+                        <option value="one">Separate lines</option>
+                        <option value="two">Two columns</option>
+                        <option value="inline">Inline (same line)</option>
+                      </select>
+                    </Field>
+                    <Field label="Header lines alignment" hint="Left, centre or right.">
+                      <select value={settings.headerAlign} onChange={(e) => update({ headerAlign: e.target.value as RetailPrinterSettings["headerAlign"] })} className={selectCls} aria-label="Header lines alignment">
+                        <option value="left">Left</option>
+                        <option value="center">Centre</option>
+                        <option value="right">Right</option>
+                      </select>
+                    </Field>
+                  </div>
+                </div>
                 <Field label="Footer text" hint="Extra line printed above the Powered by line at the bottom. Leave empty for the standard footer only.">
                   <textarea
                     value={settings.footerText}

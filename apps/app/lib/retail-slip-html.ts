@@ -30,6 +30,8 @@ import {
 } from "./retail-premium-slip.ts";
 import { slipUnitSuffix } from "./retail-barcodes.ts";
 import {
+  fontFamilyCss,
+  fontWeightValue,
   logoWidthPx,
   normalizePrinterSettings,
   type RetailPrinterSettings,
@@ -49,16 +51,17 @@ function docWrap(
   settings?: RetailPrinterSettings | null,
 ): string {
   const s = settings ? normalizePrinterSettings(settings) : null;
-  const fontPx = !s ? 13 : s.fontSize === "small" ? 11 : s.fontSize === "large" ? 15 : 13;
-  const weight = s?.fontWeight === "normal" ? 400 : 700;
-  const lineHeight = !s ? "" : s.lineSpacing === "tight" ? "line-height:1.25;" : s.lineSpacing === "loose" ? "line-height:1.7;" : "line-height:1.45;";
+  const fontPx = s ? s.fontSizePt : 13;
+  const weight = s ? fontWeightValue(s.fontWeight) : 400;
+  const family = s ? fontFamilyCss(s.fontFamily) : "Arial, Helvetica, sans-serif";
+  const lineHeight = s ? `line-height:${s.lineSpacingValue};` : "";
   const padTop = s ? 8 + s.topFeedLines * 14 : 8;
   const padBottom = s ? s.bottomFeedLines * 14 : 0;
   const padLeft = s ? Math.round(s.leftMarginMm * 4) : 4;
-  const padRight = s ? Math.round(s.rightMarginMm * 4) : 4;
+  const padRight = s ? Math.round(s.rightMarginMm * 4) : 4; // minus margin allowed: owner can widen slip
   return (
     `<!doctype html><html><head><meta charset="utf-8">` +
-    `<style>@page { margin: 0; } body { margin: 0; font-family: Arial, Helvetica, sans-serif; font-size: ${fontPx}px; font-weight: ${weight};${lineHeight ? ` ${lineHeight}` : ""} color: #111; }</style></head>` +
+    `<style>@page { margin: 0; } body { margin: 0; font-family: ${family}; font-size: ${fontPx}px; font-weight: ${weight};${lineHeight ? ` ${lineHeight}` : ""} color: #111; }</style></head>` +
     // Safe side margins, NO bottom padding by default (owner
     // Dec 15 16:00: bottom space khatam). Printer settings can
     // add top/bottom/side space on this PC.
@@ -203,10 +206,19 @@ export function retailReceiptBodyHtml(
         : ""),
   );
 
-  if (settings?.headerText) {
-    parts.push(
-      `<div ${centered("margin-top:4px;font-size:12px;white-space:pre-line;")}>${esc(settings.headerText)}</div>`,
-    );
+  if (settings?.headerLines.length) {
+    const align = settings.headerAlign;
+    if (settings.headerLayout === "two") {
+      const rows: string[] = [];
+      for (let i = 0; i < settings.headerLines.length; i += 2) {
+        rows.push(`<tr><td style="width:50%;text-align:${align};vertical-align:top;padding:1px 4px;">${esc(settings.headerLines[i])}</td><td style="width:50%;text-align:${align};vertical-align:top;padding:1px 4px;">${esc(settings.headerLines[i + 1] ?? "")}</td></tr>`);
+      }
+      parts.push(`<table style="width:100%;border-collapse:collapse;table-layout:fixed;margin-top:4px;font-size:12px;">${rows.join("")}</table>`);
+    } else if (settings.headerLayout === "inline") {
+      parts.push(`<div style="text-align:${align};margin-top:4px;font-size:12px;">${esc(settings.headerLines.join("  |  "))}</div>`);
+    } else {
+      parts.push(`<div style="text-align:${align};margin-top:4px;font-size:12px;white-space:pre-line;">${esc(settings.headerLines.join("\n"))}</div>`);
+    }
   }
 
   // --- Markers -------------------------------------------------
@@ -298,7 +310,7 @@ export function retailReceiptBodyHtml(
   const colHead =
     `<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px;">` +
     `<colgroup><col style="width:38%"/><col style="width:16%"/><col style="width:12%"/><col style="width:12%"/><col style="width:22%"/></colgroup>` +
-    `<tr style="background:#111;color:#fff;">` +
+    `<tr style="border-top:1.5px solid #111;border-bottom:1.5px solid #111;">` +
     `<td style="text-align:left;font-weight:700;padding:4px 2px;">ITEM NAME</td>` +
     `<td style="text-align:right;font-weight:700;padding:4px 2px;">RATE</td>` +
     `<td style="text-align:right;font-weight:700;padding:4px 2px;">QTY</td>` +

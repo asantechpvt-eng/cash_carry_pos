@@ -38,7 +38,7 @@ export function escPremium(value: string): string {
  *  letter-spaced, so the document type reads at a glance. */
 export function premiumSlipTitleHtml(title: string): string {
   return (
-    `<div style="text-align:center;background:#111;color:#fff;` +
+    `<div style="text-align:center;border-top:2px solid #111;border-bottom:2px solid #111;` +
     `margin:10px 0 0;padding:6px 0;` +
     `font-size:15px;font-weight:800;letter-spacing:2.5px;">` +
     `${escPremium(title)}</div>`
@@ -83,7 +83,7 @@ export function premiumSlipHeaderHtml(input: {
       : "") +
     `</div>` +
     (input.template === "premium"
-      ? `<div style="text-align:center;background:#111;color:#fff;margin:12px 0 0;padding:8px 0;font-size:17px;font-weight:800;letter-spacing:3px;">${escPremium(input.title)}</div>`
+      ? `<div style="text-align:center;border-top:2px solid #111;border-bottom:2px solid #111;margin:12px 0 0;padding:8px 0;font-size:17px;font-weight:800;letter-spacing:3px;">${escPremium(input.title)}</div>`
       : input.template === "compact"
         ? `<div style="text-align:center;border-top:1px solid #111;border-bottom:1px solid #111;margin:6px 0 0;padding:3px 0;font-size:13px;font-weight:800;letter-spacing:1.5px;">${escPremium(input.title)}</div>`
         : premiumSlipTitleHtml(input.title))

@@ -160,17 +160,23 @@ export function RetailReceipt({
         {/* Premium slip language (Dec 12, 2026): the document
             title band under the shop header, same as the A4
             invoice and every other slip. */}
-        <p className="mt-2 bg-neutral-900 py-1.5 text-center text-[15px] font-extrabold tracking-[0.2em] text-white">
+        <p className="mt-2 border-y-2 border-neutral-900 py-1.5 text-center text-[15px] font-extrabold tracking-[0.2em]">
           {receipt.isReturn ? "SALES RETURN" : "SALES INVOICE"}
         </p>
         <p className="mt-0.5 text-center text-[10px] font-semibold tracking-wide">
           NO RETURN OR EXCHANGE WITHOUT BILL
         </p>
-        {printerSettings?.headerText && (
-          <p className="mt-1 whitespace-pre-line text-center text-xs">
-            {printerSettings.headerText}
-          </p>
-        )}
+        {printerSettings?.headerLines?.length ? (
+          printerSettings.headerLayout === "two" ? (
+            <div className="mt-1 grid grid-cols-2 gap-x-3 text-xs" style={{ textAlign: printerSettings.headerAlign }}>
+              {printerSettings.headerLines.map((line, i) => <span key={i}>{line}</span>)}
+            </div>
+          ) : (
+            <p className="mt-1 whitespace-pre-line text-xs" style={{ textAlign: printerSettings.headerAlign }}>
+              {printerSettings.headerLayout === "inline" ? printerSettings.headerLines.join("  |  ") : printerSettings.headerLines.join("\n")}
+            </p>
+          )
+        ) : null}
         {receipt.isVoid && (
           <p className="mt-2 text-center text-sm font-bold tracking-widest">
             *** VOID ***
@@ -251,7 +257,7 @@ export function RetailReceipt({
             <col className="w-[22%]" />
           </colgroup>
           <thead>
-            <tr className="bg-neutral-900 text-xs text-white">
+            <tr className="border-y-2 border-neutral-900 text-xs">
               <th className="px-0.5 py-1 text-left font-bold">ITEM NAME</th>
               <th className="px-0.5 py-1 text-right font-bold">RATE</th>
               <th className="px-0.5 py-1 text-right font-bold">QTY</th>

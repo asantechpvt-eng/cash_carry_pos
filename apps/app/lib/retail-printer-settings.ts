@@ -23,7 +23,10 @@
 // Pure and dependency-light (the retail-slip pattern): relative
 // imports only, unit-tested with plain `node --test`.
 
-export type PrinterFontWeight = "normal" | "bold";
+export type PrinterFontWeight = "light" | "normal" | "medium" | "semibold" | "bold" | "extrabold";
+export type PrinterFontFamily = "sans" | "serif" | "mono" | "rounded";
+export type HeaderLayout = "one" | "two" | "inline";
+export type HeaderAlign = "left" | "center" | "right";
 export type PrinterFontSize = "small" | "normal" | "large";
 export type PrinterLogoSize = "small" | "normal" | "large";
 export type PrinterLineSpacing = "tight" | "normal" | "loose";
@@ -46,11 +49,17 @@ export interface RetailPrinterSettings {
   /** normal = headings bold, body normal (today's slip).
    *  bold = the whole slip bold. */
   fontWeight: PrinterFontWeight;
+  fontFamily: PrinterFontFamily;
+  /** Manual font size typed by owner (8-20). POS-80 maps it to
+   *  Font B / Font A / double-height as close as hardware allows. */
+  fontSizePt: number;
   /** small = Font B (more characters per line), normal = Font A
    *  (today's slip), large = Font A double height. */
   fontSize: PrinterFontSize;
   logo: boolean;
   logoSize: PrinterLogoSize;
+  /** Manual logo width in mm (10-70). */
+  logoWidthMm: number;
   /** Extra line(s) printed under the shop header. "" = none. */
   headerText: string;
   /** Extra line(s) printed above "Powered by asanaipos.com".
@@ -71,6 +80,12 @@ export interface RetailPrinterSettings {
   leftMarginMm: number;
   rightMarginMm: number;
   lineSpacing: PrinterLineSpacing;
+  /** Manual line spacing typed by owner (1.0-2.2). */
+  lineSpacingValue: number;
+  /** Extra header lines under Branch/address/phone. */
+  headerLines: string[];
+  headerLayout: HeaderLayout;
+  headerAlign: HeaderAlign;
 }
 
 export const DEFAULT_PRINTER_SETTINGS: RetailPrinterSettings = {
@@ -80,9 +95,12 @@ export const DEFAULT_PRINTER_SETTINGS: RetailPrinterSettings = {
   paperWidthMm: 80,
   template: "classic",
   fontWeight: "normal",
+  fontFamily: "sans",
+  fontSizePt: 13,
   fontSize: "normal",
   logo: true,
   logoSize: "normal",
+  logoWidthMm: 20,
   headerText: "",
   footerText: "",
   copies: 1,
@@ -92,6 +110,10 @@ export const DEFAULT_PRINTER_SETTINGS: RetailPrinterSettings = {
   leftMarginMm: 1.5,
   rightMarginMm: 1.5,
   lineSpacing: "normal",
+  lineSpacingValue: 1.45,
+  headerLines: [],
+  headerLayout: "one",
+  headerAlign: "center",
 };
 
 /** localStorage slot — this PC only, never synced. */
@@ -153,11 +175,14 @@ export function normalizePrinterSettings(
     reportPrinter: cleanName(r.reportPrinter),
     paperWidthMm: r.paperWidthMm === 58 ? 58 : 80,
     template: oneOf(r.template, ["classic", "premium", "compact"], d.template),
-    fontWeight: oneOf(r.fontWeight, ["normal", "bold"], d.fontWeight),
-    fontSize: oneOf(r.fontSize, ["small", "normal", "large"], d.fontSize),
+    fontWeight: oneOf(r.fontWeight, ["light", "normal", "medium", "semibold", "bold", "extrabold"], d.fontWeight),
+    fontFamily: oneOf(r.fontFamily, ["sans", "serif", "mono", "rounded"], d.fontFamily),
+    fontSizePt: clampNumber(r.fontSizePt, r.fontSize === "small" ? 11 : r.fontSize === "large" ? 16 : 13, 8, 20, 0.5),
+    fontSize: (() => { const pt = clampNumber(r.fontSizePt, r.fontSize === "small" ? 11 : r.fontSize === "large" ? 16 : 13, 8, 20, 0.5); return pt <= 11 ? "small" : pt >= 15 ? "large" : "normal"; })(),
     logo: typeof r.logo === "boolean" ? r.logo : d.logo,
     logoSize: oneOf(r.logoSize, ["small", "normal", "large"], d.logoSize),
-    headerText: cleanText(r.headerText),
+    logoWidthMm: clampNumber(r.logoWidthMm, r.logoSize === "small" ? 14 : r.logoSize === "large" ? 27 : 20, 10, 70, 1),
+    headerText: (Array.isArray(r.headerLines) ? r.headerLines.map((x) => typeof x === "string" ? x.trim().slice(0, 80) : "").filter(Boolean).slice(0, 8).join("\n") : cleanText(r.headerText)),
     footerText: cleanText(r.footerText),
     copies: Math.round(clampNumber(r.copies, d.copies, 1, 5)),
     autoCut: typeof r.autoCut === "boolean" ? r.autoCut : d.autoCut,
@@ -165,13 +190,15 @@ export function normalizePrinterSettings(
       clampNumber(r.bottomFeedLines, d.bottomFeedLines, 0, 10),
     ),
     topFeedLines: Math.round(clampNumber(r.topFeedLines, d.topFeedLines, 0, 10)),
-    leftMarginMm: clampNumber(r.leftMarginMm, d.leftMarginMm, 0, 8, 0.5),
-    rightMarginMm: clampNumber(r.rightMarginMm, d.rightMarginMm, 0, 8, 0.5),
-    lineSpacing: oneOf(
-      r.lineSpacing,
-      ["tight", "normal", "loose"],
-      d.lineSpacing,
-    ),
+    leftMarginMm: clampNumber(r.leftMarginMm, d.leftMarginMm, -4, 8, 0.5),
+    rightMarginMm: clampNumber(r.rightMarginMm, d.rightMarginMm, -4, 8, 0.5),
+    lineSpacing: (() => { const v = clampNumber(r.lineSpacingValue, r.lineSpacing === "tight" ? 1.25 : r.lineSpacing === "loose" ? 1.7 : 1.45, 1, 2.2, 0.05); return v <= 1.32 ? "tight" : v >= 1.6 ? "loose" : "normal"; })(),
+    lineSpacingValue: clampNumber(r.lineSpacingValue, r.lineSpacing === "tight" ? 1.25 : r.lineSpacing === "loose" ? 1.7 : 1.45, 1, 2.2, 0.05),
+    headerLines: (Array.isArray(r.headerLines) ? r.headerLines : cleanText(r.headerText).split("\n"))
+      .map((x) => typeof x === "string" ? x.trim().slice(0, 80) : "")
+      .filter(Boolean).slice(0, 8),
+    headerLayout: oneOf(r.headerLayout, ["one", "two", "inline"], d.headerLayout),
+    headerAlign: oneOf(r.headerAlign, ["left", "center", "right"], d.headerAlign),
   };
 }
 
@@ -268,7 +295,7 @@ export function charWidthDots(fontSize: PrinterFontSize): number {
 }
 
 export function marginDots(marginMm: number): number {
-  return Math.round(clampNumber(marginMm, 1.5, 0, 8, 0.5) * 8);
+  return Math.round(clampNumber(marginMm, 1.5, -4, 8, 0.5) * 8);
 }
 
 /** Characters that fit on one line with these settings.
@@ -285,20 +312,22 @@ export function charsPerLine(settings: RetailPrinterSettings): number {
 }
 
 /** ESC 3 line-spacing value in dots. Normal = 28 (today). */
-export function lineSpacingDots(spacing: PrinterLineSpacing): number {
+export function lineSpacingDots(spacing: PrinterLineSpacing | number): number {
+  if (typeof spacing === "number") return Math.round(Math.min(48, Math.max(20, spacing * 32 - 18.4)));
   return spacing === "tight" ? 24 : spacing === "loose" ? 36 : 28;
+}
+export function fontWeightValue(w: PrinterFontWeight): number {
+  return w === "light" ? 300 : w === "medium" ? 500 : w === "semibold" ? 600 : w === "bold" ? 700 : w === "extrabold" ? 800 : 400;
+}
+export function fontFamilyCss(f: PrinterFontFamily): string {
+  return f === "serif" ? "Georgia, 'Times New Roman', serif" : f === "mono" ? "'Courier New', monospace" : f === "rounded" ? "'Segoe UI', Arial, sans-serif" : "Arial, Helvetica, sans-serif";
 }
 
 /** Logo print width in dots for the HTML slip / preview.
  *  Normal = 160px on 80mm (today); 58mm scales down. */
 export function logoWidthPx(settings: RetailPrinterSettings): number {
   const s = normalizePrinterSettings(settings);
-  const base = s.paperWidthMm === 58 ? 112 : 160;
-  return s.logoSize === "small"
-    ? Math.round(base * 0.7)
-    : s.logoSize === "large"
-      ? Math.round(base * 1.35)
-      : base;
+  return Math.round(Math.min(s.paperWidthMm === 58 ? 260 : 520, s.logoWidthMm * 8));
 }
 
 /** Copies to print for one bill: the Settings copies, raised by
@@ -338,23 +367,20 @@ export function applySlipTemplate(
   const s = normalizePrinterSettings(settings);
   if (template === "premium") {
     return normalizePrinterSettings({
-      ...s, template, fontWeight: "bold", fontSize: "normal",
-      logo: true, logoSize: "large", lineSpacing: "normal",
+      ...s, template, fontWeight: "bold", fontSizePt: 13, logo: true, logoSize: "large", logoWidthMm: 27, lineSpacingValue: 1.45,
       topFeedLines: 0, bottomFeedLines: 1,
       leftMarginMm: 1.5, rightMarginMm: 1.5,
     });
   }
   if (template === "compact") {
     return normalizePrinterSettings({
-      ...s, template, fontWeight: "normal", fontSize: "small",
-      logoSize: "small", lineSpacing: "tight",
+      ...s, template, fontWeight: "normal", fontSizePt: 11, logoSize: "small", logoWidthMm: 14, lineSpacingValue: 1.25,
       topFeedLines: 0, bottomFeedLines: 0,
       leftMarginMm: 1, rightMarginMm: 1,
     });
   }
   return normalizePrinterSettings({
-    ...s, template, fontWeight: "normal", fontSize: "normal",
-    logo: true, logoSize: "normal", lineSpacing: "normal",
+    ...s, template, fontWeight: "normal", fontSizePt: 13, logo: true, logoSize: "normal", logoWidthMm: 20, lineSpacingValue: 1.45,
     topFeedLines: 0, bottomFeedLines: 0,
     leftMarginMm: 1.5, rightMarginMm: 1.5,
   });

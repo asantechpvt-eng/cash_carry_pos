@@ -253,11 +253,11 @@ export function slipTextWithSettings(
       ? value.split("\n").map(center).join("\n") + "\n"
       : "";
   const prefix =
-    `\x1dL${String.fromCharCode(marginDots(settings.leftMarginMm))}\x00` +
+    `\x1dL${String.fromCharCode(Math.max(0, marginDots(settings.leftMarginMm)))}\x00` +
     `\x1bM${settings.fontSize === "small" ? "\x01" : "\x00"}` +
     `\x1d!${settings.fontSize === "large" ? "\x01" : "\x00"}` +
-    `\x1b3${String.fromCharCode(lineSpacingDots(settings.lineSpacing))}` +
-    (settings.fontWeight === "bold" ? "\x1bE\x01" : "\x1bE\x00");
+    `\x1b3${String.fromCharCode(lineSpacingDots(settings.lineSpacingValue))}` +
+    (["semibold", "bold", "extrabold"].includes(settings.fontWeight) ? "\x1bE\x01" : "\x1bE\x00");
   const top =
     settings.topFeedLines > 0
       ? `\x1bd${String.fromCharCode(settings.topFeedLines)}`
@@ -267,7 +267,7 @@ export function slipTextWithSettings(
       ? `\x1bd${String.fromCharCode(settings.bottomFeedLines)}`
       : "";
   return (
-    prefix + top + extra(settings.headerText) + text + "\n" +
+    prefix + top + text + "\n" +
     extra(settings.footerText) + "\x1bE\x00\x1b2\n" + bottom
   );
 }

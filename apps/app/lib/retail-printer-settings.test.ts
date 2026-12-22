@@ -265,3 +265,21 @@ test("wiring: popup, per-PC save, sync exclusion, all print paths", () => {
   assert.match(route, /requirePermission\(session, "printer_settings"\)/);
   assert.match(route, /requireRole\(session, \["owner"\], \{ pin: true \}\)/, "shop defaults owner-only");
 });
+
+test("owner Dec 22: manual font/logo/spacing, minus margin, header lines layouts", () => {
+  const s = normalizePrinterSettings({
+    fontWeight: "extrabold", fontFamily: "serif", fontSizePt: 17,
+    logoWidthMm: 42, lineSpacingValue: 1.9,
+    leftMarginMm: -2, rightMarginMm: -1,
+    headerLines: ["Timing 9-11", "0300-1234567", "Home delivery"],
+    headerLayout: "inline", headerAlign: "left",
+  });
+  assert.equal(s.fontWeight, "extrabold");
+  assert.equal(s.fontFamily, "serif");
+  assert.equal(s.fontSize, "large");
+  assert.equal(s.logoWidthMm, 42);
+  assert.equal(s.leftMarginMm, -2);
+  assert.equal(s.headerLayout, "inline");
+  assert.equal(s.headerText, "Timing 9-11\n0300-1234567\nHome delivery");
+  assert.ok(charsPerLine(s) > charsPerLine(normalizePrinterSettings({})));
+});

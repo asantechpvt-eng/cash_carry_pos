@@ -97,7 +97,7 @@ export function retailReceiptText(
     ? normalizePrinterSettings(opts.settings)
     : null;
   const template = settings?.template ?? "classic";
-  const bodyBold = settings?.fontWeight === "bold";
+  const bodyBold = settings ? ["semibold", "bold", "extrabold"].includes(settings.fontWeight) : false;
   const large = settings?.fontSize === "large";
   const sizeReset = large ? "\x01" : "\x00";
   const sizeDoubleWidth = large ? "\x11" : "\x10";
@@ -156,9 +156,17 @@ export function retailReceiptText(
       for (const w of wrap(line, width)) out.push(center(w, width));
     }
   }
-  if (settings?.headerText) {
-    for (const line of settings.headerText.split("\n")) {
-      for (const w of wrap(line, width)) out.push(center(w, width));
+  if (settings?.headerLines.length) {
+    const alignLine = (t: string, w: number) => settings.headerAlign === "left" ? t.padEnd(w).slice(0, w) : settings.headerAlign === "right" ? t.padStart(w).slice(-w) : center(t, w);
+    if (settings.headerLayout === "two") {
+      const half = Math.floor((width - 2) / 2);
+      for (let i = 0; i < settings.headerLines.length; i += 2) {
+        out.push(alignLine(settings.headerLines[i].slice(0, half), half) + "  " + alignLine((settings.headerLines[i + 1] ?? "").slice(0, half), half));
+      }
+    } else if (settings.headerLayout === "inline") {
+      for (const w of wrap(settings.headerLines.join("  |  "), width)) out.push(alignLine(w, width));
+    } else {
+      for (const line of settings.headerLines) for (const w of wrap(line, width)) out.push(alignLine(w, width));
     }
   }
   if (receipt.is_return) {
@@ -459,9 +467,9 @@ export function retailReceiptText(
   // both edges safe from cut. ESC M 1 = Font B, ESC E 1 = bold
   // (owner Dec 15 01:29 bold/clear header; body bold off
   // Dec 20 smooth print — see NO RETURN line note).
-  const leftDots = settings ? marginDots(settings.leftMarginMm) : 12;
+  const leftDots = settings ? Math.max(0, marginDots(settings.leftMarginMm)) : 12;
   const fontCode = settings?.fontSize === "small" ? "\x01" : "\x00";
-  const spacing = settings ? lineSpacingDots(settings.lineSpacing) : 28;
+  const spacing = settings ? lineSpacingDots(settings.lineSpacingValue) : 28;
   const boldPrefix =
     `\x1dL${String.fromCharCode(leftDots)}\x00` +
     `\x1bM${fontCode}\x1d!${sizeReset}\x1b3${String.fromCharCode(spacing)}\x1bE\x01`;
