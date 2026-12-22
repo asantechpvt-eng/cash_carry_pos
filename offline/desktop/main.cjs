@@ -10,7 +10,7 @@
 // connected-systems are the same on both platforms; a Windows main
 // and Linux counters (or the reverse) work in one shop.
 
-const { app, BrowserWindow, dialog, shell, Menu, ipcMain, safeStorage, Tray, nativeImage } = require("electron");
+const { app, BrowserWindow, dialog, shell, Menu, ipcMain, safeStorage, Tray, nativeImage, powerMonitor } = require("electron");
 const dgram = require("node:dgram");
 const os = require("node:os");
 const {
@@ -673,10 +673,9 @@ async function healStartupProcesses(reason) {
       await runCommand(pgCtl, ["-D", pgData, "-m", "immediate", "stop"], 15_000);
     }
   }
-  if (counterPrinter && counterPrinter.pid) {
-    killProcessTree(counterPrinter.pid);
-    counterPrinter = null;
-  }
+  // Printer service stays up through a startup heal: it is
+  // supervised separately and slips must keep printing.
+  startCounterPrinter();
   if (launcher && launcher.pid) {
     if (plan.stopDatabase) killProcessTree(launcher.pid);
     else {
@@ -754,6 +753,10 @@ function startLauncher() {
     OFFLINE_APP_HOST: "127.0.0.1",
     OFFLINE_PG_PORT: String(activePgPort()),
     OFFLINE_PRINTER_PORT: String(PRINTER_PORT),
+    // Printer service is supervised by this app itself (main +
+    // counter), never by the launcher: a launcher heal/restart
+    // must not take printing down with it (owner Dec 22).
+    OFFLINE_PRINTER_EXTERNAL: "1",
     OFFLINE_VERSION: VERSION,
   };
   log(`Starting offline POS (resources: ${RES})`);
@@ -784,14 +787,22 @@ function startLauncher() {
   });
 }
 
-// Counter printer service (owner Dec 21, 2026: counter screen
-// "AsanPrint is not running, Printer not connected POS-80"):
-// the embedded printer service only started inside the MAIN
-// launcher, so a counter PC never had one and its slips could
-// not print. The counter now starts the same embedded service
-// itself on boot and restarts it if it ever exits — no
-// separate printer app, ever.
+// Embedded printer service (owner Dec 21-22, 2026: counter
+// printer dead, then "printer abhi bhi band ho jata hai aksar",
+// and "AsanPrinter.exe alag se na karni pare, wo isi Cash &
+// Carry offline app mein fix ho"): the printer service lives
+// INSIDE this app on EVERY computer (main + counters), started
+// and supervised by the app itself — no separate exe, install
+// or start step, ever. It used to run inside the main launcher
+// (a launcher heal/restart killed printing, nobody restarted
+// it) and the counter watchdog only watched for process exit,
+// so a hung-but-alive service (sleep/resume, spooler stall)
+// stayed dead until the app was reopened. Now: health probe
+// every 10s whether the child is alive or not, two missed
+// probes = kill + restart, sleep/resume re-checks at once.
 let counterPrinterWatchdog = null;
+let printerProbeFails = 0;
+let printerRestarting = false;
 function counterPrinterAnswers() {
   return new Promise((resolve) => {
     const req = http.get(
@@ -802,25 +813,48 @@ function counterPrinterAnswers() {
     req.on("error", () => resolve(false));
   });
 }
+async function supervisePrinter() {
+  if (quitting || printerRestarting) return;
+  const ok = await counterPrinterAnswers();
+  if (quitting) return;
+  if (ok) { printerProbeFails = 0; return; }
+  printerProbeFails++;
+  // One miss can be a busy spooler moment; two in a row is a
+  // dead or hung service. A live-but-hung child is killed and
+  // restarted — process exit alone is no longer the only signal.
+  if (printerProbeFails < 2 && counterPrinter) return;
+  printerRestarting = true;
+  try {
+    if (counterPrinter && counterPrinter.pid) {
+      log("Printer service is not answering; restarting it inside this app.");
+      killProcessTree(counterPrinter.pid);
+      counterPrinter = null;
+      await new Promise((r) => setTimeout(r, 800));
+    }
+    printerProbeFails = 0;
+    if (!quitting) startCounterPrinter();
+  } finally {
+    printerRestarting = false;
+  }
+}
 function startCounterPrinter() {
-  // Watchdog (owner Dec 21: counter printer dead after connect):
-  // the local service must answer on THIS PC's localhost. If a
-  // healthy service already answers (e.g. left by the previous
-  // app run), do not spawn a second one into a port-busy crash
-  // loop; if it ever stops answering, start it again.
   if (!counterPrinterWatchdog) {
-    counterPrinterWatchdog = setInterval(() => {
-      if (quitting || counterPrinter) return;
-      void counterPrinterAnswers().then((ok) => {
-        if (!ok && !quitting && !counterPrinter) startCounterPrinter();
-      });
-    }, 15_000);
+    counterPrinterWatchdog = setInterval(() => { void supervisePrinter(); }, 10_000);
     counterPrinterWatchdog.unref?.();
+    // Sleep/resume (owner: printer band ho jata hai aksar):
+    // USB/spooler/service state is re-checked the moment the
+    // computer wakes, not at the next slip.
+    try {
+      powerMonitor.on("resume", () => {
+        printerProbeFails = 1;
+        setTimeout(() => { void supervisePrinter(); }, 1_500).unref?.();
+      });
+    } catch { /* powerMonitor unavailable in dev */ }
   }
   if (counterPrinter) return;
   const printerPath = join(RES, "offline", "printer.mjs");
   if (!existsSync(printerPath)) {
-    log(`Counter printer service file missing: ${printerPath}`);
+    log(`Printer service file missing: ${printerPath}`);
     return;
   }
   const child = spawn(process.execPath, [printerPath], {
@@ -829,6 +863,7 @@ function startCounterPrinter() {
       ...process.env,
       ELECTRON_RUN_AS_NODE: "1",
       OFFLINE_PRINTER_PORT: String(PRINTER_PORT),
+      OFFLINE_HOME_DIR: DATA_DIR,
     },
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
@@ -837,23 +872,19 @@ function startCounterPrinter() {
   child.stdout.on("data", (d) => log(String(d).trimEnd()));
   child.stderr.on("data", (d) => log(String(d).trimEnd()));
   child.on("error", (e) => {
-    log(`Counter printer service could not start: ${e.message}`);
+    log(`Printer service could not start: ${e.message}`);
     if (counterPrinter === child) counterPrinter = null;
   });
   child.on("exit", (code) => {
-    log(`Counter printer service exited with code ${code}.`);
+    log(`Printer service exited with code ${code}.`);
     if (counterPrinter === child) counterPrinter = null;
     if (!quitting) {
       // Port already held by a healthy service = fine, watchdog
       // keeps watch; otherwise restart in 3s.
-      setTimeout(() => {
-        void counterPrinterAnswers().then((ok) => {
-          if (!ok && !quitting && !counterPrinter) startCounterPrinter();
-        });
-      }, 3_000).unref?.();
+      setTimeout(() => { void supervisePrinter(); }, 3_000).unref?.();
     }
   });
-  log("Counter printer service starting inside this app.");
+  log("Printer service starting inside this app.");
 }
 
 function stopAll() {
@@ -870,10 +901,9 @@ function stopAll() {
       windowsHide: true,
     });
   }
-  if (counterPrinter && counterPrinter.pid) {
-    killProcessTree(counterPrinter.pid);
-    counterPrinter = null;
-  }
+  // Printer service stays up through a startup heal: it is
+  // supervised separately and slips must keep printing.
+  startCounterPrinter();
   if (launcher && launcher.pid) {
     killProcessTree(launcher.pid);
     launcher = null;
@@ -2594,6 +2624,7 @@ async function bootInner() {
     return bootSetup();
   }
   currentRole = roleCfg.role;
+  startCounterPrinter();
   if (roleCfg.role === "counter") return bootCounter(roleCfg);
   stopCounterLoop();
   startCounterGate();
@@ -2817,6 +2848,9 @@ if (!app.requestSingleInstanceLock()) {
     app.quit();
   });
   app.on("before-quit", () => {
-    if (launcher) stopAll();
+    // Always: a counter has no launcher, and its printer
+    // service must not stay behind as an orphan holding the
+    // port against the next start/update (owner Dec 22).
+    stopAll();
   });
 }

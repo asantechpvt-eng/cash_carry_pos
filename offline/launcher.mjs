@@ -866,7 +866,11 @@ async function main() {
   startStartupHeartbeat();
   // Printer database se independent hai: setup/seed ke sath
   // parallel start, POS khulne ke raste mein sequential nahi.
-  const printerPromise = mode === "setup" ? null : startPrinter({
+  // Printer service is supervised by the desktop app itself
+  // (main + counter, owner Dec 22): the launcher must not own
+  // it, or a launcher heal/restart kills printing. Standalone
+  // launcher runs (no desktop app) still start it here.
+  const printerPromise = mode === "setup" || process.env.OFFLINE_PRINTER_EXTERNAL === "1" ? null : startPrinter({
     port: PRINTER_PORT,
     accessFile: join(HOME_DIR, "counter-access.json"),
     registryFile: join(countersRoot(HOME_DIR), "registry.json"),

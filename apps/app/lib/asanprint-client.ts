@@ -159,8 +159,18 @@ export function printViaAsanPrint(
   const job = printQueue.then(async () => {
     let result = await printViaAsanPrintOnce(printer, text, logoRasterBase64, jobId);
     if (!result.ok && result.error === "unreachable") {
+      // The embedded service may be mid-restart (app watchdog
+      // self-heal, sleep/resume — owner Dec 22: printer band ho
+      // jata hai aksar). Wait for it to answer again (up to ~6s)
+      // and retry the SAME job_id: the service dedupes a job it
+      // already printed, so the slip can never print twice, and
+      // a restarting service no longer loses the slip.
       clearAsanPrintCache();
-      await new Promise((r) => setTimeout(r, 150));
+      for (let i = 0; i < 12; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        if (await isAsanPrintRunning()) break;
+        clearAsanPrintCache();
+      }
       result = await printViaAsanPrintOnce(printer, text, logoRasterBase64, jobId);
     }
     if (result.ok) { cachedRunning = true; cachedAt = Date.now(); }

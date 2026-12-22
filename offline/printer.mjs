@@ -25,7 +25,7 @@ import { join } from "node:path";
 
 export const IS_WINDOWS = process.platform === "win32";
 
-export const PRINTER_VERSION = "1.1.0-offline";
+export const PRINTER_VERSION = "1.2.0-offline";
 
 function run(cmd, args) {
   return new Promise((resolve) => {
@@ -534,7 +534,25 @@ export function startPrinter({ port = 8080, env = process.env, accessFile = null
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const port = Number(process.env.OFFLINE_PRINTER_PORT || 8080);
-  const server = await startPrinter({ port });
+  // A stray error must never silently kill printing: log it and
+  // keep serving; the app watchdog restarts us if we stop
+  // answering (owner Dec 22: printer band ho jata hai aksar).
+  process.on("uncaughtException", (e) => console.log(`[printer] error kept alive: ${e?.message || e}`));
+  process.on("unhandledRejection", (e) => console.log(`[printer] rejection kept alive: ${e?.message || e}`));
+  const home = process.env.OFFLINE_HOME_DIR || null;
+  let server;
+  try {
+    server = await startPrinter({
+      port,
+      accessFile: home ? join(home, "counter-access.json") : null,
+      registryFile: home ? join(home, "Counters", "registry.json") : null,
+    });
+  } catch (e) {
+    // Port held by a healthy service from the previous run:
+    // exit cleanly, the app watchdog keeps probing /status.
+    console.log(`[printer] port ${port} already in use (${e?.code || e?.message}); another service is serving.`);
+    process.exit(0);
+  }
   console.log(`Offline POS printer listening on http://0.0.0.0:${port} (shop network only)`);
   const stop = () => server.close(() => process.exit(0));
   process.on("SIGINT", stop);
