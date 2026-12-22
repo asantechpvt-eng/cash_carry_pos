@@ -257,7 +257,7 @@ export function slipTextWithSettings(
     `\x1bM${settings.fontSize === "small" ? "\x01" : "\x00"}` +
     `\x1d!${settings.fontSize === "large" ? "\x01" : "\x00"}` +
     `\x1b3${String.fromCharCode(lineSpacingDots(settings.lineSpacingValue))}` +
-    (["semibold", "bold", "extrabold"].includes(settings.fontWeight) ? "\x1bE\x01" : "\x1bE\x00");
+    (settings.fontWeightValue >= 600 ? "\x1bE\x01" : "\x1bE\x00");
   const top =
     settings.topFeedLines > 0
       ? `\x1bd${String.fromCharCode(settings.topFeedLines)}`

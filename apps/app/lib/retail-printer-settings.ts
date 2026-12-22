@@ -24,7 +24,9 @@
 // imports only, unit-tested with plain `node --test`.
 
 export type PrinterFontWeight = "light" | "normal" | "medium" | "semibold" | "bold" | "extrabold";
-export type PrinterFontFamily = "sans" | "serif" | "mono" | "rounded";
+export type PrinterFontFamily =
+  | "sans" | "modern" | "clean" | "narrow" | "geometric" | "rounded"
+  | "serif" | "classic-serif" | "slab" | "mono" | "typewriter";
 export type HeaderLayout = "one" | "two" | "inline";
 export type HeaderAlign = "left" | "center" | "right";
 export type PrinterFontSize = "small" | "normal" | "large";
@@ -49,6 +51,9 @@ export interface RetailPrinterSettings {
   /** normal = headings bold, body normal (today's slip).
    *  bold = the whole slip bold. */
   fontWeight: PrinterFontWeight;
+  /** Manual font weight typed by owner (100-900). Preview/A4 use
+   *  this exact CSS weight; POS-80 maps >=600 to its bold mode. */
+  fontWeightValue: number;
   fontFamily: PrinterFontFamily;
   /** Manual font size typed by owner (8-20). POS-80 maps it to
    *  Font B / Font A / double-height as close as hardware allows. */
@@ -95,6 +100,7 @@ export const DEFAULT_PRINTER_SETTINGS: RetailPrinterSettings = {
   paperWidthMm: 80,
   template: "classic",
   fontWeight: "normal",
+  fontWeightValue: 400,
   fontFamily: "sans",
   fontSizePt: 13,
   fontSize: "normal",
@@ -132,7 +138,10 @@ function clampNumber(
   const n = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(n)) return fallback;
   const clamped = Math.min(max, Math.max(min, n));
-  return step ? Math.round(clamped / step) * step : clamped;
+  if (!step) return clamped;
+  // Round the stepped result too: 1.45 must stay "1.45", never
+  // 1.4500000000000002 in the owner's field (Dec 22 photo).
+  return Math.round((Math.round(clamped / step) * step) * 1000) / 1000;
 }
 
 function cleanName(value: unknown): string {
@@ -160,6 +169,15 @@ function oneOf<T extends string>(
     : fallback;
 }
 
+export function fontWeightName(value: number): PrinterFontWeight {
+  return value <= 300 ? "light" : value <= 450 ? "normal" : value <= 550 ? "medium"
+    : value <= 650 ? "semibold" : value <= 750 ? "bold" : "extrabold";
+}
+export function fontWeightPresetValue(w: PrinterFontWeight): number {
+  return w === "light" ? 300 : w === "medium" ? 500 : w === "semibold" ? 600
+    : w === "bold" ? 700 : w === "extrabold" ? 800 : 400;
+}
+
 /** Any stored / typed value -> a complete, safe settings object.
  *  Unknown or out-of-range fields fall back to the defaults, so
  *  a damaged slot can never break printing. */
@@ -175,8 +193,9 @@ export function normalizePrinterSettings(
     reportPrinter: cleanName(r.reportPrinter),
     paperWidthMm: r.paperWidthMm === 58 ? 58 : 80,
     template: oneOf(r.template, ["classic", "premium", "compact"], d.template),
-    fontWeight: oneOf(r.fontWeight, ["light", "normal", "medium", "semibold", "bold", "extrabold"], d.fontWeight),
-    fontFamily: oneOf(r.fontFamily, ["sans", "serif", "mono", "rounded"], d.fontFamily),
+    fontWeight: fontWeightName(clampNumber(r.fontWeightValue, fontWeightPresetValue(oneOf(r.fontWeight, ["light", "normal", "medium", "semibold", "bold", "extrabold"], d.fontWeight)), 100, 900, 10)),
+    fontWeightValue: clampNumber(r.fontWeightValue, fontWeightPresetValue(oneOf(r.fontWeight, ["light", "normal", "medium", "semibold", "bold", "extrabold"], d.fontWeight)), 100, 900, 10),
+    fontFamily: oneOf(r.fontFamily, ["sans", "modern", "clean", "narrow", "geometric", "rounded", "serif", "classic-serif", "slab", "mono", "typewriter"], d.fontFamily),
     fontSizePt: clampNumber(r.fontSizePt, r.fontSize === "small" ? 11 : r.fontSize === "large" ? 16 : 13, 8, 20, 0.5),
     fontSize: (() => { const pt = clampNumber(r.fontSizePt, r.fontSize === "small" ? 11 : r.fontSize === "large" ? 16 : 13, 8, 20, 0.5); return pt <= 11 ? "small" : pt >= 15 ? "large" : "normal"; })(),
     logo: typeof r.logo === "boolean" ? r.logo : d.logo,
@@ -338,11 +357,23 @@ export function lineSpacingDots(spacing: PrinterLineSpacing | number): number {
   if (typeof spacing === "number") return Math.round(Math.min(48, Math.max(20, spacing * 32 - 18.4)));
   return spacing === "tight" ? 24 : spacing === "loose" ? 36 : 28;
 }
-export function fontWeightValue(w: PrinterFontWeight): number {
-  return w === "light" ? 300 : w === "medium" ? 500 : w === "semibold" ? 600 : w === "bold" ? 700 : w === "extrabold" ? 800 : 400;
+export function fontWeightCss(w: PrinterFontWeight | number): number {
+  return typeof w === "number" ? clampNumber(w, 400, 100, 900, 10) : fontWeightPresetValue(w);
 }
 export function fontFamilyCss(f: PrinterFontFamily): string {
-  return f === "serif" ? "Georgia, 'Times New Roman', serif" : f === "mono" ? "'Courier New', monospace" : f === "rounded" ? "'Segoe UI', Arial, sans-serif" : "Arial, Helvetica, sans-serif";
+  switch (f) {
+    case "modern": return "'Segoe UI', Inter, Roboto, Arial, sans-serif";
+    case "clean": return "Verdana, Tahoma, Arial, sans-serif";
+    case "narrow": return "'Arial Narrow', 'Liberation Sans Narrow', Arial, sans-serif";
+    case "geometric": return "Futura, 'Century Gothic', 'Trebuchet MS', Arial, sans-serif";
+    case "rounded": return "'Trebuchet MS', 'Segoe UI', Arial, sans-serif";
+    case "serif": return "Georgia, 'Times New Roman', serif";
+    case "classic-serif": return "'Times New Roman', Times, serif";
+    case "slab": return "Rockwell, 'Courier New', Georgia, serif";
+    case "mono": return "'Consolas', 'Courier New', monospace";
+    case "typewriter": return "'Courier New', Courier, monospace";
+    default: return "Arial, Helvetica, sans-serif";
+  }
 }
 
 /** Logo print width in dots for the HTML slip / preview.
@@ -389,20 +420,20 @@ export function applySlipTemplate(
   const s = normalizePrinterSettings(settings);
   if (template === "premium") {
     return normalizePrinterSettings({
-      ...s, template, fontWeight: "bold", fontSizePt: 13, logo: true, logoSize: "large", logoWidthMm: 27, lineSpacingValue: 1.45,
+      ...s, template, fontWeight: "bold", fontWeightValue: 700, fontSizePt: 13, logo: true, logoSize: "large", logoWidthMm: 27, lineSpacingValue: 1.45,
       topFeedLines: 0, bottomFeedLines: 1,
       leftMarginMm: 1.5, rightMarginMm: 1.5,
     });
   }
   if (template === "compact") {
     return normalizePrinterSettings({
-      ...s, template, fontWeight: "normal", fontSizePt: 11, logoSize: "small", logoWidthMm: 14, lineSpacingValue: 1.25,
+      ...s, template, fontWeight: "normal", fontWeightValue: 400, fontSizePt: 11, logoSize: "small", logoWidthMm: 14, lineSpacingValue: 1.25,
       topFeedLines: 0, bottomFeedLines: 0,
       leftMarginMm: 1, rightMarginMm: 1,
     });
   }
   return normalizePrinterSettings({
-    ...s, template, fontWeight: "normal", fontSizePt: 13, logo: true, logoSize: "normal", logoWidthMm: 20, lineSpacingValue: 1.45,
+    ...s, template, fontWeight: "normal", fontWeightValue: 400, fontSizePt: 13, logo: true, logoSize: "normal", logoWidthMm: 20, lineSpacingValue: 1.45,
     topFeedLines: 0, bottomFeedLines: 0,
     leftMarginMm: 1.5, rightMarginMm: 1.5,
   });

@@ -97,7 +97,7 @@ export function retailReceiptText(
     ? normalizePrinterSettings(opts.settings)
     : null;
   const template = settings?.template ?? "classic";
-  const bodyBold = settings ? ["semibold", "bold", "extrabold"].includes(settings.fontWeight) : false;
+  const bodyBold = settings ? settings.fontWeightValue >= 600 : false;
   const large = settings?.fontSize === "large";
   const sizeReset = large ? "\x01" : "\x00";
   const sizeDoubleWidth = large ? "\x11" : "\x10";

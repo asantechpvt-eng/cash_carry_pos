@@ -548,7 +548,7 @@ export default function PrintersCard({
             Template, paper width, font, logo, top/bottom/left/right space,
             header/footer text, copies and auto cut — with a live slip preview.
             Now: {settings.template}, {settings.paperWidthMm}mm,{" "}
-            {settings.fontSize} {settings.fontWeight} font, logo{" "}
+            {settings.fontSize} {settings.fontWeight} ({settings.fontWeightValue}) font, logo{" "}
             {settings.logo ? settings.logoSize : "off"}, {settings.copies}{" "}
             {settings.copies === 1 ? "copy" : "copies"}, auto cut{" "}
             {settings.autoCut ? "on" : "off"}.
@@ -692,22 +692,30 @@ export default function PrintersCard({
                 {numberField("Font size (type your own)", "Type any size 8 to 20. 13 is the standard slip. The printer uses the closest size it can print.", settings.fontSizePt, (n) => ({ fontSizePt: n }), 8, 20, 0.5)}
                 <Field label="Font family" hint="Letter style on the slip preview and A4. The thermal printer uses its closest built-in font.">
                   <select value={settings.fontFamily} onChange={(e) => update({ fontFamily: e.target.value as RetailPrinterSettings["fontFamily"] })} className={selectCls} aria-label="Font family">
-                    <option value="sans">Sans (standard)</option>
-                    <option value="serif">Serif</option>
-                    <option value="mono">Mono (typewriter)</option>
+                    <option value="sans">Standard Sans</option>
+                    <option value="modern">Modern</option>
+                    <option value="clean">Clean</option>
+                    <option value="narrow">Narrow</option>
+                    <option value="geometric">Geometric</option>
                     <option value="rounded">Rounded</option>
+                    <option value="serif">Serif</option>
+                    <option value="classic-serif">Classic Serif</option>
+                    <option value="slab">Slab</option>
+                    <option value="mono">Mono</option>
+                    <option value="typewriter">Typewriter</option>
                   </select>
                 </Field>
-                <Field label="Font weight" hint="How dark/thick the letters print. Normal keeps headings bold and bill lines normal.">
-                  <select value={settings.fontWeight} onChange={(e) => update({ fontWeight: e.target.value as RetailPrinterSettings["fontWeight"] })} className={selectCls} aria-label="Font weight">
-                    <option value="light">Light</option>
-                    <option value="normal">Normal (headings bold)</option>
-                    <option value="medium">Medium</option>
-                    <option value="semibold">Semi-bold</option>
-                    <option value="bold">Bold (whole slip)</option>
-                    <option value="extrabold">Extra bold</option>
+                <Field label="Font weight preset" hint="Quick choice — or type your own exact weight below.">
+                  <select value={settings.fontWeight} onChange={(e) => update({ fontWeight: e.target.value as RetailPrinterSettings["fontWeight"], fontWeightValue: e.target.value === "light" ? 300 : e.target.value === "medium" ? 500 : e.target.value === "semibold" ? 600 : e.target.value === "bold" ? 700 : e.target.value === "extrabold" ? 800 : 400 })} className={selectCls} aria-label="Font weight preset">
+                    <option value="light">Light (300)</option>
+                    <option value="normal">Normal (400, headings bold)</option>
+                    <option value="medium">Medium (500)</option>
+                    <option value="semibold">Semi-bold (600)</option>
+                    <option value="bold">Bold (700, whole slip)</option>
+                    <option value="extrabold">Extra bold (800)</option>
                   </select>
                 </Field>
+                {numberField("Font weight (type your own)", "Type any weight 100 to 900. 400 is normal, 700 is bold. Preview and A4 use the exact weight; POS-80 prints bold from 600.", settings.fontWeightValue, (n) => ({ fontWeightValue: n }), 100, 900, 10)}
                 {numberField("Line spacing (type your own)", "Space between lines. 1.45 is standard — smaller is tighter, bigger is more open.", settings.lineSpacingValue, (n) => ({ lineSpacingValue: n }), 1, 2.2, 0.05)}
               </div>
             </section>

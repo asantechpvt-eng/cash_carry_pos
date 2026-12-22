@@ -28,6 +28,7 @@ import { slipUnitSuffix } from "@/lib/retail-barcodes";
 import { DEFAULT_THANK_YOU_NOTE } from "@/lib/retail-receipt-settings";
 import { isAlkareemShopName } from "@/lib/retail-slip-logo";
 import {
+  fontFamilyCss,
   logoWidthPx,
   readLocalPrinterSettings,
   resolvePrinterSettings,
@@ -107,19 +108,10 @@ export function RetailReceipt({
           paddingBottom: Math.max(0, 12 + (printerSettings?.bottomFeedLines ?? 0) * 14),
           paddingLeft: Math.round((printerSettings?.leftMarginMm ?? 1.5) * 4),
           paddingRight: Math.round((printerSettings?.rightMarginMm ?? 1.5) * 4),
-          fontSize:
-            printerSettings?.fontSize === "small"
-              ? 11
-              : printerSettings?.fontSize === "large"
-                ? 15
-                : 13,
-          fontWeight: printerSettings?.fontWeight === "normal" ? 400 : 700,
-          lineHeight:
-            printerSettings?.lineSpacing === "tight"
-              ? 1.25
-              : printerSettings?.lineSpacing === "loose"
-                ? 1.7
-                : 1.45,
+          fontFamily: printerSettings ? fontFamilyCss(printerSettings.fontFamily) : undefined,
+          fontSize: printerSettings?.fontSizePt ?? 13,
+          fontWeight: printerSettings?.fontWeightValue ?? 400,
+          lineHeight: printerSettings?.lineSpacingValue ?? 1.45,
         }}
       >
         <div className="text-center">

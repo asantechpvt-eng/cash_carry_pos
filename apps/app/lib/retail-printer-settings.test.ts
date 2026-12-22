@@ -16,6 +16,7 @@ import {
   canEditPrinterSettings,
   charsPerLine,
   effectiveCopies,
+  fontFamilyCss,
   normalizePrinterSettings,
   resolvePrinterSettings,
 } from "./retail-printer-settings.ts";
@@ -331,4 +332,24 @@ test("owner Dec 22: margin minus mein de sakun — all four sides", () => {
   const card = read("../app/retail/settings/PrintersCard.tsx");
   assert.match(card, /NumberDraftField/);
   assert.match(card, /draft \?\? String\(value\)/);
+});
+
+test("owner Dec 22: manual font weight 100-900, more families, clean 1.45", () => {
+  const s = normalizePrinterSettings({ fontWeightValue: 650, fontFamily: "geometric", lineSpacingValue: 1.4500000000000002 });
+  assert.equal(s.fontWeightValue, 650);
+  assert.equal(s.fontWeight, "semibold");
+  assert.equal(s.fontFamily, "geometric");
+  assert.equal(String(s.lineSpacingValue), "1.45");
+  assert.equal(normalizePrinterSettings({ fontWeightValue: 50 }).fontWeightValue, 100);
+  assert.equal(normalizePrinterSettings({ fontWeightValue: 1200 }).fontWeightValue, 900);
+  assert.equal(normalizePrinterSettings({ fontWeight: "bold" }).fontWeightValue, 700);
+  for (const f of ["modern", "clean", "narrow", "geometric", "classic-serif", "slab", "typewriter"] as const) {
+    assert.equal(normalizePrinterSettings({ fontFamily: f }).fontFamily, f);
+    assert.ok(fontFamilyCss(f).length > 5);
+  }
+  const card = read("../app/retail/settings/PrintersCard.tsx");
+  assert.match(card, /Font weight \(type your own\)/);
+  assert.match(card, /100 to 900/);
+  assert.match(card, /Classic Serif/);
+  assert.match(card, /Typewriter/);
 });

@@ -31,7 +31,7 @@ import {
 import { slipUnitSuffix } from "./retail-barcodes.ts";
 import {
   fontFamilyCss,
-  fontWeightValue,
+  fontWeightCss,
   logoWidthPx,
   normalizePrinterSettings,
   type RetailPrinterSettings,
@@ -52,7 +52,7 @@ function docWrap(
 ): string {
   const s = settings ? normalizePrinterSettings(settings) : null;
   const fontPx = s ? s.fontSizePt : 13;
-  const weight = s ? fontWeightValue(s.fontWeight) : 400;
+  const weight = s ? fontWeightCss(s.fontWeightValue) : 400;
   const family = s ? fontFamilyCss(s.fontFamily) : "Arial, Helvetica, sans-serif";
   const lineHeight = s ? `line-height:${s.lineSpacingValue};` : "";
   const padTop = s ? Math.max(0, 8 + s.topFeedLines * 14) : 8;
