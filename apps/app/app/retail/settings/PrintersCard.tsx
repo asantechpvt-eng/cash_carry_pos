@@ -38,6 +38,8 @@ import {
   normalizePrinterSettings,
   readLocalPrinterSettings,
   resolvePrinterSettings,
+  slipDesignOf,
+  withShopSlipDesign,
   writeLocalPrinterSettings,
   type PrinterNameDefaults,
   type RetailPrinterSettings,
@@ -194,6 +196,7 @@ export default function PrintersCard({
       const local = readLocalPrinterSettings();
       setHasLocal(local !== null);
       let defaults: PrinterNameDefaults = {};
+      let shopDesign: unknown = null;
       try {
         const res = await fetch("/api/settings/printers");
         if (res.ok) {
@@ -203,7 +206,9 @@ export default function PrintersCard({
               label_printer?: string | null;
               report_printer?: string | null;
             };
+            slipDesign?: unknown;
           };
+          shopDesign = data.slipDesign ?? null;
           defaults = {
             bill: data.printers?.invoice_printer ?? null,
             label: data.printers?.label_printer ?? null,
@@ -256,7 +261,7 @@ export default function PrintersCard({
       } catch {
         // Branch fields are optional; sample values stay in preview.
       }
-      setSettings(resolvePrinterSettings(local, defaults));
+      setSettings(withShopSlipDesign(resolvePrinterSettings(local, defaults), shopDesign));
       setLoaded(true);
       void checkStatus();
     })();
@@ -325,6 +330,9 @@ export default function PrintersCard({
             invoicePrinter: saved.billPrinter,
             labelPrinter: saved.labelPrinter,
             reportPrinter: saved.reportPrinter,
+            // Shop-wide design: the selected template prints the
+            // same from every PC, counter and the offline app.
+            slipDesign: slipDesignOf(saved),
           }),
         });
         const data = (await res.json().catch(() => ({}))) as {
@@ -342,7 +350,7 @@ export default function PrintersCard({
           report: saved.reportPrinter || null,
         });
         setNotice(
-          "Printer settings saved on this PC. The printer names are also saved as the shop defaults for PCs that have not set their own.",
+          "Printer settings saved. The slip design now applies on every PC, counter and the offline app; printer names are shop defaults for PCs that have not set their own.",
         );
       } else {
         setNotice(

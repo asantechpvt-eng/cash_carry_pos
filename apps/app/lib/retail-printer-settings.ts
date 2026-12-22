@@ -451,3 +451,63 @@ export function applySlipTemplate(
     logoSize: (preset.logoWidthMm ?? 20) <= 14 ? "small" : (preset.logoWidthMm ?? 20) >= 27 ? "large" : "normal",
   });
 }
+
+// ---------------------------------------------------------------------------
+// Shop-wide slip design (owner Dec 22, 2026: "slip template apply
+// nahi ho raha"). The design was saved only in this browser's
+// localStorage, so a slip printed from another PC, a counter, or
+// the offline app kept the old Classic design. The DESIGN fields
+// (template, font, logo, margins, spacing, header/footer) now
+// also save shop-wide on the server (tenant_settings.
+// retail_slip_design, migration 259; tenant_settings syncs live
+// <-> offline) and every print path applies the shop design.
+// Printer NAMES, copies and auto-cut stay per-PC.
+// ---------------------------------------------------------------------------
+
+export type SlipDesign = Pick<
+  RetailPrinterSettings,
+  | "paperWidthMm" | "template" | "fontWeight" | "fontWeightValue"
+  | "fontFamily" | "fontSizePt" | "fontSize" | "logo" | "logoSize"
+  | "logoWidthMm" | "headerText" | "footerText" | "bottomFeedLines"
+  | "topFeedLines" | "leftMarginMm" | "rightMarginMm" | "lineSpacing"
+  | "lineSpacingValue" | "headerLines" | "headerLayout" | "headerAlign"
+>;
+
+export function slipDesignOf(settings: RetailPrinterSettings): SlipDesign {
+  const s = normalizePrinterSettings(settings);
+  return {
+    paperWidthMm: s.paperWidthMm,
+    template: s.template,
+    fontWeight: s.fontWeight,
+    fontWeightValue: s.fontWeightValue,
+    fontFamily: s.fontFamily,
+    fontSizePt: s.fontSizePt,
+    fontSize: s.fontSize,
+    logo: s.logo,
+    logoSize: s.logoSize,
+    logoWidthMm: s.logoWidthMm,
+    headerText: s.headerText,
+    footerText: s.footerText,
+    bottomFeedLines: s.bottomFeedLines,
+    topFeedLines: s.topFeedLines,
+    leftMarginMm: s.leftMarginMm,
+    rightMarginMm: s.rightMarginMm,
+    lineSpacing: s.lineSpacing,
+    lineSpacingValue: s.lineSpacingValue,
+    headerLines: s.headerLines,
+    headerLayout: s.headerLayout,
+    headerAlign: s.headerAlign,
+  };
+}
+
+/** This PC's settings with the shop-wide design applied over the
+ *  design fields. Printer names, copies and auto-cut stay this
+ *  PC's own. A missing/invalid shop design changes nothing. */
+export function withShopSlipDesign(
+  settings: RetailPrinterSettings,
+  design: unknown,
+): RetailPrinterSettings {
+  if (!design || typeof design !== "object") return normalizePrinterSettings(settings);
+  const clean = slipDesignOf(normalizePrinterSettings(design));
+  return normalizePrinterSettings({ ...settings, ...clean });
+}

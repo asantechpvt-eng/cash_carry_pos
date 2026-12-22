@@ -32,6 +32,7 @@ import {
   logoWidthPx,
   readLocalPrinterSettings,
   resolvePrinterSettings,
+  withShopSlipDesign,
   type RetailPrinterSettings,
 } from "@/lib/retail-printer-settings";
 
@@ -81,7 +82,16 @@ export function RetailReceipt({
   const [printerSettings, setPrinterSettings] =
     useState<RetailPrinterSettings | null>(null);
   useEffect(() => {
-    setPrinterSettings(resolvePrinterSettings(readLocalPrinterSettings()));
+    const local = resolvePrinterSettings(readLocalPrinterSettings());
+    setPrinterSettings(local);
+    // Shop-wide design wins: the template the owner selected
+    // prints the same here as on every counter (259).
+    fetch("/api/settings/printers")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.slipDesign) setPrinterSettings(withShopSlipDesign(local, d.slipDesign));
+      })
+      .catch(() => {});
   }, []);
   const payment = receipt.payment;
   const allLines = [...receipt.lines, ...receipt.returnLines];

@@ -20,6 +20,8 @@ import {
   fontFamilyCss,
   normalizePrinterSettings,
   resolvePrinterSettings,
+  slipDesignOf,
+  withShopSlipDesign,
 } from "./retail-printer-settings.ts";
 import { retailReceiptText } from "./retail-slip-text.ts";
 import { retailReceiptHtml } from "./retail-slip-html.ts";
@@ -355,4 +357,49 @@ test("owner Dec 22: manual font weight 100-900, more families, clean 1.45", () =
   assert.match(card, /100 to 900/);
   assert.match(card, /Classic Serif/);
   assert.match(card, /Typewriter/);
+});
+
+test("owner Dec 22: shop-wide design applies on a PC that never picked it", () => {
+  // Owner picks Premium on live; a counter PC still has Classic
+  // saved locally (or nothing). The shop design must win for the
+  // design fields while the counter keeps its own printer name.
+  const ownerPc = applySlipTemplate(normalizePrinterSettings({}), "premium");
+  const design = slipDesignOf(ownerPc);
+  const counterPc = normalizePrinterSettings({ billPrinter: "POS-80", copies: 2, template: "classic" });
+  const applied = withShopSlipDesign(counterPc, design);
+  assert.equal(applied.template, "premium");
+  assert.equal(applied.fontWeightValue, 700);
+  assert.equal(applied.billPrinter, "POS-80");
+  assert.equal(applied.copies, 2);
+  // No shop design saved yet -> this PC's design stands.
+  assert.equal(withShopSlipDesign(counterPc, null).template, "classic");
+  // Payload proof: the printed text slip changes with the design.
+  const receipt = {
+    tenant_name: "Alkareem Cash and Carry", branch_name: "Branch 1",
+    branch_address: "Chona wala Road, Hasilpur, 62F", branch_phone: "03218852041",
+    header: null, footer: null, currency_symbol: "Rs", paper_width_mm: 80,
+    receipt_language: "en", show_tax_breakdown: false, order_number: 17,
+    order_label: "17", trading_day: "", type: "sale", table_name: null,
+    status: "paid", status_label: "Paid", cashier_name: null,
+    created_at: new Date().toISOString(), paid_at: null,
+    lines: [{ name: "Sample Item", name_ur: null, variant: null, addons: [], qty: 1, unit_price_paisa: 10000, line_discount_paisa: 0, line_total_paisa: 10000, tax_rate_percent: "0", tax_paisa: 0, kot_round: 0 }],
+    subtotal_paisa: 10000, discount: { name: null, reason: null, amount_paisa: 0 },
+    saved_paisa: 0, service_charges: [], tax_percent_override: null,
+    tax_breakdown: null, tax_total_paisa: 0, grand_total_paisa: 10000,
+    customer: { name: "Walking Customer", phone: "" },
+    payments: [{ method: "Cash", type: "cash", amount_paisa: 10000, tendered_paisa: 10000, change_paisa: 0 }],
+    change_paisa: 0, fbr: null, copies: 1,
+  } as never;
+  const classicText = retailReceiptText(receipt, { bill: true, settings: counterPc });
+  const premiumText = retailReceiptText(receipt, { bill: true, settings: applied });
+  assert.notEqual(premiumText, classicText);
+  assert.match(premiumText, /#{10,}/);
+  // Wiring pins: save writes the design shop-wide, print reads it.
+  const card = read("../app/retail/settings/PrintersCard.tsx");
+  assert.match(card, /slipDesign: slipDesignOf\(saved\)/);
+  const direct = read("./retail-direct-print.ts");
+  assert.match(direct, /fetchShopSlipDesign/);
+  assert.match(direct, /withShopSlipDesign\(/);
+  const route = read("../app/api/settings/printers/route.ts");
+  assert.match(route, /retail_slip_design/);
 });

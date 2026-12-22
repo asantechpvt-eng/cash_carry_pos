@@ -38,6 +38,12 @@ export async function GET(req: Request) {
   if (branchId !== null && !isUuid(branchId)) {
     return badRequest("branchId is invalid");
   }
+  const designRow = await withTenant(session.tenantId, async (client) => {
+    const r = await client.query(
+      "SELECT retail_slip_design FROM tenant_settings LIMIT 1",
+    ).catch(() => null);
+    return r?.rows[0]?.retail_slip_design ?? null;
+  }).catch(() => null);
   const row = await withTenant(session.tenantId, async (client) => {
     if (branchId) {
       const own = await client.query(
@@ -63,7 +69,7 @@ export async function GET(req: Request) {
       scope: branchId ? "branch" : "tenant",
     };
   });
-  return NextResponse.json({ printers: row });
+  return NextResponse.json({ printers: row, slipDesign: designRow });
 }
 
 // PUT /api/settings/printers — upsert routing for a branch (or the
@@ -97,11 +103,25 @@ export async function PUT(req: Request) {
   if (reportPrinter === undefined && body.reportPrinter !== undefined) {
     return badRequest("reportPrinter must be a string");
   }
+  const slipDesign =
+    body.slipDesign === undefined ? undefined : body.slipDesign;
+  if (
+    slipDesign !== undefined &&
+    (typeof slipDesign !== "object" || slipDesign === null || Array.isArray(slipDesign))
+  ) {
+    return badRequest("slipDesign must be an object");
+  }
   const kdsRouting = body.kdsRouting ?? {};
   if (typeof kdsRouting !== "object" || Array.isArray(kdsRouting)) {
     return badRequest("kdsRouting must be an object");
   }
 
+  const designRow = await withTenant(session.tenantId, async (client) => {
+    const r = await client.query(
+      "SELECT retail_slip_design FROM tenant_settings LIMIT 1",
+    ).catch(() => null);
+    return r?.rows[0]?.retail_slip_design ?? null;
+  }).catch(() => null);
   const row = await withTenant(session.tenantId, async (client) => {
     if (branchId) {
       const branch = await client.query(
@@ -150,6 +170,18 @@ export async function PUT(req: Request) {
           labelPrinter ?? null,
           reportPrinter ?? null,
         ],
+      );
+    }
+    if (slipDesign !== undefined) {
+      // Shop-wide slip design (259): every PC/counter/offline
+      // print applies it; tenant_settings syncs live <-> offline.
+      await client.query(
+        `INSERT INTO tenant_settings (tenant_id, retail_slip_design)
+         VALUES ($1, $2::jsonb)
+         ON CONFLICT (tenant_id) DO UPDATE
+           SET retail_slip_design = EXCLUDED.retail_slip_design,
+               updated_at = now()`,
+        [session.tenantId, JSON.stringify(slipDesign)],
       );
     }
     await audit(client, session, "settings.printers.update", "printer_settings", res.rows[0].id, {

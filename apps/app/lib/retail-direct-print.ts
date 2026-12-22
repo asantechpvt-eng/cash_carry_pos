@@ -34,6 +34,7 @@ import {
   marginDots,
   readLocalPrinterSettings,
   resolvePrinterSettings,
+  withShopSlipDesign,
   type RetailPrinterSettings,
 } from "./retail-printer-settings";
 import { retailReceiptHtml } from "./retail-slip-html";
@@ -112,6 +113,30 @@ export async function fetchRetailPrinterNames(
 /** This PC's effective printer settings, with the caller's
  *  server printer name as the shop default when this PC has
  *  never saved its own. */
+let cachedDesign: unknown = null;
+let designCachedAt = 0;
+const DESIGN_CACHE_MS = 15_000;
+
+/** The shop-wide slip design saved by the owner (259). Every
+ *  print applies it, so the selected template prints the same
+ *  from live, a counter, or the offline app — not only from the
+ *  browser where it was picked. Cached briefly; a failed read
+ *  keeps this PC's own design and never blocks a sale. */
+export async function fetchShopSlipDesign(): Promise<unknown> {
+  const now = Date.now();
+  if (now - designCachedAt < DESIGN_CACHE_MS) return cachedDesign;
+  try {
+    const res = await fetch("/api/settings/printers");
+    if (!res.ok) return cachedDesign;
+    const data = (await res.json()) as { slipDesign?: unknown };
+    cachedDesign = data.slipDesign ?? null;
+    designCachedAt = now;
+    return cachedDesign;
+  } catch {
+    return cachedDesign;
+  }
+}
+
 export function effectivePrinterSettings(
   serverBillPrinter?: string | null,
 ): RetailPrinterSettings {
@@ -140,8 +165,12 @@ export async function sendRetailBillDirect(input: {
   // "Microsoft Print to PDF" saved a PDF into Documents on every
   // bill): the embedded printer service resolves the real thermal
   // printer itself and refuses virtual targets.
-  const settings =
-    input.settings ?? effectivePrinterSettings(input.printer);
+  const settings = input.settings
+    ? input.settings
+    : withShopSlipDesign(
+        effectivePrinterSettings(input.printer),
+        await fetchShopSlipDesign(),
+      );
   const configured = settings.billPrinter.trim() || input.printer?.trim();
   const printer =
     configured && !isVirtualPrinterName(configured) ? configured : null;
@@ -285,7 +314,12 @@ export async function sendRetailSlipHtmlDirect(input: {
   settings?: RetailPrinterSettings | null;
 }): Promise<string | null> {
   if (!input.html) return null;
-  const settings = input.settings ?? effectivePrinterSettings(input.printer);
+  const settings = input.settings
+    ? input.settings
+    : withShopSlipDesign(
+        effectivePrinterSettings(input.printer),
+        await fetchShopSlipDesign(),
+      );
   const configured = settings.billPrinter.trim() || input.printer?.trim();
   const printer =
     configured && !isVirtualPrinterName(configured) ? configured : null;
