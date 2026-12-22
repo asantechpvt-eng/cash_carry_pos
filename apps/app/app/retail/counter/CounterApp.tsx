@@ -223,6 +223,7 @@ import { RetailProductCard } from "../components/RetailProductCard";
 import { BANKED_TENDERS } from "@/lib/retail-counter-payments";
 import { SplitRailSection } from "./SplitRailSection";
 import ClassicCounterView from "./ClassicCounterView";
+import TillClock from "./TillClock";
 import { DayClosePopup, SessionCard } from "../day-close/EasyDayClose";
 import TillMoneyPopup, { type TillMoneyMode } from "./TillMoneyPopup";
 import {
@@ -8868,17 +8869,17 @@ export default function CounterApp() {
             <path d="M15 5l-7 7 7 7" />
           </svg>
         </button>
-        {/* Date chip (Xona clone): Xona's counter header shows the
-            date in the header; ours shows it in the app header
-            only, so the work surface carries it too. Karachi
-            business day — toISOString() is UTC and read 2026-11-13
-            on the morning of 2026-11-14 (Nov 2026 fix). */}
-        <span
-          className="shrink-0 rounded-full border border-line bg-panel px-3 py-1 text-xs font-semibold text-muted"
-          title="Today"
-        >
-          {todayInKarachi()}
-        </span>
+        {/* Live clock chip (owner Dec 22, 2026): date + time in
+            the till header, updating every second — the shared
+            TillClock Classic also renders in its Bill header
+            strip, so owner and counter see it in either view.
+            It replaces the old static date chip in the same
+            toolbar slot (one date display, never two); Karachi
+            time, so the date matches the Karachi business day.
+            The search field beside it is flex-1 and absorbs the
+            wider chip, so the toolbar row does not break at
+            1366. */}
+        <TillClock className="rounded-full border border-line bg-panel px-3 py-1 text-xs" />
         {/* In Classic the entry row IS the scan box (its own
             autofocused Item ID field), so the toolbar's scan box
             hides — one entry field, never two. (Dec 3, owner

@@ -207,6 +207,7 @@ import {
 import { BillSearchScreen } from "./BillSearchScreen";
 import { RecentBillsScreen } from "./RecentBillsScreen";
 import { SplitRailSection } from "./SplitRailSection";
+import TillClock from "./TillClock";
 import type { BankOption } from "./BankPicker";
 
 type PanelKind = "price" | "trx" | "held" | "printer" | "return" | null;
@@ -3279,6 +3280,18 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
               })}
             </ul>
           )}
+          {/* Live clock (owner Dec 22, 2026): date + time in the
+              till header, updating every second — the shared
+              TillClock Cards also renders in its toolbar, so
+              owner and counter see it in either view. It sits at
+              the right end of this Customer/Member row (ml-auto)
+              inside the Bill header strip: row one is already
+              single-line-full at 1366/1280 and a new row would
+              break the one-screen fit, while this row has the
+              free width and the clock (text-xs, tabular,
+              nowrap) adds no height. With a customer attached
+              the name truncates first — the clock never wraps. */}
+          <TillClock className="ml-auto text-xs" />
         </div>
         {/* Rate toggle (Cards/List parity): Auto follows the
             customer (wholesale customers bill wholesale); an

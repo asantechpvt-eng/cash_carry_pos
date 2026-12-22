@@ -95,8 +95,11 @@ test("counter matches Xona's split + date chip; stock exports all three formats"
   assert.ok(counter.includes("xl:w-[420px]"));
   // Date chip must be the Karachi business day, not UTC: the old
   // `new Date().toISOString().slice(0, 10)` showed 13 Nov while
-  // Karachi was already 14 Nov (Classic fix, Nov 14).
-  assert.ok(counter.includes("{todayInKarachi()}"));
+  // Karachi was already 14 Nov (Classic fix, Nov 14). (Dec 22,
+  // 2026, owner order: the static date chip became the live
+  // TillClock — still Karachi time, pinned in
+  // retail-till-clock.test.ts.)
+  assert.ok(counter.includes("<TillClock"));
   assert.ok(!counter.includes("new Date().toISOString().slice(0, 10)"));
   // Stock page offers the same CSV/PDF/Excel trio as Reports.
   assert.ok(stock.includes("/api/retail/exports/stock?format=csv"));
