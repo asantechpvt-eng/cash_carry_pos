@@ -455,13 +455,19 @@ try {
     const [name, unit, costRs, stock, supplierIdx] = RAW_MATERIALS[i];
     const cost = paisa(costRs);
     const sku = `DEMO-R${String(i + 1).padStart(3, "0")}`;
+    const RAW_LOW_ALERT = {
+      "Refined Flour": 10, Yeast: 1, Butter: 2, Milk: 5,
+      "Fresh Cream": 5, Sugar: 10, Salt: 1, "Cocoa Powder": 2,
+      Eggs: 50, "Vanilla Essence": 1,
+    };
     const p = await client.query(
       `INSERT INTO products
          (tenant_id, sku, name, category, cost_paisa,
           retail_price_paisa, wholesale_price_paisa, base_unit,
-          is_sellable)
-       VALUES ($1,$2,$3,'Raw Materials',$4,$4,$4,$5,false) RETURNING id`,
-      [tenantId, sku, name, cost, unit],
+          is_sellable, low_stock_alert)
+       VALUES ($1,$2,$3,'Raw Materials',$4,$4,$4,$5,false,$6)
+       RETURNING id`,
+      [tenantId, sku, name, cost, unit, RAW_LOW_ALERT[name] ?? null],
     );
     const RAW_SHELF_DAYS = {
       "Refined Flour": 90, "Whole Wheat Flour": 90, Yeast: 60,
