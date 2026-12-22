@@ -128,6 +128,18 @@ export default function PrintersCard({
   // cleaned copy used for preview/save, where empties drop out.
   // Without the draft, "+ Add header line" added "" and the
   // normalize filter removed it at once — the button looked dead.
+  // Branch name/address/phone printed on the slip — editable
+  // right here in the slip popup (owner Dec 22, 2026: "yaha
+  // setting do"). Save writes the branch record, so the slip,
+  // preview and every print path update together. Owner only;
+  // a counter login sees the values read-only.
+  const [branch, setBranch] = useState<{
+    id: string;
+    name: string;
+    address: string;
+    phone: string;
+  } | null>(null);
+  const [branchDirty, setBranchDirty] = useState(false);
   const [headerDraft, setHeaderDraft] = useState<string[] | null>(null);
   const headerInputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [focusHeaderLine, setFocusHeaderLine] = useState<number | null>(null);
@@ -189,6 +201,35 @@ export default function PrintersCard({
       } catch {
         // Role only decides the shop-default save; local save works.
       }
+      try {
+        const [meRes2, brRes] = await Promise.all([
+          fetch("/api/me"),
+          fetch("/api/branches"),
+        ]);
+        const me2 = meRes2.ok
+          ? ((await meRes2.json()) as { branchId?: string | null; user?: { branch_id?: string | null } })
+          : null;
+        if (brRes.ok) {
+          const data = (await brRes.json()) as {
+            branches?: { id: string; name: string; address: string | null; phone: string | null; is_active: boolean }[];
+          };
+          const list = data.branches ?? [];
+          const mine =
+            list.find((b) => b.id === (me2?.branchId ?? me2?.user?.branch_id)) ??
+            list.find((b) => b.is_active) ??
+            list[0];
+          if (mine) {
+            setBranch({
+              id: mine.id,
+              name: mine.name ?? "",
+              address: mine.address ?? "",
+              phone: mine.phone ?? "",
+            });
+          }
+        }
+      } catch {
+        // Branch fields are optional; sample values stay in preview.
+      }
       setSettings(resolvePrinterSettings(local, defaults));
       setLoaded(true);
       void checkStatus();
@@ -217,12 +258,12 @@ export default function PrintersCard({
 
   const previewHtml = useMemo(
     () =>
-      retailReceiptHtml(sampleReceiptData(shopName), {
+      retailReceiptHtml(sampleReceiptData(shopName, branch), {
         bill: false,
         printBalance: true,
         settings,
       }),
-    [settings, shopName],
+    [settings, shopName, branch],
   );
 
   async function onSave() {
@@ -234,6 +275,22 @@ export default function PrintersCard({
       setSettings(saved);
       setHasLocal(true);
       setDirty(false);
+      if (isOwner && branch && branchDirty) {
+        const brRes = await fetch(`/api/branches/${branch.id}`, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            name: branch.name.trim(),
+            address: branch.address.trim(),
+            phone: branch.phone.trim(),
+          }),
+        });
+        const brData = (await brRes.json().catch(() => ({}))) as { error?: string };
+        if (!brRes.ok) {
+          throw new Error(brData.error ?? "Branch name, address and phone could not be saved.");
+        }
+        setBranchDirty(false);
+      }
       if (isOwner) {
         const res = await fetch("/api/settings/printers", {
           method: "PUT",
@@ -321,6 +378,7 @@ export default function PrintersCard({
         printer: target,
         roleLabel,
         shopName,
+        branch,
         kind,
         settings,
       });
@@ -672,11 +730,32 @@ export default function PrintersCard({
             </section>
 
             <section>
-              <h3 className="mb-2 text-sm font-semibold text-ink">Header &amp; footer text</h3>
+              <h3 className="mb-2 text-sm font-semibold text-ink">Branch, address &amp; phone</h3>
               <div className="grid gap-4">
+                {branch ? (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Branch name" hint="Printed under the logo on every slip.">
+                      <input value={branch.name} maxLength={120} disabled={!isOwner} aria-label="Branch name" className={inputCls}
+                        onChange={(e) => { setBranch({ ...branch, name: e.target.value }); setBranchDirty(true); setDirty(true); }} />
+                    </Field>
+                    <Field label="Phone" hint="Printed under the address. Type both numbers here if needed.">
+                      <input value={branch.phone} maxLength={120} disabled={!isOwner} aria-label="Branch phone" className={inputCls} placeholder="e.g. 0321 8852041, 0301 4862590"
+                        onChange={(e) => { setBranch({ ...branch, phone: e.target.value }); setBranchDirty(true); setDirty(true); }} />
+                    </Field>
+                    <Field label="Address" hint="Printed under the branch name on every slip.">
+                      <input value={branch.address} maxLength={500} disabled={!isOwner} aria-label="Branch address" className={inputCls}
+                        onChange={(e) => { setBranch({ ...branch, address: e.target.value }); setBranchDirty(true); setDirty(true); }} />
+                    </Field>
+                    {!isOwner && (
+                      <p className="text-xs text-muted">Only the owner can change branch name, address and phone.</p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted">Branch details could not be loaded.</p>
+                )}
                 <div className="space-y-2">
-                  <p className="text-sm font-medium text-ink2">Extra header lines</p>
-                  <p className="text-xs text-muted">Add more lines under Branch, address and phone — for example another phone, timing or offer. Move lines up/down, remove any line.</p>
+                  <p className="text-sm font-medium text-ink2">Extra lines in this section</p>
+                  <p className="text-xs text-muted">Add more lines under Branch, address and phone — for example another phone, timing or offer. Add, remove, move up/down, and set them separate, two columns or inline below.</p>
                   {headerLines.map((line, i) => (
                     <div key={i} className="flex items-center gap-1.5">
                       <input value={line} maxLength={80} aria-label={`Header line ${i + 1}`} className={inputCls}

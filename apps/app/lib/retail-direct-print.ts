@@ -348,12 +348,15 @@ export type PrinterTestKind = "normal" | "bold" | "logo" | "full";
 /** A sample receipt for the full-slip test print and the
  *  Settings live preview — same figures everywhere, clearly a
  *  sample, never a real bill. */
-export function sampleReceiptData(shopName?: string | null): ReceiptData {
+export function sampleReceiptData(
+  shopName?: string | null,
+  branch?: { name?: string | null; address?: string | null; phone?: string | null } | null,
+): ReceiptData {
   return {
     tenant_name: shopName?.trim() || "Your Shop Name",
-    branch_name: "Branch 1",
-    branch_address: "Main Road",
-    branch_phone: "0300 0000000",
+    branch_name: branch?.name?.trim() || "Branch 1",
+    branch_address: branch?.address?.trim() || "Main Road",
+    branch_phone: branch?.phone?.trim() || "0300 0000000",
     header: null,
     footer: null,
     currency_symbol: "Rs",
@@ -401,6 +404,7 @@ export async function sendPrinterTestPrint(input: {
   printer: string;
   roleLabel: string;
   shopName?: string | null;
+  branch?: { name?: string | null; address?: string | null; phone?: string | null } | null;
   kind?: PrinterTestKind;
   settings?: RetailPrinterSettings | null;
 }): Promise<{ outcome: "sent" | "not-connected" | "failed"; reason?: string }> {
@@ -415,7 +419,7 @@ export async function sendPrinterTestPrint(input: {
   let text: string;
   let logoRaster: string | null = null;
   if (kind === "full") {
-    const receipt = sampleReceiptData(input.shopName);
+    const receipt = sampleReceiptData(input.shopName, input.branch);
     const showLogo = settings.logo && logo;
     text = retailReceiptText(receipt, {
       bill: false,
@@ -472,7 +476,7 @@ export async function sendPrinterTestPrint(input: {
     if (await qzAvailable()) {
       const html =
         kind === "full"
-          ? retailReceiptHtml(sampleReceiptData(input.shopName), {
+          ? retailReceiptHtml(sampleReceiptData(input.shopName, input.branch), {
               bill: false,
               settings,
             })
