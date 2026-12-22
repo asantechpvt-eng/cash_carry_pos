@@ -71,6 +71,9 @@ export type ClassicKeyAction =
  *  Head Office), the negative-stock Yes/No + sale-time confirm,
  *  Add customer, Bill Search, Delete row, Retrieve / Held bills,
  *  Sales return, void, batch/credit details, session, grid columns.
+ *  The Payment short / Payment too much and Discount blocked
+ *  popups are modal alertdialogs, so they are matched too — End
+ *  must not re-pay behind the short/over popup it just opened.
  *  The idle-lock overlay is the one dialog without aria-modal, so it
  *  is named explicitly. While any of these is open, NO direct
  *  counter shortcut may fire behind it (End must not pay, Alt+G must
@@ -81,7 +84,7 @@ export type ClassicKeyAction =
  *  dialog: F3/Alt+L closes the Product List, Alt+T closes Retrieve /
  *  Held bills, Alt+R closes the Classic Sales return panel. */
 export const COUNTER_POPUP_DIALOG_SELECTOR =
-  '[role="dialog"][aria-modal="true"], [role="dialog"][aria-label="Till locked"]';
+  '[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], [role="dialog"][aria-label="Till locked"]';
 
 /** Labels of the counter popups open right now, in DOM order. */
 export function openCounterPopupLabels(
@@ -133,6 +136,35 @@ export function recentBillsF9Blocked(input: {
   return !(
     input.openPopupLabels.length === 1 &&
     input.openPopupLabels[0] === "Recent bills"
+  );
+}
+
+/** (Dec 22, 2026, owner) End pressed while typing in the Cash
+ *  Paid field completes the sale (pay + print) through the same
+ *  pay path as the Pay button — the cashier types the amount
+ *  received and presses End without leaving the field. This is
+ *  the field-local decision, shared by the Classic rail field
+ *  and the Cards rail field: only a plain End pays. A modified
+ *  End (Alt/Ctrl/Meta) is never hijacked, and an auto-repeat
+ *  End (key held down) never pays twice — the first press pays,
+ *  repeats are ignored. Every other field keeps its own End
+ *  behaviour; this helper is wired to the Cash Paid field only.
+ *  The pay path itself keeps the short/over validation (Payment
+ *  short blocks, extra cash over Rs 4,999 blocks) and the
+ *  in-flight duplicate guard. */
+export function shouldPayOnCashPaidEnd(input: {
+  key: string;
+  repeat?: boolean;
+  altKey?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+}): boolean {
+  return (
+    input.key === "End" &&
+    input.repeat !== true &&
+    input.altKey !== true &&
+    input.ctrlKey !== true &&
+    input.metaKey !== true
   );
 }
 
@@ -423,10 +455,17 @@ export function resolveClassicKey(input: {
       // grid / rail fields it did nothing. End now pays from
       // EVERY counter working field; popup inputs and the
       // customer search keep caret-to-end.)
+      // (Dec 22, 2026, owner) The Cash Paid field is named
+      // explicitly as well: typing the amount received and
+      // pressing End must pay even if the broader working-field
+      // classification ever misses that one field. No other
+      // field changes — popup inputs and the customer search
+      // keep caret-to-end exactly as before.
       if (
         input.typingInField &&
         !input.barcodeFieldFocused &&
-        !input.counterFieldFocused
+        !input.counterFieldFocused &&
+        !input.cashPaidFieldFocused
       ) {
         return null;
       }

@@ -176,6 +176,7 @@ import LineDiscountPercentInput from "./LineDiscountPercentInput";
 import {
   openCounterPopupLabels,
   recentBillsF9Blocked,
+  shouldPayOnCashPaidEnd,
 } from "@/lib/retail-classic-print";
 import type { RetailCounterRate } from "@/lib/retail-counter-rate";
 import type { RetailCounterView } from "@/lib/retail-counter-view";
@@ -5033,7 +5034,28 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                   placeholder="0"
                   value={receivedRupees}
                   onChange={(e) => onReceivedRupeesChange(e.target.value)}
-                  onKeyDown={railEnterNext(() => null)}
+                  onKeyDown={(e) => {
+                    // (Dec 22, 2026, owner) End in the Cash Paid
+                    // field completes the sale (pay + print)
+                    // through the same onCashPay path as the Pay
+                    // button, with the same short/over validation.
+                    // Handled on the field itself so it never
+                    // depends on the global key handler classifying
+                    // this input; propagation stops so the global
+                    // handler cannot pay a second time. A popup on
+                    // screen (Payment short / too much) blocks it,
+                    // and auto-repeat End is ignored. Enter keeps
+                    // its stay-put behaviour below.
+                    if (shouldPayOnCashPaidEnd(e)) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (openCounterPopupLabels().length === 0) {
+                        onCashPay();
+                      }
+                      return;
+                    }
+                    railEnterNext(() => null)(e);
+                  }}
                   aria-label="Cash paid in rupees"
                 />
               </dd>

@@ -298,6 +298,7 @@ import {
   resolveClassicKey,
   retailBillToReceiptData,
   retailReceiptToReceiptData,
+  shouldPayOnCashPaidEnd,
 } from "@/lib/retail-classic-print";
 import {
   btnCls,
@@ -2827,9 +2828,10 @@ export default function CounterApp() {
       // EMPTY barcode field. (Dec 1, Cards parity) The Cards
       // rail's Discount input ("Discount in …") is its Receipt
       // Disc field, and the Cards search box is its Barcode
-      // field — the cycles run Search <-> Discount there (Cards
-      // has no Cash Paid field; that lives in the checkout
-      // modal).
+      // field — the cycles run Search <-> Discount there. (Dec
+      // 22, 2026) Cards now carries the same Cash Paid field as
+      // Classic ("Cash paid in rupees"), so End pays from it in
+      // both views; the slash/minus landings are unchanged.
       const discFieldFocused =
         typingInField &&
         (activeLabel === "Bill discount in percent" ||
@@ -3235,12 +3237,11 @@ export default function CounterApp() {
   };
   // Slash / Minus (Cards): focus cycles between the search box
   // (the Cards Barcode field) and the rail Discount input (the
-  // Cards Receipt Disc). Cards has no Cash Paid field (it lives
-  // in the checkout modal), so both keys jump between the same
-  // pair — Slash lands on Discount from anywhere else, Minus
-  // lands on Search (Classic's Entry landing); the resolver
-  // already decided the press is a jump, not typing (hyphens
-  // in codes still type).
+  // Cards Receipt Disc) — Slash lands on Discount from anywhere
+  // else, Minus lands on Search (Classic's Entry landing); the
+  // resolver already decided the press is a jump, not typing
+  // (hyphens in codes still type). The Cards Cash Paid field
+  // (Dec 22, 2026) does not change these landings.
   useEffect(() => {
     if (!slashSignal || isClassic) return;
     if (checkoutOpen || cardsPopupOpen) return;
@@ -7920,7 +7921,14 @@ export default function CounterApp() {
   // the Cash chip explicitly picked completes as paid cash;
   // afterSale clears resumedCreditRef as any completed sale does.
   const payNow = () => {
-    if (lines.length === 0 || busy) return;
+    // Synchronous in-flight guard: a double End (or End + Pay
+    // click) while the first sale is still completing is
+    // ignored here, before any second completion can start.
+    // `busy` is state and can lag one render behind a fast
+    // second press; saleInFlightRef is set synchronously by
+    // completeCheckoutSale. The completion itself keeps its
+    // own duplicate guard as the second line of defence.
+    if (lines.length === 0 || busy || saleInFlightRef.current) return;
     // (Dec 3, rail split) With the split section open, Pay/End
     // completes the split straight from the rail — no popup
     // (owner: "split udr e side cart m set kr k pay kr skyn").
@@ -10694,11 +10702,70 @@ export default function CounterApp() {
                 </span>
               </div>
             )}
-            {/* Payment is chosen in the checkout modal (145, Xona):
-                the rail no longer carries tenders, an amount given
-                or a change line — F6 opens the modal, which holds
-                the method, the received amount, the chips and the
-                Give Change bar. */}
+            {/* (Dec 22, 2026, owner) Cash Paid + Balance in the
+                Cards rail, the same field and the same typed
+                amount as Classic: type the cash received, the
+                change/due shows at once, and End in the field
+                completes the sale (pay + print) through payNow
+                with the same short/over validation. Cards had
+                no Cash Paid field before, so the typed amount
+                could neither be entered nor seen here while
+                payNow still read it. Hidden while the split
+                section is open, exactly like Classic — the
+                split's own Remaining line carries the figure. */}
+            {!splitOpen && (
+              <>
+                <div className="flex min-h-[32px] items-center justify-between gap-2 border-t border-line py-[3px]">
+                  <dt className="text-muted">Cash Paid</dt>
+                  <dd>
+                    <input
+                      className={`${inputCls} min-w-0`}
+                      style={{ marginTop: 0, width: 120 }}
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="0"
+                      value={receivedRupees}
+                      onChange={(e) => setReceivedRupees(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (shouldPayOnCashPaidEnd(e)) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (openCounterPopupLabels().length === 0) {
+                            payNow();
+                          }
+                          return;
+                        }
+                        // Enter stays put in Cash Paid — End /
+                        // the Pay button completes, as in Classic.
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }
+                      }}
+                      aria-label="Cash paid in rupees"
+                    />
+                  </dd>
+                </div>
+                <div className="flex min-h-[32px] items-center justify-between gap-2 border-b border-line">
+                  <dt className="text-muted">Balance</dt>
+                  <dd
+                    className={`tnum whitespace-nowrap text-[15px] font-extrabold ${
+                      receivedPaisa === null
+                        ? "text-ink"
+                        : receivedPaisa - netPayable >= 0
+                          ? "text-emerald-300"
+                          : "text-red-300"
+                    }`}
+                  >
+                    {receivedPaisa === null
+                      ? "—"
+                      : receivedPaisa - netPayable >= 0
+                        ? `Change ${formatPaisa(receivedPaisa - netPayable)}`
+                        : `Due ${formatPaisa(netPayable - receivedPaisa)}`}
+                  </dd>
+                </div>
+              </>
+            )}
           </dl>
 
           {errorMsg && (
