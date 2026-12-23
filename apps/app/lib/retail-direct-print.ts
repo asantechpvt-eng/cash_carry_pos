@@ -122,6 +122,11 @@ const DESIGN_CACHE_MS = 15_000;
  *  from live, a counter, or the offline app — not only from the
  *  browser where it was picked. Cached briefly; a failed read
  *  keeps this PC's own design and never blocks a sale. */
+export function clearShopSlipDesignCache(): void {
+  designCachedAt = 0;
+  cachedDesign = null;
+}
+
 export async function fetchShopSlipDesign(): Promise<unknown> {
   const now = Date.now();
   if (now - designCachedAt < DESIGN_CACHE_MS) return cachedDesign;
@@ -379,6 +384,10 @@ export async function sendRetailHtmlDirect(input: {
   return null;
 }
 
+function centerTestLine(line: string, width: number): string {
+  return line.length >= width ? line.slice(0, width) : " ".repeat(Math.floor((width - line.length) / 2)) + line;
+}
+
 export type PrinterTestKind = "normal" | "bold" | "logo" | "full";
 
 /** A sample receipt for the full-slip test print and the
@@ -463,6 +472,9 @@ export async function sendPrinterTestPrint(input: {
       logo: showLogo,
       settings,
     });
+    // Owner Dec 23 photo: sample slip asal bill lagi. Test slip
+    // par saaf likha ho ke ye sample hai, template check ke liye.
+    text = centerTestLine("*** TEST PRINT - SAMPLE SLIP ***", width) + "\n" + text;
     logoRaster = showLogo ? alkareemLogoRasterBase64(settings.logoSize) : null;
   } else if (kind === "logo") {
     text = slipTextWithSettings(

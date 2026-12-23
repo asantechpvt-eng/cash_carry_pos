@@ -270,7 +270,7 @@ test("wiring: popup, per-PC save, sync exclusion, all print paths", () => {
   assert.match(perms, /legacyRoles: \["owner", "supervisor", "cashier"\]/);
   const route = read("../app/api/settings/printers/route.ts");
   assert.match(route, /requirePermission\(session, "printer_settings"\)/);
-  assert.match(route, /requireRole\(session, \["owner"\], \{ pin: true \}\)/, "shop defaults owner-only");
+  assert.match(route, /requireRole\(session, \["owner"\]\)/, "shop defaults owner-only");
 });
 
 test("owner Dec 22: manual font/logo/spacing, minus margin, header lines layouts", () => {
@@ -402,4 +402,16 @@ test("owner Dec 22: shop-wide design applies on a PC that never picked it", () =
   assert.match(direct, /withShopSlipDesign\(/);
   const route = read("../app/api/settings/printers/route.ts");
   assert.match(route, /retail_slip_design/);
+});
+
+test("owner Dec 23: counter without tick still reads shop design, save not PIN-blocked, test slip labelled sample", () => {
+  const route = read("../app/api/settings/printers/route.ts");
+  assert.match(route, /designOnly/);
+  assert.match(route, /printers: null, slipDesign: designRow/);
+  assert.doesNotMatch(route, /requireRole\(session, \["owner"\], \{ pin: true \}\)/);
+  const direct = read("./retail-direct-print.ts");
+  assert.match(direct, /TEST PRINT - SAMPLE SLIP/);
+  assert.match(direct, /clearShopSlipDesignCache/);
+  const card = read("../app/retail/settings/PrintersCard.tsx");
+  assert.match(card, /clearShopSlipDesignCache\(\)/);
 });

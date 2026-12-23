@@ -24,6 +24,7 @@ import {
 import { qzAvailable } from "@/lib/qz-client";
 import {
   sampleReceiptData,
+  clearShopSlipDesignCache,
   sendPrinterTestPrint,
   type PrinterTestKind,
 } from "@/lib/retail-direct-print";
@@ -344,6 +345,7 @@ export default function PrintersCard({
               "Saved on this PC, but the shop default printer names could not be saved.",
           );
         }
+        clearShopSlipDesignCache();
         setServerNames({
           bill: saved.billPrinter || null,
           label: saved.labelPrinter || null,

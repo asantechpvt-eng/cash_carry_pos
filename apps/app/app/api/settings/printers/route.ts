@@ -28,11 +28,17 @@ export async function GET(req: Request) {
   // names too (its own PC settings stay local). Saving shop
   // defaults (PUT below) stays owner-only.
   const roleDenied = await requireRole(session, ["owner", "supervisor"]);
+  let designOnly = false;
   if (roleDenied) {
     const role = normalizeRetailRole(await sessionRole(session));
     if (!role || !isRetailMatrixRole(role)) return roleDenied;
     const tickDenied = await requirePermission(session, "printer_settings");
-    if (tickDenied) return tickDenied;
+    // Owner Dec 23: template save ke baad bhi counter slip purani.
+    // Counter ke paas printer_settings tick na ho to design read
+    // 403 ho jata tha aur print local Classic par gir jata tha.
+    // Shop slip design har signed-in retail user ko milega (sirf
+    // design, printer names nahi) taake har print wahi template ho.
+    if (tickDenied) designOnly = true;
   }
   const branchId = new URL(req.url).searchParams.get("branchId");
   if (branchId !== null && !isUuid(branchId)) {
@@ -44,6 +50,9 @@ export async function GET(req: Request) {
     ).catch(() => null);
     return r?.rows[0]?.retail_slip_design ?? null;
   }).catch(() => null);
+  if (designOnly) {
+    return NextResponse.json({ printers: null, slipDesign: designRow });
+  }
   const row = await withTenant(session.tenantId, async (client) => {
     if (branchId) {
       const own = await client.query(
@@ -77,7 +86,7 @@ export async function GET(req: Request) {
 export async function PUT(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireRole(session, ["owner"], { pin: true });
+  const denied = await requireRole(session, ["owner"]); // owner session; PIN gate design save rok deta tha (Dec 23)
   if (denied) return denied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
