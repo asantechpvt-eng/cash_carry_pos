@@ -43,10 +43,37 @@ function sweepDue(lastSweepAt, now, intervalMs = SWEEP_INTERVAL_MS) {
   return now - lastSweepAt >= intervalMs;
 }
 
+// Main-off popup (owner Dec 23, 2026): main computer band ho to
+// counter screen par popup aana chahiye — "Main computer
+// disconnected", POS band, draft safe, reconnect par POS khud
+// khule. Ek pal ka signal blip (main restart/update ki chand
+// second wali rukawat) popup NAHI dikhata: pehle failed check se
+// grace gin-na shuru hota hai, grace guzar jaye aur main phir
+// bhi na mile to popup. Owner ke explicit disconnect par ye
+// popup nahi — uski apni screen hai.
+const MAIN_OFF_POPUP_GRACE_MS = 10_000;
+
+function shouldShowMainOffPopup({
+  everConnected,
+  disconnectedByOwner,
+  popupShown,
+  lostSince,
+  now,
+  graceMs = MAIN_OFF_POPUP_GRACE_MS,
+}) {
+  if (!everConnected) return false; // boot/waiting: full off screen pehle se hai
+  if (disconnectedByOwner) return false; // owner disconnect ki apni screen hai
+  if (popupShown) return false; // ek dafa dikh gaya, dobara load nahi
+  if (!lostSince) return false; // abhi abhi gira hai, grace chal raha hai
+  return now - lostSince >= graceMs;
+}
+
 module.exports = {
   SWEEP_INTERVAL_MS,
   FEED_UPDATE_RECHECK_MS,
+  MAIN_OFF_POPUP_GRACE_MS,
   createLoopGeneration,
   isLanUpdateSafeMoment,
   sweepDue,
+  shouldShowMainOffPopup,
 };

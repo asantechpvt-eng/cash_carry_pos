@@ -9,9 +9,11 @@ const { join } = require("node:path");
 const {
   SWEEP_INTERVAL_MS,
   FEED_UPDATE_RECHECK_MS,
+  MAIN_OFF_POPUP_GRACE_MS,
   createLoopGeneration,
   isLanUpdateSafeMoment,
   sweepDue,
+  shouldShowMainOffPopup,
 } = require("./counter-loop.cjs");
 
 const main = readFileSync(join(__dirname, "main.cjs"), "utf8");
@@ -122,6 +124,68 @@ test("tray Open POS boots when the window is gone; setup never windowless", () =
   assert.match(setup, /currentRole = null;/);
   const reset = main.slice(main.indexOf('ipcMain.handle("offline:reset-role"'), main.indexOf('ipcMain.handle("offline:counter-retry"'));
   assert.match(reset, /currentRole = null;/);
+});
+
+test("main-off popup: grace ke baad, sirf connected counter par (owner Dec 23)", () => {
+  assert.equal(MAIN_OFF_POPUP_GRACE_MS, 10_000);
+  const lost = 100_000;
+  // Blip: grace ke andar popup nahi, bill screen rehti hai.
+  assert.equal(shouldShowMainOffPopup({
+    everConnected: true, disconnectedByOwner: false,
+    popupShown: false, lostSince: lost, now: lost + 9_999,
+  }), false);
+  // Grace guzar gaya, main phir bhi band: popup.
+  assert.equal(shouldShowMainOffPopup({
+    everConnected: true, disconnectedByOwner: false,
+    popupShown: false, lostSince: lost, now: lost + 10_000,
+  }), true);
+  // Boot/waiting counter: popup nahi (full off screen pehle se hai).
+  assert.equal(shouldShowMainOffPopup({
+    everConnected: false, disconnectedByOwner: false,
+    popupShown: false, lostSince: lost, now: lost + 60_000,
+  }), false);
+  // Owner ka explicit disconnect: ye popup nahi, apni screen hai.
+  assert.equal(shouldShowMainOffPopup({
+    everConnected: true, disconnectedByOwner: true,
+    popupShown: false, lostSince: lost, now: lost + 60_000,
+  }), false);
+  // Popup pehle se up: dobara load nahi.
+  assert.equal(shouldShowMainOffPopup({
+    everConnected: true, disconnectedByOwner: false,
+    popupShown: true, lostSince: lost, now: lost + 60_000,
+  }), false);
+  // Loss tracking abhi shuru nahi hua (lostSince 0): popup nahi.
+  assert.equal(shouldShowMainOffPopup({
+    everConnected: true, disconnectedByOwner: false,
+    popupShown: false, lostSince: 0, now: lost + 60_000,
+  }), false);
+});
+
+test("main-off popup wiring: screen, showOff grace, reconnect reopen", () => {
+  // Popup screen ka asal text pin hai.
+  assert.match(main, /function mainComputerDisconnectedHtml\(\)/);
+  const popup = main.slice(main.indexOf("function mainComputerDisconnectedHtml"), main.indexOf("function probeMain"));
+  assert.match(popup, /<h1>Main computer disconnected<\/h1>/);
+  assert.match(popup, /Your current bill is saved on this counter/);
+  assert.match(popup, /will open by itself when the main computer connects again/);
+  assert.match(popup, /window\.offlineSetup\.counterRetry\(\)/);
+  assert.match(popup, /window\.offlineSetup\.resetRole\(\)/);
+  // Owner-disconnect screen se alag rakha hai.
+  assert.match(main, /function mainServerDisconnectedHtml\(counterName = ""\)/);
+  // showOff: everConnected par grace + popup, draft safe note.
+  const counter = main.slice(main.indexOf("async function bootCounter"), main.indexOf("function firewallRuleMissing"));
+  assert.match(counter, /let mainLostSince = 0;/);
+  assert.match(counter, /let mainOffPopupShown = false;/);
+  assert.match(counter, /if \(!mainLostSince\) mainLostSince = Date\.now\(\);/);
+  assert.match(counter, /shouldShowMainOffPopup\(\{\s+everConnected, disconnectedByOwner,/);
+  assert.match(counter, /mainOffPopupShown = true;\s+connectedHost = null;/);
+  assert.match(counter, /mainComputerDisconnectedHtml\(\)/);
+  // Reconnect: popup flag saaf, ready block POS dobara load karta
+  // hai kyunke popup par connectedHost null tha.
+  assert.match(counter, /if \(reachable\) \{\s+mainLostSince = 0;\s+if \(mainOffPopupShown\) \{\s+mainOffPopupShown = false;/);
+  assert.match(counter, /Main computer is back; reopening the POS on this counter\./);
+  // Owner disconnect popup state ko saaf karke apni screen leta hai.
+  assert.match(counter, /disconnectedByOwner = true;\s+everConnected = false;\s+mainLostSince = 0;\s+mainOffPopupShown = false;/);
 });
 
 test("discovery sweep throttled to once per 30s while waiting", () => {

@@ -31,7 +31,7 @@ const {
 } = require("./role-config.cjs");
 const {
   FEED_UPDATE_RECHECK_MS, createLoopGeneration,
-  isLanUpdateSafeMoment, sweepDue,
+  isLanUpdateSafeMoment, sweepDue, shouldShowMainOffPopup,
 } = require("./counter-loop.cjs");
 const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup, healPlan, launcherReadyToOpen } = require("./startup-heal.cjs");
 const { randomUUID } = require("node:crypto");
@@ -2248,6 +2248,40 @@ function mainServerDisconnectedHtml(counterName = "") {
 </body></html>`);
 }
 
+// Main computer band / network se gayab (owner Dec 23, 2026):
+// counter POS khula ho aur main band ho jaye to ye popup screen
+// aati hai — POS use nahi hoga, draft is counter par safe hai,
+// aur main wapas aate hi POS khud khul jayega (loop reload).
+// Owner ke explicit disconnect wali screen se alag hai: wahan
+// wajah owner ka Connect/Disconnect hai, yahan main ka band hona.
+function mainComputerDisconnectedHtml() {
+  return "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  body{font-family:"Segoe UI",Arial,sans-serif;background:#3d0f0f;color:#fff;display:flex;
+  flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;
+  text-align:center;padding:24px}
+  .badge{width:64px;height:64px;border-radius:16px;background:#f5b301;color:#3d0f0f;font-weight:800;
+  font-size:26px;display:flex;align-items:center;justify-content:center;margin-bottom:16px}
+  h1{margin:0 0 10px;font-size:34px} p{opacity:.85;margin:0 0 8px;font-size:16px;max-width:560px}
+  .wait{opacity:.6;font-size:13px}
+  .row{display:flex;gap:12px;margin-top:28px;flex-wrap:wrap;justify-content:center}
+  button{border-radius:999px;padding:12px 28px;font-size:15px;cursor:pointer;border:0}
+  .retry{background:#f5b301;color:#3d0f0f;font-weight:800}
+  .ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5)}
+</style></head><body>
+  <div class="badge">AK</div>
+  <h1>Main computer disconnected</h1>
+  <p>Your main computer is switched off or disconnected. The POS cannot be used on this counter
+  until the main computer is back on and the owner account is logged in there.</p>
+  <p class="wait">Your current bill is saved on this counter and will come back by itself.
+  This counter checks automatically every few seconds and will open by itself when the main computer connects again.</p>
+  <div class="row">
+    <button class="retry" onclick="window.offlineSetup.counterRetry()">Retry connection</button>
+    <button class="ghost" onclick="window.offlineSetup.resetRole()">Back — change computer role</button>
+  </div>
+</body></html>`);
+}
+
 function probeMain(host, port) {
   return new Promise((resolve) => {
     // /api/health halka hai (no DB, no page render): /login probe
@@ -2304,6 +2338,8 @@ async function bootCounter(cfg) {
     connectedHost = null;
     counterConnectedHost = null;
     everConnected = false;
+    mainLostSince = 0;
+    mainOffPopupShown = false;
     await loadUrlTimeout(mainWindow, mainServerLoadingHtml(), 5_000).catch(() => {});
     if (counterRetryNow) await counterRetryNow();
   });
@@ -2316,6 +2352,8 @@ async function bootCounter(cfg) {
   let checkGeneration = 0;
   let lastSweepAt = 0;
   let disconnectedByOwner = false;
+  let mainLostSince = 0;
+  let mainOffPopupShown = false;
   let lastWaitLog = 0;
   let lastConnectedCheckAt = 0;
   const waitLog = (msg) => {
@@ -2330,6 +2368,8 @@ async function bootCounter(cfg) {
     if (!disconnectedByOwner || !mainWindow.webContents.getURL().startsWith("data:")) {
       disconnectedByOwner = true;
       everConnected = false;
+      mainLostSince = 0;
+      mainOffPopupShown = false;
       connectedHost = null;
       counterConnectedHost = null;
       log("This counter was disconnected from the main computer; showing Main server disconnected.");
@@ -2337,13 +2377,31 @@ async function bootCounter(cfg) {
     }
   };
   const showOff = async () => {
-    // Draft safe (owner Dec 16: disconnect par screen phanse na,
-    // relogin na, draft safe): ek dafa connect ho jaye to signal
-    // jane par POS screen waisi ki waisi rehti hai — bill/draft
-    // screen par, queued sale idempotent clientRef se sync hogi.
-    // Signal aate hi loop khud reconnect karta hai, reload nahi.
+    // Main band, POS khula tha (owner Dec 23, 2026): chand second
+    // ke blip par bill screen waisi ki waisi (draft screen par,
+    // queued sale idempotent clientRef se sync hogi); grace guzar
+    // jaye to "Main computer disconnected" popup — POS band,
+    // draft is counter ke storage mein safe, main wapas aate hi
+    // POS khud khulega (connectedHost null hai, ready block
+    // dobara load karega). Owner disconnect par ye popup nahi,
+    // uski apni screen hai.
     if (everConnected) {
-      waitLog("Counter connection lost; keeping the bill screen, auto-reconnecting.");
+      if (disconnectedByOwner) return;
+      if (!mainLostSince) mainLostSince = Date.now();
+      if (shouldShowMainOffPopup({
+        everConnected, disconnectedByOwner,
+        popupShown: mainOffPopupShown, lostSince: mainLostSince, now: Date.now(),
+      })) {
+        mainOffPopupShown = true;
+        connectedHost = null;
+        counterConnectedHost = null;
+        log("Main computer disconnected; showing the disconnected popup on this counter. The bill draft is safe on this counter.");
+        await loadUrlTimeout(mainWindow, mainComputerDisconnectedHtml(), 5_000).catch(() => {});
+        return;
+      }
+      if (!mainOffPopupShown) {
+        waitLog("Counter connection lost; keeping the bill screen, auto-reconnecting.");
+      }
       return;
     }
     if (connectedHost !== null || !mainWindow.webContents.getURL().startsWith("data:")) {
@@ -2437,6 +2495,13 @@ async function bootCounter(cfg) {
         pendingLanUpdate = false;
       }
       wasReachable = reachable;
+      if (reachable) {
+        mainLostSince = 0;
+        if (mainOffPopupShown) {
+          mainOffPopupShown = false;
+          log("Main computer is back; reopening the POS on this counter.");
+        }
+      }
       if (!found) {
         waitLog("Counter waiting: no main computer answered on this network yet.");
       } else if (found.ownerReady !== true) {
