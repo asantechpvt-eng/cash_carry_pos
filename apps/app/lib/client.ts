@@ -1,17 +1,57 @@
 // Small client-side fetch helpers for the admin screens.
+// (Owner Dec 23, 2026: Counter 2 par mouse load icon chal raha,
+// gaib nahi ho raha.) A request to a hung main computer never
+// settled, so every busy/loading state (and the Windows busy
+// cursor) stayed forever. Every api() call now times out and
+// throws, so callers' catch/finally reset their loading state.
+export const API_GET_TIMEOUT_MS = 30_000;
+export const API_WRITE_TIMEOUT_MS = 45_000;
+export const API_TIMEOUT_MESSAGE =
+  "The server did not answer. Please try again.";
+
 export async function api<T = Record<string, unknown>>(
   path: string,
   init?: RequestInit,
 ): Promise<T> {
-  const res = await fetch(path, {
-    ...init,
-    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
-  });
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) {
-    throw new Error(data.error ?? `Request failed (${res.status})`);
+  const method = (init?.method ?? "GET").toUpperCase();
+  const timeoutMs =
+    method === "GET" || method === "HEAD"
+      ? API_GET_TIMEOUT_MS
+      : API_WRITE_TIMEOUT_MS;
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const callerSignal = init?.signal;
+  const onCallerAbort = () => controller.abort();
+  if (callerSignal) {
+    if (callerSignal.aborted) controller.abort();
+    else callerSignal.addEventListener("abort", onCallerAbort, { once: true });
   }
-  return data;
+  try {
+    const res = await fetch(path, {
+      ...init,
+      signal: controller.signal,
+      headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+    });
+    const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+    if (!res.ok) {
+      throw new Error(data.error ?? `Request failed (${res.status})`);
+    }
+    return data;
+  } catch (e) {
+    if (timedOut) {
+      const err = new Error(API_TIMEOUT_MESSAGE);
+      err.name = "TimeoutError";
+      throw err;
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    callerSignal?.removeEventListener("abort", onCallerAbort);
+  }
 }
 
 export const apiGet = <T = Record<string, unknown>>(path: string) => api<T>(path);
@@ -26,6 +66,7 @@ export const apiGet = <T = Record<string, unknown>>(path: string) => api<T>(path
 // branches on `instanceof TypeError` to queue sales offline.
 export function isNetworkFailure(e: unknown): boolean {
   if (e instanceof TypeError) return true;
+  if (e instanceof Error && e.name === "TimeoutError") return true;
   return typeof navigator !== "undefined" && !navigator.onLine;
 }
 

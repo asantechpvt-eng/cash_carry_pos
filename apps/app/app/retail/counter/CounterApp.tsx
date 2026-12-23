@@ -1426,6 +1426,9 @@ export default function CounterApp() {
       let entry = sliceInFlightRef.current.get(key);
       if (!entry) {
         const controller = new AbortController();
+        // Search slice timeout: a hung main must clear
+        // "Searching…" (owner Dec 23 mouse load icon).
+        const sliceTimer = setTimeout(() => controller.abort(), 10_000);
         const promise = (async (): Promise<CounterSlice> => {
           const params = new URLSearchParams();
           if (branchId) params.set("branchId", branchId);
@@ -1449,6 +1452,7 @@ export default function CounterApp() {
         entry = { promise, controller, waiters: 0, settled: false };
         sliceInFlightRef.current.set(key, entry);
         const done = () => {
+          clearTimeout(sliceTimer);
           entry!.settled = true;
           if (sliceInFlightRef.current.get(key) === entry) {
             sliceInFlightRef.current.delete(key);
@@ -1856,7 +1860,10 @@ export default function CounterApp() {
     const query = params.toString();
     let res: Response;
     try {
-      res = await fetch(`/api/retail/counter${query ? `?${query}` : ""}`);
+      res = await fetch(`/api/retail/counter${query ? `?${query}` : ""}`, {
+        // Hung main = retry path below, never a forever spinner.
+        signal: AbortSignal.timeout(15_000),
+      });
     } catch {
       // Main computer momentarily unreachable (restart/update):
       // retry by itself, never a dead screen (owner Dec 18-19).
@@ -7770,10 +7777,16 @@ export default function CounterApp() {
         }
         return "queued-offline";
       }
+      // (Owner Dec 23, 2026: mouse load icon gaib nahi ho raha.)
+      // A hung main computer must not hold the till busy forever:
+      // after 20s the catch below queues the bill offline (the
+      // client_ref makes that duplicate-safe) and finally clears
+      // busy, so the loading cursor always goes away.
       const res = await fetch("/api/retail/sales", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(20_000),
       });
       const data = await res.json().catch(() => ({}));
       if (res.status >= 500) {

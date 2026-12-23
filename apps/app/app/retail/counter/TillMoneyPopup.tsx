@@ -450,6 +450,8 @@ function ReceivingPopup({
       onClose();
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      // Loading state hamesha reset (owner Dec 23 mouse icon).
       setBusy(false);
     }
   };
