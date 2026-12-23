@@ -118,6 +118,11 @@ export default function HOfficeApp() {
 
   const branch = readStoredRetailBranch();
   const branchQs = branch ? `&branch=${encodeURIComponent(branch)}` : "";
+  // "all" is a view selection, not a branch — a Receive/Pay Cash
+  // movement must never carry it as branchId (owner Dec 23:
+  // Receive Cash Rs 50,000 failed "branchId must be a valid id").
+  // Null = the server resolves this session's own branch.
+  const movementBranchId = branch && branch !== "all" ? branch : null;
 
   const load = useCallback(async () => {
     try {
@@ -412,7 +417,7 @@ export default function HOfficeApp() {
           mode={moneyModal}
           account={selected}
           banks={banks}
-          branchId={branch}
+          branchId={movementBranchId}
           onClose={() => setMoneyModal(null)}
           onSaved={(msg) => {
             setMoneyModal(null);

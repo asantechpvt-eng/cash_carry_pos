@@ -50,6 +50,36 @@ test("parse accepts both kinds, rejects bad kind/date/amount", () => {
   assert.ok("error" in parseCashMovementBody({ kind: "safe_drop", businessDate: "2026-11-10", amountPaisa: 1.5 }));
 });
 
+test("branchId 'all' is a view selection, not a branch (owner Dec 23): parses as no branch, real id kept, junk refused", () => {
+  const hoId = "44444444-4444-4444-8444-444444444444";
+  const all = parseCashMovementBody({
+    kind: "owner_cash_out",
+    businessDate: "2026-12-23",
+    amountPaisa: 5000000,
+    branchId: "all",
+    hOfficeAccountId: hoId,
+    partyName: "waqas",
+  });
+  assert.ok("input" in all);
+  if ("input" in all) assert.equal(all.input.branch_id, null);
+  const branchId = "22222222-2222-4222-8222-222222222222";
+  const real = parseCashMovementBody({
+    kind: "receiving",
+    businessDate: "2026-12-23",
+    amountPaisa: 5000000,
+    branchId,
+    hOfficeAccountId: hoId,
+  });
+  assert.ok("input" in real);
+  if ("input" in real) assert.equal(real.input.branch_id, branchId);
+  assert.ok("error" in parseCashMovementBody({
+    kind: "receiving",
+    businessDate: "2026-12-23",
+    amountPaisa: 100,
+    branchId: "branch-1",
+  }));
+});
+
 test("bank capture (175): a deposit may name a bank; a safe drop may not", () => {
   const bankId = "33333333-3333-4333-8333-333333333333";
   const deposit = parseCashMovementBody({

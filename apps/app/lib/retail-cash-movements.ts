@@ -93,10 +93,19 @@ export function parseCashMovementBody(
   let branchId: string | null = null;
   const rawBranch = body.branchId ?? body.branch_id;
   if (rawBranch !== undefined && rawBranch !== null && rawBranch !== "") {
-    if (typeof rawBranch !== "string" || !UUID_RE.test(rawBranch)) {
+    // (Owner Dec 23, 2026) "all" is the header's All-branches VIEW
+    // selection, never a branch — the Head Office page and the
+    // till pass the shared selection through, and Receive Cash
+    // Rs 50,000 died on "branchId must be a valid id". Treat it
+    // as no branch named: the route resolves the session's own
+    // branch, exactly like an omitted branchId.
+    if (typeof rawBranch === "string" && rawBranch.trim().toLowerCase() === "all") {
+      branchId = null;
+    } else if (typeof rawBranch !== "string" || !UUID_RE.test(rawBranch)) {
       return { error: "branchId must be a valid id" };
+    } else {
+      branchId = rawBranch;
     }
-    branchId = rawBranch;
   }
   let note: string | null = null;
   if (body.note !== undefined && body.note !== null && body.note !== "") {

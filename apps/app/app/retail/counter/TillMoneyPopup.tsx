@@ -235,6 +235,16 @@ function ReceivingPopup({
   onSaved: (message: string) => void;
 }) {
   const isOut = direction === "owner_out";
+  // (Owner Dec 23, 2026) The header's "all" (All branches) view
+  // selection can reach this popup as branchId — it is not a
+  // branch, and the movements parser refused it ("branchId must
+  // be a valid id", Receive Cash Rs 50,000 failed). Only a real
+  // branch id is ever posted; anything else posts no branch and
+  // the server resolves this session's own branch.
+  const safeBranchId =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(branchId)
+      ? branchId
+      : undefined;
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [party, setParty] = useState("");
@@ -366,7 +376,7 @@ function ReceivingPopup({
       amountPaisa,
       method: METHOD_LABELS[method],
       bankId: method === "bank_transfer" ? bankId : undefined,
-      branchId,
+      branchId: safeBranchId,
       note: note.trim() || undefined,
       date: currentShiftDate(),
     });
@@ -417,7 +427,7 @@ function ReceivingPopup({
           kind: isOut ? "owner_cash_out" : "receiving",
           businessDate: currentShiftDate(),
           counterNo,
-          branchId,
+          branchId: safeBranchId,
           amountPaisa,
           note: note.trim() || undefined,
           partyName: hOfficeSelected ? undefined : party.trim() || undefined,
