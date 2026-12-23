@@ -51,6 +51,20 @@ export function cashCountOriginForRuntime(): "live" | "offline" {
   return process.env.OFFLINE_VERSION ? "offline" : "live";
 }
 
+/** Invoice series for THIS runtime (sync audit Dec 24, GAP-C1):
+ *  the same rule as invoiceSeriesForRuntime in
+ *  lib/retail-sale-store.ts — the offline desktop app numbers
+ *  its bills in the 'offline' series, the live server in the
+ *  'live' series. Drawer expected/cap sales figures must count
+ *  ONLY this runtime's series: the other runtime's bills land
+ *  in this database through sync, and counting them here would
+ *  double-count sales across the two sessions and inflate the
+ *  drawer cap with the other drawer's cash. Defined locally so
+ *  this module does not import the sale store. */
+export function invoiceSeriesForRuntime(): "live" | "offline" {
+  return process.env.OFFLINE_VERSION ? "offline" : "live";
+}
+
 function shape(row: Record<string, unknown>): Record<string, unknown> {
   const out = { ...row };
   for (const key of ["float_paisa", "counted_cash_paisa", "expected_cash_paisa", "variance_paisa", "deposit_paisa", "next_float_paisa"]) {
@@ -131,14 +145,18 @@ export async function fetchCounterCashSalesPaisa(
   branchId?: string | null,
 ): Promise<number> {
   const shift = await fetchShiftSettings(client);
+  const series = invoiceSeriesForRuntime();
   const res = await client.query(
     `SELECT COALESCE(SUM(LEAST(COALESCE(amount_received_paisa, total_paisa), total_paisa)), 0) AS cash_paisa
        FROM retail_sales
       WHERE status = 'completed' AND payment_method = 'cash'
         AND counter_no = $2
         ${branchId ? `AND branch_id = $3` : ""}
+        AND invoice_series = $${branchId ? 4 : 3}
         AND ${shiftDateSql("created_at", shift)} = $1::date`,
-    branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
+    branchId
+      ? [businessDate, counterNo, branchId, series]
+      : [businessDate, counterNo, series],
   );
   // (Dec 3, split clarity) A split bill's cash leg is cash in
   // the drawer too — day-close counts it in cash_paisa, so the
@@ -154,8 +172,11 @@ export async function fetchCounterCashSalesPaisa(
         AND leg->>'method' = 'cash'
         AND s.counter_no = $2
         ${branchId ? `AND s.branch_id = $3` : ""}
+        AND s.invoice_series = $${branchId ? 4 : 3}
         AND ${shiftDateSql("s.created_at", shift)} = $1::date`,
-    branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
+    branchId
+      ? [businessDate, counterNo, branchId, series]
+      : [businessDate, counterNo, series],
   );
   return num(res.rows[0]?.cash_paisa) + num(splitRes.rows[0]?.split_cash_paisa);
 }
@@ -464,6 +485,11 @@ export async function fetchCounterDrawerExpected(
     values.push(branchId);
     conditions.push(`s.branch_id = $${values.length}`);
   }
+  // (GAP-C1, sync audit Dec 24) Only THIS runtime's invoice
+  // series counts toward this drawer's expected cash — the
+  // other runtime's synced bills belong to its own session.
+  values.push(invoiceSeriesForRuntime());
+  conditions.push(`s.invoice_series = $${values.length}`);
   const salesRes = await client.query(
     `SELECT s.branch_id, s.counter_no, s.cashier_user_id,
             s.status, s.payment_method, s.payment_status,

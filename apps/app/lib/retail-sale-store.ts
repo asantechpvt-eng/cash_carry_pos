@@ -189,6 +189,14 @@ export function invoiceSeriesForRuntime(): "live" | "offline" {
   return process.env.OFFLINE_VERSION ? "offline" : "live";
 }
 
+/** Session origin for THIS runtime (sync audit Dec 24, GAP-C2):
+ *  the same rule as cashCountOriginForRuntime in
+ *  lib/retail-cash-counts-store.ts. Defined locally so this
+ *  module does not import the cash-counts store. */
+export function cashCountOriginForRuntime(): "live" | "offline" {
+  return process.env.OFFLINE_VERSION ? "offline" : "live";
+}
+
 export async function fetchNextRetailInvoiceNo(
   client: PoolClient,
   tenantId: string,
@@ -820,9 +828,10 @@ export async function createRetailSale(
         `SELECT counted_cash_paisa, opened_at, note FROM retail_cash_counts
           WHERE business_date = $1::date AND counter_no = $2
             AND (branch_id IS NOT DISTINCT FROM $3 OR branch_id IS NULL)
+            AND origin = $4
           ORDER BY (branch_id IS NOT DISTINCT FROM $3) DESC, created_at DESC
           LIMIT 1`,
-        [shiftDate, input.counterNo, branchId],
+        [shiftDate, input.counterNo, branchId, cashCountOriginForRuntime()],
       );
       const row = sessionRow.rows[0];
       const refusal = counterSessionSaleRefusal(
