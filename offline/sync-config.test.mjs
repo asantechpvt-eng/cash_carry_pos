@@ -8,11 +8,11 @@ import { loadSyncConfig, normalizeSyncConfig } from "./sync-config.mjs";
 test("sync config: deviceToken shape loads (writer/reader agree)", () => {
   const dir = mkdtempSync(join(tmpdir(), "sync-cfg-"));
   writeFileSync(join(dir, "sync-config.json"), JSON.stringify({
-    serverUrl: "https://cashcarry.asanaipos.com",
+    serverUrl: "https://pos.akcc.pk",
     deviceToken: "tok-12345678901234567890",
   }));
   assert.deepEqual(loadSyncConfig(dir), {
-    serverUrl: "https://cashcarry.asanaipos.com",
+    serverUrl: "https://pos.akcc.pk",
     deviceToken: "tok-12345678901234567890",
   });
 });

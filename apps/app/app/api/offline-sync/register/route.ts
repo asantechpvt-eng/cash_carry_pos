@@ -126,11 +126,26 @@ export async function POST(req: Request) {
     return (tenant.rows[0]?.name as string | undefined) ?? "Alkareem Cash and Carry";
   });
 
+  // Sync server address (owner Dec 24, 2026): the shop is moving
+  // sync to its own subdomain (pos.akcc.pk). The address handed
+  // back is the origin THIS request actually arrived on — behind
+  // the proxy that is the public host the desktop app called — so
+  // registration works unchanged on whichever subdomain serves
+  // the shop, and no address is baked into the server either. The
+  // desktop stores its owner's chosen host and only accepts this
+  // reported origin when it is that same host.
+  const forwardedProto = req.headers.get("x-forwarded-proto");
+  const forwardedHost =
+    req.headers.get("x-forwarded-host") || req.headers.get("host");
+  const serverUrl = forwardedHost
+    ? `${forwardedProto || "https"}://${forwardedHost}`
+    : new URL(req.url).origin;
+
   return NextResponse.json(
     {
       ok: true,
       deviceToken,
-      serverUrl: "https://cashcarry.asanaipos.com",
+      serverUrl,
       shopName,
     },
     { headers: NO_STORE },

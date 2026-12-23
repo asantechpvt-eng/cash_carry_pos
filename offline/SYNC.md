@@ -248,3 +248,64 @@ hard-delete of a master row travels only when the delete
 happens offline (tombstone) — live deactivation travels,
 live hard delete does not yet; waiting-work counts are known
 only on the offline main computer.
+
+## Sync server address is the owner's own setting (Dec 24, 2026)
+
+"Sync ka link ham ny change krna h... hmary pas subdomain select
+krny ka b option ho... ham ny sync k liye subdomain pos.akcc.pk
+krni hai... offline mn option add kr do ta k jb ham subdomain
+set kr lyn to offline sy easily attach kr skyn... or
+cashcarry.asanaipos.com ye wali subdomain offline waly sy hta
+do."
+
+- The old hardcoded sync address is gone from the offline app:
+  the desktop shell no longer fetches a baked-in register URL,
+  and the server register route no longer returns a baked-in
+  `serverUrl` — it answers with the public origin the request
+  actually arrived on (forwarded host/proto), so the SAME build
+  attaches on cashcarry today and on pos.akcc.pk the day that
+  subdomain points at the shop's server. No rebuild is needed
+  for the move.
+- The header Sync popup (offline main computer) has a **Sync
+  server address** field. The owner types the subdomain
+  (`pos.akcc.pk`), `offline/desktop/sync-server.cjs` normalizes
+  and validates it (bare host / https URL / trailing slash / port
+  all land on one canonical origin; paths, credentials, plain
+  http to a public host and garbage are refused in plain
+  English), and registration runs against that address with the
+  usual one-time live-owner sign-in. The saved address lives in
+  `sync-server.json` on the main computer; the popup shows the
+  current sync server and prefills the field from it.
+- Safe change rule (no loss, no mix): the address alone changes
+  nothing. `sync-config.json` — the address + device token the
+  sync worker uses — is rewritten ONLY after a successful owner
+  sign-in against the new address; until then the old address
+  stays fully active. The stored address is always the owner's
+  chosen host (the server's reported origin is accepted only
+  when it is that same host). The pending outbox is never
+  deleted on a change, and every push/pull rule above (client
+  UUID dedupe, movement-only stock, newer-wins masters with
+  conflict log, per-category watermarks) is address-independent,
+  so work queued under the old address lands exactly once under
+  the new one and the first sync after a move is a normal delta
+  (Import All / Full Everything stay available in the popup).
+- Two-way strength audit (Dec 24, 2026): the two-way machinery
+  itself needed no change — push is outbox-based and ordered
+  with stop-on-first-failure, pull is snapshot-consistent then
+  delta by per-category watermark, stock travels as movements
+  only, money is append-only and deduped by client UUID, master
+  rows are newer-wins with the loser kept in the conflict log,
+  branch scoping is enforced by the receiver, and a shop change
+  mid-import stops the import. The only single point of failure
+  found was the welded address, fixed above.
+- Deliberately NOT touched: the app-update feed URLs
+  (`.../offline-updates/`) and the desktop `homepage` still name
+  the current update host — that is the update channel, a
+  separate system from sync; moving it before the new subdomain
+  serves updates would strand installed apps. Move it in the
+  same change that points the new subdomain at the server.
+- When pos.akcc.pk is set up it must serve the same live app
+  (same tenant pin `OFFLINE_SYNC_TENANT_ID`); the register route
+  still only accepts the pinned shop's active owner, so an
+  address typed wrong can never attach this computer to another
+  shop.

@@ -37,6 +37,7 @@ const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup, healPl
 const { randomUUID } = require("node:crypto");
 const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./license.cjs");
 const { GPU_FLAG_FILE, bootFlagPlan, decideGpuMode, nextBlankStreak, shouldFallbackToSoftware } = require("./gpu-mode.cjs");
+const { SYNC_SERVER_FILE, normalizeSyncServerUrl, planSyncServerChange, pickRegisteredServerUrl } = require("./sync-server.cjs");
 const {
   LAN_UPDATE_PORT, compareVersions, storeUpdatePackage, servablePackage,
   createLanUpdateServer, checkLanUpdate, downloadLanUpdate,
@@ -1171,19 +1172,48 @@ ipcMain.handle("offline:check-updates", () => {
 // header, no sidebar panel. Registration is token-free — the
 // owner signs in once with the live owner account and the server
 // issues the device credential directly to this main computer.
+
+// Sync server address (owner Dec 24, 2026): the owner picks the
+// sync subdomain himself in the popup (pos.akcc.pk once it is set
+// up) — no address is baked into the app any more. The chosen
+// address is saved in sync-server.json; sync-config.json (the
+// address + device token the worker actually uses) is rewritten
+// ONLY by a successful register, so changing the address can
+// never strand the live connection or its unsynced work.
+function savedSyncServerUrl() {
+  try {
+    const saved = JSON.parse(readFileSync(join(DATA_DIR, SYNC_SERVER_FILE), "utf8"));
+    const norm = normalizeSyncServerUrl(saved?.serverUrl || "");
+    return norm.ok ? norm.serverUrl : null;
+  } catch { return null; }
+}
+function configuredSyncServerUrl() {
+  try {
+    const cfg = JSON.parse(readFileSync(join(DATA_DIR, "sync-config.json"), "utf8"));
+    const norm = normalizeSyncServerUrl(cfg?.serverUrl || "");
+    return norm.ok && cfg.deviceToken ? norm.serverUrl : null;
+  } catch { return null; }
+}
 ipcMain.handle("offline:sync-status", () => {
   let status = {};
   try { status = JSON.parse(readFileSync(join(DATA_DIR, "sync-status.json"), "utf8")); } catch { /* never synced */ }
   let configured = false;
+  let configuredServerUrl = null;
   try {
     const cfg = JSON.parse(readFileSync(join(DATA_DIR, "sync-config.json"), "utf8"));
     configured = Boolean(cfg.serverUrl && cfg.deviceToken);
+    if (configured) configuredServerUrl = cfg.serverUrl;
   } catch { /* not connected yet */ }
   return {
     ...syncSettings(),
     role: currentRole,
     running: syncRunning,
     configured,
+    // Sync server address (owner Dec 24, 2026): the popup shows
+    // which address this main computer syncs with and prefills the
+    // connect form with it — the active config address first, else
+    // the last address the owner saved. Never the device token.
+    serverUrl: configuredServerUrl || savedSyncServerUrl(),
     lastSyncAt: status.lastRunAt || status.lastPullAt || null,
     pending: status.pending ?? null,
     pendingByCategory: status.pendingByCategory ?? null,
@@ -1210,37 +1240,67 @@ ipcMain.handle("offline:sync-now", (event, quiet, mode) => {
   syncNow(quiet !== true, m);
   return true;
 });
-ipcMain.handle("offline:sync-register", async (event, username, password) => {
+ipcMain.handle("offline:sync-register", async (event, username, password, serverInput) => {
   if (!localAppSenderOk(event)) return { ok: false, error: "Open Sync from the offline POS on the main computer." };
   if (currentRole !== "main") return { ok: false, error: "Sync is set up on the main computer only." };
   if (typeof username !== "string" || typeof password !== "string" ||
       !username.trim() || username.length > 200 || !password || password.length > 200) {
     return { ok: false, error: "Enter the live owner username and password." };
   }
+  // Owner Dec 24, 2026: the sync server address comes from the
+  // owner's own setting in the popup — typed now, else the last
+  // saved address, else the active config's. There is no built-in
+  // address any more (the old hardcoded subdomain is gone).
+  const typed = typeof serverInput === "string" && serverInput.trim()
+    ? normalizeSyncServerUrl(serverInput)
+    : null;
+  if (typed && !typed.ok) return { ok: false, error: typed.error };
+  const currentUrl = configuredSyncServerUrl();
+  const targetUrl = typed?.serverUrl || savedSyncServerUrl() || currentUrl;
+  if (!targetUrl) {
+    return { ok: false, error: "Enter the sync server address first (for example pos.akcc.pk)." };
+  }
+  const plan = planSyncServerChange({ currentUrl, nextUrl: targetUrl });
   try {
-    const res = await fetch("https://cashcarry.asanaipos.com/api/offline-sync/register", {
+    const res = await fetch(`${targetUrl}/api/offline-sync/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username: username.trim(), password, deviceName: "Main Computer" }),
       signal: AbortSignal.timeout(30_000),
     });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok || !body.deviceToken || !body.serverUrl) {
+    if (!res.ok || !body.deviceToken) {
+      // A failed sign-in changes NOTHING: on a server change the
+      // old address + token stay active (planSyncServerChange),
+      // so sync keeps working against the old server and no
+      // unsynced work is stranded.
       return { ok: false, error: body.error || "Could not connect. Please check the internet and try again." };
     }
+    // Store the owner's chosen host (the server's reported origin
+    // only wins when it is that same host — see sync-server.cjs).
+    const serverUrl = pickRegisteredServerUrl({
+      chosenUrl: targetUrl,
+      reportedUrl: body.serverUrl || null,
+    });
     mkdirSync(DATA_DIR, { recursive: true });
     writeFileSync(
       join(DATA_DIR, "sync-config.json"),
-      JSON.stringify({ serverUrl: body.serverUrl, deviceToken: body.deviceToken }, null, 2),
+      JSON.stringify({ serverUrl, deviceToken: body.deviceToken }, null, 2),
+      { mode: 0o600 },
+    );
+    writeFileSync(
+      join(DATA_DIR, SYNC_SERVER_FILE),
+      JSON.stringify({ serverUrl, updatedAt: new Date().toISOString() }, null, 2),
       { mode: 0o600 },
     );
     saveSyncSettings({ ...syncSettings(), syncEnabled: true }, { stamp: false });
+    log(`[sync] Registered with sync server ${serverUrl}${plan.action === "reregister" ? " (server address changed; previous config replaced only after this successful sign-in)" : ""}.`);
     // Owner Dec 22: connecting must NOT start importing. The
     // popup now shows the choices; import starts only when the
     // owner presses Sync Now / Import All / Full Everything.
-    return { ok: true, shopName: body.shopName || "Alkareem Cash and Carry" };
+    return { ok: true, shopName: body.shopName || "Alkareem Cash and Carry", serverUrl };
   } catch {
-    return { ok: false, error: "Could not connect. Please check the internet and try again." };
+    return { ok: false, error: "Could not connect. Please check the internet and the sync server address, and try again." };
   }
 });
 ipcMain.handle("offline:sync-settings", (event, next) => {

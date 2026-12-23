@@ -67,9 +67,12 @@ stay saved on this PC's disk for the next start.
 
 ## Sync
 
-Design and rules: `offline/SYNC.md`. Put `sync-config.json`
-(`{ "serverUrl": "https://cashcarry.asanaipos.com", "deviceToken": "..." }`)
-in the app data folder, then POS menu > Sync / Import Live Data:
+Design and rules: `offline/SYNC.md`. Connect from the header
+Sync popup: enter the shop's own sync server address (chosen by
+the owner, e.g. `pos.akcc.pk`) and sign in once with the live
+owner account — registration writes `sync-config.json`
+(`{ "serverUrl": "https://pos.akcc.pk", "deviceToken": "..." }`)
+into the app data folder. Then POS menu > Sync / Import Live Data:
 the first sync imports all live products, stock, prices,
 customers, suppliers, users and settings (resumable), later
 syncs are delta only and offline bills push up first.

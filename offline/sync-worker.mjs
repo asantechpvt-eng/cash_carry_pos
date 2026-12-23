@@ -8,8 +8,11 @@
 // is never double-counted or resurrected.
 //
 // Config lives ONLY on this PC: %APPDATA%\CashCarryOfflinePOS\
-// sync-config.json  { "serverUrl": "https://cashcarry.asanaipos.com",
+// sync-config.json  { "serverUrl": "https://pos.akcc.pk",
 //                     "deviceToken": "<owner-issued token>" }
+// serverUrl is the owner's own sync address, chosen in the Sync
+// popup and written by registration (owner Dec 24, 2026) — it is
+// never baked into the app.
 // No password or token is baked into the app files. Without the
 // config file the POS simply stays offline and selling continues.
 

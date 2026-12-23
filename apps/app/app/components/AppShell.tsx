@@ -1152,12 +1152,17 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [syncOpen, setSyncOpen] = useState(false);
   const [syncUsername, setSyncUsername] = useState("");
   const [syncPassword, setSyncPassword] = useState("");
+  // Sync server address (owner Dec 24, 2026): the owner picks the
+  // sync subdomain himself (pos.akcc.pk once it is set up). Empty
+  // until the desktop shell reports the saved/active address.
+  const [syncServer, setSyncServer] = useState("");
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncReconnect, setSyncReconnect] = useState(false);
   const [syncMsg, setSyncMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [syncInfo, setSyncInfo] = useState<{
     syncEnabled?: boolean; autoSync: boolean; intervalMinutes: number; running: boolean;
     configured: boolean; lastSyncAt: string | null; pending: number | null;
+    serverUrl?: string | null;
     role?: string; pulled?: number | null; importMode?: string | null;
     fullImportCompletedAt?: string | null; lastError?: string | null;
     importCounts?: Record<string, number> | null;
@@ -1208,6 +1213,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       void refreshSync();
     });
   }, [refreshSync]);
+  useEffect(() => {
+    // Prefill the sync server field with the address the main
+    // computer already uses/saved (host only, no scheme) — the
+    // owner only types when he wants a different subdomain.
+    if (!syncOpen) return;
+    const host = (syncInfo?.serverUrl || "").replace(/^https?:\/\//, "").replace(/\/$/, "");
+    if (host) setSyncServer((cur) => cur || host);
+  }, [syncOpen, syncInfo?.serverUrl]);
   useEffect(() => {
     if (!syncOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -3443,9 +3456,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     setSyncBusy(true);
                     setSyncMsg(null);
                     const bridge = (window as unknown as {
-                      offlineApp?: { syncRegister?: (u: string, p: string) => Promise<{ ok: boolean; error?: string; shopName?: string }> };
+                      offlineApp?: { syncRegister?: (u: string, p: string, s: string) => Promise<{ ok: boolean; error?: string; shopName?: string }> };
                     }).offlineApp;
-                    const result = await bridge?.syncRegister?.(syncUsername, syncPassword)
+                    const result = await bridge?.syncRegister?.(syncUsername, syncPassword, syncServer)
                       .catch(() => ({ ok: false, error: "Could not connect. Please check the internet and try again." }));
                     setSyncBusy(false);
                     if (result?.ok) {
@@ -3463,6 +3476,20 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     {syncInfo.configured ? " This reconnects the main computer safely." : ""}{" "}
                     No token is needed.
                   </p>
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-[#8a6d1f]">Sync server address</span>
+                    <input
+                      value={syncServer}
+                      onChange={(e) => setSyncServer(e.target.value)}
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3.5 py-3 text-[15px] font-semibold outline-none focus:border-[#9c554d] focus:ring-2 focus:ring-[#bfa06f]/40"
+                      placeholder="pos.akcc.pk"
+                    />
+                    <span className="mt-1 block text-xs font-semibold text-[#8a6d1f]">
+                      Your shop&apos;s own sync address. Changing it takes effect only after this sign-in succeeds — sync keeps working on the old address until then.
+                    </span>
+                  </label>
                   <label className="block">
                     <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-[#8a6d1f]">Live owner username</span>
                     <input
@@ -3487,7 +3514,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   </label>
                   <button
                     type="submit"
-                    disabled={syncBusy || !syncUsername.trim() || !syncPassword}
+                    disabled={syncBusy || !syncUsername.trim() || !syncPassword || !syncServer.trim()}
                     className="w-full rounded-2xl bg-gradient-to-r from-[#7d423c] to-[#9c554d] px-4 py-3.5 text-base font-black text-white shadow ring-1 ring-[#bfa06f]/70 transition hover:brightness-110 disabled:opacity-50"
                   >
                     {syncBusy ? "Connecting…" : syncInfo.configured ? "Reconnect Main Computer" : "Connect Main Computer"}
@@ -3502,6 +3529,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 </form>
               ) : (
                 <div className="space-y-3">
+                  {syncInfo.serverUrl ? (
+                    <p className="rounded-2xl bg-white px-4 py-3 text-sm font-semibold text-[#6f5b3e] ring-1 ring-[#ead9b0]">
+                      Sync server:{" "}
+                      <span className="font-extrabold text-[#5d3a36]">
+                        {syncInfo.serverUrl.replace(/^https?:\/\//, "").replace(/\/$/, "")}
+                      </span>
+                      {" "}— to change it, use Reconnect below and enter the new address.
+                    </p>
+                  ) : null}
                   <p className="rounded-2xl bg-[#f6f1e9] px-4 py-3 text-sm font-semibold text-[#6f5b3e] ring-1 ring-[#bfa06f]/50">
                     {syncInfo.syncEnabled === false
                       ? "Sync is OFF. Turn Sync ON below to start syncing again."
