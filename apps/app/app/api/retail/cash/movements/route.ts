@@ -296,6 +296,9 @@ export async function POST(req: Request) {
     if (outcome.error === "h_office_not_available") {
       return error(400, "Select a valid Head Office account");
     }
+    if (outcome.error === "h_office_insufficient") {
+      return error(400, `This Head Office account does not have this much money. Balance: ${formatRs(outcome.capPaisa)}.`);
+    }
     if (outcome.error === "bank_required") {
       return error(400, "Select the bank this receiving came into");
     }

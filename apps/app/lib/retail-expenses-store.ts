@@ -24,6 +24,7 @@ import {
   drawerCashOutError,
 } from "@/lib/retail-drawer-guard-store";
 import { fail } from "@/lib/till";
+import { hOfficeBalanceError } from "@/lib/retail-h-office-store";
 import {
   EXPENSE_NAME_MAX,
   buildManualExpenseTotalQuery,
@@ -394,6 +395,14 @@ export async function createRetailExpense(
     }
     hOfficeId = acc.rows[0].id;
     hOfficeName = acc.rows[0].name;
+    // (Owner Dec 23, 2026) An expense paid from Head Office
+    // may not exceed the account's balance — the account
+    // never goes minus.
+    const hOfficeError = await hOfficeBalanceError(client, {
+      accountId: hOfficeId,
+      amountPaisa: input.amountPaisa,
+    });
+    if (hOfficeError) return fail(400, { error: hOfficeError });
   }
   const methodLabel =
     paidFrom === "card"

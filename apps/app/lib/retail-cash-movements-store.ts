@@ -30,6 +30,10 @@ import {
 import { ensureChartOfAccounts, isFailure } from "@/lib/accounting";
 import { businessShiftDateSql } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import {
+  fetchHOfficeAccounts,
+  hOfficeShortDecision,
+} from "@/lib/retail-h-office-store";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -389,6 +393,28 @@ export async function recordCashMovement(
   // reached here it still needs the giver's name.
   if (input.kind === "receiving" && headCode === "3000" && !hOfficeId && !input.party_name?.trim()) {
     return { error: "capital_person_required", capPaisa: 0, kind: input.kind };
+  }
+  // (Owner Dec 23, 2026) A Receiving of Head Office type is
+  // money OUT of that Head Office account (Paid Out): it may
+  // not exceed the account's balance — the account never
+  // goes minus. A brand-new account has balance 0, so its
+  // first Paid Out is refused until money is received in.
+  if (input.kind === "receiving" && hOfficeId) {
+    const hOfficeAccounts = await fetchHOfficeAccounts(client, null);
+    const hOfficeAccount = hOfficeAccounts.find((a) => a.id === hOfficeId);
+    if (
+      hOfficeAccount &&
+      hOfficeShortDecision({
+        amountPaisa: input.amount_paisa,
+        balancePaisa: hOfficeAccount.balance_paisa,
+      })
+    ) {
+      return {
+        error: "h_office_insufficient",
+        capPaisa: Math.max(hOfficeAccount.balance_paisa, 0),
+        kind: input.kind,
+      };
+    }
   }
   // (Dec 10, 2026 full-sweep fix) Head Office "Taken By"
   // server-enforced here as well as in the body parser, so no

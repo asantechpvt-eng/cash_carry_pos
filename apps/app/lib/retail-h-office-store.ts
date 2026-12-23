@@ -83,6 +83,49 @@ export async function fetchHOfficeAccounts(
   });
 }
 
+/**
+ * (Owner Dec 23, 2026) A Head Office account may never go
+ * minus: "Head Office paisay khatam hon to popup, minus
+ * mein nahi jana chahiye." This SUPERSEDES the older
+ * over-balance-allowed rule. Every money-OUT path from a
+ * Head Office account (an expense paid from Head Office, a
+ * Receiving of Head Office type, the Head Office page Pay
+ * Cash) checks the account's total balance — the same
+ * opening + received − paid out figure the Head Office
+ * page shows — before it records. Money IN (till Head
+ * Office pay, page Receive Cash) is never blocked.
+ * `alreadyCountedPaisa` is for edits: the old amount is
+ * already inside the paid-out total, so it is added back
+ * before comparing the new amount.
+ */
+export function hOfficeShortDecision(args: {
+  amountPaisa: number;
+  balancePaisa: number;
+  alreadyCountedPaisa?: number;
+}): string | null {
+  const available = args.balancePaisa + (args.alreadyCountedPaisa ?? 0);
+  if (args.amountPaisa <= 0 || args.amountPaisa <= available) return null;
+  return `This Head Office account does not have this much money. Balance: Rs ${(Math.max(available, 0) / 100).toLocaleString("en-PK", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}.`;
+}
+
+export async function hOfficeBalanceError(
+  client: PoolClient,
+  args: {
+    accountId: string;
+    amountPaisa: number;
+    alreadyCountedPaisa?: number;
+  },
+): Promise<string | null> {
+  const accounts = await fetchHOfficeAccounts(client, null);
+  const account = accounts.find((a) => a.id === args.accountId);
+  if (!account) return null;
+  return hOfficeShortDecision({
+    amountPaisa: args.amountPaisa,
+    balancePaisa: account.balance_paisa,
+    alreadyCountedPaisa: args.alreadyCountedPaisa,
+  });
+}
+
 export interface HOfficeEntryRow {
   id: string;
   date: string;

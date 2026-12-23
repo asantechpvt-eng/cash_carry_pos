@@ -174,6 +174,11 @@ function parseAccountBody(body: Record<string, unknown>) {
     ) {
       return { error: "Opening balance must be a whole amount in paisa" };
     }
+    // (Owner Dec 23, 2026) A Head Office account never goes
+    // minus — a negative opening balance is refused too.
+    if (body.openingBalancePaisa < 0) {
+      return { error: "Opening balance cannot be negative" };
+    }
     opening = body.openingBalancePaisa;
   }
   return { name, phone, note, opening, error: undefined as string | undefined };
