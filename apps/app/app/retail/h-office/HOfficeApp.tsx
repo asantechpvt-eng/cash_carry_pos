@@ -10,8 +10,7 @@ import Link from "next/link";
 import { usePagedRows } from "../components/PagedList";
 import { apiGet, apiPatch, apiPost } from "@/lib/client";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
-import { CashFlowBadge } from "@/lib/CashFlowBadge";
-import { isCashMethod } from "@/lib/cash-flow-label";
+import { LedgerDebitCreditAmount } from "../ledgers/shared";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { readStoredRetailBranch } from "@/lib/retail-branch-selection";
 import {
@@ -99,6 +98,26 @@ function methodWord(m: string): string {
   return m === "bank_transfer" ? "Bank Transfer" : m === "card" ? "Card" : m === "h_office" ? "Head Office" : "Cash";
 }
 
+// Ledger font-size view option (owner Dec 23, 2026): the reader picks
+// Small / Normal / Large for the ledger table; the choice is kept on
+// this PC only (same sense as the dark-mode choice), never synced.
+const FONT_SIZES = [
+  { id: "small", label: "Small", px: 12 },
+  { id: "normal", label: "Normal", px: 14 },
+  { id: "large", label: "Large", px: 16 },
+] as const;
+type FontSizeId = (typeof FONT_SIZES)[number]["id"];
+const FONT_STORAGE_KEY = "ho-ledger-font-size";
+
+function readStoredFontSize(): FontSizeId {
+  try {
+    const v = window.localStorage.getItem(FONT_STORAGE_KEY);
+    return v === "small" || v === "large" ? v : "normal";
+  } catch {
+    return "normal";
+  }
+}
+
 function moneyCls(paisa: number): string {
   return paisa < 0 ? "text-red-500" : "";
 }
@@ -115,6 +134,21 @@ export default function HOfficeApp() {
   const [moneyModal, setMoneyModal] = useState<"receive" | "pay" | null>(null);
   const [search, setSearch] = useState("");
   const [isOwner, setIsOwner] = useState(false);
+  const [fontSize, setFontSize] = useState<FontSizeId>("normal");
+
+  useEffect(() => {
+    setFontSize(readStoredFontSize());
+  }, []);
+
+  const pickFontSize = (id: FontSizeId) => {
+    setFontSize(id);
+    try {
+      window.localStorage.setItem(FONT_STORAGE_KEY, id);
+    } catch {
+      // Private mode etc. — the choice just does not persist.
+    }
+  };
+  const fontPx = FONT_SIZES.find((f) => f.id === fontSize)?.px ?? 14;
 
   const branch = readStoredRetailBranch();
   const branchQs = branch ? `&branch=${encodeURIComponent(branch)}` : "";
@@ -166,17 +200,15 @@ export default function HOfficeApp() {
     if (!selected) return;
     const lines = [
       `Head Office Ledger — ${selected.name}`,
-      "Date,Type,Source,Method,Cash Flow,Received (Rs),Paid Out (Rs),Balance (Rs),Note,Branch",
+      "Date,Description,Method,Debit (Rs),Credit (Rs),Balance (Rs),Note,Branch",
       ...entries.map((e) =>
         [
           e.date,
-          e.type === "received" ? "Received" : "Paid Out",
-          e.source,
+          `"${(`${e.type === "received" ? "Received" : "Paid Out"} — ${e.source}`).replace(/"/g, '""')}"`,
           methodWord(e.method) + (e.bank_name ? ` — ${e.bank_name}` : ""),
-          isCashMethod(e.method) ? (e.type === "received" ? "Cash+" : "Cash-") : "—",
-          e.type === "received" ? (e.amount_paisa / 100).toFixed(2) : "",
           e.type === "paid_out" ? (e.amount_paisa / 100).toFixed(2) : "",
-          (e.balance_paisa / 100).toFixed(2),
+          e.type === "received" ? (e.amount_paisa / 100).toFixed(2) : "",
+          (Math.abs(e.balance_paisa) / 100).toFixed(2),
           `"${(e.note ?? "").replace(/"/g, '""')}"`,
           e.branch_name ?? "",
         ].join(","),
@@ -247,7 +279,7 @@ export default function HOfficeApp() {
             placeholder="Search account name"
             aria-label="Search Head Office account"
           />
-          <div className="mt-3 space-y-2">
+          <div className="mt-3 max-h-[62vh] space-y-2 overflow-y-auto pr-1">
             {visible.length === 0 && (
               <p className="rounded-xl border border-dashed border-line p-4 text-sm text-muted">
                 No Head Office account yet. The owner can add the first account here.
@@ -319,41 +351,74 @@ export default function HOfficeApp() {
                 (ledger Received, balance goes up). Pay Cash = cash paid out of this
                 account into the drawer or bank (ledger Paid Out, balance goes down).
               </p>
-              <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Date range">
-                {RANGES.map((r) => (
-                  <button
-                    key={r.id}
-                    type="button"
-                    aria-pressed={range === r.id}
-                    onClick={() => setRange(r.id)}
-                    className={`rounded-full border px-3 py-1.5 text-sm font-semibold transition ${
-                      range === r.id
-                        ? "border-emerald-600 bg-emerald-600 text-white"
-                        : "border-line text-muted hover:text-ink"
-                    }`}
-                  >
-                    {r.label}
-                  </button>
-                ))}
+              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Date range">
+                  {RANGES.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      aria-pressed={range === r.id}
+                      onClick={() => setRange(r.id)}
+                      className={`rounded-full border px-3 py-1.5 text-sm font-semibold transition ${
+                        range === r.id
+                          ? "border-emerald-600 bg-emerald-600 text-white"
+                          : "border-line text-muted hover:text-ink"
+                      }`}
+                    >
+                      {r.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2" role="group" aria-label="Ledger font size">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-muted">
+                    Font size
+                  </span>
+                  {FONT_SIZES.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      aria-pressed={fontSize === f.id}
+                      onClick={() => pickFontSize(f.id)}
+                      className={`rounded-full border px-3 py-1.5 text-sm font-semibold transition ${
+                        fontSize === f.id
+                          ? "border-emerald-600 bg-emerald-600 text-white"
+                          : "border-line text-muted hover:text-ink"
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className={`${tableWrapCls} mt-4`}>
-                <table className="w-full">
-                  <thead className={theadCls}>
+              <p className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium text-muted">
+                <span>
+                  <span className="font-extrabold text-red-500">Debit</span>
+                  {" = paid out of Head Office, balance went down"}
+                </span>
+                <span>
+                  <span className="font-extrabold text-emerald-600">Credit</span>
+                  {" = received into Head Office, balance went up"}
+                </span>
+                <span>
+                  <span className="font-extrabold text-ink">Balance — At Head Office</span>
+                  {" = cash still held in this account"}
+                </span>
+              </p>
+              <div className={`${tableWrapCls} mt-3 max-h-[62vh] overflow-y-auto`}>
+                <table className="w-full" style={{ fontSize: fontPx }}>
+                  <thead className={`${theadCls} sticky top-0 z-10 [&_th]:bg-inset`}>
                     <tr>
                       <th className={thCls}>Date</th>
-                      <th className={thCls}>Type</th>
-                      <th className={thCls}>Source</th>
-                      <th className={thCls}>Method</th>
-                      <th className={thNumCls}>Received</th>
-                      <th className={thNumCls}>Paid Out</th>
+                      <th className={thCls}>Description</th>
+                      <th className={thNumCls}>Debit</th>
+                      <th className={thNumCls}>Credit</th>
                       <th className={thNumCls}>Balance</th>
-                      <th className={thCls}>Note</th>
                     </tr>
                   </thead>
                   <tbody>
                     {entries.length === 0 && (
                       <tr className={trCls}>
-                        <td className={tdCls} colSpan={8}>
+                        <td className={tdCls} colSpan={5}>
                           No entry in this range yet.
                         </td>
                       </tr>
@@ -362,36 +427,72 @@ export default function HOfficeApp() {
                       <tr key={e.id} className={trCls}>
                         <td className={`${tdCls} whitespace-nowrap`}>{e.date}</td>
                         <td className={tdCls}>
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-xs font-bold ${
-                              e.type === "received"
-                                ? "bg-emerald-100 text-emerald-800"
-                                : "bg-red-100 text-red-700"
-                            }`}
-                          >
-                            {e.type === "received" ? "Received" : "Paid Out"}
+                          <span className="block font-semibold text-ink">
+                            {e.type === "received" ? "Received" : "Paid Out"} — {e.source}
+                          </span>
+                          <span className="block text-xs text-muted">
+                            {methodWord(e.method)}
+                            {e.bank_name ? ` — ${e.bank_name}` : ""}
+                            {e.note ? ` · ${e.note}` : ""}
+                            {e.branch_name ? ` · ${e.branch_name}` : ""}
                           </span>
                         </td>
-                        <td className={tdCls}>{e.source}</td>
-                        <td className={tdCls}>
-                          {methodWord(e.method)}
-                          {e.bank_name ? ` — ${e.bank_name}` : ""}
+                        <td className={tdNumCls}>
+                          {e.type === "paid_out" ? (
+                            <LedgerDebitCreditAmount side="debit" paisa={e.amount_paisa} bold />
+                          ) : (
+                            "—"
+                          )}
                         </td>
-                        <td className={`${tdNumCls} whitespace-nowrap font-semibold text-emerald-600`}>
-                          {e.type === "received" ? formatPaisa(e.amount_paisa) : "—"}
-                          {e.type === "received" ? <CashFlowBadge direction={isCashMethod(e.method) ? "in" : null} /> : null}
+                        <td className={tdNumCls}>
+                          {e.type === "received" ? (
+                            <LedgerDebitCreditAmount side="credit" paisa={e.amount_paisa} bold />
+                          ) : (
+                            "—"
+                          )}
                         </td>
-                        <td className={`${tdNumCls} whitespace-nowrap font-semibold text-red-500`}>
-                          {e.type === "paid_out" ? formatPaisa(e.amount_paisa) : "—"}
-                          {e.type === "paid_out" ? <CashFlowBadge direction={isCashMethod(e.method) ? "out" : null} /> : null}
+                        <td className={tdNumCls}>
+                          <span
+                            className={`block whitespace-nowrap font-extrabold ${
+                              e.balance_paisa < 0 ? "text-red-500" : "text-ink"
+                            }`}
+                          >
+                            {formatPaisa(Math.abs(e.balance_paisa))}
+                          </span>
+                          <span className="block text-xs text-muted">
+                            {e.balance_paisa < 0 ? "Overdrawn" : "At Head Office"}
+                          </span>
                         </td>
-                        <td className={`${tdNumCls} whitespace-nowrap font-bold ${moneyCls(e.balance_paisa)}`}>
-                          {formatPaisa(e.balance_paisa)}
-                        </td>
-                        <td className={tdCls}>{e.note ?? "—"}</td>
                       </tr>
                     ))}
                   </tbody>
+                  {entries.length > 0 && (
+                    <tfoot>
+                      <tr className="border-t-2 border-line bg-inset/60 font-bold">
+                        <td className={tdCls} colSpan={2}>
+                          Total
+                        </td>
+                        <td className={tdNumCls}>
+                          <LedgerDebitCreditAmount side="debit" paisa={rangePaid} bold />
+                        </td>
+                        <td className={tdNumCls}>
+                          <LedgerDebitCreditAmount side="credit" paisa={rangeReceived} bold />
+                        </td>
+                        <td className={tdNumCls}>
+                          <span
+                            className={`block whitespace-nowrap font-extrabold ${
+                              selected.balance_paisa < 0 ? "text-red-500" : "text-ink"
+                            }`}
+                          >
+                            {formatPaisa(Math.abs(selected.balance_paisa))}
+                          </span>
+                          <span className="block text-xs font-medium text-muted">
+                            {selected.balance_paisa < 0 ? "Overdrawn" : "At Head Office"}
+                          </span>
+                        </td>
+                      </tr>
+                    </tfoot>
+                  )}
                 </table>
               {rowsPaging.pager}
               </div>
