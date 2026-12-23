@@ -1180,7 +1180,18 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     } else if ((window as unknown as { offlineApp?: unknown }).offlineApp) {
       // Offline desktop without sync bridge (older build): still show
       // the Sync button beside Update so it is never hidden.
-      setSyncInfo({ autoSync: true, intervalMinutes: 5, running: false, configured: false, lastSyncAt: null, pending: null, role: "main" });
+      // Change-only (mouse busy circle, owner Dec 23 — permanent
+      // hal): this fallback used to set a FRESH object literal on
+      // every poll, so the whole shell re-rendered every 15 s (2 s
+      // with the popup open) even though the value never changes.
+      // The bridge branch above already guards with JSON compare;
+      // the fallback now keeps the current object once it matches.
+      setSyncInfo((cur) =>
+        cur && cur.autoSync === true && cur.intervalMinutes === 5 && cur.running === false &&
+        cur.configured === false && cur.lastSyncAt === null && cur.pending === null && cur.role === "main"
+          ? cur
+          : { autoSync: true, intervalMinutes: 5, running: false, configured: false, lastSyncAt: null, pending: null, role: "main" },
+      );
     }
   }, []);
   useEffect(() => {

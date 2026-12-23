@@ -36,7 +36,7 @@ const {
 const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup, healPlan, launcherReadyToOpen } = require("./startup-heal.cjs");
 const { randomUUID } = require("node:crypto");
 const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./license.cjs");
-const { GPU_FLAG_FILE, decideGpuMode, nextBlankStreak, shouldFallbackToSoftware } = require("./gpu-mode.cjs");
+const { GPU_FLAG_FILE, bootFlagPlan, decideGpuMode, nextBlankStreak, shouldFallbackToSoftware } = require("./gpu-mode.cjs");
 const {
   LAN_UPDATE_PORT, compareVersions, storeUpdatePackage, servablePackage,
   createLanUpdateServer, checkLanUpdate, downloadLanUpdate,
@@ -379,8 +379,9 @@ function installRendererRecovery(win, label, recover) {
     // page is the failure software rendering exists for. On a GPU
     // boot, persist the software flag and reopen once in software
     // mode instead of reloading the same broken GPU page. The
-    // flag makes every later boot start in software mode, so
-    // this can never loop.
+    // flag is one-shot: the relaunch boot applies it and clears
+    // it (bootFlagPlan), so this can never loop and software
+    // rendering can never become a PC's permanent state.
     if (shouldFallbackToSoftware({ reason, mode: gpuModeState, alreadyFellBack: gpuFellBackThisBoot, blankStreak })) {
       gpuFellBackThisBoot = true;
       try {
@@ -3053,6 +3054,19 @@ async function bootInner() {
   // an older version does not apply (gpu-mode.cjs): the PC gets
   // one fresh GPU trial on this version.
   log(`Rendering mode: ${gpuModeState} (version ${VERSION}, saved flag: ${gpuFlag ? `software=${gpuFlag.software === true}, flag version=${gpuFlag.version || "none"}` : "none"}).`);
+  // One-shot flag (permanent hal, Dec 23): the flag was written
+  // for THIS boot only — apply ho ya stale ho, is boot ke baad
+  // file khatam. Software rendering ab kabhi ek boot se aage
+  // carry nahi hoti: ghalat flag wala PC agle start par khud
+  // GPU par wapas, bina kisi update ke. Asal blank-GPU PC GPU
+  // boot par dobara detect karke usi session mein fallback
+  // relaunch se software mode mein khul jata hai — koi PC
+  // kisi mode mein phansta nahi.
+  const flagPlan = bootFlagPlan(gpuFlag, VERSION);
+  if (flagPlan.consume) {
+    try { rmSync(join(DATA_DIR, GPU_FLAG_FILE), { force: true }); } catch { /* best effort */ }
+    log(`GPU software flag ${flagPlan.applySoftware ? "applied for this boot and" : "did not apply and was"} cleared; software rendering never carries past one boot.`);
+  }
 }
 if (gpuModeState === "software") app.disableHardwareAcceleration();
 // GPU sach log (mouse circle v1.1.152 par bhi): the "Rendering

@@ -76,3 +76,33 @@ test("realtime reconnect is bounded so a dead host cannot spin forever", () => {
   assert.match(realtime, /reconnectionAttempts: 12/);
   assert.match(realtime, /timeout: 10_000/);
 });
+
+// Owner Dec 23, 2026 (permanent hal, v1.1.152 par bhi circle):
+// exhaustive audit mein do aur unguarded poll bache thay —
+// (1) AppShell sync poll ki FALLBACK branch (offlineApp hai,
+// syncStatus bridge nahi) har 15 s (popup khula ho to 2 s) ek
+// NAYA object literal set karti thi, yani poora shell har poll
+// par guaranteed re-render; bridge branch mein JSON guard tha,
+// fallback mein nahi tha. (2) NotificationCenter ka 30 s poll
+// raw fetch tha — na timeout, na overlap guard, aur setRows /
+// setPrefs har dafa unconditional. Dono ab change-only +
+// bounded hain; ye pin dobara khulne nahi dega.
+const bell = readFileSync(
+  new URL("../app/components/NotificationCenter.tsx", import.meta.url),
+  "utf8",
+);
+
+test("sync fallback branch is change-only, not a fresh object every poll", () => {
+  assert.match(shell, /cur\.configured === false && cur\.lastSyncAt === null && cur\.pending === null && cur\.role === "main"/);
+  assert.doesNotMatch(
+    shell,
+    /setSyncInfo\(\{ autoSync: true, intervalMinutes: 5, running: false, configured: false, lastSyncAt: null, pending: null, role: "main" \}\);/,
+  );
+});
+
+test("notification poll is bounded, single-flight and change-only", () => {
+  assert.match(bell, /loadInFlightRef/);
+  assert.match(bell, /ctl\.abort\(\), 10_000\)/);
+  assert.match(bell, /JSON\.stringify\(cur\) === JSON\.stringify\(data\.notifications\)/);
+  assert.doesNotMatch(bell, /await fetch\("\/api\/notifications\?limit=30"\)/);
+});
