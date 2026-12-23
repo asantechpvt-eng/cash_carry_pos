@@ -13,6 +13,7 @@
       "counter-gate.cjs",
       "counter-loop.cjs",
       "gpu-mode.cjs",
+      "cursor-mode.cjs",
       "role-config.cjs",
       "firewall.cjs",
       "license.cjs",
@@ -134,7 +135,7 @@
     "dist": "electron-builder --win nsis --x64",
     "dist:linux": "electron-builder --linux AppImage deb --x64"
   },
-  "version": "1.1.153",
+  "version": "1.1.154",
   "dependencies": {
     "electron-updater": "6.3.9"
   },

@@ -100,6 +100,31 @@ test("sync fallback branch is change-only, not a fresh object every poll", () =>
   );
 });
 
+// Owner Dec 24, 2026 (v1.1.153 mein bhi circle): hukm — circle
+// hide kar do, app level par busy cursor kabhi show hi na ho.
+// App code mein cursor: wait/progress pehle bhi kahin nahi tha;
+// circle Chromium renderer ke busy lamhon mein apni taraf se
+// set karta tha. Ab globals.css ka suppression block kisi bhi
+// element ko busy cursor compute hi nahi karne deta (sab
+// default, clickable par pointer, text fields mein text), aur
+// desktop shell har load par wahi CSS inject karta hai
+// (cursor-mode.cjs). Ye pin dono rastay lock karta hai.
+const globalsCss = readFileSync(
+  new URL("../app/globals.css", import.meta.url),
+  "utf8",
+);
+
+test("busy cursor is suppressed app-wide in globals.css", () => {
+  assert.match(globalsCss, /\*, \*::before, \*::after \{ cursor: default !important; \}/);
+  assert.match(globalsCss, /\.cursor-wait, \.cursor-progress \{ cursor: default !important; \}/);
+  assert.doesNotMatch(globalsCss, /cursor: (wait|progress)/);
+});
+
+test("desktop shell injects the same busy-cursor suppression", () => {
+  assert.match(main, /require\("\.\/cursor-mode\.cjs"\)/);
+  assert.match(main, /insertCSS\(BUSY_CURSOR_CSS\)/);
+});
+
 test("notification poll is bounded, single-flight and change-only", () => {
   assert.match(bell, /loadInFlightRef/);
   assert.match(bell, /ctl\.abort\(\), 10_000\)/);

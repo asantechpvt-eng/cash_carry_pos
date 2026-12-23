@@ -2689,3 +2689,21 @@ html[data-theme="light"] .ak-shell .text-red-300,
 html[data-theme="light"] .ak-shell .text-red-600 {
   color: #a63d40;
 }
+
+/* Busy-cursor suppression (owner Dec 24, 2026: mouse ke sath
+   loading circle hide kar do — app level par busy cursor kabhi
+   show hi na ho). App ke code mein busy cursor (wait ya
+   progress) kahin nahi hai; circle Chromium ki taraf se
+   renderer ke busy lamhon
+   mein aata tha. Ab POS ki kisi screen par koi element busy
+   cursor compute hi nahi karega: sab default, clickable par
+   pointer aur likhne wali fields mein text cursor barkarar.
+   Desktop shell bhi har load par yahi CSS inject karta hai
+   (offline/desktop/cursor-mode.cjs), taake shell ki apni
+   screens aur cached CSS wali surat bhi cover ho. */
+*, *::before, *::after { cursor: default !important; }
+a, button, select, label, summary, [role="button"], [role="tab"], [role="menuitem"], input[type="checkbox"], input[type="radio"], input[type="button"], input[type="submit"], input[type="file"] { cursor: pointer !important; }
+button:disabled, [aria-disabled="true"] { cursor: default !important; }
+input, textarea, [contenteditable="true"] { cursor: text !important; }
+input[type="checkbox"], input[type="radio"], input[type="button"], input[type="submit"], input[type="file"] { cursor: pointer !important; }
+.cursor-wait, .cursor-progress { cursor: default !important; }
