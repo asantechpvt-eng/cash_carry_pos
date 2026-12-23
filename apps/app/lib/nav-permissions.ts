@@ -38,6 +38,10 @@ export const NAV_PERMISSIONS: Record<string, readonly string[]> = {
   "/retail/top-selling": ["report:top-selling"],
   "/retail/manual-profits": ["profit_view"],
   "/retail/accounts/transactions": ["accounts_view"],
+  // Card Payments is money hisaab, same audience as Account
+  // Transactions (owner Dec 23, 2026) — its API is owner/
+  // supervisor only on top of this tick gate.
+  "/retail/card-payments": ["accounts_view"],
   "/retail/ledgers/customers": ["customer_receipt", "credit_sale"],
   "/retail/customers": ["customers_manage"],
   // Supplier + Supplier Ledger (owner Dec 21, 2026): counter ko

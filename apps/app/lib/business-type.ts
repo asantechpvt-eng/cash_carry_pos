@@ -600,6 +600,9 @@ export const RETAIL_NAV_ALLOWLIST = [
   "/retail/customers",
   "/retail/ledgers/suppliers",
   "/retail/h-office",
+  // Card Payments (owner Dec 23, 2026): card money on its own
+  // page beside the bank side — list, totals, date filter.
+  "/retail/card-payments",
   "/retail/suppliers",
   "/retail/products",
   "/retail/categories",

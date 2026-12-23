@@ -68,7 +68,7 @@ interface ExpensesResponse {
   to: string;
   expenses: RetailExpenseRow[];
   expense_heads?: { id: string; code: string; name: string }[];
-  banks?: { id: string; name: string; is_card_bank: boolean }[];
+  banks?: { id: string; name: string; is_card_bank: boolean; balance_paisa?: number }[];
   branches?: { id: string; name: string }[];
   can_create_head?: boolean;
   is_owner?: boolean;

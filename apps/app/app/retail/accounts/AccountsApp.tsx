@@ -75,6 +75,7 @@ interface TxEntry {
   reverses_entry_id: string | null; total_paisa: number; lines: TxLine[];
 }
 interface Bank { id: string; name: string; is_active?: boolean; is_card_bank?: boolean; balance_paisa?: number; card_balance_paisa?: number; bank_balance_paisa?: number }
+interface BankBalanceRow { bank_id: string | null; bank_name: string; channel: "card" | "bank"; is_card_bank: boolean; balance_paisa: number; in_paisa: number; out_paisa: number }
 
 const fmtDate = (iso: string) => String(iso).slice(0, 10);
 
@@ -102,6 +103,7 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
   const [mainBranchId, setMainBranchId] = useState<string | null>(null);
   const [isOwner, setIsOwner] = useState(false);
   const [banks, setBanks] = useState<Bank[]>([]);
+  const [bankBalances, setBankBalances] = useState<BankBalanceRow[]>([]);
   const [entries, setEntries] = useState<TxEntry[]>([]);
   const [txTotals, setTxTotals] = useState({ entries: 0, debit: 0, credit: 0 });
   const [page, setPage] = useState(1);
@@ -135,7 +137,7 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
           main_branch_id?: string | null;
           is_owner?: boolean;
         }>("/api/retail/accounts/heads"),
-        apiGet<{ banks: Bank[] }>("/api/retail/banks").catch(() => ({ banks: [] })),
+        apiGet<{ banks: Bank[]; bank_balances?: BankBalanceRow[] }>("/api/retail/banks").catch((): { banks: Bank[]; bank_balances?: BankBalanceRow[] } => ({ banks: [] })),
       ]);
       setHeads(h.heads ?? []);
       setBranches(h.branches ?? []);
@@ -143,6 +145,7 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
       setMainBranchId(h.main_branch_id ?? null);
       setIsOwner(h.is_owner === true);
       setBanks((b.banks ?? []).filter((x) => x.is_active !== false));
+      setBankBalances(b.bank_balances ?? []);
       {
         const d = await apiGet<{
           entries: TxEntry[]; total_entries: number;
@@ -215,16 +218,55 @@ export default function AccountsApp({ tab }: { tab: AccountsTab }) {
           />
       </div>
 
-      {banks.length > 0 && (
-        <div className="mb-5 flex flex-wrap gap-2">
-          {banks.map((b) => (
-            <span
-              key={b.id}
-              className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm font-bold text-emerald-300"
-            >
-              {b.name} ({b.is_card_bank ? "Card" : "Bank"}) balance: {formatPaisa(b.balance_paisa ?? 0)}
-            </span>
-          ))}
+      {/* Bank & Card balances (owner Dec 24, 2026: the old
+          one-line chips read unclear — "Card Bank Card balance
+          13867 dikh raha lekin clearly nahi"). Each channel is
+          its own card: what came in, what went out, and the
+          balance big. Card money and Bank Transfer money are
+          never merged into one figure. */}
+      {bankBalances.length > 0 && (
+        <div className="mb-5">
+          <p className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">
+            Bank &amp; Card Balances — all time
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {bankBalances.map((row) => (
+              <div
+                key={`${row.bank_id ?? "unassigned"}-${row.channel}`}
+                className={`rounded-2xl border border-line border-t-4 bg-panel px-4 py-3.5 shadow-lg ${
+                  row.channel === "card" ? "border-t-violet-500" : "border-t-emerald-500"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="truncate text-sm font-bold text-ink">
+                    {row.bank_name}
+                  </p>
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                      row.channel === "card"
+                        ? "bg-violet-500/15 text-violet-600"
+                        : "bg-emerald-500/12 text-emerald-600"
+                    }`}
+                  >
+                    {row.channel === "card" ? "Card" : "Bank Transfer"}
+                  </span>
+                </div>
+                <p className="mt-1.5 text-2xl font-extrabold tabular-nums text-ink">
+                  {formatPaisa(row.balance_paisa)}
+                </p>
+                <p className="mt-0.5 text-xs text-muted">
+                  Received{" "}
+                  <span className="font-bold text-emerald-600">
+                    +{formatPaisa(row.in_paisa)}
+                  </span>{" "}
+                  · Paid out{" "}
+                  <span className="font-bold text-red-500">
+                    −{formatPaisa(row.out_paisa)}
+                  </span>
+                </p>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

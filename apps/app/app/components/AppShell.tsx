@@ -239,6 +239,9 @@ const NAV: { href: string; label: string; icon: Icon }[] = [
   // Head Office (owner Dec 10, 2026): head-office money ledger beside
   // the Customer/Supplier pages. Owner/supervisor only.
   { href: "/retail/h-office", label: "Head Office", icon: IconAccounting },
+  // Card Payments (owner Dec 23, 2026): card money on its own
+  // page beside the bank side. Owner/supervisor only.
+  { href: "/retail/card-payments", label: "Card Payments", icon: IconBanknote },
   { href: "/kds", label: "Kitchen (KDS)", icon: IconKds },
   { href: "/waiter", label: "Waiter — Tables", icon: IconWaiter },
   { href: "/rider", label: "Rider", icon: IconRider },
@@ -612,6 +615,7 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   "/retail/ledgers/customers": ["owner", "supervisor", "cashier", "counter"],
   "/retail/ledgers/suppliers": ["owner", "supervisor", "cashier", "counter"],
   "/retail/h-office": ["owner", "supervisor"],
+  "/retail/card-payments": ["owner", "supervisor"],
   // Retail Settings (040): Tax & FBR readiness is owner only,
   // matching its API (settings are the owner's call, like the
   // restaurant settings writes).
@@ -680,6 +684,7 @@ const NAV_RETAIL_ONLY: ReadonlySet<string> = new Set([
   "/retail/ledgers/customers",
   "/retail/ledgers/suppliers",
   "/retail/h-office",
+  "/retail/card-payments",
   "/retail/dashboard",
   "/retail/prices",
   "/retail/branch-prices",
@@ -771,6 +776,7 @@ const NAV_FEATURES: Record<string, FeatureKey> = {
   "/retail/ledgers/customers": "udhaar",
   "/retail/ledgers/suppliers": "retail_catalog",
   "/retail/h-office": "retail_counter",
+  "/retail/card-payments": "retail_counter",
   "/retail/settings": "retail_catalog",
   "/retail/printers": "retail_catalog",
 };

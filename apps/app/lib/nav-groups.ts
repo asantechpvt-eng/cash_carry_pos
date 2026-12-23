@@ -107,6 +107,7 @@ export const NAV_GROUP_BY_HREF: Readonly<Record<string, NavGroupId>> = {
   "/retail/ledgers/customers": "finance",
   "/retail/ledgers/suppliers": "finance",
   "/retail/h-office": "finance",
+  "/retail/card-payments": "finance",
   "/settings": "setup",
   "/retail/settings": "setup",
   "/retail/printers": "setup",
@@ -270,6 +271,7 @@ export const RETAIL_NAV_GROUP_BY_HREF: Readonly<
   "/retail/expenses": "finance",
   "/retail/expenses/add": "finance",
   "/retail/h-office": "finance",
+  "/retail/card-payments": "finance",
   // Reports (chote groups is ke andar, collapsed — reports hub)
   "/retail/reports": "reports",
   // Staff

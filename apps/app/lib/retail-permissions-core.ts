@@ -177,6 +177,7 @@ export const PERMISSION_TABS: readonly PermissionTab[] = [
   { key: "customer-ledger", label: "Customer Ledger", href: "/retail/credit", inner: ["customer_receipt", "credit_sale"] },
   { key: "supplier-vendor", label: "Supplier Ledger", href: "/retail/ledgers/suppliers", inner: ["supplier_payment", "purchase"] },
   { key: "head-office", label: "Head Office", href: "/retail/h-office", inner: ["reports_view"] },
+  { key: "card-payments", label: "Card Payments", href: "/retail/card-payments", inner: ["accounts_view"] },
   { key: "supplier", label: "Supplier", href: "/retail/suppliers", inner: ["purchase", "supplier_payment"] },
   { key: "products", label: "Product Definition", href: "/retail/products", inner: ["products_manage", "delete_product", "labels", "stock_view"], main: ["products_manage", "delete_product"] },
   { key: "categories", label: "Categories", href: "/retail/categories", inner: ["products_manage"] },

@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { bankShortDecision } from "./retail-bank-guard-store.ts";
+import { bankShortDecision, pickChannelBalance } from "./retail-bank-guard-store.ts";
 
 test("payment over the bank balance is refused with the balance written", () => {
   assert.equal(
@@ -49,6 +49,32 @@ test("edit: old amount added back", () => {
     }),
     null,
   );
+});
+
+test("card guard reads the CARD channel row of the Card Bank, never its bank row (owner Dec 24: card expense par Balance Rs 0)", () => {
+  // fetchBankBalances sorts "bank" before "card": the Card Bank
+  // carries a Rs 0 bank-channel row ahead of its real card row.
+  const balances = [
+    { bank_id: "card-bank", bank_name: "Card Bank", channel: "bank" as const, balance_paisa: 0 },
+    { bank_id: "card-bank", bank_name: "Card Bank", channel: "card" as const, balance_paisa: 1_386_700 },
+    { bank_id: "meezan", bank_name: "MEEZAN", channel: "bank" as const, balance_paisa: 5_000_000 },
+  ];
+  const picked = pickChannelBalance(balances, "card-bank", "card");
+  assert.equal(picked.balancePaisa, 1_386_700);
+  assert.equal(
+    bankShortDecision({
+      amountPaisa: 100_000,
+      balancePaisa: picked.balancePaisa,
+      bankName: "The Card Bank",
+    }),
+    null,
+  );
+  // No bank named: the whole card channel counts, not only the
+  // unassigned row.
+  const channelTotal = pickChannelBalance(balances, null, "card");
+  assert.equal(channelTotal.balancePaisa, 1_386_700);
+  const bankTotal = pickChannelBalance(balances, null, "bank");
+  assert.equal(bankTotal.balancePaisa, 5_000_000);
 });
 
 test("every bank money-out path carries the guard", () => {
