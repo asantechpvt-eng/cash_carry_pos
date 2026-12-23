@@ -271,11 +271,11 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
   };
 
   const rowsPaging = usePagedRows(visible);
+  // Full width (owner Dec 23, 2026 photo: side space bach raha tha,
+  // page poori width use nahi kar raha tha) — the old
+  // max-w-[1210px] cap was only on this page; every other retail
+  // page runs full width, so this one does too.
   return (
-    {/* Full width (owner Dec 23, 2026 photo: side space bach raha
-        tha, page poori width use nahi kar raha tha) — the old
-        max-w-[1210px] cap was only on this page; every other retail
-        page runs full width, so this one does too. */}
     <div className="retail-neat retail-fit w-full space-y-4">
       <PageHeader
         title="Expenses"
