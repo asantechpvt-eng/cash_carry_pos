@@ -235,18 +235,42 @@ test("items view: tick bar and search INLINE on one row, no Items label, no hint
   assert.ok(rowStart > -1 && rowStart < searchIdx && colsIdx < rowEnd, "search field, Search button and Columns ticks share one flex row");
   // Item titles in the lines list are bold.
   assert.ok(
-    receive.includes('font-bold leading-[1.05] text-ink">{retailProductDisplayName(l.product)}'),
+    receive.includes('font-bold leading-none text-ink">{retailProductDisplayName(l.product)}'),
     "the product title in each grid row is bold",
   );
-  // Row fields are shorter still — the scoped grid CSS pins
-  // 18px inputs (third density pass) so 16–17 products fit
-  // before the grid scrolls.
   const css = read("../app/globals.css");
-  assert.ok(
-    /\.grn-lines input:not\(\[type="checkbox"\]\) \{\s*height: 18px;/.test(css),
-    "lines-grid inputs are 18px high (dense rows)",
-  );
   assert.ok(css.includes(".grn-lines td"), "lines-grid cell density is scoped to the grid");
+});
+
+test("grid professional pass: flat 24px cells, min-height released, one-line product, segmented qty stepper (owner Dec 24, 2026)", () => {
+  const css = read("../app/globals.css");
+  // The real reason rows never shrank: the shared input class
+  // carries .field-inset whose min-height: 40px (retail-neat)
+  // beat every height the density passes set. The professional
+  // pass releases min-height and flattens the fields.
+  assert.ok(
+    /\.grn-lines input:not\(\[type="checkbox"\]\) \{\s*height: 24px;\s*min-height: 0;/.test(css),
+    "lines-grid inputs are a flat 24px with the field-inset min-height released",
+  );
+  assert.ok(
+    /\.grn-lines input:not\(\[type="checkbox"\]\) \{[^}]*box-shadow: none;/.test(css),
+    "lines-grid inputs carry no inset shadow — flat spreadsheet cells",
+  );
+  // One line per product: name + facts inline in one flex row,
+  // never the old stacked block lines.
+  assert.ok(receive.includes('className="flex min-w-0 items-baseline gap-1.5"'), "the product cell is a single inline line");
+  assert.ok(
+    !receive.includes('<span className="block truncate text-[10px] leading-[1.05] text-muted">{l.product.sku}'),
+    "the old stacked second product line is gone",
+  );
+  // Qty is ONE segmented pill (minus | value | plus), styled as
+  // a single bordered control so the buttons align with the field.
+  assert.ok(receive.includes('className="grn-stepper"'), "the qty control is a segmented stepper pill");
+  assert.ok(css.includes(".grn-stepper"), "the stepper pill styling is scoped to the grid");
+  assert.ok(
+    !receive.includes('h-[18px] w-[18px] shrink-0 rounded-md border border-line bg-panel'),
+    "the old loose 18px plus/minus boxes are gone",
+  );
 });
 
 test("grid columns never squeeze: fixed layout, min-width = sum of visible columns", () => {
@@ -264,7 +288,7 @@ test("grid columns never squeeze: fixed layout, min-width = sum of visible colum
   // Widths follow the field type (owner Dec 23, 2026): Product
   // widest, then Comments; dates medium; Qty / Cost / % small.
   assert.ok(receive.includes("product: 260"), "the Product column is the widest — names, codes and pack lines");
-  assert.ok(receive.includes("qty: 140") && receive.includes("cost: 100"), "Qty and Cost stay small — short numbers only");
+  assert.ok(receive.includes("qty: 112") && receive.includes("cost: 100"), "Qty and Cost stay small — short numbers only");
   assert.ok(receive.includes("mfg: 142") && receive.includes("expiry: 142"), "date columns are medium — room for the date picker");
   assert.ok(receive.includes("discount: 76") && receive.includes("tax: 76"), "the % columns are the smallest");
   assert.ok(receive.includes("<colgroup>"), "column widths are pinned with a colgroup");

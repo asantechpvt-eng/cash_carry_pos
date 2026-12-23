@@ -558,7 +558,7 @@ export default function ReceiveApp() {
   // so no combination can ever compress a column below its width.
   const GRID_COL_WIDTHS: Record<string, number> = {
     product: 260,
-    qty: 140,
+    qty: 112,
     cost: 100,
     batch: 110,
     mfg: 142,
@@ -1059,20 +1059,37 @@ export default function ReceiveApp() {
                   <Fragment key={l.product.id}>
                   <tr className={`border-t border-line ${trCls}`}>
                     <td className={tdCls}>
-                      <span className="block truncate text-xs font-bold leading-[1.05] text-ink">{retailProductDisplayName(l.product)}</span>
-                      <span className="block truncate text-[10px] leading-[1.05] text-muted">{l.product.sku} · per {l.product.base_unit} · Pack: {formatPacks(l.product.units ?? [])}</span>
-                      {formatConversions(l.product.units ?? [], l.product.base_unit).length > 0 && (
-                        <span className="block truncate text-[10px] leading-[1.05] text-muted">
-                          Conversion: {formatConversions(l.product.units ?? [], l.product.base_unit).join(" · ")}
-                          {packQtyText(l) && <> · this line: {l.qty} {l.product.base_unit} = {packQtyText(l)}</>}
+                      {/* (owner Dec 24, 2026, professional pass) ONE
+                          line per product: bold name + muted code /
+                          unit / pack facts inline, truncated — the
+                          old stacked 2–3 line cell was what really
+                          made every row tall, however short the
+                          fields got. Full facts stay in the title. */}
+                      <span
+                        className="flex min-w-0 items-baseline gap-1.5"
+                        title={`${retailProductDisplayName(l.product)} — ${l.product.sku} · per ${l.product.base_unit} · Pack: ${formatPacks(l.product.units ?? [])}${formatConversions(l.product.units ?? [], l.product.base_unit).length > 0 ? ` · Conversion: ${formatConversions(l.product.units ?? [], l.product.base_unit).join(" · ")}` : ""}`}
+                      >
+                        <span className="shrink-0 truncate text-xs font-bold leading-none text-ink">{retailProductDisplayName(l.product)}</span>
+                        <span className="truncate text-[10px] leading-none text-muted">
+                          {l.product.sku} · per {l.product.base_unit} · Pack: {formatPacks(l.product.units ?? [])}
+                          {formatConversions(l.product.units ?? [], l.product.base_unit).length > 0 && (
+                            <> · {formatConversions(l.product.units ?? [], l.product.base_unit).join(" · ")}{packQtyText(l) && <> · this line: {l.qty} {l.product.base_unit} = {packQtyText(l)}</>}</>
+                          )}
                         </span>
-                      )}
+                      </span>
                     </td>
                     <td className={tdNumCls}>
-                      <span className="flex items-center justify-end gap-1">
-                        <button type="button" aria-label="Decrease quantity" className="h-[18px] w-[18px] shrink-0 rounded-md border border-line bg-panel text-xs font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.max(0, Math.round((l.qty - 1) * 1000) / 1000) })}>−</button>
-                        <input className={`${inputCls} mt-0 min-w-0 flex-1 text-center`} type="number" min="0" step="0.001" value={l.qty} onChange={(e) => updateLine(l.product.id, { qty: Number(e.target.value) })} aria-label={`Quantity for ${l.product.name}`} />
-                        <button type="button" aria-label="Increase quantity" className="h-[18px] w-[18px] shrink-0 rounded-md border border-line bg-panel text-xs font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.round((l.qty + 1) * 1000) / 1000 })}>+</button>
+                      {/* Segmented stepper: ONE bordered pill —
+                          minus | value | plus — so the buttons sit
+                          flush with the field at one height instead
+                          of three loose boxes drifting apart
+                          (owner Dec 24, 2026: plus minus adjust
+                          nahi hain). Styled by .grn-stepper in
+                          globals.css. */}
+                      <span className="grn-stepper">
+                        <button type="button" aria-label="Decrease quantity" onClick={() => updateLine(l.product.id, { qty: Math.max(0, Math.round((l.qty - 1) * 1000) / 1000) })}>−</button>
+                        <input className="tnum" type="number" min="0" step="0.001" value={l.qty} onChange={(e) => updateLine(l.product.id, { qty: Number(e.target.value) })} aria-label={`Quantity for ${l.product.name}`} />
+                        <button type="button" aria-label="Increase quantity" onClick={() => updateLine(l.product.id, { qty: Math.round((l.qty + 1) * 1000) / 1000 })}>+</button>
                       </span>
                     </td>
                     <td className={tdNumCls}>
@@ -1111,8 +1128,8 @@ export default function ReceiveApp() {
                     {cols.retail && <td className={tdNumCls}>{formatPaisa(netRetailPaisa(l.product))}</td>}
                     <td className={tdNumCls}>
                       <strong className="text-ink">{formatPaisa(lineTotal(l))}</strong>
-                      {lineDiscount(l) > 0 && <span className="block text-xs text-muted">Discount {formatPaisa(lineDiscount(l))}</span>}
-                      {linePurchaseTax(l) > 0 && <span className="block text-xs text-muted">Purchase Tax {formatPaisa(linePurchaseTax(l))}</span>}
+                      {lineDiscount(l) > 0 && <span className="block text-[10px] leading-tight text-muted">Discount {formatPaisa(lineDiscount(l))}</span>}
+                      {linePurchaseTax(l) > 0 && <span className="block text-[10px] leading-tight text-muted">Purchase Tax {formatPaisa(linePurchaseTax(l))}</span>}
                     </td>
                     <td className={tdCls}>
                       <span className="flex gap-1">

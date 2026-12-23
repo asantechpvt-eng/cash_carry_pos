@@ -1538,22 +1538,124 @@ html[data-theme="light"] .counter-entry-focus:focus {
    ReceiveApp: a row is now ~23px, so 16–17 products fit on the
    one screen before the grid's own scroll starts. */
 .retail-shell .grn-one-screen .grn-lines th {
-  padding: 1px 6px;
-  font-size: 10.5px;
+  padding: 3px 6px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+  border-bottom: 1px solid var(--color-line2);
 }
 .retail-shell .grn-one-screen .grn-lines td {
-  padding: 0 6px;
+  padding: 1px 6px;
+  font-size: 12px;
 }
+/* (owner Dec 24, 2026, professional pass) WHY the earlier
+   density passes never shrank the rows: the shared input class
+   carries .field-inset, and .retail-neat pins min-height: 40px
+   on it — min-height beats every height the passes set, so the
+   fields stayed 40px tall, fat beige pills with a heavy inset
+   shadow, and only 6–7 products fit. This block is the real
+   fix, not another height tweak: min-height is released, the
+   inset shadow is gone, and the fields become flat spreadsheet
+   cells — hairline border, quiet surface, no shadow — that
+   light up only on hover/focus. One line per product (see
+   ReceiveApp) + a 24px field makes a ~26px row, so 14–15
+   products fit on the one screen before the grid scrolls. */
 .retail-shell .grn-one-screen .grn-lines input:not([type="checkbox"]) {
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 6px;
-  font-size: 11.5px;
+  height: 24px;
+  min-height: 0;
+  padding: 0 6px;
+  border: 1px solid var(--color-line);
+  border-radius: 5px;
+  background: var(--color-panel);
+  box-shadow: none;
+  font-size: 12px;
+  transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease;
+}
+.retail-shell .grn-one-screen .grn-lines input:not([type="checkbox"]):hover {
+  border-color: var(--color-line2);
+}
+.retail-shell .grn-one-screen .grn-lines input:not([type="checkbox"]):focus {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 25%, transparent);
+  outline: none;
+}
+/* Native number spinners read as clutter in a dense grid —
+   the qty stepper and keyboard carry the job. */
+.retail-shell .grn-one-screen .grn-lines input[type="number"]::-webkit-outer-spin-button,
+.retail-shell .grn-one-screen .grn-lines input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.retail-shell .grn-one-screen .grn-lines input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+.retail-shell .grn-one-screen .grn-lines tbody tr {
+  transition: background 120ms ease;
+}
+.retail-shell .grn-one-screen .grn-lines tbody tr:hover {
+  background: color-mix(in srgb, var(--color-raised) 55%, transparent);
 }
 .retail-shell .grn-one-screen .grn-lines button {
-  min-height: 18px;
-  padding-top: 0;
-  padding-bottom: 0;
+  min-height: 22px;
+  padding: 0 7px;
+  border-radius: 5px;
+  font-size: 11px;
+}
+/* Qty stepper as ONE segmented pill: minus | value | plus in a
+   single bordered control, every segment the same 24px height,
+   hairline dividers between them — the buttons can no longer
+   drift out of line with the field. */
+.retail-shell .grn-one-screen .grn-lines .grn-stepper {
+  display: inline-flex;
+  align-items: stretch;
+  height: 24px;
+  width: 100%;
+  border: 1px solid var(--color-line);
+  border-radius: 5px;
+  background: var(--color-panel);
+  overflow: hidden;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.retail-shell .grn-one-screen .grn-lines .grn-stepper:focus-within {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 25%, transparent);
+}
+.retail-shell .grn-one-screen .grn-lines .grn-stepper button {
+  flex: 0 0 22px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--color-muted);
+  transition: background 120ms ease, color 120ms ease;
+}
+.retail-shell .grn-one-screen .grn-lines .grn-stepper button:hover {
+  background: var(--color-raised);
+  color: var(--color-ink);
+}
+.retail-shell .grn-one-screen .grn-lines .grn-stepper input:not([type="checkbox"]) {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: auto;
+  border: 0;
+  border-left: 1px solid var(--color-line);
+  border-right: 1px solid var(--color-line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: center;
+  font-weight: 600;
+}
+.retail-shell .grn-one-screen .grn-lines .grn-stepper input:not([type="checkbox"]):focus {
+  box-shadow: none;
 }
 
 /* Retail product form, compact (Dec 1, owner order: the Add/Edit
