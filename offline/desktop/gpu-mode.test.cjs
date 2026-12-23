@@ -19,6 +19,7 @@ const {
   GPU_FLAG_FILE,
   BLANK_FALLBACK_STREAK,
   flagApplies,
+  bootFlagPlan,
   decideGpuMode,
   nextBlankStreak,
   shouldFallbackToSoftware,
@@ -93,6 +94,37 @@ test("error pages never grow the blank streak (v1.1.152 warm-up loophole)", () =
     shouldFallbackToSoftware({ reason: "error page at http://127.0.0.1:3100/", mode: "gpu", alreadyFellBack: false, blankStreak: 9 }),
     false,
   );
+});
+
+test("the software flag is one-shot: applied once, then consumed (permanent hal)", () => {
+  // No flag: nothing to apply, nothing to consume.
+  assert.deepEqual(bootFlagPlan(null, "1.1.153"), { applySoftware: false, consume: false });
+  // Current-version flag: this boot runs software, and the flag
+  // is consumed — the NEXT boot decides from a clean slate, so
+  // a falsely flagged PC heals itself on the following start
+  // with no update and no file deletion by hand.
+  assert.deepEqual(
+    bootFlagPlan({ software: true, version: "1.1.153" }, "1.1.153"),
+    { applySoftware: true, consume: true },
+  );
+  // After consumption the same PC boots GPU again.
+  assert.equal(
+    decideGpuMode({ flag: null, envForce: false, currentVersion: "1.1.153" }),
+    "gpu",
+  );
+  // Stale flags are consumed as cleanup without applying.
+  assert.deepEqual(
+    bootFlagPlan({ software: true, version: "1.1.148" }, "1.1.153"),
+    { applySoftware: false, consume: true },
+  );
+  assert.deepEqual(
+    bootFlagPlan({ software: true }, "1.1.153"),
+    { applySoftware: false, consume: true },
+  );
+  // main.cjs wiring: the boot block consumes via the plan.
+  assert.match(main, /const flagPlan = bootFlagPlan\(gpuFlag, VERSION\);/);
+  assert.match(main, /if \(flagPlan\.consume\)/);
+  assert.match(main, /software rendering never carries past one boot/);
 });
 
 test("only a confirmed blank streak on the gpu falls back, once", () => {

@@ -126,9 +126,26 @@ export default function NotificationCenter({
     void fetchMyIds().then((ids) => setTenantId(ids.tenantId));
   }, []);
 
+  const loadInFlightRef = useRef(false);
   const load = useCallback(async (withToasts: boolean) => {
+    // Overlap guard + bounded wait (mouse busy circle, owner
+    // Dec 23 — permanent hal): the 30 s poll used to fire a raw
+    // fetch with no timeout and no in-flight guard, so on a busy
+    // local server polls stacked up and every response set fresh
+    // state objects — the bell subtree re-rendered every poll
+    // even when nothing had changed. One load at a time, 10 s
+    // cap, and state only changes when the data actually did.
+    if (loadInFlightRef.current) return;
+    loadInFlightRef.current = true;
     try {
-      const res = await fetch("/api/notifications?limit=30");
+      const ctl = new AbortController();
+      const cap = setTimeout(() => ctl.abort(), 10_000);
+      let res: Response;
+      try {
+        res = await fetch("/api/notifications?limit=30", { signal: ctl.signal });
+      } finally {
+        clearTimeout(cap);
+      }
       if (!res.ok) return;
       const data = (await res.json()) as {
         notifications: NotificationRow[];
@@ -136,10 +153,12 @@ export default function NotificationCenter({
         prefs: unknown;
       };
       const nextPrefs = mergePrefs(data.prefs);
-      setPrefs(nextPrefs);
+      setPrefs((cur) => (JSON.stringify(cur) === JSON.stringify(nextPrefs) ? cur : nextPrefs));
       setSoundMuted(nextPrefs.muted);
       setUnread(data.unread);
-      setRows(data.notifications);
+      setRows((cur) =>
+        JSON.stringify(cur) === JSON.stringify(data.notifications) ? cur : data.notifications,
+      );
 
       if (seenRef.current === null) {
         // First load = baseline. History is in the bell; none of it
@@ -187,6 +206,8 @@ export default function NotificationCenter({
       }
     } catch {
       /* the bell retries on the next poll — never a visible error */
+    } finally {
+      loadInFlightRef.current = false;
     }
   }, []);
 

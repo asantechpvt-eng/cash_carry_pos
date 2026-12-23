@@ -61,6 +61,25 @@ function flagApplies(flag, currentVersion) {
   return flag.version === currentVersion;
 }
 
+/** One-shot flag plan for this boot (permanent hal, Dec 23:
+ *  owner ne kaha aadha adhura nahi — pakka solution). The flag
+ *  is written exactly once, by the GPU fallback, immediately
+ *  before its relaunch — so ANY later boot that can see the
+ *  flag is the boot the flag was written for. That boot applies
+ *  it (when the version gate passes) and CONSUMES it: the file
+ *  is deleted, so software rendering can never carry past one
+ *  boot. A falsely flagged healthy PC therefore loses at most
+ *  ONE boot to CPU painting and heals itself on the next start
+ *  without any update; a truly blank-GPU PC re-detects its
+ *  blank page on the GPU boot and re-flags, ending that same
+ *  session in software mode via the fallback relaunch — it is
+ *  never stuck either way. A stale flag (older version) is
+ *  consumed as cleanup without applying. */
+function bootFlagPlan(flag, currentVersion) {
+  if (!flag) return { applySoftware: false, consume: false };
+  return { applySoftware: flagApplies(flag, currentVersion), consume: true };
+}
+
 /** Decide the rendering mode for this boot.
  *  flag: parsed gpu-software.json contents (or null).
  *  envForce: CC_FORCE_SOFTWARE_GPU=1 was set.
@@ -105,6 +124,7 @@ module.exports = {
   GPU_FLAG_FILE,
   BLANK_FALLBACK_STREAK,
   flagApplies,
+  bootFlagPlan,
   decideGpuMode,
   nextBlankStreak,
   shouldFallbackToSoftware,
