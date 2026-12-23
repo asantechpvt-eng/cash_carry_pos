@@ -58,6 +58,7 @@ import EditExpenseModal from "./EditExpenseModal";
 import {
   FilterSelect,
   PremiumFilterBar,
+  filterFieldCls,
   karachiMonthRange,
 } from "../components/PremiumFilterBar";
 
@@ -271,7 +272,11 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
 
   const rowsPaging = usePagedRows(visible);
   return (
-    <div className="retail-neat retail-fit mx-auto w-full max-w-[1210px] space-y-4">
+    {/* Full width (owner Dec 23, 2026 photo: side space bach raha
+        tha, page poori width use nahi kar raha tha) — the old
+        max-w-[1210px] cap was only on this page; every other retail
+        page runs full width, so this one does too. */}
+    <div className="retail-neat retail-fit w-full space-y-4">
       <PageHeader
         title="Expenses"
         subtitle="Shop expenses — category, paid from and total in one place"
@@ -356,13 +361,13 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
           </p>
           <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2">
             {(["cash", "bank", "card", "h_office"] as const).map((m) => (
-              <div key={m} className="min-w-0">
+              <div key={m} className="flex min-w-0 items-baseline justify-between gap-2">
                 <p className="truncate text-[11px] font-bold uppercase tracking-wide text-muted">
                   {PAID_FROM_LABELS[m]}
                   {m === "cash" ? " (Cash-)" : ""}
                 </p>
                 <p
-                  className={`truncate text-right text-[15px] font-extrabold tabular-nums ${m === "cash" ? "text-red-500" : "text-ink"}`}
+                  className={`whitespace-nowrap text-[15px] font-extrabold tabular-nums ${m === "cash" ? "text-red-500" : "text-ink"}`}
                 >
                   {formatPaisa(totals[m])}
                 </p>
@@ -395,7 +400,7 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
         ]}
       >
         <div
-          className="flex w-full flex-nowrap gap-2 overflow-x-auto pb-1"
+          className="col-span-full flex w-full flex-nowrap gap-2 overflow-x-auto pb-1"
           role="group"
           aria-label="Date filter"
         >
@@ -421,65 +426,69 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
             );
           })}
         </div>
-        <div className="grid w-full grid-cols-2 items-end gap-3 lg:grid-cols-[auto_1fr_1fr_1fr]">
-          <div className="flex items-end gap-2">
-            <label className="text-sm text-muted">
-              From
-              <input
-                type="date"
-                className={inputCls}
-                value={(customRange ?? karachiMonthRange()).from}
-                onChange={(e) =>
-                  setCustomRange({
-                    from: e.target.value,
-                    to: (customRange ?? karachiMonthRange()).to,
-                  })
-                }
-                aria-label="From date"
-              />
-            </label>
-            <label className="text-sm text-muted">
-              To
-              <input
-                type="date"
-                className={inputCls}
-                value={(customRange ?? karachiMonthRange()).to}
-                onChange={(e) =>
-                  setCustomRange({
-                    from: (customRange ?? karachiMonthRange()).from,
-                    to: e.target.value,
-                  })
-                }
-                aria-label="To date"
-              />
-            </label>
-          </div>
-          {categories.length > 0 && (
-            <FilterSelect
-              label="Expense Category"
-              value={category}
-              onChange={setCategory}
-              options={[{ value: "all", label: "All categories" }, ...categories.map((c) => ({ value: c, label: c }))]}
-            />
-          )}
-          <FilterSelect
-            label="Paid From"
-            value={method}
-            onChange={(v) => setMethod(v as PaidFromFilter)}
-            options={PAID_FROM_OPTIONS}
+        {/* Fields sit DIRECTLY in the PremiumFilterBar grid (owner
+            Dec 23, 2026 photo: this row used to be wrapped in its
+            own nested grid, so the whole row was squeezed into ONE
+            grid column — All/Today/Yesterday chips, From/To, the
+            Expense Category select and Search all collided and the
+            category label overlapped its select). Flat children =
+            one field per column, labels above fields, no overlap
+            at any width. */}
+        <label className="block min-w-0 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
+          From
+          <input
+            type="date"
+            className={filterFieldCls}
+            value={(customRange ?? karachiMonthRange()).from}
+            onChange={(e) =>
+              setCustomRange({
+                from: e.target.value,
+                to: (customRange ?? karachiMonthRange()).to,
+              })
+            }
+            aria-label="From date"
           />
-          <label className="text-sm text-muted">
-            Search
-            <input
-              type="text"
-              className={inputCls}
-              value={query}
-              placeholder="Search by detail or category"
-              onChange={(e) => setQuery(e.target.value)}
-              aria-label="Search expenses"
-            />
-          </label>
-        </div>
+        </label>
+        <label className="block min-w-0 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
+          To
+          <input
+            type="date"
+            className={filterFieldCls}
+            value={(customRange ?? karachiMonthRange()).to}
+            onChange={(e) =>
+              setCustomRange({
+                from: (customRange ?? karachiMonthRange()).from,
+                to: e.target.value,
+              })
+            }
+            aria-label="To date"
+          />
+        </label>
+        {categories.length > 0 && (
+          <FilterSelect
+            label="Expense Category"
+            value={category}
+            onChange={setCategory}
+            options={[{ value: "all", label: "All categories" }, ...categories.map((c) => ({ value: c, label: c }))]}
+          />
+        )}
+        <FilterSelect
+          label="Paid From"
+          value={method}
+          onChange={(v) => setMethod(v as PaidFromFilter)}
+          options={PAID_FROM_OPTIONS}
+        />
+        <label className="block min-w-0 text-[11px] font-semibold uppercase leading-tight tracking-wide text-faint">
+          Search
+          <input
+            type="text"
+            className={filterFieldCls}
+            value={query}
+            placeholder="Search by detail or category"
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search expenses"
+          />
+        </label>
       </PremiumFilterBar>
 
       {/* Head-wise totals: what each expense head cost in this
@@ -559,7 +568,7 @@ export default function ExpensesApp({ autoOpenAdd = false }: { autoOpenAdd?: boo
           <EmptyNote>No expenses match this search.</EmptyNote>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[780px] text-sm">
               <thead>
                 <tr className="border-b border-line text-left text-xs font-semibold uppercase tracking-wider text-faint">
                   <th className="py-2 pr-3">Date</th>
