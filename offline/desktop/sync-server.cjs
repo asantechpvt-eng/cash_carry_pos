@@ -172,6 +172,34 @@ function planRetiredSyncCleanup({ configUrl, savedUrl }) {
   };
 }
 
+/** Live first-sync check for the Sync popup (sync audit Dec 24,
+ *  GAP-A1): the stored sync-status.json can be STALE — the owner
+ *  registers on a NEW server while the status file still carries
+ *  the OLD server's completed stamp, and the Upload First Time
+ *  button would stay hidden until the next sync run rewrites
+ *  the file. The shell therefore recomputes pending live: no
+ *  completion stamp at all, or a stamp whose server origin
+ *  differs from the currently CONFIGURED server's origin, means
+ *  the first sync on THIS server is still pending — whatever
+ *  the stale file's own firstSyncPending flag says. When the
+ *  origins match, the stored flag stands. Mirrors the worker's
+ *  firstSyncPendingForServer (offline/sync-categories.mjs). */
+function firstSyncPendingLive({ fullImportCompletedAt, statusServerUrl, configuredServerUrl, statusFirstSyncPending }) {
+  if (!fullImportCompletedAt) return true;
+  const origin = (raw) => {
+    if (typeof raw !== "string" || !raw.trim()) return null;
+    try {
+      const u = new URL(raw.includes("://") ? raw : `https://${raw}`);
+      return `${u.protocol}//${u.host}`.toLowerCase();
+    } catch { return null; }
+  };
+  const a = origin(statusServerUrl);
+  const b = origin(configuredServerUrl);
+  if (a && b) return a !== b ? true : Boolean(statusFirstSyncPending);
+  if (b && !a) return true;
+  return Boolean(statusFirstSyncPending);
+}
+
 module.exports = {
   SYNC_SERVER_FILE,
   RETIRED_SYNC_HOSTS,
@@ -181,4 +209,5 @@ module.exports = {
   planSyncServerChange,
   pickRegisteredServerUrl,
   planRetiredSyncCleanup,
+  firstSyncPendingLive,
 };

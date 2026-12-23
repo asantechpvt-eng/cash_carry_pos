@@ -37,7 +37,7 @@ const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup, healPl
 const { randomUUID } = require("node:crypto");
 const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./license.cjs");
 const { GPU_FLAG_FILE, bootFlagPlan, decideGpuMode, nextBlankStreak, shouldFallbackToSoftware } = require("./gpu-mode.cjs");
-const { SYNC_SERVER_FILE, normalizeSyncServerUrl, planSyncServerChange, pickRegisteredServerUrl, isRetiredSyncServerUrl, planRetiredSyncCleanup } = require("./sync-server.cjs");
+const { SYNC_SERVER_FILE, normalizeSyncServerUrl, planSyncServerChange, pickRegisteredServerUrl, isRetiredSyncServerUrl, planRetiredSyncCleanup, firstSyncPendingLive } = require("./sync-server.cjs");
 const { BUSY_CURSOR_CSS, busyCursorSuppressed } = require("./cursor-mode.cjs");
 const {
   LAN_UPDATE_PORT, compareVersions, storeUpdatePackage, servablePackage,
@@ -1294,7 +1294,17 @@ ipcMain.handle("offline:sync-status", () => {
     // First sync on THIS server still waiting for the owner's
     // choice (owner Dec 24): the popup offers Upload First
     // Time beside the import choices while this is true.
-    firstSyncPending: status.firstSyncPending ?? null,
+    // (GAP-A1, sync audit Dec 24) Computed LIVE against the
+    // configured server, not read blindly from the possibly
+    // stale status file: after a fresh register on a new
+    // server the old server's completed stamp must not hide
+    // the Upload First Time button.
+    firstSyncPending: firstSyncPendingLive({
+      fullImportCompletedAt: status.fullImportCompletedAt ?? null,
+      statusServerUrl: status.importServerUrl || status.serverUrl || null,
+      configuredServerUrl,
+      statusFirstSyncPending: status.firstSyncPending ?? null,
+    }),
     lastError: status.ok === false && status.reason ? String(status.reason) : null,
   };
 });

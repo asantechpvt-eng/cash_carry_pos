@@ -18,6 +18,7 @@ const {
   syncServerHost,
   planSyncServerChange,
   pickRegisteredServerUrl,
+  firstSyncPendingLive,
   planRetiredSyncCleanup,
 } = require("./sync-server.cjs");
 
@@ -187,4 +188,17 @@ test("desktop shell: stored retired registration is cleaned up, never shown or u
   // Moved aside, never deleted.
   assert.match(main, /retired\.bak/);
   assert.doesNotMatch(main, /rmSync\([^)]*sync-config/);
+});
+
+test("GAP-A1: firstSyncPendingLive — stale status file cannot hide Upload First Time on a new server", () => {
+  // No stamp at all -> pending.
+  assert.equal(firstSyncPendingLive({ fullImportCompletedAt: null, statusServerUrl: null, configuredServerUrl: "https://pos.akcc.pk", statusFirstSyncPending: null }), true);
+  // Stamp from the OLD server, configured is the NEW server ->
+  // pending even though the stale file says firstSyncPending false.
+  assert.equal(firstSyncPendingLive({ fullImportCompletedAt: "2026-12-20T00:00:00Z", statusServerUrl: "https://old.example.com", configuredServerUrl: "https://pos.akcc.pk", statusFirstSyncPending: false }), true);
+  // Same server -> the stored flag stands.
+  assert.equal(firstSyncPendingLive({ fullImportCompletedAt: "2026-12-20T00:00:00Z", statusServerUrl: "https://pos.akcc.pk", configuredServerUrl: "https://pos.akcc.pk", statusFirstSyncPending: false }), false);
+  assert.equal(firstSyncPendingLive({ fullImportCompletedAt: "2026-12-20T00:00:00Z", statusServerUrl: "https://pos.akcc.pk", configuredServerUrl: "https://pos.akcc.pk", statusFirstSyncPending: true }), true);
+  // Shell wiring: the status handler must use the live compare.
+  assert.match(main, /firstSyncPendingLive\(\{/);
 });

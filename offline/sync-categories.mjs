@@ -278,6 +278,15 @@ export function decideSyncRun({ mode, fullImportCompletedAt, syncRequest, handle
     return { mode: "selected", request: null };
   }
   const m = SYNC_MODES.includes(mode) ? mode : "selected";
+  // (GAP-B, sync audit Dec 24) A manual Sync Now (selected) must
+  // not silently swallow a fresh live-side request for a BIGGER
+  // run: the request is upgraded to its own mode, so the run
+  // that marks it handled is the run the owner on live actually
+  // asked for. A manual Import All / Full Everything / Upload
+  // First Time keeps its own mode as pressed.
+  if (m === "selected" && reqFresh && req && req.mode !== "selected") {
+    return { mode: req.mode, request: req };
+  }
   return { mode: m, request: reqFresh ? req : null };
 }
 

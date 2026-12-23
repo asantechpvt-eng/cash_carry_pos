@@ -128,6 +128,23 @@ export async function pendingOutboxCount(client, entities = null) {
   return r.rows[0].n;
 }
 
+/** Pending count of only the rows an allow() filter would push
+ *  (sync audit Dec 24, GAP-A3): rows whose category push is OFF
+ *  stay queued by design and must not block a drain check — the
+ *  Upload First Time stamp waits only for rows this run was
+ *  actually allowed to send. */
+export async function pendingCountForAllow(client, allow) {
+  if (typeof allow !== "function") return pendingOutboxCount(client);
+  const scan = await client.query(
+    `SELECT entity, payload ->> 'table' AS table_name
+       FROM offline_outbox
+      WHERE synced_at IS NULL AND parked_at IS NULL`,
+  );
+  return scan.rows.filter((r) =>
+    allow({ entity: r.entity, payload: { table: r.table_name } }),
+  ).length;
+}
+
 /** Pending counts per entity (+ master table) for the popup. */
 export async function pendingOutboxByEntity(client) {
   const r = await client.query(

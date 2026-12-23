@@ -4,6 +4,7 @@ import {
   queueOutbox,
   pushOutbox,
   pendingOutboxCount,
+  pendingCountForAllow,
   parkedOutboxCount,
   isPermanentPushFailure,
   OUTBOX_MAX_ATTEMPTS,
@@ -30,6 +31,9 @@ function fakeDb() {
       if (sql.includes("park_reason FROM offline_outbox")) {
         const parked = rows.filter((r) => r.parked_at && !r.synced_at);
         return { rows: [{ n: parked.length, last_error: parked.at(-1)?.park_reason ?? null }] };
+      }
+      if (sql.includes("table_name")) {
+        return { rows: rows.filter((r) => !r.synced_at && !r.parked_at).map((r) => ({ entity: r.entity, table_name: r.payload?.table ?? null })) };
       }
       if (sql.includes("FROM offline_outbox")) {
         return { rows: rows.filter((r) => !r.synced_at && !r.parked_at).slice(0, params[0]) };
@@ -171,4 +175,29 @@ test("C10 remaining counts every pending page, push drains past one page", async
   // A healthy push drains all three pages in one run.
   const drained = await pushOutbox(db, async () => ({ ok: true }), 100);
   assert.deepEqual(drained, { pushed: 250, parked: 0, remaining: 0 });
+});
+
+test("GAP-A3: pendingCountForAllow excludes push-OFF rows from the drain count", async () => {
+  const db = fakeDb();
+  await queueOutbox(db, { tenantId: "t1", branchId: "b1", entity: "sale", entityId: "s1", payload: {} });
+  await queueOutbox(db, { tenantId: "t1", branchId: "b1", entity: "expense", entityId: "e1", payload: {} });
+  assert.equal(await pendingOutboxCount(db), 2);
+  // Only sales allowed: the OFF-category expense row must not
+  // count as remaining, or Upload First Time could never drain.
+  assert.equal(await pendingCountForAllow(db, (r) => r.entity === "sale"), 1);
+  assert.equal(await pendingCountForAllow(db, () => true), 2);
+  assert.equal(await pendingCountForAllow(db, null), 2);
+});
+
+test("GAP-A2/A3/B: worker drain + handled-mark rules (source pins)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const worker = readFileSync(new URL("./sync-worker.mjs", import.meta.url), "utf8");
+  // GAP-A2: parked rows block the first-upload stamp.
+  assert.match(worker, /parkedNow\.parked === 0/);
+  // GAP-A3: drain counts only rows the run was allowed to push.
+  assert.match(worker, /pendingCountForAllow\(client, allowUp\)/);
+  assert.match(worker, /remainingAllowed === 0/);
+  // GAP-B: a live request is marked handled only by a run in
+  // the request's own mode.
+  assert.match(worker, /decision\.request && runMode === decision\.request\.mode/);
 });

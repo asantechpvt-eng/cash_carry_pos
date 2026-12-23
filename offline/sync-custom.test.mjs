@@ -539,3 +539,20 @@ test("first sync is per-server and Upload First Time is manual-only (owner Dec 2
   const shell = read("../apps/app/app/components/AppShell.tsx");
   assert.ok(shell.includes("Upload First Time"), "popup offers Upload First Time");
 });
+
+test("GAP-B: manual Sync Now upgrades to a fresh bigger live request; handled only in its mode", async () => {
+  const { decideSyncRun } = await import("./sync-categories.mjs");
+  const req = { mode: "import-all", requestedAt: "2026-12-24T10:00:00.000Z" };
+  const done = "2026-12-24T09:00:00.000Z";
+  // Manual selected + fresh import-all request -> run import-all.
+  const upgraded = decideSyncRun({ mode: "selected", fullImportCompletedAt: done, syncRequest: req, handledRequestAt: null });
+  assert.equal(upgraded.mode, "import-all");
+  assert.equal(upgraded.request.requestedAt, req.requestedAt);
+  // Manual full-everything keeps its own mode (not downgraded).
+  assert.equal(decideSyncRun({ mode: "full-everything", fullImportCompletedAt: done, syncRequest: req, handledRequestAt: null }).mode, "full-everything");
+  // Already-handled request does not upgrade anything.
+  assert.equal(decideSyncRun({ mode: "selected", fullImportCompletedAt: done, syncRequest: req, handledRequestAt: req.requestedAt }).mode, "selected");
+  // A selected-mode request never upgrades.
+  const selReq = { mode: "selected", requestedAt: "2026-12-24T11:00:00.000Z" };
+  assert.equal(decideSyncRun({ mode: "selected", fullImportCompletedAt: done, syncRequest: selReq, handledRequestAt: null }).mode, "selected");
+});

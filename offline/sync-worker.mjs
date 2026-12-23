@@ -19,7 +19,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import pg from "pg";
-import { pushOutbox, ensureOutboxQuarantineColumns, parkedOutboxCount, pendingOutboxByEntity } from "./sync.mjs";
+import { pushOutbox, ensureOutboxQuarantineColumns, parkedOutboxCount, pendingOutboxByEntity, pendingCountForAllow } from "./sync.mjs";
 import {
   allCategoriesOn,
   decideSyncRun,
@@ -466,10 +466,17 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       await refreshMasterPayloads(client, log).catch((e) =>
         log(`[sync] master refresh: ${e.message}`),
       );
-      const pushedUp = await pushOutbox(client, send, 100, {
-        allow: (row) => pushEnabled(categories, row.entity, row.payload),
-      });
-      const drained = pushedUp.remaining === 0 && !pushedUp.error;
+      const allowUp = (row) => pushEnabled(categories, row.entity, row.payload);
+      const pushedUp = await pushOutbox(client, send, 100, { allow: allowUp });
+      // Drain = every row this run was ALLOWED to push is gone
+      // (GAP-A3: push-OFF category rows stay queued by design
+      // and must not block the stamp forever), no push error,
+      // AND no parked rows (GAP-A2: a row parked in an earlier
+      // era never reached the new server, so the first upload
+      // is not complete while any parked row remains).
+      const remainingAllowed = await pendingCountForAllow(client, allowUp).catch(() => pushedUp.remaining);
+      const parkedNow = await parkedOutboxCount(client).catch(() => ({ parked: 0 }));
+      const drained = remainingAllowed === 0 && !pushedUp.error && parkedNow.parked === 0;
       if (drained) {
         await client.query(
           `UPDATE offline_sync_state
@@ -507,7 +514,7 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       );
       log(drained
         ? "[sync] first upload complete — this server now holds this computer's data; nothing was imported"
-        : `[sync] first upload part-done: ${pushedUp.remaining} row(s) still queued — press Upload First Time again to resume`);
+        : `[sync] first upload part-done: ${remainingAllowed} row(s) still queued${parkedNow.parked ? `, ${parkedNow.parked} parked` : ""} — press Upload First Time again to resume`);
       return upResult;
     }
     const forceFull = runMode === "import-all" || runMode === "full-everything";
@@ -570,7 +577,11 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
     imported = imported
       ? { ...delta, mode: "full+delta", imported: imported.imported + delta.imported, counts: delta.counts }
       : delta;
-    if (decision.request) {
+    // (GAP-B, sync audit Dec 24) Mark the live request handled
+    // ONLY when this run actually ran in the request's mode —
+    // a run in any other mode leaves the request fresh so the
+    // next auto/manual run still honours it.
+    if (decision.request && runMode === decision.request.mode) {
       try {
         writeFileSync(handledFile, JSON.stringify({
           requestedAt: decision.request.requestedAt, mode: decision.request.mode,
