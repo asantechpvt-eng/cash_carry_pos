@@ -51,7 +51,7 @@ test("receive wizard: Close (✕) in the header, cancel aligned to the GRN list"
   );
   assert.ok(
     receive.includes(
-      '<Link href="/retail/purchases" className="ml-auto text-sm text-muted transition hover:text-ink">Cancel and return to Goods Received Notes</Link>',
+      '<Link href="/retail/purchases" className="mr-2 text-xs text-muted transition hover:text-ink">Cancel and return to Goods Received Notes</Link>',
     ),
     "the wizard cancel link must return to the Goods Received Note list",
   );

@@ -2,7 +2,13 @@
 
 // Retail GRN — Add Purchase (owner Dec 23, 2026): the old
 // multi-step receiving wizard is GONE. The whole purchase is
-// added in ONE popup-style screen, Candela-style: supplier and
+// added in ONE popup-style screen, Candela-style — and it FITS
+// that one screen at 1366x768 with no page scroll anywhere
+// (owner, same day: "Candela mein purchase add ek hi screen par
+// hai, scroll kahin bhi nahi karna parta"): compact density
+// (.grn-one-screen in globals.css), the item picker opens as a
+// dropdown over the screen, and only the lines grid's own box
+// scrolls internally when a delivery has many lines. Supplier and
 // bill details, the item picker, the editable lines grid,
 // landed-cost expenses / taxes / adjustment, the live totals and
 // the supplier benefit are all on this one screen at the same
@@ -195,6 +201,10 @@ export default function ReceiveApp() {
   const search = paged.search;
   const setSearch = paged.setSearch;
   const [lines, setLines] = useState<Line[]>([]);
+  // Item picker results open as a dropdown OVER the screen (like
+  // the till search) — they never take layout height, so the one
+  // screen never has to scroll to reach the grid or the totals.
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   // (172, Candela C4) GRN header depth — invoice/bill/due/payment/
   // comments + the purchase order this delivery belongs to.
@@ -673,12 +683,12 @@ export default function ReceiveApp() {
 
   return (
     <div
-      className="retail-neat retail-fit space-y-4"
+      className="retail-neat retail-fit grn-one-screen space-y-2"
       onKeyDown={(e) => handleEnterToNextField(e, () => {})}
     >
       <PageHeader
         title="Goods Receipt Note — Add Purchase"
-        subtitle="The whole purchase on one screen: supplier, items, quantities, rates and totals together. Nothing is saved until you press Confirm & Receive Stock — receiving adds the stock and moves the supplier payable in the same action."
+        subtitle="Supplier, items, rates and totals on one screen — nothing is saved until Confirm & Receive Stock."
         back={{ href: "/retail/stock", label: "Stock", iconOnly: true }}
         actions={
           /* Close (✕) — the popup's one clear exit (owner Dec 2:
@@ -692,8 +702,14 @@ export default function ReceiveApp() {
           />
         }
       />
-      {/* Bottom clearance — see lib/retail-grn-wizard-layout.ts: the fixed Asan FAB dock (92px) covered this page's bottom row at 1366x768; pb-32 on the scroll region lets the action row scroll 36px clear — same geometry inside the fixed-height root (the document itself never scrolls now). */}
-      <div className={`retail-scroll space-y-4 ${GRN_WIZARD_BOTTOM_CLEARANCE_CLASS}`}>
+      {/* One-screen fit (owner Dec 23, 2026, Candela-style): this
+          region does NOT scroll — it is a fixed-height flex column
+          inside the retail-fit root. Every section is compact and
+          always visible; only the lines grid's own box can scroll
+          internally when a delivery has many lines, and the action
+          row is pinned in the footer below, right-aligned so the
+          Asan FAB dock (bottom-left) can never cover it. */}
+      <div className="flex min-h-0 flex-1 flex-col gap-2">
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {draftWarning && (
         <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-sm text-amber-200 flex items-start justify-between gap-2">
@@ -707,7 +723,7 @@ export default function ReceiveApp() {
       <Card title="Add Purchase">
         {/* Supplier + bill header (the old first section, now
             simply the top of the one popup). */}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
           <Field label="Supplier">
             <input className={inputCls} value={supplierName} onChange={(e) => { setSupplierName(e.target.value); setSupplierId(null); }} placeholder="e.g. Metro Cash & Carry" />
           </Field>
@@ -765,67 +781,75 @@ export default function ReceiveApp() {
               <option value="credit">Credit</option>
             </select>
           </Field>
-          <div className="sm:col-span-2 lg:col-span-3">
+          <div className="sm:col-span-3 lg:col-span-2">
             <Field label="Comments">
               <input className={inputCls} value={grnComments} onChange={(e) => setGrnComments(e.target.value)} placeholder="e.g. Paid half on delivery" maxLength={1000} />
             </Field>
           </div>
         </div>
 
-        {/* Item picker — search / scan and click to add; added
-            items land in the lines grid directly below. */}
-        <div className="mt-6 border-t border-line pt-4">
-          <p className="text-sm font-medium text-ink2">Items</p>
-          <div className="mb-3 mt-2 flex max-w-lg gap-2">
-            <input className={inputCls} placeholder="Scan barcode or search by name" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); paged.reload(); } }} aria-label="Search products" />
-            <button type="button" className={btnGhostCls} onClick={() => paged.reload()}>Search</button>
+        {/* Item picker — search / scan; results open as a dropdown
+            over the screen and a click adds the item to the lines
+            grid directly below. The dropdown takes no layout
+            height, so nothing on this screen ever moves or scrolls
+            to make room for results. */}
+        <div className="relative mt-3 border-t border-line pt-2">
+          <div className="flex max-w-xl items-end gap-2">
+            <div className="min-w-0 flex-1">
+              <Field label="Items — scan or search to add">
+                <input className={inputCls} placeholder="Scan barcode or search by name" value={search} onChange={(e) => { setSearch(e.target.value); setPickerOpen(true); }} onFocus={() => setPickerOpen(true)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); setPickerOpen(true); paged.reload(); } if (e.key === "Escape") setPickerOpen(false); }} aria-label="Search products" />
+              </Field>
+            </div>
+            <button type="button" className={btnGhostCls} onClick={() => { setPickerOpen(true); paged.reload(); }}>Search</button>
           </div>
           {!searchActive && (
-            <EmptyNote>Search above — scan a barcode or type a name or code, and the matching items appear here. The full product list is not shown on its own.</EmptyNote>
+            <p className="mt-1 text-[11px] text-muted">Search above — scan a barcode or type a name or code. The full product list is not shown on its own.</p>
           )}
-          {searchActive && products === null && <p className="text-sm text-muted">Loading products…</p>}
-          {searchActive && products !== null && visibleProducts.length === 0 && (
-            <EmptyNote>No products found for this search. Add the product in the retail catalog first, then receive its stock here.</EmptyNote>
+          {searchActive && products === null && <p className="mt-1 text-xs text-muted">Loading products…</p>}
+          {pickerOpen && searchActive && products !== null && (
+            <div className="absolute inset-x-0 top-full z-30 mt-1 max-w-3xl rounded-xl border border-line bg-panel shadow-2xl">
+              <div className="flex items-center justify-between border-b border-line px-3 py-1.5">
+                <span className="text-xs font-medium text-muted">{visibleProducts.length === 0 ? "No products found for this search — add the product in the retail catalog first." : "Click a product to add it to this delivery."}</span>
+                <button type="button" className="rounded-md px-1.5 text-sm leading-none text-muted transition hover:text-ink" aria-label="Close product results" onClick={() => setPickerOpen(false)}>×</button>
+              </div>
+              {visibleProducts.length > 0 && (
+                <div className="grid max-h-56 gap-1 overflow-y-auto p-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {visibleProducts.map((p) => {
+                    const added = lines.some((l) => l.product.id === p.id);
+                    return (
+                      <button key={p.id} type="button" disabled={added} onClick={() => addProduct(p)} className="rounded-lg border border-line bg-inset/40 px-2.5 py-1.5 text-left transition brand-hover-border disabled:opacity-50">
+                        <span className="block truncate text-[13px] font-medium text-ink">{retailProductDisplayName(p)}</span>
+                        <span className="block truncate text-[11px] text-muted">{p.sku}{p.barcode ? ` · ${p.barcode}` : ""} · {formatPaisa(netRetailPaisa(p))} · per {p.base_unit}{formatPacks(p.units ?? []) !== "—" ? ` · Pack: ${formatPacks(p.units ?? [])}` : ""}</span>
+                        <span className="block text-[11px] font-semibold text-emerald-300">{added ? "Added" : "Add to this delivery"}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <div className="border-t border-line px-2 py-1">
+                <ProductPager page={paged.page} total={paged.total} onPage={paged.setPage} />
+              </div>
+            </div>
           )}
-          {/* Bounded internal scroll (Dec 1, owner: purchase
-              screens must not scroll endlessly) — the product
-              grid scrolls inside its box, the page stays put. */}
-          {searchActive && visibleProducts.length > 0 && (
-          <div className="grid max-h-[260px] gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
-            {visibleProducts.map((p) => {
-              const added = lines.some((l) => l.product.id === p.id);
-              return (
-                <button key={p.id} type="button" disabled={added} onClick={() => addProduct(p)} className="rounded-xl border border-line bg-inset/40 px-4 py-3 text-left transition brand-hover-border disabled:opacity-50">
-                  <span className="block font-medium text-ink">{retailProductDisplayName(p)}</span>
-                  <span className="block text-xs text-muted">{p.sku}{p.barcode ? ` · ${p.barcode}` : ""} · {formatPaisa(netRetailPaisa(p))} · per {p.base_unit}{formatPacks(p.units ?? []) !== "—" ? ` · Pack: ${formatPacks(p.units ?? [])}` : ""}</span>
-                  <span className="mt-1 block text-xs font-semibold text-emerald-300">{added ? "Added" : "Add to this delivery"}</span>
-                </button>
-              );
-            })}
-          </div>
-          )}
-          {searchActive && <ProductPager page={paged.page} total={paged.total} onPage={paged.setPage} />}
         </div>
 
         {/* Column checkboxes — show / hide the optional grid
             columns (owner Dec 23, 2026). Hiding a column never
             clears its values; they still save with the GRN. */}
-        <div className="mt-6 border-t border-line pt-4">
-          <p className="text-sm font-medium text-ink2">Columns</p>
-          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
-            {COLUMNS.map((c) => (
-              <label key={c.key} className="flex cursor-pointer items-center gap-1.5 text-sm text-ink2">
-                <input
-                  type="checkbox"
-                  checked={cols[c.key]}
-                  onChange={(e) => setCols((cur) => ({ ...cur, [c.key]: e.target.checked }))}
-                />
-                {c.label}
-              </label>
-            ))}
-          </div>
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-2">
+          <span className="text-xs font-medium text-ink2">Columns:</span>
+          {COLUMNS.map((c) => (
+            <label key={c.key} className="flex cursor-pointer items-center gap-1 text-xs text-ink2">
+              <input
+                type="checkbox"
+                checked={cols[c.key]}
+                onChange={(e) => setCols((cur) => ({ ...cur, [c.key]: e.target.checked }))}
+              />
+              {c.label}
+            </label>
+          ))}
           {lines.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 className={btnGhostCls}
@@ -840,7 +864,7 @@ export default function ReceiveApp() {
               >
                 Clear Qty
               </button>
-              <span className="self-center text-sm text-muted">{lines.length} product{lines.length === 1 ? "" : "s"} in this delivery.</span>
+              <span className="self-center text-xs text-muted">{lines.length} product{lines.length === 1 ? "" : "s"} in this delivery.</span>
             </div>
           )}
         </div>
@@ -848,13 +872,13 @@ export default function ReceiveApp() {
         {/* Lines grid — every line fully editable in place:
             qty, cost, and whichever optional columns are on. */}
         {lines.length === 0 ? (
-          <div className="mt-3">
+          <div className="mt-2 shrink-0">
             <EmptyNote>No products selected yet. Search above and add at least one product.</EmptyNote>
           </div>
         ) : (
-          <div className={`mt-3 ${tableWrapCls}`}>
+          <div className={`grn-lines mt-2 ${tableWrapCls}`}>
             <table className="w-full text-sm">
-              <thead className={theadCls}>
+              <thead className={`${theadCls} [&_th]:bg-inset`}>
                 <tr>
                   <th className={thCls}>Product</th>
                   <th className={thNumCls}>Qty</th>
@@ -886,9 +910,9 @@ export default function ReceiveApp() {
                     </td>
                     <td className={tdNumCls}>
                       <span className="flex items-center justify-end gap-1">
-                        <button type="button" aria-label="Decrease quantity" className="h-8 w-8 shrink-0 rounded-lg border border-line bg-panel text-base font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.max(0, Math.round((l.qty - 1) * 1000) / 1000) })}>−</button>
-                        <input className={`${inputCls} mt-0 w-20 text-center`} type="number" min="0" step="0.001" value={l.qty} onChange={(e) => updateLine(l.product.id, { qty: Number(e.target.value) })} aria-label={`Quantity for ${l.product.name}`} />
-                        <button type="button" aria-label="Increase quantity" className="h-8 w-8 shrink-0 rounded-lg border border-line bg-panel text-base font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.round((l.qty + 1) * 1000) / 1000 })}>+</button>
+                        <button type="button" aria-label="Decrease quantity" className="h-7 w-7 shrink-0 rounded-lg border border-line bg-panel text-sm font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.max(0, Math.round((l.qty - 1) * 1000) / 1000) })}>−</button>
+                        <input className={`${inputCls} mt-0 w-16 text-center`} type="number" min="0" step="0.001" value={l.qty} onChange={(e) => updateLine(l.product.id, { qty: Number(e.target.value) })} aria-label={`Quantity for ${l.product.name}`} />
+                        <button type="button" aria-label="Increase quantity" className="h-7 w-7 shrink-0 rounded-lg border border-line bg-panel text-sm font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.round((l.qty + 1) * 1000) / 1000 })}>+</button>
                       </span>
                     </td>
                     <td className={tdNumCls}>
@@ -974,9 +998,10 @@ export default function ReceiveApp() {
             adjustment — always visible beside the live totals
             breakdown. Landed cost goes into the batch cost;
             purchase/advance tax do not. */}
-        <div className="mt-6 border-t border-line pt-4">
-          <p className="text-sm font-medium text-ink2">Landed-cost expenses, taxes &amp; adjustment</p>
-          <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-2 flex shrink-0 items-start gap-4 border-t border-line pt-2">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-medium text-ink2">Landed-cost expenses, taxes &amp; adjustment</p>
+          <div className="mt-1 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
             <Field label="Loading Expense">
               <input className={inputCls} type="number" min="0" step="0.01" value={loadingRs} onChange={(e) => setLoadingRs(e.target.value)} placeholder="0" />
             </Field>
@@ -1005,32 +1030,28 @@ export default function ReceiveApp() {
               <input className={inputCls} type="text" inputMode="decimal" value={adjAmountRs} onChange={(e) => setAdjAmountRs(e.target.value)} placeholder="0" />
             </Field>
           </div>
-          <p className="mt-2 text-xs text-muted">Advance Tax: type a % to compute it from the net goods value, or type the Rs amount directly — the Rs amount is what is stored. Landed cost is added to the batch cost, so it raises the average cost; Purchase Tax and Advance Tax are shown on the bill but are not part of the cost.</p>
+          <p className="mt-1 text-[11px] leading-snug text-muted">Advance Tax: type a % or the Rs amount directly — the Rs amount is stored. Landed cost joins the batch cost; Purchase Tax and Advance Tax are not part of the cost.</p>
         </div>
-        <div className="mt-4 space-y-1 text-sm">
+        <div className="w-64 shrink-0 space-y-0.5 text-xs">
           <p className="flex justify-between"><span className="text-muted">Goods total</span> <strong className="text-ink">{formatPaisa(goodsTotal)}</strong></p>
           {discountTotal > 0 && <p className="flex justify-between"><span className="text-muted">Discount</span> <strong className="text-ink">− {formatPaisa(discountTotal)}</strong></p>}
           {landedTotal > 0 && <p className="flex justify-between"><span className="text-muted">Landed cost (loading {formatPaisa(rupeesToPaisa(loadingRs) ?? 0)} · freight {formatPaisa(rupeesToPaisa(freightRs) ?? 0)} · other {formatPaisa(rupeesToPaisa(otherRs) ?? 0)})</span> <strong className="text-ink">+ {formatPaisa(landedTotal)}</strong></p>}
           {purchaseTaxTotal > 0 && <p className="flex justify-between"><span className="text-muted">Purchase Tax</span> <strong className="text-ink">+ {formatPaisa(purchaseTaxTotal)}</strong></p>}
           {advanceTaxPaisa > 0 && <p className="flex justify-between"><span className="text-muted">Advance Tax</span> <strong className="text-ink">+ {formatPaisa(advanceTaxPaisa)}</strong></p>}
           {(adjPaisa ?? 0) !== 0 && <p className="flex justify-between"><span className="text-muted">Adjustment</span> <strong className="text-ink">{(adjPaisa ?? 0) > 0 ? "+ " : "− "}{formatPaisa(Math.abs(adjPaisa ?? 0))}</strong></p>}
-          <p className="flex justify-between border-t border-line pt-2 text-base font-semibold text-ink"><span>Total Amount</span> <span>{formatPaisa(grandTotal)}</span></p>
+          <p className="flex justify-between border-t border-line pt-1 text-sm font-semibold text-ink"><span>Total Amount</span> <span>{formatPaisa(grandTotal)}</span></p>
           {invoiceAmountPaisa !== null && invoiceAmountPaisa !== grandTotal && (
-            <p className="text-xs text-amber-200">Invoice Amount {formatPaisa(invoiceAmountPaisa)} differs from the computed Total Amount by {formatPaisa(Math.abs(invoiceAmountPaisa - grandTotal))} — check the supplier's bill before receiving.</p>
+            <p className="text-[11px] text-amber-200">Invoice Amount {formatPaisa(invoiceAmountPaisa)} differs from the computed Total Amount by {formatPaisa(Math.abs(invoiceAmountPaisa - grandTotal))} — check the supplier's bill before receiving.</p>
           )}
+        </div>
         </div>
 
         {/* Supplier scheme / benefit (optional) — recorded against
             the created GRN after receiving. Tracking only; it does
             not change stock. */}
-        <div className="mt-6 border-t border-line pt-4">
-          <p className="text-sm font-medium text-ink2">Supplier scheme / benefit (optional)</p>
-          <p className="mt-1 text-sm text-muted">
-            If the supplier gave a benefit on this delivery, record it for rebate
-            tracking. This does not change stock — free quantities are added as
-            product lines in the items grid above (at zero cost).
-          </p>
-          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+        <div className="mt-2 shrink-0 border-t border-line pt-2">
+          <p className="text-xs font-medium text-ink2">Supplier scheme / benefit (optional) <span className="font-normal text-muted">— rebate tracking only; it does not change stock.</span></p>
+          <div className="mt-1 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             <Field label="Benefit type">
               <select className={inputCls} value={benefitType} onChange={(e) => setBenefitType(e.target.value)}>
                 <option value="">— None —</option>
@@ -1051,21 +1072,21 @@ export default function ReceiveApp() {
           </div>
         </div>
 
-        <p className="mt-5 rounded-xl border border-amber-500/30 bg-amber-500/[0.07] px-4 py-3 text-sm text-amber-200">
-          Nothing is saved yet. “Confirm &amp; Receive Stock” creates the GRN and records it
-          as received in the same action — stock is added to the branch main store and the supplier
-          payable moves at once. “Hold” saves the same purchase as a draft without adding stock.
+        <p className="mt-2 shrink-0 rounded-lg border border-amber-500/30 bg-amber-500/[0.07] px-3 py-1.5 text-[11px] leading-snug text-amber-200">
+          Nothing is saved yet. “Confirm &amp; Receive Stock” creates the GRN and receives it in the same action — stock and the supplier payable move at once. “Hold” saves a draft without adding stock.
         </p>
       </Card>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={btnCls} onClick={() => void confirmAndReceive()} disabled={busy}>
-          {busy ? "Receiving…" : "Confirm & Receive Stock"}
-        </button>
+      {/* Pinned footer — always on screen, right-aligned so the
+          bottom-left Asan FAB dock can never cover the actions. */}
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <Link href="/retail/purchases" className="mr-2 text-xs text-muted transition hover:text-ink">Cancel and return to Goods Received Notes</Link>
         <button type="button" className={btnGhostCls} onClick={() => void saveDraft()} disabled={busy}>
           {busy ? "Saving…" : "Hold"}
         </button>
-        <Link href="/retail/purchases" className="ml-auto text-sm text-muted transition hover:text-ink">Cancel and return to Goods Received Notes</Link>
+        <button type="button" className={btnCls} onClick={() => void confirmAndReceive()} disabled={busy}>
+          {busy ? "Receiving…" : "Confirm & Receive Stock"}
+        </button>
       </div>
       </div>
     </div>

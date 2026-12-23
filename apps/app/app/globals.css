@@ -1450,6 +1450,63 @@ html[data-theme="light"] .counter-entry-focus:focus {
   }
 }
 
+/* GRN Add Purchase — one-screen compact fit (owner Dec 23, 2026:
+   Candela mein purchase add ek hi screen par hai, scroll kahin
+   nahi karna parta). Scoped to the Add Purchase screen only
+   (.grn-one-screen on its retail-fit root): the panel becomes a
+   fixed-height flex column — header fields, picker row, column
+   checkboxes, totals band and the pinned footer are always
+   visible at 1366x768, and ONLY the lines grid's own box
+   (.grn-lines) may scroll internally when a delivery has many
+   lines. The page/popup itself never scrolls. Density only —
+   no layout semantics or data change anywhere else. */
+.retail-shell .grn-one-screen section {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 10px 14px;
+}
+.retail-shell .grn-one-screen .card-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 6px;
+}
+.retail-shell .grn-one-screen .ui-field {
+  font-size: 11px;
+  line-height: 1.25;
+}
+.retail-shell .grn-one-screen input:not([type="checkbox"]),
+.retail-shell .grn-one-screen select {
+  height: 30px;
+  margin-top: 2px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+.retail-shell .grn-one-screen table th,
+.retail-shell .grn-one-screen table td {
+  padding: 4px 8px;
+}
+.retail-shell .grn-one-screen .grn-lines {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.retail-shell .grn-one-screen .grn-lines thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.retail-shell .grn-one-screen .grn-lines button {
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
 /* Retail product form, compact (Dec 1, owner order: the Add/Edit
    product form's fields were giant with endless scroll). The form
    rides the `.retail-neat` scale above and goes one step denser

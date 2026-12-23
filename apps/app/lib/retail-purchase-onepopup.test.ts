@@ -111,3 +111,21 @@ test("same flow as before: one create + one receive, same payload fields, same m
   }
   assert.ok(receive.includes("validateAll"), "one merged validation runs before both save actions");
 });
+
+test("one-screen fit: no page scroll at 1366, picker is a dropdown, footer pinned", () => {
+  const css = read("../app/globals.css");
+  // The main form root carries the compact one-screen scope and
+  // its content region is a flex column, NOT the scrolling
+  // .retail-scroll region the confirmation screens still use.
+  assert.ok(receive.includes("grn-one-screen"), "the Add Purchase root carries the one-screen compact scope");
+  assert.ok(receive.includes('className="flex min-h-0 flex-1 flex-col gap-2"'), "the form region is a fixed flex column, not a scroll region");
+  assert.ok(css.includes(".grn-one-screen"), "globals.css carries the scoped compact density for this screen");
+  assert.ok(css.includes(".grn-one-screen .grn-lines"), "only the lines grid box may scroll internally");
+  // The picker results are an overlay dropdown — they take no
+  // layout height, so the screen never moves to make room.
+  assert.ok(receive.includes("pickerOpen"), "picker results open as a dropdown overlay");
+  assert.ok(!receive.includes("max-h-[260px]"), "the old in-flow 260px product grid (its own scroll box) is gone");
+  // Footer actions are pinned and right-aligned (the bottom-left
+  // Asan FAB can never cover them, so no pb-32 clearance hack).
+  assert.ok(receive.includes("justify-end gap-2"), "the action footer is pinned right-aligned");
+});
