@@ -242,20 +242,36 @@ export function retailReceiptText(
     out.push("+" + "-".repeat(width - 2) + "+");
   }
 
-  // Item table (owner Dec 15 02:29 alignment): ONE fixed grid
-  // for header and figures — RATE / QTY / DISC. / TOTAL each
-  // end in the same column on every line, TOTAL on the same
-  // right edge as NET / CASH PAID / BALANCE below. 44 chars:
-  // RATE ends 20, QTY 27, DISC. 34, TOTAL 44. 58mm (30):
-  // RATE ends 13, QTY 18, DISC. 23, TOTAL 30.
-  // 63 chars: ITEM 27 | RATE 10 | QTY 7 | DISC. 8 | TOTAL 11.
-  // 41 chars: ITEM 17 | RATE 7 | QTY 5 | DISC. 5 | TOTAL 7.
-  const totalCol = width >= 40 ? 8 : 6;
-  const discCol = width >= 40 ? 5 : 4;
-  const qtyCol = width >= 40 ? 5 : 4;
-  const rateCol = width >= 40 ? 10 : 6;
-  const nameCol = Math.max(8, width - 2 - rateCol - qtyCol - discCol - totalCol);
+  // Item table alignment exact har template par (owner Dec 23:
+  // Rate QTY Disc proper adjust nahi). Grid asal figures se
+  // banta hai: har column apne sab se bade figure/header se
+  // 1 space zyada, TOTAL bilkul right edge par (NET/CASH PAID
+  // wali edge), baaki jagah ITEM NAME ko. Box template ka inner
+  // width-2 hai, bina box wala poora width — pehle bina-box
+  // templates ke columns 2 char peeche rehte thay aur bade
+  // figure (Disc 12,500) fixed column se overflow kar ke
+  // TOTAL ko dhakel dete thay.
   const box = !["compact", "minimal", "modern"].includes(template);
+  const innerWidth = box ? width - 2 : width;
+  const colWidth = (header: string, values: string[], min: number) =>
+    Math.max(min, header.length + 1, ...values.map((v) => v.length + 1));
+  let rateCol = colWidth("RATE", receipt.lines.map((l) => money(l.unit_price_paisa)), width >= 40 ? 6 : 6);
+  let qtyCol = colWidth("QTY", receipt.lines.map((l) => retailSlipQty(l.qty)), width >= 40 ? 5 : 5);
+  let discCol = colWidth("DISC.", receipt.lines.map((l) => money(l.line_discount_paisa)), width >= 40 ? 6 : 6);
+  let totalCol = Math.max(
+    width >= 40 ? 7 : 6,
+    "TOTAL".length,
+    ...receipt.lines.map((l) => money(l.line_total_paisa).length),
+  );
+  // Naam ko kam az kam 10 char chahiye; jagah kam ho to column
+  // minimums figure+1 tak sikud jate hain, figure kabhi nahi katta.
+  if (innerWidth - rateCol - qtyCol - discCol - totalCol < 10) {
+    rateCol = colWidth("RATE", receipt.lines.map((l) => money(l.unit_price_paisa)), 5);
+    qtyCol = colWidth("QTY", receipt.lines.map((l) => retailSlipQty(l.qty)), 4);
+    discCol = colWidth("DISC.", receipt.lines.map((l) => money(l.line_discount_paisa)), 6);
+    totalCol = Math.max(5, ...receipt.lines.map((l) => money(l.line_total_paisa).length));
+  }
+  const nameCol = Math.max(8, innerWidth - rateCol - qtyCol - discCol - totalCol);
   const frame = (inner: string) =>
     box ? "|" + inner.padEnd(width - 2).slice(0, width - 2) + "|" : inner.slice(0, width);
   out.push(box ? "+" + "-".repeat(width - 2) + "+" : "-".repeat(width));
@@ -269,7 +285,7 @@ export function retailReceiptText(
     ),
   );
   out.push(box ? "+" + "-".repeat(width - 2) + "+" : "-".repeat(width));
-  for (const line of receipt.lines) {
+  receipt.lines.forEach((line, itemIndex) => {
     const name = `${line.name}${slipUnitSuffix(line.name, line.variant)}`;
     const nameLines = wrap(name, nameCol);
     const figures =
@@ -277,11 +293,27 @@ export function retailReceiptText(
       `${retailSlipQty(line.qty).padStart(qtyCol)}` +
       `${money(line.line_discount_paisa).padStart(discCol)}` +
       `${money(line.line_total_paisa).padStart(totalCol)}`;
-    // Name and figures share the first line (premium one-line
-    // item); a long name wraps under the name column only.
-    out.push(frame((nameLines[0] ?? "").padEnd(nameCol) + figures));
-    for (const extra of nameLines.slice(1)) out.push(frame(extra));
-  }
+    // Owner Dec 23 photo (Invoice 7): item names differentiate
+    // nahi ho rahe thay — har item ka naam BOLD, figures normal,
+    // aur har item ke neeche halki dotted line, taake har item
+    // alag saaf parha jaye. Bold sirf naam par hai, poori slip
+    // bold nahi (smooth one feed barkarar).
+    const boldName = (t: string) =>
+      `\x1bE\x01${t.padEnd(nameCol)}\x1bE${bodyBold ? "\x01" : "\x00"}`;
+    // frame() pads/slices by string length, ESC codes gin kar
+    // figures kaat deta — item line apna frame khud banati hai.
+    const itemFrame = (inner: string, visible: number) =>
+      box
+        ? "|" + inner + " ".repeat(Math.max(0, innerWidth - visible)) + "|"
+        : inner + " ".repeat(Math.max(0, innerWidth - visible));
+    out.push(itemFrame(boldName(nameLines[0] ?? "") + figures, nameCol + figures.length));
+    for (const extra of nameLines.slice(1)) {
+      out.push(itemFrame(boldName(extra), nameCol));
+    }
+    if (itemIndex < receipt.lines.length - 1) {
+      out.push(frame(".".repeat(box ? width - 2 : width)));
+    }
+  });
   out.push(box ? "+" + "-".repeat(width - 2) + "+" : "-".repeat(width));
   const units = receipt.lines.reduce(
     (sum, l) => sum + (receipt.is_return ? Math.abs(l.qty) : l.qty),

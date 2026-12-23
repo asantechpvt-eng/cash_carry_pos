@@ -259,7 +259,7 @@ test("text slip premium grid (owner Dec 15 03:55): full width, two-column info, 
   assert.ok(head.endsWith("TOTAL|"), head);
   assert.equal(head.indexOf("RATE") + 4, 27, head);
   assert.equal(head.indexOf("QTY") + 3, 32, head);
-  assert.equal(head.indexOf("DISC.") + 5, 37, head);
+  assert.equal(head.indexOf("DISC.") + 5, 38, head);
   const figures = lines.find((l) => /300\s+3\.00\s+90\s+810\|$/.test(l)) ?? "";
   assert.equal(figures.length, 46, figures);
   // CASH / BALANCE amounts on the same right edge (col 63);
@@ -287,4 +287,49 @@ test("info box premium alignment + NO RETURN smaller (owner Dec 15 10:01)", () =
   // Left values start col 14, right values col 42 (31 + 11).
   assert.match(inv, /^\|INVOICE #: {2}\S.*DATE:\s+\S.*\|$/);
   assert.match(cust, /^\|CUST NAME: {2}\S.*COUNTER:\s+\S.*\|$/);
+});
+
+test("item rows differentiate + Rate/QTY/Disc columns exact har template par (owner Dec 23)", async () => {
+  const { applySlipTemplate, DEFAULT_PRINTER_SETTINGS, SLIP_TEMPLATES, charsPerLine } =
+    await import("./retail-printer-settings.ts");
+  const data = retailReceiptToReceiptData(
+    shapeRetailReceipt(
+      sale({
+        subtotal_paisa: 383500,
+        discount_paisa: 1250000 / 100,
+        total_paisa: 371000,
+        given_paisa: 371000,
+        change_paisa: 0,
+        items: [
+          { product_name: "AISA MUSTRED OIL 500ML", unit_name: "Piece", qty: 3, unit_price_paisa: 30000, discount_paisa: 9000, line_total_paisa: 81000 },
+          { product_name: "SUGAR 1KG", unit_name: "Piece", qty: 2.5, unit_price_paisa: 18500, discount_paisa: 1250000 / 100 - 9000, line_total_paisa: 42750 },
+          { product_name: "RICE BASMATI PREMIUM LONG GRAIN 5KG BAG", unit_name: "Piece", qty: 1, unit_price_paisa: 247250, discount_paisa: 0, line_total_paisa: 247250 },
+        ],
+      }),
+    ),
+  );
+  for (const t of SLIP_TEMPLATES) {
+    const settings = applySlipTemplate(DEFAULT_PRINTER_SETTINGS, t.key);
+    const text = retailReceiptText(data, { bill: false, logo: true, settings });
+    // Item naam bold, figures normal.
+    assert.match(text, /\x1bE\x01AISA/, t.key);
+    const lines = text.replace(/\x1b[ME][\x00\x01]/g, "").replace(/\x1d![\x00\x10\x11]/g, "")
+      .replace(/\x1dL..\x00/g, "").replace(/\x1b3./g, "").split("\n");
+    const width = charsPerLine(settings);
+    const head = lines.find((l) => l.includes("ITEM NAME")) ?? "";
+    assert.equal(head.length, width, `${t.key} header width: ${head}`);
+    // Header ke column ends = figures ke column ends, har item.
+    const ends = ["RATE", "QTY", "DISC.", "TOTAL"].map((h) => head.indexOf(h) + h.length);
+    const itemLines = lines.filter((l) => /810|427\.50|2,472\.50/.test(l) && !l.includes("NET") && !l.includes("CASH") && !l.includes("BALANCE") && !l.includes("GROSS") && !l.includes("DISCOUNT"));
+    assert.equal(itemLines.length, 3, `${t.key}: ${itemLines.join(" / ")}`);
+    for (const l of itemLines) assert.equal(l.length, width, `${t.key} item width: ${l}`);
+    // TOTAL right edge exact (box par | se pehle).
+    for (const l of itemLines) assert.ok(l.replace(/\|$/, "").length === ends[3] || l.length - 1 === ends[3], `${t.key} total edge: ${l} ends=${ends}`);
+    // Items ke darmiyan dotted separator, aakhri ke baad nahi.
+    const itemSection = lines.slice(lines.findIndex((l) => l.includes("ITEM NAME")), lines.findIndex((l) => l.startsWith("ITEMS:")));
+    assert.equal(itemSection.filter((l) => /^\|?\.+\|?$/.test(l)).length, 2, t.key);
+    // Bottom space default 5.
+    assert.equal(settings.bottomFeedLines, 5, t.key);
+    assert.ok(text.includes("\x1bd\x05"), t.key);
+  }
 });

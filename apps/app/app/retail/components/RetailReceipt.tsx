@@ -261,36 +261,36 @@ export function RetailReceipt({
           </colgroup>
           <thead>
             <tr className="border-y-2 border-neutral-900 text-xs">
-              <th className="px-0.5 py-1 text-left font-bold">ITEM NAME</th>
-              <th className="px-0.5 py-1 text-right font-bold">RATE</th>
-              <th className="px-0.5 py-1 text-right font-bold">QTY</th>
+              <th className="py-1 pr-1 text-left font-bold">ITEM NAME</th>
+              <th className="py-1 pr-2 text-right font-bold">RATE</th>
+              <th className="py-1 pr-2 text-right font-bold">QTY</th>
               {/* (194, owner Dec 3) The ACC/Candela DISC. column —
                   the line's discount prints in the line; TOTAL
                   is already net of it. */}
-              <th className="px-0.5 py-1 text-right font-bold">DISC.</th>
-              <th className="px-0.5 py-1 text-right font-bold">TOTAL</th>
+              <th className="py-1 pr-2 text-right font-bold">DISC.</th>
+              <th className="py-1 text-right font-bold">TOTAL</th>
             </tr>
           </thead>
           <tbody>
             {receipt.lines.map((line, i) => (
               <tr key={i}>
-                <td className="break-words py-0.5 pr-1 align-top">
+                <td className="break-words border-b border-dotted border-neutral-500 py-1.5 pr-1 align-top font-bold">
                   {line.name}
                   {slipUnitSuffix(line.name, line.unitName)}
                   {/* (188, Candela D3/I3) The line's own SP Code —
                       the same [CODE] the QZ direct print shows. */}
                   {line.salespersonCode ? ` [${line.salespersonCode}]` : ""}
                 </td>
-                <td className="py-0.5 text-right align-top">
+                <td className="border-b border-dotted border-neutral-500 py-1.5 pr-2 text-right align-top">
                   {formatPaisa(line.unitPricePaisa, "")}
                 </td>
-                <td className="py-0.5 text-right align-top">
+                <td className="border-b border-dotted border-neutral-500 py-1.5 pr-2 text-right align-top">
                   {retailSlipQty(line.qty)}
                 </td>
-                <td className="py-0.5 text-right align-top">
+                <td className="border-b border-dotted border-neutral-500 py-1.5 pr-2 text-right align-top">
                   {formatPaisa(line.discountPaisa, "")}
                 </td>
-                <td className="py-0.5 text-right align-top">
+                <td className="border-b border-dotted border-neutral-500 py-1.5 text-right align-top">
                   {formatPaisa(line.lineTotalPaisa, "")}
                 </td>
               </tr>
@@ -299,22 +299,22 @@ export function RetailReceipt({
                 amounts, the return slip's convention. */}
             {receipt.returnLines.map((line, i) => (
               <tr key={`ret-${i}`}>
-                <td className="break-words py-0.5 pr-1 align-top">
+                <td className="break-words border-b border-dotted border-neutral-500 py-1.5 pr-1 align-top font-bold">
                   {line.name}
                   {slipUnitSuffix(line.name, line.unitName)}
                   {line.salespersonCode ? ` [${line.salespersonCode}]` : ""}
                   {" (Return)"}
                 </td>
-                <td className="py-0.5 text-right align-top">
+                <td className="border-b border-dotted border-neutral-500 py-1.5 pr-2 text-right align-top">
                   {formatPaisa(line.unitPricePaisa, "")}
                 </td>
-                <td className="py-0.5 text-right align-top">
+                <td className="border-b border-dotted border-neutral-500 py-1.5 pr-2 text-right align-top">
                   {retailSlipQty(line.qty)}
                 </td>
-                <td className="py-0.5 text-right align-top">
+                <td className="border-b border-dotted border-neutral-500 py-1.5 pr-2 text-right align-top">
                   {formatPaisa(line.discountPaisa, "")}
                 </td>
-                <td className="py-0.5 text-right align-top">
+                <td className="border-b border-dotted border-neutral-500 py-1.5 text-right align-top">
                   {formatPaisa(line.lineTotalPaisa, "")}
                 </td>
               </tr>

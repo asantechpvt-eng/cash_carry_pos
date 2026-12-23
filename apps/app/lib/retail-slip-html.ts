@@ -313,21 +313,24 @@ export function retailReceiptBodyHtml(
     `<colgroup><col style="width:38%"/><col style="width:16%"/><col style="width:12%"/><col style="width:12%"/><col style="width:22%"/></colgroup>` +
     `<tr style="border-top:1.5px solid #111;border-bottom:1.5px solid #111;">` +
     `<td style="text-align:left;font-weight:700;padding:4px 2px;">ITEM NAME</td>` +
-    `<td style="text-align:right;font-weight:700;padding:4px 2px;">RATE</td>` +
-    `<td style="text-align:right;font-weight:700;padding:4px 2px;">QTY</td>` +
-    `<td style="text-align:right;font-weight:700;padding:4px 2px;">DISC.</td>` +
-    `<td style="text-align:right;font-weight:700;padding:4px 2px;">TOTAL</td>` +
+    `<td style="text-align:right;font-weight:700;padding:4px 8px 4px 2px;">RATE</td>` +
+    `<td style="text-align:right;font-weight:700;padding:4px 8px 4px 2px;">QTY</td>` +
+    `<td style="text-align:right;font-weight:700;padding:4px 8px 4px 2px;">DISC.</td>` +
+    `<td style="text-align:right;font-weight:700;padding:4px 0 4px 2px;">TOTAL</td>` +
     `</tr>`;
   const itemRows = receipt.lines
     .map((line) => {
       const name = `${esc(line.name)}${esc(slipUnitSuffix(line.name, line.variant))}`;
+      // Owner Dec 23: item name differentiate nahi ho raha tha —
+      // naam bold, har item ke neeche dotted line, zyada saans
+      // (padding), figures normal. Text slip bhi yahi karta hai.
       return (
         `<tr>` +
-        `<td style="text-align:left;vertical-align:top;padding:3px 4px 3px 0;word-wrap:break-word;border-bottom:1px dotted #999;">${name}</td>` +
-        `<td style="text-align:right;vertical-align:top;padding:3px 0;border-bottom:1px dotted #999;">${money(line.unit_price_paisa)}</td>` +
-        `<td style="text-align:right;vertical-align:top;padding:3px 0;border-bottom:1px dotted #999;">${retailSlipQty(line.qty)}</td>` +
-        `<td style="text-align:right;vertical-align:top;padding:3px 0;border-bottom:1px dotted #999;">${money(line.line_discount_paisa)}</td>` +
-        `<td style="text-align:right;vertical-align:top;padding:3px 0;border-bottom:1px dotted #999;">${money(line.line_total_paisa)}</td>` +
+        `<td style="text-align:left;vertical-align:top;padding:5px 4px 5px 0;word-wrap:break-word;font-weight:800;border-bottom:1px dotted #555;">${name}</td>` +
+        `<td style="text-align:right;vertical-align:top;padding:5px 8px 5px 0;border-bottom:1px dotted #555;">${money(line.unit_price_paisa)}</td>` +
+        `<td style="text-align:right;vertical-align:top;padding:5px 8px 5px 0;border-bottom:1px dotted #555;">${retailSlipQty(line.qty)}</td>` +
+        `<td style="text-align:right;vertical-align:top;padding:5px 8px 5px 0;border-bottom:1px dotted #555;">${money(line.line_discount_paisa)}</td>` +
+        `<td style="text-align:right;vertical-align:top;padding:5px 0;border-bottom:1px dotted #555;">${money(line.line_total_paisa)}</td>` +
         `</tr>`
       );
     })

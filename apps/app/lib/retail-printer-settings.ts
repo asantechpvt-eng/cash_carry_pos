@@ -89,9 +89,8 @@ export interface RetailPrinterSettings {
   copies: number;
   autoCut: boolean;
   /** Extra blank lines fed after the footer before the cut
-   *  (minus = less space, no practical limit). 0 = the standard full feed that already clears
-   *  the cutter / tear bar; add lines only if the footer still
-   *  sits in the cutter on this printer. */
+   *  (minus = less space, no practical limit). Owner Dec 23: bottom space 5 theek hai — default 5.
+   *  Minus = kam space, plus = zyada, koi limit nahi. */
   bottomFeedLines: number;
   /** Blank lines before the slip text (minus = less space, no practical limit). With a logo the
    *  logo prints first, so this space sits under the logo. */
@@ -125,7 +124,7 @@ export const DEFAULT_PRINTER_SETTINGS: RetailPrinterSettings = {
   footerText: "",
   copies: 1,
   autoCut: true,
-  bottomFeedLines: 0,
+  bottomFeedLines: 5,
   topFeedLines: 0,
   leftMarginMm: 1.5,
   rightMarginMm: 1.5,
@@ -433,16 +432,16 @@ export function applySlipTemplate(
 ): RetailPrinterSettings {
   const s = normalizePrinterSettings(settings);
   const presets: Record<SlipTemplate, Partial<RetailPrinterSettings>> = {
-    classic: { fontFamily: "sans", fontWeightValue: 400, fontSizePt: 13, logo: true, logoWidthMm: 20, lineSpacingValue: 1.45, leftMarginMm: 1.5, rightMarginMm: 1.5, bottomFeedLines: 0 },
-    premium: { fontFamily: "geometric", fontWeightValue: 700, fontSizePt: 13, logo: true, logoWidthMm: 27, lineSpacingValue: 1.45, leftMarginMm: 1.5, rightMarginMm: 1.5, bottomFeedLines: 1 },
-    compact: { fontFamily: "clean", fontWeightValue: 400, fontSizePt: 11, logo: true, logoWidthMm: 14, lineSpacingValue: 1.25, leftMarginMm: 1, rightMarginMm: 1, bottomFeedLines: 0 },
-    modern: { fontFamily: "modern", fontWeightValue: 500, fontSizePt: 13, logo: true, logoWidthMm: 22, lineSpacingValue: 1.6, leftMarginMm: 2, rightMarginMm: 2, bottomFeedLines: 0 },
-    minimal: { fontFamily: "clean", fontWeightValue: 300, fontSizePt: 12, logo: false, logoWidthMm: 16, lineSpacingValue: 1.5, leftMarginMm: 2.5, rightMarginMm: 2.5, bottomFeedLines: 0 },
-    boxed: { fontFamily: "sans", fontWeightValue: 600, fontSizePt: 13, logo: true, logoWidthMm: 20, lineSpacingValue: 1.4, leftMarginMm: 1, rightMarginMm: 1, bottomFeedLines: 0 },
-    elegant: { fontFamily: "serif", fontWeightValue: 500, fontSizePt: 13, logo: true, logoWidthMm: 24, lineSpacingValue: 1.65, leftMarginMm: 2.5, rightMarginMm: 2.5, bottomFeedLines: 1 },
-    bold: { fontFamily: "sans", fontWeightValue: 800, fontSizePt: 14, logo: true, logoWidthMm: 24, lineSpacingValue: 1.5, leftMarginMm: 1.5, rightMarginMm: 1.5, bottomFeedLines: 0 },
-    narrow: { fontFamily: "narrow", fontWeightValue: 500, fontSizePt: 12, logo: true, logoWidthMm: 16, lineSpacingValue: 1.3, leftMarginMm: 0.5, rightMarginMm: 0.5, bottomFeedLines: 0 },
-    ledger: { fontFamily: "mono", fontWeightValue: 600, fontSizePt: 12, logo: false, logoWidthMm: 16, lineSpacingValue: 1.35, leftMarginMm: 1, rightMarginMm: 1, bottomFeedLines: 0 },
+    classic: { fontFamily: "sans", fontWeightValue: 400, fontSizePt: 13, logo: true, logoWidthMm: 20, lineSpacingValue: 1.45, leftMarginMm: 1.5, rightMarginMm: 1.5, bottomFeedLines: 5 },
+    premium: { fontFamily: "geometric", fontWeightValue: 700, fontSizePt: 13, logo: true, logoWidthMm: 27, lineSpacingValue: 1.45, leftMarginMm: 1.5, rightMarginMm: 1.5, bottomFeedLines: 5 },
+    compact: { fontFamily: "clean", fontWeightValue: 400, fontSizePt: 11, logo: true, logoWidthMm: 14, lineSpacingValue: 1.25, leftMarginMm: 1, rightMarginMm: 1, bottomFeedLines: 5 },
+    modern: { fontFamily: "modern", fontWeightValue: 500, fontSizePt: 13, logo: true, logoWidthMm: 22, lineSpacingValue: 1.6, leftMarginMm: 2, rightMarginMm: 2, bottomFeedLines: 5 },
+    minimal: { fontFamily: "clean", fontWeightValue: 300, fontSizePt: 12, logo: false, logoWidthMm: 16, lineSpacingValue: 1.5, leftMarginMm: 2.5, rightMarginMm: 2.5, bottomFeedLines: 5 },
+    boxed: { fontFamily: "sans", fontWeightValue: 600, fontSizePt: 13, logo: true, logoWidthMm: 20, lineSpacingValue: 1.4, leftMarginMm: 1, rightMarginMm: 1, bottomFeedLines: 5 },
+    elegant: { fontFamily: "serif", fontWeightValue: 500, fontSizePt: 13, logo: true, logoWidthMm: 24, lineSpacingValue: 1.65, leftMarginMm: 2.5, rightMarginMm: 2.5, bottomFeedLines: 5 },
+    bold: { fontFamily: "sans", fontWeightValue: 800, fontSizePt: 14, logo: true, logoWidthMm: 24, lineSpacingValue: 1.5, leftMarginMm: 1.5, rightMarginMm: 1.5, bottomFeedLines: 5 },
+    narrow: { fontFamily: "narrow", fontWeightValue: 500, fontSizePt: 12, logo: true, logoWidthMm: 16, lineSpacingValue: 1.3, leftMarginMm: 0.5, rightMarginMm: 0.5, bottomFeedLines: 5 },
+    ledger: { fontFamily: "mono", fontWeightValue: 600, fontSizePt: 12, logo: false, logoWidthMm: 16, lineSpacingValue: 1.35, leftMarginMm: 1, rightMarginMm: 1, bottomFeedLines: 5 },
   };
   const preset = presets[template];
   return normalizePrinterSettings({

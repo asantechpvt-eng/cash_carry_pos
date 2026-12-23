@@ -69,7 +69,7 @@ test("defaults match today's slip: 80mm Font A normal, logo on, 1 copy, cut on",
   assert.equal(d.logoSize, "normal");
   assert.equal(d.copies, 1);
   assert.equal(d.autoCut, true);
-  assert.equal(d.bottomFeedLines, 0); // standard full feed
+  assert.equal(d.bottomFeedLines, 5); // owner Dec 23: bottom space 5 theek
   assert.equal(charsPerLine(d), 46);
   assert.equal(charsPerLine({ ...d, paperWidthMm: 58 }), 30);
   const data = receiptData();
@@ -79,7 +79,7 @@ test("defaults match today's slip: 80mm Font A normal, logo on, 1 copy, cut on",
     logo: true,
     settings: d,
   });
-  assert.equal(withDefaults, plain, "default settings = today's slip bytes");
+  assert.equal(withDefaults, plain + "\x1bd\x05", "default settings = today's slip + bottom space 5");
   assert.doesNotMatch(plain, /Piece/);
 });
 
