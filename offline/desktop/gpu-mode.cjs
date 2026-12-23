@@ -74,7 +74,13 @@ function decideGpuMode({ flag, envForce, currentVersion } = {}) {
 /** Fold one paint-probe result into the blank streak.
  *  "painted" resets it, "blank" grows it, "unknown" (probe timed
  *  out / errored — the renderer was busy, not blank) leaves it
- *  exactly where it was. */
+ *  exactly where it was. "error" (the page PAINTED an error
+ *  message — the local server was warming up or hiccuped; the
+ *  GPU demonstrably rendered that text) also leaves it exactly
+ *  where it was: an error page is not a GPU blank, and during
+ *  the slow database warm-up at boot it can repeat load after
+ *  load, which is exactly how a healthy PC got flagged for the
+ *  current version in v1.1.152. */
 function nextBlankStreak(streak, probe) {
   const cur = Number.isFinite(streak) && streak > 0 ? Math.floor(streak) : 0;
   if (probe === "painted") return 0;

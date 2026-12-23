@@ -72,6 +72,29 @@ test("unknown probes never grow the blank streak", () => {
   assert.equal(nextBlankStreak(undefined, "blank"), 1);
 });
 
+test("error pages never grow the blank streak (v1.1.152 warm-up loophole)", () => {
+  // The page PAINTED "server error" text: the GPU worked, the
+  // local server was still warming up. Three error loads in a
+  // row at boot must leave the streak at zero — only genuinely
+  // empty pages count toward the GPU fallback.
+  assert.equal(nextBlankStreak(0, "error"), 0);
+  assert.equal(nextBlankStreak(2, "error"), 2);
+  let streak = 0;
+  for (const probe of ["error", "error", "error", "error"]) streak = nextBlankStreak(streak, probe);
+  assert.equal(streak, 0);
+  // An error sandwiched between real blanks neither grows nor
+  // resets the streak.
+  streak = 0;
+  for (const probe of ["blank", "error", "blank"]) streak = nextBlankStreak(streak, probe);
+  assert.equal(streak, 2);
+  // And an "error page" recovery reason can never trigger the
+  // fallback, whatever the streak.
+  assert.equal(
+    shouldFallbackToSoftware({ reason: "error page at http://127.0.0.1:3100/", mode: "gpu", alreadyFellBack: false, blankStreak: 9 }),
+    false,
+  );
+});
+
 test("only a confirmed blank streak on the gpu falls back, once", () => {
   assert.equal(BLANK_FALLBACK_STREAK, 3);
   assert.equal(
@@ -115,6 +138,23 @@ test("main.cjs never disables hardware acceleration unconditionally", () => {
   assert.match(main, /decideGpuMode\(/);
   assert.match(main, /if \(gpuModeState === "software"\) app\.disableHardwareAcceleration\(\);/);
   assert.match(main, /shouldFallbackToSoftware\(/);
+});
+
+test("main.cjs probe separates error pages from GPU blanks and logs the real GPU status", () => {
+  // The in-page probe returns 'error' for painted error text and
+  // 'blank' only for a genuinely empty page.
+  assert.match(main, /return 'error';return text\.length>0/);
+  assert.match(main, /outcome\.value === "error"/);
+  // Error pages still recover, under a reason that can never
+  // match the blank/black GPU fallback.
+  assert.match(main, /doRecover\(`error page at \$\{url\}`\)/);
+  assert.match(main, /doRecover\(`error page during use at \$\{url\}`\)/);
+  // offline-pos.log must settle the rendering question on its
+  // own: actual Chromium GPU feature status + device, and every
+  // GPU process exit.
+  assert.match(main, /GPU status: gpu_compositing=/);
+  assert.match(main, /app\.getGPUFeatureStatus\(\)/);
+  assert.match(main, /GPU process gone/);
 });
 
 test("main.cjs probe is tri-state and the flag records its version", () => {

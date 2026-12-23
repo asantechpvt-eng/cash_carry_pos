@@ -429,14 +429,19 @@ function installRendererRecovery(win, label, recover) {
     unresponsiveTimer = setTimeout(() => void doRecover("window stayed unresponsive"), 10_000);
   });
   win.on("responsive", () => clearTimeout(unresponsiveTimer));
-  // Paint probe, tri-state (mouse busy circle Dec 23, v1.1.150):
+  // Paint probe, four-state (mouse busy circle Dec 23, v1.1.150;
+  // "error" split out Dec 23, v1.1.152 par bhi circle):
   // "painted" = the JS ran and the page has visible content;
-  // "blank" = the JS ran and the page is genuinely empty/error;
+  // "blank" = the JS ran and the page is genuinely EMPTY;
+  // "error" = the JS ran and the page painted an error message
+  // (server warm-up/hiccup — GPU fine, never a GPU blank);
   // "unknown" = the JS did not answer in time or errored — the
   // renderer was busy, NOT blank. The old probe collapsed
-  // "unknown" into "blank", so one busy moment on a GPU PC wrote
-  // the permanent software-rendering flag (CPU painting = the
-  // busy circle itself). Unknown now changes nothing at all.
+  // "unknown" (and "error") into "blank", so one busy moment on
+  // a GPU PC wrote the permanent software-rendering flag (CPU
+  // painting = the busy circle itself). Unknown and error now
+  // change nothing in the blank streak at all; error pages still
+  // recover through doRecover, just never via the GPU fallback.
   const paintProbe = async () => {
     const outcome = await Promise.race([
       win.webContents.executeJavaScript(
@@ -444,13 +449,27 @@ function installRendererRecovery(win, label, recover) {
         // the old probe scanned EVERY element with getComputedStyle
         // + getBoundingClientRect every 15s, forcing full layout on
         // big screens (Dashboard/till) and keeping the window busy.
-        "(()=>{const b=document.body;if(!b)return false;const text=(b.innerText||'').trim();if(/couldn't load|server error|application error/i.test(text))return false;return text.length>0&&b.childElementCount>0})()",
+        // Four outcomes (mouse circle v1.1.152 par bhi): "painted" =
+        // visible content; "blank" = the page is genuinely EMPTY
+        // (no text, no children — the one real GPU failure);
+        // "error" = the page PAINTED an error message ("couldn't
+        // load / server error") — the GPU demonstrably worked, the
+        // local server was still warming up or hiccuped. An error
+        // page must NEVER count as a GPU blank: during the slow
+        // database warm-up at boot the window can show that error
+        // text three loads in a row, and the old probe folded it
+        // into "blank", wrote the software-rendering flag for the
+        // CURRENT version and put a healthy PC back on CPU
+        // painting — the busy circle again, now version-gated IN.
+        "(()=>{const b=document.body;if(!b)return 'blank';const text=(b.innerText||'').trim();if(/couldn't load|server error|application error/i.test(text))return 'error';return text.length>0&&b.childElementCount>0?'painted':'blank'})()",
         true,
-      ).then((value) => ({ settled: true, value: value === true })).catch(() => ({ settled: false })),
+      ).then((value) => ({ settled: true, value })).catch(() => ({ settled: false })),
       new Promise((resolve) => setTimeout(() => resolve({ settled: false }), 3_000)),
     ]);
     if (!outcome.settled) return "unknown";
-    return outcome.value ? "painted" : "blank";
+    return outcome.value === "painted" || outcome.value === "blank" || outcome.value === "error"
+      ? outcome.value
+      : "unknown";
   };
   win.webContents.on("did-finish-load", () => {
     const url = win.webContents.getURL();
@@ -459,6 +478,7 @@ function installRendererRecovery(win, label, recover) {
       const probe = await paintProbe();
       blankStreak = nextBlankStreak(blankStreak, probe);
       if (probe === "blank") void doRecover(`blank/black page at ${url}`);
+      else if (probe === "error") void doRecover(`error page at ${url}`);
       else if (probe === "painted") recoveries = 0;
     }, 1_500);
   });
@@ -469,6 +489,7 @@ function installRendererRecovery(win, label, recover) {
     const probe = await paintProbe();
     blankStreak = nextBlankStreak(blankStreak, probe);
     if (probe === "blank") void doRecover(`blank/black page during use at ${url}`);
+    else if (probe === "error") void doRecover(`error page during use at ${url}`);
   }, 60_000);
   if (paintTimer.unref) paintTimer.unref();
   win.once("closed", () => clearInterval(paintTimer));
@@ -3034,6 +3055,31 @@ async function bootInner() {
   log(`Rendering mode: ${gpuModeState} (version ${VERSION}, saved flag: ${gpuFlag ? `software=${gpuFlag.software === true}, flag version=${gpuFlag.version || "none"}` : "none"}).`);
 }
 if (gpuModeState === "software") app.disableHardwareAcceleration();
+// GPU sach log (mouse circle v1.1.152 par bhi): the "Rendering
+// mode" line only records the shell's DECISION — Chromium can
+// still quietly paint through SwiftShader (software GL) on a
+// blacklisted/old driver while the line says "gpu", and a GPU
+// process that keeps crashing makes the window flicker busy.
+// Once the app is ready, log the ACTUAL feature status + device
+// so offline-pos.log settles it without guessing, and log every
+// GPU process exit after that.
+app.whenReady().then(() => {
+  try {
+    const s = app.getGPUFeatureStatus();
+    log(`GPU status: gpu_compositing=${s.gpu_compositing}, webgl=${s.webgl}, webgl2=${s.webgl2}, video_decode=${s.video_decode}, rasterization=${s.rasterization}.`);
+  } catch { /* status is diagnostic only */ }
+  try {
+    void app.getGPUInfo("basic").then((info) => {
+      const g = info && Array.isArray(info.gpuDevice) ? info.gpuDevice[0] : null;
+      if (g) log(`GPU device: vendor=${g.vendorString || g.vendorId || "?"}, device=${g.deviceString || g.deviceId || "?"}, driver=${g.driverVersion || "?"}.`);
+    }).catch(() => { /* diagnostic only */ });
+  } catch { /* diagnostic only */ }
+}).catch(() => { /* the real boot below logs its own failures */ });
+app.on("child-process-gone", (_event, details) => {
+  if (details && details.type === "GPU") {
+    log(`GPU process gone (${details.reason || "unknown"}, exit ${details.exitCode ?? "?"}); Chromium restarts it or falls back on its own — shell rendering mode stays ${gpuModeState}.`);
+  }
+});
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
