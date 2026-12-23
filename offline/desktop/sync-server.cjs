@@ -34,8 +34,27 @@
 //     pending outbox is never deleted on a server change; the
 //     server dedupes by client UUID, so work queued under the old
 //     address lands exactly once under the new one.
+//
+// Retired address (owner Dec 24, 2026, photo of the Sync popup
+// still showing "Sync server: cashcarry.asanaipos.com"): the old
+// shop subdomain is RETIRED as a sync server. Removing the
+// hardcode was not enough — a main computer registered under the
+// old build still holds sync-config.json / sync-server.json
+// pointing at it, so the popup kept displaying it and sync kept
+// running against it. Now the retired host is refused by
+// normalizeSyncServerUrl itself (typed, saved or reported — every
+// path), and the shell retires a stored registration that still
+// points at it on boot (files moved aside, never deleted; the
+// outbox is untouched). The Sync popup then opens NOT connected,
+// with an EMPTY address field — the owner types his own address
+// (pos.akcc.pk) himself. The default sync server is empty: no
+// address is ever prefilled or fallen back to automatically.
 
 const SYNC_SERVER_FILE = "sync-server.json";
+
+/** Sync hosts the owner has retired — never a default, never a
+ *  fallback, never acceptable again on any path. */
+const RETIRED_SYNC_HOSTS = ["cashcarry.asanaipos.com"];
 
 const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -49,6 +68,18 @@ function isValidHost(host) {
   // A real subdomain/hostname needs at least one dot (pos.akcc.pk).
   if (!host.includes(".")) return false;
   return host.split(".").every((label) => HOST_LABEL.test(label));
+}
+
+/** True when a URL/host points at a retired sync host. Parses
+ *  leniently (stored files are read raw) — anything unparsable is
+ *  not retired, just invalid, and the normal readers reject it. */
+function isRetiredSyncServerUrl(value) {
+  let host = syncServerHost(value);
+  if (!host && typeof value === "string" && value.trim()) {
+    // Stored values are origins, but judge a bare host too.
+    host = syncServerHost(`https://${value.trim()}`);
+  }
+  return Boolean(host) && RETIRED_SYNC_HOSTS.includes(host.split(":")[0]);
 }
 
 /** Normalize what the owner typed into the canonical sync server
@@ -79,6 +110,9 @@ function normalizeSyncServerUrl(input) {
   }
   if (!isValidHost(host)) {
     return { ok: false, error: "That sync server address does not look right. Check it and try again." };
+  }
+  if (RETIRED_SYNC_HOSTS.includes(host)) {
+    return { ok: false, error: "That sync address has been retired. Enter your shop's own sync address (for example pos.akcc.pk)." };
   }
   const port = url.port && url.port !== "443" && !(url.protocol === "http:" && url.port === "80")
     ? `:${url.port}`
@@ -124,10 +158,27 @@ function pickRegisteredServerUrl({ chosenUrl, reportedUrl }) {
   return chosenUrl;
 }
 
+/** Boot cleanup decision for a stored registration that still
+ *  points at a retired host (owner Dec 24, 2026): each stored
+ *  file is judged on its OWN address — a file is retired only
+ *  when its serverUrl is the retired host. The shell moves a
+ *  retired file aside (never deletes it) so the worker stops
+ *  using it and the popup shows no server; the pending outbox
+ *  is a different file and is never part of this plan. */
+function planRetiredSyncCleanup({ configUrl, savedUrl }) {
+  return {
+    retireConfig: isRetiredSyncServerUrl(configUrl),
+    retireSaved: isRetiredSyncServerUrl(savedUrl),
+  };
+}
+
 module.exports = {
   SYNC_SERVER_FILE,
+  RETIRED_SYNC_HOSTS,
+  isRetiredSyncServerUrl,
   normalizeSyncServerUrl,
   syncServerHost,
   planSyncServerChange,
   pickRegisteredServerUrl,
+  planRetiredSyncCleanup,
 };
