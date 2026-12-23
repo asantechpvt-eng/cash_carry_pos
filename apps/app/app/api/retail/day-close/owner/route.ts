@@ -23,6 +23,7 @@ import {
 } from "@/lib/retail-counter-session";
 import { splitLegsFromStored } from "@/lib/retail-split";
 import { cashYouShouldHavePaisa } from "@/lib/retail-day-close-easy";
+import { paymentModeLabel } from "@/lib/cash-flow-label";
 import { fetchBankBalances } from "@/lib/retail-money-movement-store";
 import { listBanks } from "@/lib/retail-banks";
 import { fetchBillProfit } from "@/lib/retail-bill-profit-store";
@@ -363,6 +364,7 @@ export async function GET(req: Request) {
       paid_by: (r.paid_by as string | null) ?? null,
       note: (r.note as string | null) ?? null,
       method: (r.method as string | null) ?? null,
+      mode_label: paymentModeLabel((r.method as string | null) ?? null),
       h_office_name: (r.h_office_name as string | null) ?? null,
       amount_paisa: num(r.amount_paisa),
     }));

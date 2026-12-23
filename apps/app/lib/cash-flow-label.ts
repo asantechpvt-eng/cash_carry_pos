@@ -32,6 +32,47 @@ export function isCashMethod(method: string | null | undefined): boolean {
   return method === "cash";
 }
 
+/**
+ * (Owner Dec 23, 2026) The clear written mode of one money
+ * entry — "Cash", "Bank Transfer", "Card", "Credit" — shown
+ * on every Cash In / Out entry in My Today, Shift Close,
+ * Day Close and the owner Day Close, so an entry never has
+ * to be guessed from its note. Accepts every stored spelling
+ * (expense paid_from "bank", payment-method "bank_transfer",
+ * movement methods, split legs). Null when there is no mode
+ * to write (the caller decides the fallback).
+ */
+export function paymentModeLabel(
+  method: string | null | undefined,
+): string | null {
+  switch ((method ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_")) {
+    case "cash":
+      return "Cash";
+    case "bank":
+    case "bank_transfer":
+      return "Bank Transfer";
+    case "card":
+      return "Card";
+    case "credit":
+      return "Credit";
+    case "cheque":
+      return "Cheque";
+    case "jazzcash":
+      return "JazzCash";
+    case "easypaisa":
+      return "EasyPaisa";
+    case "cod":
+    case "cash_on_delivery":
+      return "Cash on Delivery";
+    case "h_office":
+      return "Head Office";
+    case "owner_pocket":
+      return "ACC Account";
+    default:
+      return null;
+  }
+}
+
 /** Direction of one journal line on the Cash head (code 1000): a
  * debit is cash in, a credit is cash out. Any other head, or a
  * zero line, is not a cash flow. */

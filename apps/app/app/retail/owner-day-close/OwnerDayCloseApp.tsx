@@ -13,7 +13,7 @@ import { readStoredRetailBranch } from "@/lib/retail-branch-selection";
 import { apiGet } from "@/lib/client";
 import { formatPaisa } from "@/lib/money";
 import { CashFlowBadge } from "@/lib/CashFlowBadge";
-import { cashFlowOfAmount, isCashMethod, type CashFlowDirection } from "@/lib/cash-flow-label";
+import { cashFlowOfAmount, isCashMethod, paymentModeLabel, type CashFlowDirection } from "@/lib/cash-flow-label";
 import { csvEscape } from "@/lib/retail-csv";
 import { DayClosePopup, SessionCard } from "../day-close/EasyDayClose";
 import { PendingDayCloses } from "../day-close/PendingDayCloses";
@@ -123,6 +123,7 @@ interface OwnerDayCloseData {
       paid_by?: string | null;
       note: string | null;
       method: string | null;
+      mode_label?: string | null;
       h_office_name?: string | null;
       amount_paisa: number;
     }[];
@@ -967,7 +968,7 @@ export default function OwnerDayCloseApp() {
               {(data.drawer.money_entries ?? []).map((e, i) => (
                 <Line
                   key={`${e.kind}-${i}`}
-                  label={`${e.kind === "expense" ? "Expense — " : e.kind === "receiving" ? "Receiving — " : e.kind === "customer_receipt" ? "Received — " : e.kind === "supplier_payment" ? "Paid — " : ""}${e.title}${e.kind === "expense" && e.h_office_name ? ` (Head Office — ${e.h_office_name})` : ""}${e.party ? (e.kind === "expense" ? ` to ${e.party}` : (e.kind === "owner_cash_out" || e.title === "Head Office") ? ` — ${e.party}` : e.kind === "supplier_payment" || e.kind === "customer_receipt" ? ` (ACC Account — ${e.party})` : e.kind === "purchase_return" || e.kind === "purchase_return_cancelled" ? ` — ${e.party}` : ` from ${e.party}`) : ""}${e.paid_by ? ` (ACC Account — ${e.paid_by})` : ""}${e.note ? ` (${e.note})` : ""}`}
+                  label={`${e.kind === "expense" ? "Expense — " : e.kind === "receiving" ? "Receiving — " : e.kind === "customer_receipt" ? "Received — " : e.kind === "supplier_payment" ? "Paid — " : ""}${e.title}${e.kind === "expense" && e.h_office_name ? ` (Head Office — ${e.h_office_name})` : ""}${e.party ? (e.kind === "expense" ? ` to ${e.party}` : (e.kind === "owner_cash_out" || e.title === "Head Office") ? ` — ${e.party}` : e.kind === "supplier_payment" || e.kind === "customer_receipt" ? ` (ACC Account — ${e.party})` : e.kind === "purchase_return" || e.kind === "purchase_return_cancelled" ? ` — ${e.party}` : ` from ${e.party}`) : ""}${e.paid_by ? ` (ACC Account — ${e.paid_by})` : ""}${e.note ? ` (${e.note})` : ""}${(e.mode_label ?? paymentModeLabel(e.method)) ? ` · ${e.mode_label ?? paymentModeLabel(e.method)}` : ""}`}
                   paisa={e.amount_paisa}
                   cashFlow={isCashMethod(e.method) ? cashFlowOfAmount(e.amount_paisa) : null}
                 />
