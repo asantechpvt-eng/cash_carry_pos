@@ -21,26 +21,85 @@
 // software mode, and that PC stays in software mode from then on.
 // The env override CC_FORCE_SOFTWARE_GPU=1 forces software mode
 // for support visits.
+//
+// (Dec 23, v1.1.150 par bhi circle — asal loophole) The fallback
+// above trusted ONE paint probe, and the probe raced the page JS
+// against a 3-second timer: on a busy shop PC the probe JS often
+// answers late or not at all, the race resolved "blank", and a
+// perfectly good page was treated as a blank/black GPU failure.
+// One such moment wrote the flag and put the PC on CPU rendering
+// PERMANENTLY (the flag lives in the data folder, updates never
+// touch it) — the exact condition that spins the busy circle, so
+// the "fix" itself kept re-creating the bug on owner PCs, v1.1.150
+// included. Three guards now close that hole:
+//   1. A probe that times out or errors is "unknown", never
+//      "blank" — only JS that actually ran and reported an empty
+//      page counts as blank.
+//   2. The GPU fallback needs BLANK_FALLBACK_STREAK confirmed
+//      blanks in a row (a real GPU-blank page stays blank across
+//      reloads; a busy moment does not).
+//   3. The persisted flag carries the app version that wrote it
+//      and only applies to that version — every update gives the
+//      PC one fresh GPU trial under the new guards, so a falsely
+//      flagged PC heals itself on the next update instead of
+//      staying on CPU rendering forever.
 
 const GPU_FLAG_FILE = "gpu-software.json";
 
+/** Consecutive confirmed-blank probes required before a GPU boot
+ *  may fall back to software rendering. */
+const BLANK_FALLBACK_STREAK = 3;
+
+/** Does a persisted flag apply to this boot? Only when it was
+ *  written by the SAME app version: a flag from an older version
+ *  (including every flag written before versions were recorded)
+ *  earns one fresh GPU trial under the current guards. The env
+ *  override is separate and always applies. */
+function flagApplies(flag, currentVersion) {
+  if (!flag || flag.software !== true) return false;
+  if (!currentVersion) return true;
+  return flag.version === currentVersion;
+}
+
 /** Decide the rendering mode for this boot.
  *  flag: parsed gpu-software.json contents (or null).
- *  envForce: CC_FORCE_SOFTWARE_GPU=1 was set. */
-function decideGpuMode({ flag, envForce } = {}) {
+ *  envForce: CC_FORCE_SOFTWARE_GPU=1 was set.
+ *  currentVersion: this build's version (flag version gate). */
+function decideGpuMode({ flag, envForce, currentVersion } = {}) {
   if (envForce) return "software";
-  if (flag && flag.software === true) return "software";
+  if (flagApplies(flag, currentVersion)) return "software";
   return "gpu";
+}
+
+/** Fold one paint-probe result into the blank streak.
+ *  "painted" resets it, "blank" grows it, "unknown" (probe timed
+ *  out / errored — the renderer was busy, not blank) leaves it
+ *  exactly where it was. */
+function nextBlankStreak(streak, probe) {
+  const cur = Number.isFinite(streak) && streak > 0 ? Math.floor(streak) : 0;
+  if (probe === "painted") return 0;
+  if (probe === "blank") return cur + 1;
+  return cur;
 }
 
 /** A blank/black page is the one failure software rendering was
  *  added for. Only that (not a load error, not a crash) falls
- *  back, only while on the GPU, and only once per boot — the
- *  persisted flag makes the next boot start in software mode, so
- *  there is no fallback loop. */
-function shouldFallbackToSoftware({ reason, mode, alreadyFellBack } = {}) {
+ *  back, only while on the GPU, only once per boot — and now only
+ *  after BLANK_FALLBACK_STREAK confirmed blanks in a row, so one
+ *  busy moment can never flag a healthy PC again. Callers that do
+ *  not pass blankStreak are treated as having no confirmed streak
+ *  and never fall back. */
+function shouldFallbackToSoftware({ reason, mode, alreadyFellBack, blankStreak } = {}) {
   if (mode !== "gpu" || alreadyFellBack) return false;
-  return /blank\/black page/i.test(String(reason || ""));
+  if (!/blank\/black page/i.test(String(reason || ""))) return false;
+  return Number(blankStreak) >= BLANK_FALLBACK_STREAK;
 }
 
-module.exports = { GPU_FLAG_FILE, decideGpuMode, shouldFallbackToSoftware };
+module.exports = {
+  GPU_FLAG_FILE,
+  BLANK_FALLBACK_STREAK,
+  flagApplies,
+  decideGpuMode,
+  nextBlankStreak,
+  shouldFallbackToSoftware,
+};
