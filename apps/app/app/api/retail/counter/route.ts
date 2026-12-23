@@ -297,7 +297,17 @@ export async function GET(req: Request) {
           pickerWhere += ` AND ((sku = $2 OR barcode = $2) OR ((sku ILIKE $1 ESCAPE '\\' OR barcode ILIKE $1 ESCAPE '\\') AND NOT EXISTS (SELECT 1 FROM products e WHERE e.is_active = true AND e.is_sellable = true AND (e.sku = $2 OR e.barcode = $2))))`;
         } else {
           pickerValues.push(patterns.contains, patterns.codePrefix);
-          pickerWhere += ` AND (name ILIKE $1 ESCAPE '\\' OR sku ILIKE $2 ESCAPE '\\' OR barcode ILIKE $2 ESCAPE '\\')`;
+          pickerWhere += ` AND (name ILIKE $1 ESCAPE '\\' OR sku ILIKE $2 ESCAPE '\\' OR barcode ILIKE $2 ESCAPE '\\'`;
+          // Multi-word name query: every word in the name, any
+          // order ("sultan ghee") — name search is never exact.
+          if (patterns.nameWords.length > 0) {
+            const groups = patterns.nameWords.map((w) => {
+              pickerValues.push(w);
+              return `(name ILIKE $${pickerValues.length} ESCAPE '\\')`;
+            });
+            pickerWhere += ` OR (${groups.join(" AND ")})`;
+          }
+          pickerWhere += `)`;
         }
       }
       if (departmentTill) {

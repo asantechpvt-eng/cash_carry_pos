@@ -73,6 +73,44 @@ test("name search is preserved for text queries", () => {
   assert.equal(matchesRetailProductSearch(PRODUCTS[4], "carton"), true);
 });
 
+test("name search is never exact: multi-word names match word-by-word (owner: sultan ghee)", () => {
+  const items = [
+    { name: "Sultan Banaspati Ghee 1kg", sku: "SG-1", barcode: "111" },
+    { name: "Sultan Ghee 500g", sku: "SG-2", barcode: "222" },
+    { name: "Ghee Sultan Special", sku: "SG-3", barcode: "333" },
+    { name: "Sultan Soap Bar", sku: "SS-1", barcode: "444" },
+    { name: "National Ghee 1kg", sku: "NG-1", barcode: "555" },
+  ];
+  // Words need not sit side by side, and order does not matter —
+  // every Sultan ghee item is a suggestion, nothing else is.
+  assert.deepEqual(
+    filterRetailProductSearch(items, "sultan ghee").map((p) => p.name),
+    ["Sultan Banaspati Ghee 1kg", "Sultan Ghee 500g", "Ghee Sultan Special"],
+  );
+  assert.deepEqual(
+    filterRetailProductSearch(items, "ghee sultan").map((p) => p.name),
+    ["Sultan Banaspati Ghee 1kg", "Sultan Ghee 500g", "Ghee Sultan Special"],
+  );
+  // A single name word stays a plain substring suggestion search.
+  assert.deepEqual(
+    filterRetailProductSearch(items, "sultan").map((p) => p.name),
+    [
+      "Sultan Banaspati Ghee 1kg",
+      "Sultan Ghee 500g",
+      "Ghee Sultan Special",
+      "Sultan Soap Bar",
+    ],
+  );
+  // Words split across brand + name still count as a name match.
+  assert.equal(
+    matchesRetailProductSearch(
+      { name: "Banaspati Ghee 1kg", brand: "Sultan", sku: "SG-9", barcode: "999" },
+      "sultan ghee",
+    ),
+    true,
+  );
+});
+
 test("text code search is prefix-only too", () => {
   assert.equal(matchesRetailProductSearch(PRODUCTS[5], "tea-9"), true);
   assert.equal(matchesRetailProductSearch(PRODUCTS[5], "ea-900"), false);
@@ -86,13 +124,30 @@ test("SQL patterns: numeric has no contains arm and escapes LIKE chars", () => {
     // an exact match, so SQL paths return exact-code rows only.
     codePrefix: "112",
     codeExact: "112",
+    // A barcode query never carries name words — the exact-only
+    // barcode rule cannot be loosened by the name-suggestion arm.
+    nameWords: [],
   });
   assert.deepEqual(retailProductSearchPatterns(" tea_900% "), {
     numeric: false,
     contains: "%tea\\_900\\%%",
     codePrefix: "tea\\_900\\%%",
     codeExact: "tea_900%",
+    nameWords: [],
   });
+  // Multi-word name query: one %word% pattern per word, escaped;
+  // the digits-only exact arm stays off for text queries.
+  assert.deepEqual(retailProductSearchPatterns("Sultan  Ghee"), {
+    numeric: false,
+    contains: "%Sultan  Ghee%",
+    codePrefix: "Sultan  Ghee%",
+    codeExact: "Sultan  Ghee",
+    nameWords: ["%sultan%", "%ghee%"],
+  });
+  assert.deepEqual(retailProductSearchPatterns("100000 ghee").nameWords, [
+    "%100000%",
+    "%ghee%",
+  ]);
 });
 
 test("display name: '..' placeholder falls back to the code (owner Dec 23)", () => {

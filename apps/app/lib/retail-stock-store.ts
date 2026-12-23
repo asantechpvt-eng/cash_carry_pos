@@ -1572,7 +1572,17 @@ export async function fetchStockPage(client: PoolClient, args: StockPageArgs) {
       const containsParam = `$${params.length}`;
       params.push(patterns.codePrefix);
       const prefixParam = `$${params.length}`;
-      listConds.push(`(name ILIKE ${containsParam} ESCAPE '\\' OR sku ILIKE ${prefixParam} ESCAPE '\\' OR barcode ILIKE ${prefixParam} ESCAPE '\\')`);
+      // Multi-word name query: every word in the name, any order
+      // ("sultan ghee") — name search is never exact.
+      let nameWordsSql = "";
+      if (patterns.nameWords.length > 0) {
+        const groups = patterns.nameWords.map((w) => {
+          params.push(w);
+          return `(name ILIKE $${params.length} ESCAPE '\\')`;
+        });
+        nameWordsSql = ` OR (${groups.join(" AND ")})`;
+      }
+      listConds.push(`(name ILIKE ${containsParam} ESCAPE '\\' OR sku ILIKE ${prefixParam} ESCAPE '\\' OR barcode ILIKE ${prefixParam} ESCAPE '\\'${nameWordsSql})`);
     }
   }
   const listWhere = listConds.length ? `WHERE ${listConds.join(" AND ")}` : "";
@@ -1670,7 +1680,17 @@ export async function fetchStockMatchingIds(
       const containsParam = `$${params.length}`;
       params.push(patterns.codePrefix);
       const prefixParam = `$${params.length}`;
-      conds.push(`(name ILIKE ${containsParam} ESCAPE '\\' OR sku ILIKE ${prefixParam} ESCAPE '\\' OR barcode ILIKE ${prefixParam} ESCAPE '\\')`);
+      // Multi-word name query: every word in the name, any order
+      // ("sultan ghee") — name search is never exact.
+      let nameWordsSql = "";
+      if (patterns.nameWords.length > 0) {
+        const groups = patterns.nameWords.map((w) => {
+          params.push(w);
+          return `(name ILIKE $${params.length} ESCAPE '\\')`;
+        });
+        nameWordsSql = ` OR (${groups.join(" AND ")})`;
+      }
+      conds.push(`(name ILIKE ${containsParam} ESCAPE '\\' OR sku ILIKE ${prefixParam} ESCAPE '\\' OR barcode ILIKE ${prefixParam} ESCAPE '\\'${nameWordsSql})`);
     }
   }
   const res = await client.query(

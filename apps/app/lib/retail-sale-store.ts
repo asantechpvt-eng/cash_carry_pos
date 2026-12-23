@@ -269,11 +269,24 @@ export async function fetchCounterCatalog(
         restValues.push(exactIds);
         excludeSql = `AND id <> ALL($${restValues.length})`;
       }
+      // Multi-word name query: every word somewhere in the name
+      // (or a unit name), any order — name search is never exact.
+      // Numeric queries carry no nameWords, so the exact-barcode
+      // rule above is untouched.
+      let nameWordsSql = "";
+      if (patterns.nameWords.length > 0) {
+        const groups = patterns.nameWords.map((w) => {
+          restValues.push(w);
+          const wp = `$${restValues.length}`;
+          return `(name ILIKE ${wp} ESCAPE '\\' OR id IN (SELECT product_id FROM product_units WHERE unit_name ILIKE ${wp} ESCAPE '\\'))`;
+        });
+        nameWordsSql = ` OR (${groups.join(" AND ")})`;
+      }
       const rest = await client.query(
         `SELECT ${COLS} FROM products ${BASE_WHERE}
           AND (${containsParam ? `name ILIKE ${containsParam} ESCAPE '\\' OR ` : ""}sku ILIKE ${prefixParam} ESCAPE '\\' OR barcode ILIKE ${prefixParam} ESCAPE '\\'
                OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE ${prefixParam} ESCAPE '\\')
-               OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE ${prefixParam} ESCAPE '\\'${containsParam ? ` OR unit_name ILIKE ${containsParam} ESCAPE '\\'` : ""}))
+               OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE ${prefixParam} ESCAPE '\\'${containsParam ? ` OR unit_name ILIKE ${containsParam} ESCAPE '\\'` : ""})${nameWordsSql})
           ${excludeSql}
          ORDER BY name LIMIT ${n - productRows.length}`,
         restValues,

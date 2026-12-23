@@ -1049,9 +1049,10 @@ export async function lookupReturnProducts(
               name ILIKE $1 ESCAPE '\\' OR sku ILIKE $2 ESCAPE '\\' OR barcode ILIKE $2 ESCAPE '\\'
               OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE $2 ESCAPE '\\')
               OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE $2 ESCAPE '\\' OR unit_name ILIKE $1 ESCAPE '\\')
+              ${patterns.nameWords.length > 0 ? `OR (${patterns.nameWords.map((_, i) => `(name ILIKE $${3 + i} ESCAPE '\\' OR id IN (SELECT product_id FROM product_units WHERE unit_name ILIKE $${3 + i} ESCAPE '\\'))`).join(" AND ")})` : ""}
             )
             ORDER BY name LIMIT 20`,
-          [patterns.contains, patterns.codePrefix],
+          [patterns.contains, patterns.codePrefix, ...patterns.nameWords],
         );
     rows = res.rows;
   } else {

@@ -186,6 +186,21 @@ export async function GET(req: Request) {
           values.push(patterns.codeExact);
           exactParam = `$${values.length}`;
         }
+        // Multi-word NAME queries ("sultan ghee") also match
+        // word-by-word: every word somewhere in name/brand/
+        // category, any order — name search is never exact, so
+        // the words need not sit side by side in the name.
+        // Digits-only queries never reach this (nameWords is
+        // empty there), so the exact-barcode rule is untouched.
+        let nameWordsSql = "";
+        if (patterns.nameWords.length > 0) {
+          const groups = patterns.nameWords.map((w) => {
+            values.push(w);
+            const wp = `$${values.length}`;
+            return `(name ILIKE ${wp} ESCAPE '\\' OR brand ILIKE ${wp} ESCAPE '\\' OR category ILIKE ${wp} ESCAPE '\\')`;
+          });
+          nameWordsSql = ` OR (${groups.join(" AND ")})`;
+        }
         // (speed round 2) IN-subqueries, not per-row EXISTS: the
         // planner hashes the (small) matched id sets once instead
         // of probing tables for every one of 46,817 products.
@@ -208,7 +223,7 @@ export async function GET(req: Request) {
                 ` OR supplier_id IN (SELECT id FROM suppliers WHERE name ILIKE ${containsParam} ESCAPE '\\')` +
                 ` OR line_item_id IN (SELECT id FROM retail_line_items WHERE name ILIKE ${containsParam} ESCAPE '\\')` +
                 ` OR subcategory_id IN (SELECT id FROM retail_subcategories WHERE name ILIKE ${containsParam} ESCAPE '\\')` +
-                ` OR product_group_id IN (SELECT id FROM retail_product_groups WHERE name ILIKE ${containsParam} ESCAPE '\\'))`,
+                ` OR product_group_id IN (SELECT id FROM retail_product_groups WHERE name ILIKE ${containsParam} ESCAPE '\\')${nameWordsSql})`,
         );
       }
       if (departmentId !== null) {
