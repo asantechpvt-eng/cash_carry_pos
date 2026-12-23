@@ -203,37 +203,48 @@ test("optional sections start collapsed: Landed-cost and Supplier benefit (owner
   assert.ok(!receive.includes('<GrnSection title="Supplier scheme'), "Supplier benefit must not render as an always-open section");
 });
 
-test("items view: tick bar on its own row above search with a gap, no hint line, bold titles, dense rows (owner Dec 24, 2026)", () => {
+test("items view: tick bar and search INLINE on one row, no Items label, no hint line, bold titles, dense rows (owner Dec 24, 2026)", () => {
   // The old hint line under the search field is gone.
   assert.ok(
     !receive.includes("The full product list is not shown on its own"),
     "the 'Search above — …' hint line under the search field is removed",
   );
-  // The Columns tick bar sits on its OWN row ABOVE the search
-  // row with a gap under it (owner Dec 24, 2026, second pass:
-  // tick bar search ke sath juri hui thi — "use thoda upar karo
-  // gap do"); it no longer shares the search field's row.
+  // The "Items — scan or search to add" label above the search
+  // field is gone too (owner Dec 24, 2026: woh label bhi khatam
+  // karo) — the field stands on its placeholder alone.
+  assert.ok(
+    !receive.includes("Items — scan or search to add"),
+    "the 'Items — scan or search to add' label above the search field is removed",
+  );
+  // The Columns tick bar and the search field sit INLINE on ONE
+  // row (owner Dec 24, 2026, final word: "ye inline kro") — the
+  // search input comes first, then the Search button, then the
+  // Columns ticks, all inside the same flex row; the earlier
+  // separate tick-bar row above the search row is gone.
   const searchIdx = receive.indexOf('aria-label="Search products"');
   const colsIdx = receive.indexOf("Columns:");
   const gridIdx = receive.indexOf("grn-lines");
-  assert.ok(colsIdx > -1 && colsIdx < searchIdx, "the Columns tick bar sits above the search field, on its own row");
+  assert.ok(searchIdx > -1 && searchIdx < colsIdx, "the search field sits before the Columns ticks, on the same inline row");
   assert.ok(colsIdx < gridIdx, "the Columns tick bar sits above the lines grid");
   assert.ok(
-    receive.includes('className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1"'),
-    "the tick bar row carries a bottom gap (mb-2) separating it from the search row",
+    !receive.includes('className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1"'),
+    "there is no separate tick-bar row above the search row any more",
   );
+  const rowStart = receive.lastIndexOf('<div className="flex flex-wrap items-center gap-x-3 gap-y-1">', searchIdx);
+  const rowEnd = receive.indexOf("</div>", receive.indexOf("Clear Qty", colsIdx));
+  assert.ok(rowStart > -1 && rowStart < searchIdx && colsIdx < rowEnd, "search field, Search button and Columns ticks share one flex row");
   // Item titles in the lines list are bold.
   assert.ok(
-    receive.includes('font-bold leading-[1.15] text-ink">{retailProductDisplayName(l.product)}'),
+    receive.includes('font-bold leading-[1.05] text-ink">{retailProductDisplayName(l.product)}'),
     "the product title in each grid row is bold",
   );
   // Row fields are shorter still — the scoped grid CSS pins
-  // 20px inputs (second density pass) so 14–15 products fit
+  // 18px inputs (third density pass) so 16–17 products fit
   // before the grid scrolls.
   const css = read("../app/globals.css");
   assert.ok(
-    /\.grn-lines input:not\(\[type="checkbox"\]\) \{\s*height: 20px;/.test(css),
-    "lines-grid inputs are 20px high (dense rows)",
+    /\.grn-lines input:not\(\[type="checkbox"\]\) \{\s*height: 18px;/.test(css),
+    "lines-grid inputs are 18px high (dense rows)",
   );
   assert.ok(css.includes(".grn-lines td"), "lines-grid cell density is scoped to the grid");
 });

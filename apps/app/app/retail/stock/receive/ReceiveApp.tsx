@@ -949,14 +949,23 @@ export default function ReceiveApp() {
             height, so nothing on this screen ever moves or scrolls
             to make room for results. */}
         <div className="relative">
-          {/* Columns tick bar — its OWN row ABOVE the search row,
-              with a clear gap under it (owner Dec 24, 2026: tick
-              bar search ke sath juri hui thi, "use thoda upar karo
-              gap do"). Column checkboxes show / hide the optional
-              grid columns (owner Dec 23, 2026); hiding a column
-              never clears its values, they still save with the
-              GRN. Clear Rates / Clear Qty ride on this row too. */}
-          <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+          {/* ONE inline row (owner Dec 24, 2026, final word: "ye
+              inline kro"): the search field, the Search button and
+              the Columns tick bar all sit on the SAME line, the way
+              the screenshot showed them before the tick bar was
+              moved to its own row. There is NO label above the
+              search field any more (owner Dec 24, 2026: woh label
+              bhi khatam karo) and no hint line under it. Column
+              checkboxes show / hide the
+              optional grid columns (owner Dec 23, 2026); hiding a
+              column never clears its values, they still save with
+              the GRN. Clear Rates / Clear Qty ride at the end of
+              this same row. */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="w-full max-w-xl sm:w-auto sm:min-w-64 sm:flex-1">
+              <input ref={searchInputRef} className={inputCls} placeholder="Scan barcode or search by name" value={search} onChange={(e) => { setSearch(e.target.value); setPickerOpen(true); }} onFocus={() => setPickerOpen(true)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); setPickerOpen(true); paged.reload(); } if (e.key === "Escape") setPickerOpen(false); }} aria-label="Search products" />
+            </div>
+            <button type="button" className={btnGhostCls} onClick={() => { setPickerOpen(true); paged.reload(); }}>Search</button>
             <span className="text-xs font-medium text-ink2">Columns:</span>
             {COLUMNS.map((c) => (
               <label key={c.key} className="flex cursor-pointer items-center gap-1 text-xs text-ink2">
@@ -986,17 +995,6 @@ export default function ReceiveApp() {
                 </button>
               </div>
             )}
-          </div>
-          {/* Search row — the search field and the Search button.
-              No hint line under the field (owner Dec 24, 2026:
-              woh line remove kar do). */}
-          <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
-            <div className="w-full max-w-xl sm:w-auto sm:min-w-64 sm:flex-1">
-              <Field label="Items — scan or search to add">
-                <input ref={searchInputRef} className={inputCls} placeholder="Scan barcode or search by name" value={search} onChange={(e) => { setSearch(e.target.value); setPickerOpen(true); }} onFocus={() => setPickerOpen(true)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); setPickerOpen(true); paged.reload(); } if (e.key === "Escape") setPickerOpen(false); }} aria-label="Search products" />
-              </Field>
-            </div>
-            <button type="button" className={btnGhostCls} onClick={() => { setPickerOpen(true); paged.reload(); }}>Search</button>
           </div>
           {searchActive && products === null && <p className="mt-1 text-xs text-muted">Loading products…</p>}
           {pickerOpen && searchActive && products !== null && (
@@ -1061,10 +1059,10 @@ export default function ReceiveApp() {
                   <Fragment key={l.product.id}>
                   <tr className={`border-t border-line ${trCls}`}>
                     <td className={tdCls}>
-                      <span className="block truncate text-xs font-bold leading-[1.15] text-ink">{retailProductDisplayName(l.product)}</span>
-                      <span className="block truncate text-[10px] leading-[1.15] text-muted">{l.product.sku} · per {l.product.base_unit} · Pack: {formatPacks(l.product.units ?? [])}</span>
+                      <span className="block truncate text-xs font-bold leading-[1.05] text-ink">{retailProductDisplayName(l.product)}</span>
+                      <span className="block truncate text-[10px] leading-[1.05] text-muted">{l.product.sku} · per {l.product.base_unit} · Pack: {formatPacks(l.product.units ?? [])}</span>
                       {formatConversions(l.product.units ?? [], l.product.base_unit).length > 0 && (
-                        <span className="block truncate text-[10px] leading-[1.15] text-muted">
+                        <span className="block truncate text-[10px] leading-[1.05] text-muted">
                           Conversion: {formatConversions(l.product.units ?? [], l.product.base_unit).join(" · ")}
                           {packQtyText(l) && <> · this line: {l.qty} {l.product.base_unit} = {packQtyText(l)}</>}
                         </span>
@@ -1072,9 +1070,9 @@ export default function ReceiveApp() {
                     </td>
                     <td className={tdNumCls}>
                       <span className="flex items-center justify-end gap-1">
-                        <button type="button" aria-label="Decrease quantity" className="h-5 w-5 shrink-0 rounded-md border border-line bg-panel text-xs font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.max(0, Math.round((l.qty - 1) * 1000) / 1000) })}>−</button>
+                        <button type="button" aria-label="Decrease quantity" className="h-[18px] w-[18px] shrink-0 rounded-md border border-line bg-panel text-xs font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.max(0, Math.round((l.qty - 1) * 1000) / 1000) })}>−</button>
                         <input className={`${inputCls} mt-0 min-w-0 flex-1 text-center`} type="number" min="0" step="0.001" value={l.qty} onChange={(e) => updateLine(l.product.id, { qty: Number(e.target.value) })} aria-label={`Quantity for ${l.product.name}`} />
-                        <button type="button" aria-label="Increase quantity" className="h-5 w-5 shrink-0 rounded-md border border-line bg-panel text-xs font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.round((l.qty + 1) * 1000) / 1000 })}>+</button>
+                        <button type="button" aria-label="Increase quantity" className="h-[18px] w-[18px] shrink-0 rounded-md border border-line bg-panel text-xs font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.round((l.qty + 1) * 1000) / 1000 })}>+</button>
                       </span>
                     </td>
                     <td className={tdNumCls}>
