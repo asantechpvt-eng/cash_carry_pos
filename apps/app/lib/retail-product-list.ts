@@ -54,7 +54,7 @@ export function filterProductList<T extends ProductListProductLike>(
   const inCategory = category
     ? products.filter((p) => (p.category ?? "").trim() === category)
     : products;
-  return q ? filterRetailProductSearch(inCategory, q) : inCategory;
+  return q ? filterRetailProductSearch(inCategory, q) : [...inCategory];
 }
 
 /** The pack shown in the popup's Pack Rate / Pack Qty columns:
