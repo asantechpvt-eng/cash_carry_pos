@@ -208,7 +208,8 @@ function UnitsMatrix({
 
 /** Collapsible open/close section for the product form (Dec 1, owner
  *  order: the form was one endless scroll — sections now open/close
- *  with one tap, the essential ones open by default). A section whose
+ *  with one tap, and every section stays closed by default — owner
+ *  Dec 23, 2026: "by default sb close rhy"). A section whose
  *  fields carry a validation error opens itself and shows a red dot
  *  on its header, so an error is never hidden inside a closed
  *  section. Presentation only — every field inside is unchanged. */
@@ -387,7 +388,7 @@ function TierEditor({
         <>
           <div className="space-y-1.5">
             {rows.map((row, i) => (
-              <div key={i} className="grid gap-2 md:grid-cols-[1fr_0.7fr_1fr_1fr_auto]">
+              <div key={i} className="grid gap-2 md:grid-cols-2">
                 <select
                   value={row.unitId}
                   onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, unitId: e.target.value } : x)))}
@@ -1167,7 +1168,6 @@ export default function ProductsCatalog({
               <div className="lg:columns-2 lg:gap-2 lg:max-h-[calc(100dvh-12rem)] lg:overflow-y-auto lg:pr-1">
               <FormSection
                 title="Identity"
-                defaultOpen
                 hasError={Boolean(fieldErrors.name || fieldErrors.sku)}
               >
                 <div className="grid gap-y-1">
@@ -1328,7 +1328,6 @@ export default function ProductsCatalog({
               </FormSection>
               <FormSection
                 title="Pricing & stock"
-                defaultOpen
                 hasError={Boolean(
                   fieldErrors.lowStockAlert ||
                     fieldErrors.shelfLifeDays ||
@@ -1690,11 +1689,12 @@ export default function ProductsCatalog({
                 </div>
               </FormSection>
 
-              {/* Dec 2 Candela-density pass: Alternate Barcodes sits
-                  BEFORE the wide Pack sizes section so no half-width
-                  box follows a column-spanning box — Chrome fragments
-                  a bordered box that follows a spanner across the
-                  column boundary (empty box artifact). */}
+              {/* Owner Dec 23, 2026: Alternate Barcodes, Child Items
+                  and Quantity price tiers sit directly under Product
+                  flags in the same column — NOT as full-width bars at
+                  the bottom — so these three sections are not `wide`
+                  (no column-span) and every section stays closed by
+                  default. */}
               {/* (171, Candela C3) Alternate barcodes — the dedicated
                   list Candela's Nested/Alternate Barcodes tab carries.
                   Nested unit barcodes (from the pack sizes below) are
@@ -1703,8 +1703,6 @@ export default function ProductsCatalog({
               <FormSection
                 key={`alt-${editing?.id ?? "new"}`}
                 title={`Alternate Barcodes${altBarcodes && altBarcodes.length > 0 ? ` (${altBarcodes.length})` : ""}`}
-                defaultOpen
-                wide
               >
                 {!editing ? (
                   <p className="text-sm text-muted">Save the product first, then add alternate barcodes.</p>
@@ -1814,7 +1812,7 @@ export default function ProductsCatalog({
                 )}
               </FormSection>
 
-              <FormSection key={`child-${editing?.id ?? "new"}`} title="Child Items (Nested Barcodes)" hasError={Boolean(fieldErrors.units)} wide>
+              <FormSection key={`child-${editing?.id ?? "new"}`} title="Child Items (Nested Barcodes)" hasError={Boolean(fieldErrors.units)}>
                 <p className="mb-2 text-xs text-muted">
                   This product is the parent. Each child item has its own barcode and price — a carton,
                   a pack, or a smaller size like 500G of a 1KG parent (contains 0.5). Scanning the child
@@ -1841,7 +1839,7 @@ export default function ProductsCatalog({
                     // pack size too — the unit Wholesale Price
                     // input is gone with the product's.
                     <div key={i} className="rounded-xl border border-line bg-inset/30 px-3 py-2">
-                      <div className="grid gap-2 md:grid-cols-[1fr_1fr_auto_0.6fr_1fr_auto]">
+                      <div className="grid gap-2 md:grid-cols-2">
                         <input value={u.unitName} onChange={(e) => set({ units: draft.units.map((x, j) => (j === i ? { ...x, unitName: e.target.value } : x)) })} className={inputCls} placeholder="Carton" aria-label="Unit name" />
                         <input value={u.barcode} onChange={(e) => set({ units: draft.units.map((x, j) => (j === i ? { ...x, barcode: e.target.value } : x)) })} className={inputCls} placeholder="Level barcode" aria-label="Unit barcode" />
                         <button
@@ -1876,7 +1874,7 @@ export default function ProductsCatalog({
                   the assemble / unassemble actions run on the
                   Assembly page under Stock. */}
               {draft.productType === "assembly" && (
-                <FormSection title="Assembly (Bill of Materials)" defaultOpen wide>
+                <FormSection title="Assembly (Bill of Materials)" wide>
                   {!editing ? (
                     <p className="text-sm text-muted">Save the product first, then define its bill of materials.</p>
                   ) : (
@@ -1990,7 +1988,7 @@ export default function ProductsCatalog({
               )}
 
               {editing && (
-                <FormSection title="Quantity price tiers" wide>
+                <FormSection title="Quantity price tiers">
                   <TierEditor
                     productId={editing.id}
                     units={(editing.units ?? []).map((u) => ({ id: u.id, unit_name: u.unit_name }))}
