@@ -63,7 +63,7 @@ test("name lookup: ≥2 chars, case-insensitive, name/SKU/barcode", () => {
   );
 });
 
-test("112 lookup: exact/prefix barcode only, middle match hidden", () => {
+test("112 lookup: exact barcode alone, prefix/middle hidden (owner 100000)", () => {
   const rows = [
     { barcode: "112", sku: "112", name: "Exact", units: [] },
     { barcode: "112278", sku: "112278", name: "Prefix", units: [] },
@@ -72,7 +72,7 @@ test("112 lookup: exact/prefix barcode only, middle match hidden", () => {
   ];
   assert.deepEqual(
     findNameEntryProducts(rows, "112").map((p) => p.name),
-    ["Exact", "Prefix"],
+    ["Exact"],
   );
 });
 

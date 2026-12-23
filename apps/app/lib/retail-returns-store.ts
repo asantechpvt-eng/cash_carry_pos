@@ -1030,12 +1030,18 @@ export async function lookupReturnProducts(
       ? await client.query(
           `SELECT id, name, sku, barcode, base_unit, cost_paisa FROM products
             WHERE is_active = true AND (
-              sku ILIKE $1 ESCAPE '\\' OR barcode ILIKE $1 ESCAPE '\\'
-              OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE $1 ESCAPE '\\')
-              OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE $1 ESCAPE '\\')
+              (sku = $2 OR barcode = $2
+                OR id IN (SELECT product_id FROM product_barcodes WHERE barcode = $2)
+                OR id IN (SELECT product_id FROM product_units WHERE barcode = $2))
+              OR ((sku ILIKE $1 ESCAPE '\\' OR barcode ILIKE $1 ESCAPE '\\'
+                OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE $1 ESCAPE '\\')
+                OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE $1 ESCAPE '\\'))
+              AND NOT EXISTS (SELECT 1 FROM products e WHERE e.is_active = true AND (e.sku = $2 OR e.barcode = $2
+                OR e.id IN (SELECT product_id FROM product_barcodes WHERE barcode = $2)
+                OR e.id IN (SELECT product_id FROM product_units WHERE barcode = $2))))
             )
             ORDER BY name LIMIT 20`,
-          [patterns.codePrefix],
+          [patterns.codePrefix, patterns.codeExact],
         )
       : await client.query(
           `SELECT id, name, sku, barcode, base_unit, cost_paisa FROM products

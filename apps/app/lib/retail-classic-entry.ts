@@ -8,7 +8,7 @@
 // own lookup (≥2 chars, top 8) — it never opens a catalog; the
 // bill grid still starts empty and fills only from scan / entry /
 // a name pick.
-import { matchesRetailProductSearch } from "./retail-product-search.ts";
+import { filterRetailProductSearch } from "./retail-product-search.ts";
 
 export interface EntryProductLike {
   barcode?: string | null;
@@ -60,17 +60,9 @@ export function findNameEntryProducts<T extends EntryProductLike>(
   // ~8000 lowercases per keystroke for an 8-row dropdown. The
   // first `limit` matches in catalog order are exactly what
   // filter().slice(0, limit) returned.
-  const out: T[] = [];
-  for (const p of products) {
-    // Owner Dec 23: digits are a barcode/code prefix (112 must not
-    // surface a barcode containing 112 in the middle); text keeps
-    // name lookup, including nested child names.
-    if (matchesRetailProductSearch(p, q)) {
-      out.push(p);
-      if (out.length >= limit) break;
-    }
-  }
-  return out;
+  // Owner Dec 23: exact barcode (100000) shows ONLY that item;
+  // partial codes keep prefix suggestions, middle matches never.
+  return filterRetailProductSearch(products, q).slice(0, limit);
 }
 
 /** The pack unit a typed code matched, if any. A pack barcode must

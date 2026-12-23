@@ -84,9 +84,9 @@ test("exact code match renders a visible row in Classic", () => {
 });
 
 test("cards grid + classic name lookup include nested child name/barcode", () => {
-  assert.ok(counter.includes("matchesRetailProductSearch(p, q)"));
+  assert.ok(counter.includes("filterRetailProductSearch(inDept, q)"));
   const entry = readFileSync(new URL("./retail-classic-entry.ts", import.meta.url), "utf8");
-  assert.ok(entry.includes("matchesRetailProductSearch(p, q)"));
+  assert.ok(entry.includes("filterRetailProductSearch(products, q)"));
   const search = readFileSync(new URL("./retail-product-search.ts", import.meta.url), "utf8");
   assert.ok(search.includes("containsQuery(u.unit_name, q)"));
 });

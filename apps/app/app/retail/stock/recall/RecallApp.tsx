@@ -7,7 +7,7 @@
 // stock came back, so its quantity is listed but NOT counted in
 // the total. Pick a product first, then its batch.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { matchesRetailProductSearch } from "@/lib/retail-product-search";
+import { filterRetailProductSearch } from "@/lib/retail-product-search";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { apiGet } from "@/lib/client";
@@ -112,9 +112,7 @@ export default function RecallApp() {
   const filteredProducts = useMemo(() => {
     if (!products || !productSearch.trim()) return [];
     const needle = productSearch.trim().toLowerCase();
-    return products
-      .filter((p) => matchesRetailProductSearch(p, needle))
-      .slice(0, 8);
+    return filterRetailProductSearch(products, needle).slice(0, 8);
   }, [products, productSearch]);
 
   async function pickProduct(p: CatalogProduct) {

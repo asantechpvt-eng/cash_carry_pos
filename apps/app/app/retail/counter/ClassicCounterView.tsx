@@ -125,7 +125,7 @@
 // its minHeight.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { tillLabel } from "@/lib/retail-device-counter";
-import { matchesRetailProductSearch } from "@/lib/retail-product-search";
+import { filterRetailProductSearch } from "@/lib/retail-product-search";
 import { nextInvoiceLabel } from "@/lib/retail-next-invoice";
 import type { F8ProfitMode } from "@/lib/retail-f8-profit-cycle";
 import { useRouter } from "next/navigation";
@@ -2728,14 +2728,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     // (speed-2000, owner Dec 6) Early exit after 8 matches —
     // identical to filter().slice(0, 8) without walking the
     // whole catalog per keystroke at 2000 products.
-    const out: typeof products = [];
-    for (const p of products) {
-      if (matchesRetailProductSearch(p, q)) {
-        out.push(p);
-        if (out.length >= 8) break;
-      }
-    }
-    return out;
+    return filterRetailProductSearch(products, q).slice(0, 8);
   }, [priceQuery, products]);
 
   // Tr. Search: lookup by counter no. (real API) + today's recent
