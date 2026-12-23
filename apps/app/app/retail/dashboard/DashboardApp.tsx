@@ -931,7 +931,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ from, to, ch_from: chRange.from, ch_to: chRange.to });
+      const params = new URLSearchParams({ from, to, ch_from: chRange.from, ch_to: chRange.to, section: mode });
       if (branch !== "all") params.set("branch", branch);
       const res = await apiGet<DashboardResponse>(`/api/retail/dashboard?${params.toString()}`);
       setData(res);
@@ -949,7 +949,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
     } finally {
       setLoading(false);
     }
-  }, [branch, from, to, chRange]);
+  }, [branch, from, to, chRange, mode]);
 
   useEffect(() => {
     void load();
@@ -959,6 +959,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
   useRetailRefresh(() => load());
 
   useEffect(() => {
+    if (mode !== "overview") return;
     let live = true;
     (async () => {
       try {
@@ -984,7 +985,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
     return () => {
       live = false;
     };
-  }, [reloadKey]);
+  }, [reloadKey, mode]);
 
   const loadReport = useCallback(async () => {
     setReportLoading(true);
@@ -1004,8 +1005,8 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
   }, [from, to, groupBy, branch]);
 
   useEffect(() => {
-    void loadReport();
-  }, [loadReport, reportKey]);
+    if (mode === "overview") void loadReport();
+  }, [loadReport, reportKey, mode]);
 
   const alerts: { label: string; href: string; tone: "amber" | "red" }[] = [];
   if (data) {

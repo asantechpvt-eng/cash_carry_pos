@@ -1439,35 +1439,32 @@ export async function fetchStockSummary(
   // count: branch-scoped, the threshold is $3, and slice(0, 2)
   // 500'd the branch-picked dashboard ("bind message supplies 2
   // parameters, but prepared statement requires 3", Dec 18).
-  const aggParamCount = params.length;
   params.push(threshold, today, EXPIRING_SOON_DAYS);
   const tParam = `$${params.length - 2}`;
   const todayParam = `$${params.length - 1}`;
   const daysParam = `$${params.length}`;
   const lowCond = `total_qty <= COALESCE(low_stock_alert, ${tParam}::numeric)`;
   const expCond = `nearest_expiry IS NOT NULL AND nearest_expiry::date >= ${todayParam}::date AND nearest_expiry::date <= ${todayParam}::date + ${daysParam}::int`;
+  // One materialized aggregate (owner Dec 23): pehle yehi
+  // 46k-product aggregate teen dafa chalta tha (totals/low/
+  // expiring) — Dashboard slow + mouse circle. Ab ek query,
+  // figures exact wahi.
   const totals = await client.query(
-    `SELECT COUNT(*)::int AS total_products,
+    `WITH s AS MATERIALIZED (${agg})
+     SELECT COUNT(*)::int AS total_products,
             COALESCE(SUM(stock_value_paisa), 0) AS stock_value_paisa,
             COALESCE(SUM(ROUND(total_qty * retail_price_paisa)), 0) AS retail_value_paisa,
             COALESCE(SUM(ROUND(total_qty * COALESCE(wholesale_price_paisa, 0))), 0) AS wholesale_value_paisa,
             COUNT(*) FILTER (WHERE ${lowCond})::int AS low_stock_count,
             COUNT(*) FILTER (WHERE ${expCond})::int AS expiring_soon_count,
-            COUNT(*) FILTER (WHERE has_expired)::int AS expired_count
-       FROM (${agg}) s`,
+            COUNT(*) FILTER (WHERE has_expired)::int AS expired_count,
+            COALESCE((SELECT json_agg(x) FROM (SELECT name, total_qty, base_unit FROM s WHERE ${lowCond} ORDER BY total_qty, name LIMIT 5) x), '[]'::json) AS low_items,
+            COALESCE((SELECT json_agg(x) FROM (SELECT name, nearest_expiry, total_qty, base_unit FROM s WHERE ${expCond} ORDER BY nearest_expiry, name LIMIT 5) x), '[]'::json) AS expiring_items
+       FROM s`,
     params,
   );
-  const lowItems = await client.query(
-    `SELECT name, total_qty, base_unit FROM (${agg}) s
-      WHERE ${lowCond} ORDER BY total_qty, name LIMIT 5`,
-    params.slice(0, aggParamCount + 1),
-  );
-  const expiringItems = await client.query(
-    `SELECT name, nearest_expiry, total_qty, base_unit FROM (${agg}) s
-      WHERE ${expCond} AND (${tParam}::numeric IS NOT NULL)
-      ORDER BY nearest_expiry, name LIMIT 5`,
-    params,
-  );
+  const lowItems = { rows: (totals.rows[0].low_items ?? []) as Record<string, unknown>[] };
+  const expiringItems = { rows: (totals.rows[0].expiring_items ?? []) as Record<string, unknown>[] };
   const t = totals.rows[0];
   return {
     total_products: Number(t.total_products),
