@@ -40,6 +40,7 @@ const { GPU_FLAG_FILE, bootFlagPlan, decideGpuMode, nextBlankStreak, shouldFallb
 const { SYNC_SERVER_FILE, normalizeSyncServerUrl, planSyncServerChange, pickRegisteredServerUrl, isRetiredSyncServerUrl, planRetiredSyncCleanup, firstSyncPendingLive } = require("./sync-server.cjs");
 const { BUSY_CURSOR_CSS, busyCursorSuppressed } = require("./cursor-mode.cjs");
 const { WATCH_POLL_MS, WATCH_DEBOUNCE_MS, pendingChanged, watcherGateOpen, deltaDue } = require("./sync-watcher.cjs");
+const { BUSY_SLOTS, cursorSchemePlan, regAddArgs, regQueryArgs, parseRegValue } = require("./cursor-scheme.cjs");
 const {
   LAN_UPDATE_PORT, compareVersions, storeUpdatePackage, servablePackage,
   createLanUpdateServer, checkLanUpdate, downloadLanUpdate,
@@ -3321,6 +3322,58 @@ if (gpuModeState === "software") app.disableHardwareAcceleration();
 // Once the app is ready, log the ACTUAL feature status + device
 // so offline-pos.log settles it without guessing, and log every
 // GPU process exit after that.
+// Windows busy-cursor scheme override (cursor-scheme.cjs,
+// owner Dec 24 urgent): video saboot hai ke ghoomne wala circle
+// Windows ka OS-level APPSTARTING cursor hai jo CSS suppression
+// se band nahi hota — is liye startup par, window banne se
+// pehle, scheme ke busy slots plain arrow par set hote hain
+// (async, main process kabhi block nahi hota). Purani values
+// pehli dafa backup ho jati hain; CC_SHOW_BUSY_CURSOR=1 par
+// wahi backup restore ho jata hai.
+const CURSOR_SCHEME_BACKUP_FILE = join(DATA_DIR, "cursor-scheme-backup.json");
+function runReg(args) {
+  return new Promise((resolve) => {
+    try {
+      const p = spawn("reg", args, { windowsHide: true });
+      let out = "";
+      if (p.stdout) p.stdout.on("data", (d) => { out += d; });
+      p.on("error", () => resolve(null));
+      p.on("close", () => resolve(out));
+    } catch { resolve(null); }
+  });
+}
+async function applyCursorScheme() {
+  const plan = cursorSchemePlan({ platform: process.platform, env: process.env });
+  if (!plan.apply && !plan.restore) return;
+  try {
+    if (plan.restore) {
+      try {
+        const backup = JSON.parse(readFileSync(CURSOR_SCHEME_BACKUP_FILE, "utf8"));
+        for (const e of backup.entries || []) await runReg(regAddArgs(e));
+        log("Busy cursor scheme restored from backup (CC_SHOW_BUSY_CURSOR=1).");
+      } catch { /* no backup yet — nothing to restore */ }
+      return;
+    }
+    let haveBackup = false;
+    try {
+      haveBackup = Boolean(JSON.parse(readFileSync(CURSOR_SCHEME_BACKUP_FILE, "utf8"))?.entries?.length);
+    } catch { /* first run */ }
+    if (!haveBackup) {
+      const entries = [];
+      for (const name of BUSY_SLOTS) {
+        const out = await runReg(regQueryArgs(name));
+        const value = parseRegValue(out, name);
+        if (value) entries.push({ name, value });
+      }
+      if (entries.length) {
+        mkdirSync(DATA_DIR, { recursive: true });
+        writeFileSync(CURSOR_SCHEME_BACKUP_FILE, JSON.stringify({ at: new Date().toISOString(), entries }, null, 2));
+      }
+    }
+    for (const e of plan.entries) await runReg(regAddArgs(e));
+    log("Busy cursor scheme: AppStarting/Wait set to plain arrow — Windows OS busy circle can no longer appear.");
+  } catch { /* best effort: cursor scheme kabhi boot nahi rokta */ }
+}
 app.whenReady().then(() => {
   try {
     const s = app.getGPUFeatureStatus();
@@ -3352,6 +3405,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("second-instance", reopenFromShortcut);
   // Linux dock / macOS icon click bhi wahi reopen hai.
   app.on("activate", reopenFromShortcut);
+  void applyCursorScheme();
   app.whenReady().then(() => boot()).catch((e) => {
     log(`Boot failed: ${e.message}`);
     scheduleAutoHeal(e.message);
