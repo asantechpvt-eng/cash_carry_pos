@@ -75,3 +75,5 @@ customers, suppliers, users and settings (resumable), later
 syncs are delta only and offline bills push up first.
 
 - v1.1.26: wholesale line mode preserve (F7 retail add par pehle wholesale line par Default Discount nahi).
+
+<!-- build retry Dec 23, 2026: linux runner flake -->
