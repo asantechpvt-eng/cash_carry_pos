@@ -154,7 +154,7 @@ test("text slip: margins, font, spacing, top/bottom feed, header/footer", () => 
     footerText: "Thank you for shopping",
   });
   const text = retailReceiptText(data, { bill: false, logo: true, settings });
-  assert.ok(text.startsWith("\x1dL\x20\x00\x1bM\x01"), "left margin + Font B");
+  assert.ok(text.startsWith("\x1ba\x00\x1dL\x20\x00\x1bM\x01"), "alignment reset + left margin + Font B");
   assert.ok(text.includes("\x1b3\x24"), "loose line spacing 36");
   assert.ok(text.includes("\x1bd\x02"), "top feed 2");
   assert.ok(text.endsWith("\x1bd\x03"), "bottom feed 3");
@@ -175,7 +175,7 @@ test("text slip: bold whole slip, large font, 58mm, templates differ", () => {
     bill: false,
     settings: normalizePrinterSettings({ fontWeight: "bold" }),
   });
-  assert.ok(bold.includes("\x1bE\x01+"), "info box bold in bold mode");
+  assert.ok(bold.startsWith("\x1ba\x00") && bold.includes("\x1bE\x01"), "bold mode: bold on from the prefix");
   const large = retailReceiptText(data, {
     bill: false,
     settings: normalizePrinterSettings({ fontSize: "large" }),
@@ -185,12 +185,12 @@ test("text slip: bold whole slip, large font, 58mm, templates differ", () => {
     bill: false,
     settings: normalizePrinterSettings({ paperWidthMm: 58 }),
   });
-  assert.ok(small58.includes("=".repeat(30)), "58mm grid is 30 chars");
+  assert.ok(small58.includes("= ".repeat(15).trimEnd()), "58mm grid is 30 chars, spaced NET rule");
   const premium = retailReceiptText(data, {
     bill: false,
     settings: applySlipTemplate(DEFAULT_PRINTER_SETTINGS, "premium"),
   });
-  assert.ok(premium.includes("#".repeat(46)), "premium title band");
+  assert.ok(premium.includes("# ".repeat(23).trimEnd()), "premium spaced title rule");
   const compact = retailReceiptText(data, {
     bill: false,
     settings: applySlipTemplate(DEFAULT_PRINTER_SETTINGS, "compact"),
@@ -222,23 +222,23 @@ test("HTML slip + preview: logo on/off/size, header/footer, font, width", () => 
   assert.match(off, /width:260px/, "58mm HTML width");
 });
 
-test("logo raster sizes: smooth feed half-pool, same printed size", () => {
-  // Owner Dec 23: slip atak atak kar nikalti hai. Small/normal
-  // send a half-resolution bitmap with GS v 0 m=3 (printer
-  // scales double width + height), so the printed logo is the
-  // same size from ~1/4 the bytes; large stays double width.
+test("logo raster: native m=0 exact mm size, alignment reset tail", () => {
+  // Owner Dec 23: template apply nahi, logo nahi, atak atak.
+  // GS v 0 m=3 firmware scaling is gone (this clone drops it,
+  // logo missing on paper); the bitmap is resampled here to the
+  // exact logoWidthMm, native m=0, ESC a centre + ESC a 0 tail.
   const normal = Buffer.from(alkareemLogoRasterBase64("normal"), "base64");
   const large = Buffer.from(alkareemLogoRasterBase64("large"), "base64");
-  const small = Buffer.from(alkareemLogoRasterBase64("small"), "base64");
-  assert.equal(normal[6], 3, "GS v 0 double width + height");
-  assert.equal(normal[7], 15, "normal sent 120 dots wide, prints 240");
-  assert.equal(normal[9], 69, "normal sent 69 rows, prints 138");
-  assert.ok(normal.length < 1_100, `normal logo light: ${normal.length}`);
-  assert.equal(large[6], 1, "GS v 0 double width");
-  assert.ok(small.length < normal.length, "small raster has fewer bytes");
-  assert.equal(small[6], 3);
-  assert.equal(small[7], 11, "small sent 88 dots wide, prints ~168");
-  assert.ok(small.length < 600, `small logo light: ${small.length}`);
+  const small = Buffer.from(alkareemLogoRasterBase64(16), "base64");
+  for (const [name, r] of [["normal", normal], ["large", large], ["small", small]] as const) {
+    assert.equal(r[6], 0, `${name} GS v 0 native m=0`);
+    assert.deepEqual([...r.subarray(0, 3)], [0x1b, 0x61, 0x01], `${name} centred`);
+    assert.deepEqual([...r.subarray(r.length - 3)], [0x1b, 0x61, 0x00], `${name} alignment reset`);
+  }
+  assert.equal(normal[7], 20, "normal 20mm = 160 dots = 20 bytes/row");
+  assert.equal(small[7], 16, "16mm = 128 dots = 16 bytes/row");
+  assert.ok(small.length < normal.length && normal.length < large.length, "size order");
+  assert.ok(normal.length < 2_000, `normal logo light: ${normal.length}`);
 });
 
 test("copies: settings count, higher per-bill count wins", () => {
@@ -402,7 +402,7 @@ test("owner Dec 22: shop-wide design applies on a PC that never picked it", () =
   const classicText = retailReceiptText(receipt, { bill: true, settings: counterPc });
   const premiumText = retailReceiptText(receipt, { bill: true, settings: applied });
   assert.notEqual(premiumText, classicText);
-  assert.match(premiumText, /#{10,}/);
+  assert.match(premiumText, /(# ){10,}/);
   // Wiring pins: save writes the design shop-wide, print reads it.
   const card = read("../app/retail/settings/PrintersCard.tsx");
   assert.match(card, /slipDesign: slipDesignOf\(saved\)/);

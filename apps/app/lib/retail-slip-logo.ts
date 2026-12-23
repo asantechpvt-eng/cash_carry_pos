@@ -102,20 +102,19 @@ export function isAlkareemShopName(name: string | null | undefined): boolean {
   return /al[- ]?kareem/i.test(name ?? "");
 }
 
-/** The logo raster at the Printer-settings size (owner Dec 22).
- *  Printed size is unchanged (small 168x96, normal 240x137 dots,
- *  centred; large double width). Smooth feed (owner Dec 23:
- *  slip atak atak kar nikalti hai): the stored raster is dense
- *  (44% ink, 4,124 bytes, 137 rows) — on a cheap POS-80 the
- *  whole job (logo + text) overruns the printer buffer and the
- *  paper stops while data trickles in. Small/normal now send a
- *  half-resolution bitmap (2x2 OR-pool, strokes preserved) with
- *  GS v 0 m=3, so the printer scales it back to the SAME
- *  printed size from ~1/4 the bytes and half the rows
- *  (normal 4,124 -> ~1,046 bytes). The logo prints very slightly
- *  less sharp; size, position and design are unchanged. */
+/** The logo raster at the exact Printer-settings width
+ *  (owner Dec 23: template apply nahi, logo nahi, atak atak —
+ *  teeno exact fix). NATIVE GS v 0 m=0 only: the m=3 firmware
+ *  scaling sent since Dec 20 is exactly what this POS-80 clone
+ *  appears to drop (logo missing on the printed slip while the
+ *  preview showed it), and the half-pool rebuild had also
+ *  dropped the ESC a 0 alignment reset, leaving the whole slip
+ *  in centre mode. Now the bitmap is resampled here to the
+ *  owner's exact logoWidthMm (mm x 8 dots, centred), halftone
+ *  interior for a lighter head load, ESC a 0 tail restored.
+ *  16mm = 128x73 dots ~1.2 KB; 20mm = 160x91 ~1.8 KB. */
 export function alkareemLogoRasterBase64(
-  size: "small" | "normal" | "large" = "normal",
+  size: "small" | "normal" | "large" | number = "normal",
 ): string {
   try {
     const bin = atob(ALKAREEM_SLIP_LOGO_RASTER_BASE64);
@@ -126,45 +125,76 @@ export function alkareemLogoRasterBase64(
     }
     const xBytes = bytes[7] | (bytes[8] << 8);
     const yDots = bytes[9] | (bytes[10] << 8);
-    if (size === "large") {
-      bytes[6] = 1; // GS v 0 m=1: double width, native height
-      return btoa(String.fromCharCode(...bytes));
-    }
-    const scale = size === "small" ? 0.7 : 1;
-    const fullXBytes = Math.max(1, Math.round(xBytes * scale));
-    const fullY = Math.max(1, Math.round(yDots * scale));
+    const srcW = xBytes * 8;
+    const targetDots = Math.max(
+      80,
+      Math.min(
+        384,
+        Math.round(
+          (typeof size === "number"
+            ? size
+            : size === "small"
+              ? 16
+              : size === "large"
+                ? 27
+                : 20) * 8,
+        ),
+      ),
+    );
+    const outXBytes = Math.ceil(targetDots / 8);
+    const outY = Math.max(1, Math.round((yDots * targetDots) / srcW));
     const bit = (x: number, y: number): number => {
       const byte = bytes[11 + y * xBytes + (x >> 3)] ?? 0;
       return (byte >> (7 - (x & 7))) & 1;
     };
-    // Half-resolution pool: one sent dot covers a 2x2 block of
-    // the printed logo (OR, so thin strokes survive), GS v 0
-    // m=3 scales it back double width + double height.
-    const outXBytes = Math.max(1, Math.ceil(fullXBytes / 2));
-    const outY = Math.max(1, Math.ceil(fullY / 2));
-    const out = new Uint8Array(11 + outXBytes * outY);
+    // +3: ESC a 0 tail (alignment reset after the centred logo).
+    const out = new Uint8Array(11 + outXBytes * outY + 3);
     out.set(bytes.slice(0, 11));
-    out[6] = 3;
+    out[6] = 0; // GS v 0 m=0 native, no firmware scaling
     out[7] = outXBytes & 0xff;
     out[8] = (outXBytes >> 8) & 0xff;
     out[9] = outY & 0xff;
     out[10] = (outY >> 8) & 0xff;
+    // Resample with OR-pool over each source block so thin
+    // strokes survive the downscale.
+    const blockW = srcW / targetDots;
+    const blockH = yDots / outY;
     for (let y = 0; y < outY; y++) {
-      for (let x = 0; x < outXBytes * 8; x++) {
+      for (let x = 0; x < targetDots; x++) {
         let ink = 0;
-        for (let dy = 0; dy < 2 && !ink; dy++) {
-          for (let dx = 0; dx < 2 && !ink; dx++) {
-            const px = x * 2 + dx;
-            const py = y * 2 + dy;
-            if (px >= fullXBytes * 8 || py >= fullY) continue;
-            const srcX = Math.min(xBytes * 8 - 1, Math.floor(px / scale));
-            const srcY = Math.min(yDots - 1, Math.floor(py / scale));
-            ink = bit(srcX, srcY);
-          }
+        const sx0 = Math.floor(x * blockW);
+        const sx1 = Math.min(srcW - 1, Math.ceil((x + 1) * blockW) - 1);
+        const sy0 = Math.floor(y * blockH);
+        const sy1 = Math.min(yDots - 1, Math.ceil((y + 1) * blockH) - 1);
+        for (let sy = sy0; sy <= sy1 && !ink; sy++) {
+          for (let sx = sx0; sx <= sx1 && !ink; sx++) ink = bit(sx, sy);
         }
         if (ink) out[11 + y * outXBytes + (x >> 3)] |= 1 << (7 - (x & 7));
       }
     }
+    // Halftone the solid interior (smooth feed round 3, owner
+    // Dec 23: abhi bhi atak atak): the AK fill is ~45% ink —
+    // a dense black band the head must fire all at once, row
+    // after row. Interior dots (all four neighbours ink) drop
+    // in a checkerboard, so solid areas print as a clean grey
+    // at half the simultaneous dot load; edges and strokes
+    // stay solid, size/position unchanged.
+    const before = new Uint8Array(out);
+    const dot = (x: number, y: number): number => {
+      if (x < 0 || y < 0 || y >= outY || x >= outXBytes * 8) return 0;
+      return (before[11 + y * outXBytes + (x >> 3)] >> (7 - (x & 7))) & 1;
+    };
+    for (let y = 0; y < outY; y++) {
+      for (let x = 0; x < outXBytes * 8; x++) {
+        if (!dot(x, y) || (x + y) % 2 === 0) continue;
+        const interior =
+          dot(x - 1, y) && dot(x + 1, y) && dot(x, y - 1) && dot(x, y + 1);
+        if (interior) {
+          out[11 + y * outXBytes + (x >> 3)] &= ~(1 << (7 - (x & 7)));
+        }
+      }
+    }
+    out.set([0x1b, 0x61, 0x00], 11 + outXBytes * outY); // ESC a 0
     let text = "";
     for (const b of out) text += String.fromCharCode(b);
     return btoa(text);
