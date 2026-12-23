@@ -479,26 +479,30 @@ export default function ReceiveApp() {
     [cols],
   );
 
-  // (owner Dec 23, 2026) Lines-grid column widths. The grid is a
-  // fixed-layout table whose columns keep these widths in EVERY
-  // checkbox combination: with all columns on, the table is wider
-  // than a 1366 laptop, so the grid box scrolls sideways instead
-  // of squeezing the fixed-width inputs until they overlap and
+  // (owner Dec 23, 2026) Lines-grid column widths, sized by
+  // field type: Product is the wide reading column, Comments is
+  // long free text, dates are medium (a native date input needs
+  // its picker icon), Qty / Cost / % fields stay small — they
+  // only ever hold short numbers. The grid is a fixed-layout
+  // table whose columns keep these widths in EVERY checkbox
+  // combination: with all columns on, the table is wider than a
+  // 1366 laptop, so the grid box scrolls sideways instead of
+  // squeezing the fixed-width inputs until they overlap and
   // clip (Comments on karne se layout kharab ho raha tha). The
-  // table's min-width is the exact sum of the visible columns, so
-  // no combination can ever compress a column below its width.
+  // table's min-width is the exact sum of the visible columns,
+  // so no combination can ever compress a column below its width.
   const GRID_COL_WIDTHS: Record<string, number> = {
-    product: 200,
-    qty: 170,
-    cost: 106,
-    batch: 122,
-    mfg: 148,
-    expiry: 148,
-    discount: 90,
-    tax: 90,
-    comment: 156,
-    retail: 98,
-    total: 110,
+    product: 260,
+    qty: 140,
+    cost: 100,
+    batch: 110,
+    mfg: 142,
+    expiry: 142,
+    discount: 76,
+    tax: 76,
+    comment: 190,
+    retail: 92,
+    total: 104,
   };
   const gridColWidths = useMemo(() => {
     const widths = [
@@ -510,7 +514,7 @@ export default function ReceiveApp() {
       if (c.key === "detail") continue;
       if (cols[c.key]) widths.push(GRID_COL_WIDTHS[c.key]);
     }
-    widths.push(GRID_COL_WIDTHS.total, cols.detail ? 146 : 82);
+    widths.push(GRID_COL_WIDTHS.total, cols.detail ? 138 : 76);
     return widths;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cols]);

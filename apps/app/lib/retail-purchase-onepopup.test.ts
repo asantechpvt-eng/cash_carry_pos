@@ -159,7 +159,13 @@ test("grid columns never squeeze: fixed layout, min-width = sum of visible colum
   assert.ok(receive.includes("table-fixed"), "the lines grid uses fixed table layout");
   assert.ok(receive.includes("gridMinWidth"), "the table min-width tracks the visible columns");
   assert.ok(receive.includes("GRID_COL_WIDTHS"), "every column has a set width");
-  assert.ok(receive.includes("comment: 156"), "the Comments column has a real width of its own");
+  assert.ok(receive.includes("comment: 190"), "the Comments column is long — it holds free text");
+  // Widths follow the field type (owner Dec 23, 2026): Product
+  // widest, then Comments; dates medium; Qty / Cost / % small.
+  assert.ok(receive.includes("product: 260"), "the Product column is the widest — names, codes and pack lines");
+  assert.ok(receive.includes("qty: 140") && receive.includes("cost: 100"), "Qty and Cost stay small — short numbers only");
+  assert.ok(receive.includes("mfg: 142") && receive.includes("expiry: 142"), "date columns are medium — room for the date picker");
+  assert.ok(receive.includes("discount: 76") && receive.includes("tax: 76"), "the % columns are the smallest");
   assert.ok(receive.includes("<colgroup>"), "column widths are pinned with a colgroup");
   for (const banned of ["mt-0 w-16", "mt-0 w-24", "mt-0 w-28", "mt-0 w-36", "mt-0 w-32", "mt-0 w-20"]) {
     assert.ok(!receive.includes(banned), `no fixed pixel input width can fight its column again (\"${banned}\")`);
