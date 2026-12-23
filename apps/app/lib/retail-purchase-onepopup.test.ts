@@ -148,6 +148,45 @@ test("sections like the Product Add popup: named groups, all open on one screen"
   assert.ok(!grnSection.includes("useState"), "GrnSection must not collapse — no open/close state");
 });
 
+test("grid columns never squeeze: fixed layout, min-width = sum of visible columns", () => {
+  // (owner Dec 23, 2026) Turning the Comments column on broke
+  // the grid layout — worse on a laptop: the w-full table
+  // compressed its fixed-width inputs until they overlapped and
+  // clipped. The grid is now a fixed-layout table whose columns
+  // keep their set widths in every checkbox combination; when
+  // the visible columns are wider than the screen, the grid box
+  // scrolls sideways instead of squeezing.
+  assert.ok(receive.includes("table-fixed"), "the lines grid uses fixed table layout");
+  assert.ok(receive.includes("gridMinWidth"), "the table min-width tracks the visible columns");
+  assert.ok(receive.includes("GRID_COL_WIDTHS"), "every column has a set width");
+  assert.ok(receive.includes("comment: 156"), "the Comments column has a real width of its own");
+  assert.ok(receive.includes("<colgroup>"), "column widths are pinned with a colgroup");
+  for (const banned of ["mt-0 w-16", "mt-0 w-24", "mt-0 w-28", "mt-0 w-36", "mt-0 w-32", "mt-0 w-20"]) {
+    assert.ok(!receive.includes(banned), `no fixed pixel input width can fight its column again (\"${banned}\")`);
+  }
+  const css = read("../app/globals.css");
+  assert.ok(css.includes(".grn-lines th"), "grid header styling is scoped to the lines grid");
+  assert.ok(/\.grn-lines th \{\s*white-space: nowrap;/.test(css), "grid headers never wrap");
+  assert.ok(css.includes("overflow-x: auto"), "the grid box can scroll sideways on a narrow laptop");
+});
+
+test("products API: a text search must not 500 (no unused bind parameter)", () => {
+  // (owner Dec 23, 2026) Add Purchase showed "Request failed
+  // (500)" on a name search: the products route pushed
+  // patterns.codeExact into the query values unconditionally,
+  // but only the numeric branch uses it — Postgres rejected the
+  // text-search query (08P01, 3 params supplied, 2 required) and
+  // every name search on the endpoint failed. codeExact may only
+  // be pushed inside the numeric branch.
+  const route = read("../app/api/retail/products/route.ts");
+  assert.ok(
+    /if \(patterns\.numeric\) \{\s*values\.push\(patterns\.codeExact\)/.test(route),
+    "codeExact is pushed only for a numeric (code) search",
+  );
+  const pushes = route.match(/values\.push\(patterns\.codeExact\)/g) ?? [];
+  assert.equal(pushes.length, 1, "codeExact is pushed in exactly one place — the numeric branch");
+});
+
 test("adding a product clears the search, closes the dropdown and refocuses search", () => {
   // (owner Dec 23, 2026) After a product is picked from the
   // search results, the search field must be empty again, the
