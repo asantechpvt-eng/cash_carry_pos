@@ -39,3 +39,40 @@ test("electron background probes stay light", () => {
   assert.match(main, /refreshOwnerReady\(\); \}, 30_000\)/);
   assert.match(main, /lastConnectedCheckAt < 15_000/);
 });
+
+// Owner Dec 23, 2026 (v1.1.138 par bhi): polling halka karne ke
+// baad bhi circle ghoom raha tha. Asal wajah baaqi thi: realtime
+// socket har live screen par EK AISE host se connect karne ki
+// koshish karta tha jo hai hi nahi — realtimeUrl() pehla label
+// REPLACE karke "realtime.asanaipos.com" banata tha, jabke asal
+// host sibling hai "cashcarry-realtime.asanaipos.com" (wahi
+// handshake bhi deta hai, verified). Dead host par socket.io
+// hamesha ke liye retry karta tha (polling + websocket), page
+// ki network kabhi idle nahi hoti thi, OS busy cursor ghoomta
+// rehta tha. Ab mapping sibling hai aur retries bounded hain.
+const realtime = readFileSync(
+  new URL("./useRealtime.ts", import.meta.url),
+  "utf8",
+);
+
+test("realtime host is the sibling -realtime host, never a replaced label", async () => {
+  const { realtimeHostFor } = await import("./useRealtime.ts");
+  assert.equal(
+    realtimeHostFor("cashcarry.asanaipos.com"),
+    "cashcarry-realtime.asanaipos.com",
+  );
+  assert.equal(
+    realtimeHostFor("demo-retail.asanaipos.com"),
+    "demo-retail-realtime.asanaipos.com",
+  );
+  assert.equal(
+    realtimeHostFor("kkr.asanaipos.com"),
+    "kkr-realtime.asanaipos.com",
+  );
+  assert.doesNotMatch(realtime, /parts\[0\] = "realtime"/);
+});
+
+test("realtime reconnect is bounded so a dead host cannot spin forever", () => {
+  assert.match(realtime, /reconnectionAttempts: 12/);
+  assert.match(realtime, /timeout: 10_000/);
+});

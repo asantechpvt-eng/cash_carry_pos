@@ -28,6 +28,26 @@ export function realtimeDisabled(): boolean {
   );
 }
 
+/** Map an app hostname to its realtime hostname. The deployed
+ *  convention is a SIBLING host: cashcarry.asanaipos.com ->
+ *  cashcarry-realtime.asanaipos.com (likewise demo-retail ->
+ *  demo-retail-realtime, kkr -> kkr-realtime). The old mapping
+ *  REPLACED the first label, producing "realtime.asanaipos.com"
+ *  — a host that does not exist. Every live screen's socket then
+ *  retried the dead host forever (1s -> 30s backoff, polling +
+ *  websocket), the page's network never went idle and the OS
+ *  busy cursor spun next to the mouse non-stop (owner Dec 23,
+ *  2026: still on v1.1.138 after the polling fixes, because this
+ *  loop was never the polls). Verified live: the sibling host
+ *  answers the socket.io handshake, the replaced-label host
+ *  refuses the connection outright. */
+export function realtimeHostFor(hostname: string): string {
+  const parts = hostname.split(".");
+  if (parts.length < 2) return `${hostname}:4000`;
+  parts[0] = `${parts[0]}-realtime`;
+  return parts.join(".");
+}
+
 export function realtimeUrl(): string {
   const fromEnv = process.env.NEXT_PUBLIC_REALTIME_URL;
   if (fromEnv) return fromEnv;
@@ -36,9 +56,7 @@ export function realtimeUrl(): string {
   if (hostname === "localhost" || /^\d+\./.test(hostname)) {
     return "http://localhost:4000";
   }
-  const parts = hostname.split(".");
-  parts[0] = "realtime"; // app./staging. -> realtime.
-  return `${protocol}//${parts.join(".")}`;
+  return `${protocol}//${realtimeHostFor(hostname)}`;
 }
 
 export function useTenantSocket(
@@ -62,6 +80,16 @@ export function useTenantSocket(
       // (speed Dec 18) 5s -> 30s cap: a realtime restart used to
       // make every open screen reconnect-storm the server.
       reconnectionDelayMax: 30_000,
+      // (mouse busy Dec 23) Bounded retries: a realtime host that
+      // is down, blocked or misnamed must NOT retry forever — the
+      // endless reconnect kept every screen's network busy and
+      // the OS busy cursor spinning beside the mouse. Twelve
+      // attempts span ~3 minutes (a server restart is seconds);
+      // after that the socket stops and the NotificationCenter
+      // REST poll remains the arrival path, exactly as it already
+      // is the safety net everywhere else.
+      reconnectionAttempts: 12,
+      timeout: 10_000,
     });
     socket.on("connect", () => setConnected(true));
     socket.on("disconnect", () => setConnected(false));
