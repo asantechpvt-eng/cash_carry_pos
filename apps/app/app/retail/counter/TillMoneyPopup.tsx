@@ -211,6 +211,7 @@ interface PopupCustomer {
   id: string;
   name: string;
   phone: string;
+  address?: string;
   outstanding_paisa: number;
 }
 
@@ -266,6 +267,13 @@ function ReceivingPopup({
   const [customers, setCustomers] = useState<PopupCustomer[] | null>(null);
   const [custQuery, setCustQuery] = useState("");
   const [customer, setCustomer] = useState<PopupCustomer | null>(null);
+  // Customer select flow (owner Dec 23: receiving mein customer
+  // select nahi ho raha tha, duplicate naam) — supplier picker
+  // jaisa: click, Enter, arrows teeno se select, phir Amount.
+  const [custHighlight, setCustHighlight] = useState(0);
+  const custSearchRef = useRef<HTMLInputElement>(null);
+  const custListRef = useRef<HTMLDivElement>(null);
+  const amountRef = useRef<HTMLInputElement>(null);
   // (229, owner Dec 10) Head Office accounts — till Head Office paid
   // out selects one; Receiving type list carries them too.
   const [hAccounts, setHAccounts] = useState<{ id: string; name: string }[]>([]);
@@ -451,9 +459,18 @@ function ReceivingPopup({
     if (!q) return true;
     return (
       c.name.toLowerCase().includes(q) ||
+      (c.address ?? "").toLowerCase().includes(q) ||
       (q.replace(/\D/g, "") !== "" && c.phone.replace(/\D/g, "").includes(q.replace(/\D/g, "")))
     );
   });
+  const shownCustomers = visibleCustomers.slice(0, 50);
+  const selectCustomer = (c: PopupCustomer) => {
+    setCustomer(c);
+    setCustQuery("");
+    setCustHighlight(0);
+    // Select ke baad cursor seedha Amount par.
+    requestAnimationFrame(() => amountRef.current?.focus());
+  };
 
   const methodBtn = (value: ReceivingMethod, label: string) => (
     <button
@@ -571,18 +588,23 @@ function ReceivingPopup({
                 </div>
               </CompactField>
               {source === "customer" ? (
-                <CompactField label="Customer *">
+                <div className="block text-[13px] font-medium text-ink2">
+                  Customer *
                   {customer ? (
-                    <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2">
+                    <div className="mt-1 flex items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2">
                       <span className="text-sm font-semibold text-emerald-900">
                         {customer.name}
-                        {customer.phone ? ` · ${customer.phone}` : ""} · Credit{" "}
+                        {customer.phone ? ` · ${customer.phone}` : " · No phone"}
+                        {customer.address ? ` · ${customer.address}` : ""} · Credit{" "}
                         {formatPaisa(customer.outstanding_paisa)}
                       </span>
                       <button
                         type="button"
                         className="text-sm font-semibold text-emerald-800 underline"
-                        onClick={() => setCustomer(null)}
+                        onClick={() => {
+                          setCustomer(null);
+                          requestAnimationFrame(() => custSearchRef.current?.focus());
+                        }}
                       >
                         Change
                       </button>
@@ -590,32 +612,69 @@ function ReceivingPopup({
                   ) : (
                     <>
                       <input
+                        ref={custSearchRef}
                         className={compactInputCls}
                         value={custQuery}
-                        onChange={(e) => setCustQuery(e.target.value)}
+                        onChange={(e) => {
+                          setCustQuery(e.target.value);
+                          setCustHighlight(0);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (shownCustomers.length === 0) return;
+                            setCustHighlight((h) => {
+                              const next =
+                                e.key === "ArrowDown"
+                                  ? Math.min(h + 1, shownCustomers.length - 1)
+                                  : Math.max(h - 1, 0);
+                              custListRef.current
+                                ?.querySelector(`[data-customer-idx="${next}"]`)
+                                ?.scrollIntoView({ block: "nearest" });
+                              return next;
+                            });
+                          } else if (e.key === "Enter") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const pick = shownCustomers[custHighlight] ?? shownCustomers[0];
+                            if (pick) selectCustomer(pick);
+                          }
+                        }}
                         placeholder="Search customer name or phone"
                         aria-label="Search customer"
                         autoFocus
                       />
-                      <div className="mt-2 max-h-28 overflow-y-auto rounded-xl border border-line">
+                      <div ref={custListRef} className="mt-2 max-h-36 overflow-y-auto rounded-xl border border-line">
                         {customers === null ? (
                           <p className="p-3 text-sm text-muted">Loading customers…</p>
                         ) : visibleCustomers.length === 0 ? (
                           <p className="p-3 text-sm text-muted">No customer found.</p>
                         ) : (
-                          visibleCustomers.slice(0, 30).map((c) => (
+                          shownCustomers.map((c, idx) => (
                             <button
                               key={c.id}
                               type="button"
-                              onClick={() => setCustomer(c)}
-                              className="flex w-full items-center justify-between gap-2 border-b border-line px-3 py-2 text-left text-sm last:border-b-0 hover:bg-emerald-50"
+                              data-customer-idx={idx}
+                              aria-selected={idx === custHighlight}
+                              onMouseEnter={() => setCustHighlight(idx)}
+                              onClick={() => selectCustomer(c)}
+                              className={`flex w-full items-center justify-between gap-2 border-b border-line px-3 py-2 text-left text-sm last:border-b-0 ${
+                                idx === custHighlight ? "bg-emerald-100" : "hover:bg-emerald-50"
+                              }`}
                             >
-                              <span className="font-medium text-ink">
-                                {c.name}
-                                {c.phone ? <span className="text-muted"> · {c.phone}</span> : null}
+                              <span className="min-w-0">
+                                <span className="block truncate font-semibold text-ink">{c.name}</span>
+                                <span className="block truncate text-xs text-muted">
+                                  {c.phone ? c.phone : "No phone"}
+                                  {c.address ? ` · ${c.address}` : ""}
+                                </span>
                               </span>
-                              <span className="font-semibold text-ink">
-                                {formatPaisa(c.outstanding_paisa)}
+                              <span className="shrink-0 text-right">
+                                <span className="block text-[11px] font-medium text-muted">Credit</span>
+                                <span className={`font-semibold ${c.outstanding_paisa > 0 ? "text-red-600" : "text-muted"}`}>
+                                  {formatPaisa(c.outstanding_paisa)}
+                                </span>
                               </span>
                             </button>
                           ))
@@ -623,7 +682,7 @@ function ReceivingPopup({
                       </div>
                     </>
                   )}
-                </CompactField>
+                </div>
               ) : (
                 <div>
                   <CompactField label="Receiving type *">
@@ -744,6 +803,7 @@ function ReceivingPopup({
                     className={`${compactInputCls} text-base font-semibold`}
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
+                    ref={amountRef}
                     placeholder="0"
                     inputMode="decimal"
                     aria-label="Receiving amount in rupees"
@@ -768,6 +828,7 @@ function ReceivingPopup({
                   className={`${compactInputCls} text-base font-semibold`}
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
+                  ref={amountRef}
                   placeholder="0"
                   inputMode="decimal"
                   aria-label="Receiving amount in rupees"

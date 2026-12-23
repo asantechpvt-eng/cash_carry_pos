@@ -22,6 +22,10 @@ export interface CreditCustomerSummary {
   id: string;
   name: string;
   phone: string;
+  /** Address — duplicate naam walay customers ko alag pehchanne ke
+   *  liye (owner Dec 23: zeeshan gill duplicate, select nahi ho
+   *  raha tha). */
+  address: string;
   customer_type: string;
   /** Salesman assigned to recovery follow-up (064, Wave 2 e5). */
   retail_salesman_id: string | null;
@@ -129,6 +133,7 @@ function summarize(
     id: customer.id as string,
     name: customer.name as string,
     phone: customer.phone as string,
+    address: (customer.address as string) ?? "",
     customer_type: customer.customer_type as string,
     retail_salesman_id: (customer.retail_salesman_id as string | null) ?? null,
     salesman_name: (customer.salesman_name as string | null) ?? null,
@@ -142,7 +147,7 @@ function summarize(
   };
 }
 
-const CUSTOMER_SELECT = `SELECT c.id, c.name, COALESCE(c.phone, '') AS phone, c.customer_type, c.credit_limit_paisa,
+const CUSTOMER_SELECT = `SELECT c.id, c.name, COALESCE(c.phone, '') AS phone, COALESCE(c.address, '') AS address, c.customer_type, c.credit_limit_paisa,
                                   c.retail_salesman_id, u.full_name AS salesman_name
                            FROM customers c
                            LEFT JOIN users u ON u.id = c.retail_salesman_id
@@ -178,7 +183,7 @@ export async function fetchCustomerLedger(
   branchId: string | null = null,
 ) {
   const res = await client.query(
-    `SELECT c.id, c.name, COALESCE(c.phone, '') AS phone, c.customer_type, c.credit_limit_paisa,
+    `SELECT c.id, c.name, COALESCE(c.phone, '') AS phone, COALESCE(c.address, '') AS address, c.customer_type, c.credit_limit_paisa,
             c.retail_salesman_id, u.full_name AS salesman_name
        FROM customers c
        LEFT JOIN users u ON u.id = c.retail_salesman_id

@@ -300,3 +300,18 @@ test("Pay Supplier select: click + Enter + arrows, cursor Amount par (Dec 17)", 
   assert.ok(src.includes("amountRef.current?.focus()"), "focus Amount after select");
   assert.ok(src.includes("onClick={() => selectSupplier(x)}"), "click selects");
 });
+
+test("Receiving customer select: click + Enter + arrows, duplicate phone/address/balance (Dec 23)", () => {
+  const src = readFileSync(
+    new URL("../app/retail/counter/TillMoneyPopup.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.ok(src.includes("selectCustomer"), "one select path");
+  assert.ok(src.includes("shownCustomers[custHighlight]"), "Enter selects highlighted customer");
+  assert.ok(src.includes("data-customer-idx"), "arrow scroll target");
+  assert.ok(src.includes("onClick={() => selectCustomer(c)}"), "click selects customer");
+  assert.ok(src.includes('"No phone"'), "duplicate without phone still reads clear");
+  assert.ok(src.includes("c.address"), "duplicate address shown");
+  const store = readFileSync(new URL("./retail-credit-store.ts", import.meta.url), "utf8");
+  assert.ok(store.includes("COALESCE(c.address, '') AS address"), "credit list carries address");
+});
