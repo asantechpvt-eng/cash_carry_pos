@@ -38,6 +38,7 @@ const { randomUUID } = require("node:crypto");
 const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./license.cjs");
 const { GPU_FLAG_FILE, bootFlagPlan, decideGpuMode, nextBlankStreak, shouldFallbackToSoftware } = require("./gpu-mode.cjs");
 const { SYNC_SERVER_FILE, normalizeSyncServerUrl, planSyncServerChange, pickRegisteredServerUrl } = require("./sync-server.cjs");
+const { BUSY_CURSOR_CSS, busyCursorSuppressed } = require("./cursor-mode.cjs");
 const {
   LAN_UPDATE_PORT, compareVersions, storeUpdatePackage, servablePackage,
   createLanUpdateServer, checkLanUpdate, downloadLanUpdate,
@@ -366,6 +367,24 @@ function showWhenReady(win, maximize = false) {
   setTimeout(show, 4_000);
 }
 function installRendererRecovery(win, label, recover) {
+  // Busy-cursor suppression (owner Dec 24, cursor-mode.cjs):
+  // Chromium apni taraf se renderer ke busy lamhon mein window
+  // ka cursor wait/progress par set kar deta hai — wahi circle
+  // jo v1.1.153 mein bhi owner PC par aata raha, halanke app ke
+  // code mein cursor: wait kahin hai hi nahi. Shell har window
+  // ke har load par suppression CSS inject karta hai taake POS
+  // ki kisi screen (web app, splash, disconnected, setup —
+  // data-URL wali bhi) par busy cursor kabhi show hi na ho.
+  // Web app ki globals.css mein bhi yahi rule hai; ye injection
+  // cached CSS aur shell screens ka rasta bhi band karta hai.
+  if (busyCursorSuppressed()) {
+    const applyBusyCursorSuppression = () => {
+      if (win.isDestroyed()) return;
+      win.webContents.insertCSS(BUSY_CURSOR_CSS).catch(() => {});
+    };
+    win.webContents.on("dom-ready", applyBusyCursorSuppression);
+    win.webContents.on("did-finish-load", applyBusyCursorSuppression);
+  }
   let recoveries = 0;
   // Confirmed-blank streak for the GPU fallback (gpu-mode.cjs):
   // only paint probes whose JS actually ran and found an empty
@@ -1004,6 +1023,15 @@ function splashWindow() {
   });
   win.maximize();
   keepWarmOnClose(win);
+  // Splash bhi busy-cursor suppression ke andar (cursor-mode.cjs):
+  // ye window baad mein mainWindow banti hai aur wahan
+  // installRendererRecovery bhi yahi injection lagata hai, lekin
+  // splash ki pehli data-URL screen us se pehle load hoti hai.
+  if (busyCursorSuppressed()) {
+    win.webContents.on("dom-ready", () => {
+      if (!win.isDestroyed()) win.webContents.insertCSS(BUSY_CURSOR_CSS).catch(() => {});
+    });
+  }
   win.loadURL(
     "data:text/html;charset=utf-8," +
       encodeURIComponent(
