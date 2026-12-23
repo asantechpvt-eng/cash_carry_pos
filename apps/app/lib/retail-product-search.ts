@@ -1,16 +1,14 @@
-// Retail product search rule (owner Dec 23, 2026).
+// Retail product search rule (owner Dec 23, 2026, final).
 //
-// Typing a barcode/code must narrow from the START of the code:
-// "112" shows codes beginning 112..., never a barcode that merely
-// contains 112 in the middle. A digits-only query is therefore a
-// code query only. Text queries keep the familiar name search
-// (substring), while SKU/barcode fields still match by prefix so a
-// partial code cannot surface middle matches.
-//
-// Owner Dec 23 (100000): once the typed code EXACTLY matches a
-// barcode/SKU/alt/unit code, ONLY that item shows — prefix
-// suggestions (100000xxx) disappear. Prefix suggestions remain
-// only while no exact code exists yet (partial typing).
+// A digits-only query is a BARCODE query and matches EXACTLY only:
+// the full code typed/scanned shows only the item whose SKU,
+// barcode, alt barcode or unit barcode EQUALS the typed code.
+// Partial digit typing shows NO code suggestions at all — prefix
+// suggestions (typing 100000 surfacing 100000xxx items) and
+// middle-of-barcode matches are both banned by the owner ("jo
+// exact likha h wohi ana chahye"). Text queries keep the familiar
+// name search (substring), and code fields match by prefix there
+// so an alphanumeric code can still be found from its start.
 
 export interface RetailProductSearchLike {
   name: string;
@@ -35,7 +33,11 @@ export function escapeProductSearchLike(queryRaw: string): string {
 
 /** SQL LIKE patterns for one product search. `contains` is null for
  *  a digits-only code query: name/brand/category must not bring
- *  back middle-of-barcode or number-in-name rows. */
+ *  back middle-of-barcode or number-in-name rows. For a digits-only
+ *  query `codePrefix` carries NO wildcard on purpose: every SQL
+ *  path feeds it to ILIKE, and a LIKE pattern without wildcards is
+ *  an exact match — so numeric searches can only ever return the
+ *  item whose code equals the typed code, never prefix rows. */
 export function retailProductSearchPatterns(queryRaw: string): {
   numeric: boolean;
   contains: string | null;
@@ -47,7 +49,7 @@ export function retailProductSearchPatterns(queryRaw: string): {
   return {
     numeric,
     contains: numeric ? null : `%${q}%`,
-    codePrefix: `${q}%`,
+    codePrefix: numeric ? q : `${q}%`,
     codeExact: queryRaw.trim(),
   };
 }
@@ -67,8 +69,9 @@ function containsQuery(
   return (value ?? "").toLowerCase().includes(q);
 }
 
-/** Client-side twin of the SQL rule. Exact codes naturally match
- *  the prefix test; callers that rank exact first keep doing so. */
+/** Client-side twin of the SQL rule. A digits-only query matches
+ *  ONLY an exact code — no prefix suggestions while typing digits.
+ *  Text queries keep prefix code matching plus name substring. */
 export function matchesRetailProductSearch(
   product: RetailProductSearchLike,
   queryRaw: string,
@@ -76,13 +79,16 @@ export function matchesRetailProductSearch(
   const q = queryRaw.trim().toLowerCase();
   if (!q) return true;
 
+  if (isNumericProductQuery(q)) {
+    return isExactRetailProductCode(product, q);
+  }
+
   const codeMatches =
     startsWithQuery(product.sku, q) ||
     startsWithQuery(product.barcode, q) ||
     (product.altBarcodes ?? []).some((b) => startsWithQuery(b, q)) ||
     (product.units ?? []).some((u) => startsWithQuery(u.barcode, q));
   if (codeMatches) return true;
-  if (isNumericProductQuery(q)) return false;
 
   return (
     containsQuery(product.name, q) ||
@@ -111,16 +117,20 @@ export function isExactRetailProductCode(
   );
 }
 
-/** Suggestion filter with the exact-code rule: if any product's
- *  code exactly equals the typed query, only those exact items
- *  show (100000 -> only 100000, never 100000xxx). Otherwise the
- *  prefix/name rule applies for partial typing. */
+/** Suggestion filter with the exact-code rule. A digits-only query
+ *  shows ONLY the items whose code exactly equals the typed code
+ *  (100000 -> only the 100000 item, never 100000xxx, and nothing at
+ *  all while the code is still partial). Text queries use the
+ *  prefix/name rule. */
 export function filterRetailProductSearch<T extends RetailProductSearchLike>(
   products: readonly T[],
   queryRaw: string,
 ): T[] {
   const q = queryRaw.trim();
   if (!q) return [...products];
+  if (isNumericProductQuery(q)) {
+    return products.filter((p) => isExactRetailProductCode(p, q));
+  }
   const exact = products.filter((p) => isExactRetailProductCode(p, q));
   if (exact.length > 0) return exact;
   return products.filter((p) => matchesRetailProductSearch(p, q));

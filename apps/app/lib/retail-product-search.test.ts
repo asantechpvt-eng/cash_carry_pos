@@ -27,11 +27,22 @@ test("112: exact code alone, prefix items hidden (owner 100000)", () => {
     filterRetailProductSearch(PRODUCTS, "112").map((p) => p.name),
     ["Exact Code Item"],
   );
-  // No exact code yet (partial typing): prefix suggestions remain,
-  // middle-of-barcode never appears.
+  // Partial digit typing shows NOTHING: prefix suggestions are
+  // banned outright (owner screenshot: 100000 par 100000xxx wale
+  // 4 item aa rahe thay jabke 100000 kisi ka exact code nahi tha).
   assert.deepEqual(
     filterRetailProductSearch(PRODUCTS, "1122").map((p) => p.name),
-    ["Prefix Code Item"],
+    [],
+  );
+  assert.deepEqual(
+    filterRetailProductSearch(
+      [
+        { name: "Prefix A", sku: "100000123", barcode: "10000055662" },
+        { name: "Prefix B", sku: "100000999", barcode: "10000028315" },
+      ],
+      "100000",
+    ).map((p) => p.name),
+    [],
   );
   assert.deepEqual(
     filterRetailProductSearch(
@@ -44,6 +55,9 @@ test("112: exact code alone, prefix items hidden (owner 100000)", () => {
     ).map((p) => p.name),
     ["Exact"],
   );
+  // Middle-of-barcode never appears either.
+  assert.equal(matchesRetailProductSearch(PRODUCTS[2], "112"), false);
+  assert.equal(matchesRetailProductSearch(PRODUCTS[1], "112"), false);
 });
 
 test("numeric query does not fall back to a number in the name", () => {
@@ -67,7 +81,9 @@ test("SQL patterns: numeric has no contains arm and escapes LIKE chars", () => {
   assert.deepEqual(retailProductSearchPatterns("112"), {
     numeric: true,
     contains: null,
-    codePrefix: "112%",
+    // No wildcard for numeric queries: ILIKE with this pattern is
+    // an exact match, so SQL paths return exact-code rows only.
+    codePrefix: "112",
     codeExact: "112",
   });
   assert.deepEqual(retailProductSearchPatterns(" tea_900% "), {
