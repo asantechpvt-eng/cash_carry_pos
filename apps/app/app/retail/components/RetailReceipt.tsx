@@ -412,7 +412,7 @@ export function RetailReceipt({
         <div className="my-2 border-t border-double" />
         <div className="flex items-baseline justify-between text-[17px] font-extrabold">
           <span>{receipt.isReturn ? "REFUND" : "NET AMOUNT"}</span>
-          <span>{formatPaisa(receipt.totalPaisa, "")}</span>
+          <span>Rs {formatPaisa(receipt.totalPaisa, "").trim()}</span>
         </div>
         {receipt.isReturn ? (
           <>
@@ -434,7 +434,7 @@ export function RetailReceipt({
             {payment.kind === "cash" && receipt.partialCreditPaisa === 0 && (
               <>
                 <Row
-                  label="CASH PAID"
+                  label="CASH PAID (Cash+)"
                   value={formatPaisa(payment.givenPaisa, "")}
                 />
                 <Row
@@ -446,38 +446,38 @@ export function RetailReceipt({
             )}
             {payment.kind === "card" && (
               <Row
-                label="Paid by Card"
+                label="Card PAID"
                 value={formatPaisa(receipt.totalPaisa, "")}
               />
             )}
             {payment.kind === "jazzcash" && (
               <Row
-                label="Paid by JazzCash"
+                label="JazzCash PAID"
                 value={formatPaisa(receipt.totalPaisa, "")}
               />
             )}
             {payment.kind === "easypaisa" && (
               <Row
-                label="Paid by EasyPaisa"
+                label="EasyPaisa PAID"
                 value={formatPaisa(receipt.totalPaisa, "")}
               />
             )}
             {payment.kind === "bank_transfer" && (
               <Row
-                label="Paid by Bank Transfer"
+                label="Bank Transfer PAID"
                 value={formatPaisa(receipt.totalPaisa, "")}
               />
             )}
             {payment.kind === "cash_on_delivery" && (
               <Row
-                label="Cash on Delivery"
+                label="Cash on Delivery PAID"
                 value={formatPaisa(receipt.totalPaisa, "")}
               />
             )}
             {payment.kind === "cash" && receipt.partialCreditPaisa > 0 && (
               <>
                 <Row
-                  label="CASH PAID"
+                  label="CASH PAID (Cash+)"
                   value={formatPaisa(payment.givenPaisa, "")}
                 />
                 {printBalance && (
@@ -495,7 +495,6 @@ export function RetailReceipt({
                   label="Added to Credit"
                   value={formatPaisa(receipt.totalPaisa, "")}
                 />
-                <Row label="Customer" value={payment.customerName} small />
                 {printBalance && payment.outstandingPaisa !== null && (
                   <Row
                     label="Outstanding Balance"
@@ -512,11 +511,7 @@ export function RetailReceipt({
                     keeps the old single-line block. */}
                 {payment.legs.length > 0 ? (
                   <>
-                    <Row
-                      label="SPLIT PAYMENT"
-                      value={formatPaisa(receipt.totalPaisa, "")}
-                      bold
-                    />
+                    <Row label="SPLIT PAYMENT" value="" bold />
                     {payment.legs.map((leg) => (
                       <Row
                         key={leg.method}
@@ -524,7 +519,7 @@ export function RetailReceipt({
                           leg.method === "credit"
                             ? "ON CREDIT"
                             : leg.method === "cash"
-                              ? "CASH PAID"
+                              ? "CASH PAID (Cash+)"
                               : `${saleMethodDisplayLabel(leg.method)} PAID`
                         }
                         value={formatPaisa(leg.amountPaisa, "")}
@@ -552,7 +547,7 @@ export function RetailReceipt({
                       value={formatPaisa(receipt.totalPaisa, "")}
                     />
                     <Row
-                      label="CASH PAID"
+                      label="CASH PAID (Cash+)"
                       value={formatPaisa(payment.givenPaisa, "")}
                     />
                     <Row

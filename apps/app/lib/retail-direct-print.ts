@@ -252,26 +252,118 @@ async function sendOneBillCopy(input: {
   return null;
 }
 
-/** Plain-text form of a slip HTML document, for the embedded
- *  thermal printer (text only). Layout tables become lines. */
-export function slipHtmlToText(html: string): string {
-  return html
-    .replace(/<style[\s\S]*?<\/style>/gi, "")
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(div|tr|p|li|h[1-6]|table)>/gi, "\n")
-    .replace(/<\/td>/gi, "  ")
-    .replace(/<[^>]+>/g, "")
+/** Alignment markers slipHtmlToText prefixes to a line whose
+ *  HTML block was centred / right-aligned, so the text print
+ *  keeps the preview's alignment (owner Dec 23 slip audit:
+ *  payment / ledger / GRN slips printed left-aligned while
+ *  the preview showed them centred). slipTextWithSettings
+ *  consumes the markers; they never reach the paper. */
+export const SLIP_CENTER_MARK = "\x02";
+export const SLIP_RIGHT_MARK = "\x03";
+
+function decodeSlipEntities(text: string): string {
+  return text
     .replace(/&nbsp;/g, " ")
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .split("\n")
-    .map((l) => l.replace(/\s+/g, " ").trim())
-    .filter(Boolean)
+    .replace(/&#39;/g, "'");
+}
+
+/** Plain-text form of a slip HTML document, for the embedded
+ *  thermal printer (text only). Layout tables become lines;
+ *  centred and right-aligned blocks keep their alignment via
+ *  the markers above, so the printed slip reads like the
+ *  preview the owner checked. */
+export function slipHtmlToText(html: string): string {
+  const src = html
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    // The document head (title / meta) is not slip content.
+    .replace(/<head[\s\S]*?<\/head>/gi, "");
+  type Align = "left" | "center" | "right";
+  const lines: { text: string; align: Align }[] = [];
+  let cur = "";
+  let curAlign: Align | null = null;
+  const stack: { tag: string; align: Align | null }[] = [];
+  const effectiveAlign = (): Align => {
+    for (let i = stack.length - 1; i >= 0; i--) {
+      if (stack[i].align) return stack[i].align as Align;
+    }
+    return "left";
+  };
+  const flush = () => {
+    const text = cur.replace(/\s+/g, " ").trim();
+    if (text) lines.push({ text, align: curAlign ?? "left" });
+    cur = "";
+    curAlign = null;
+  };
+  const addText = (raw: string) => {
+    const text = decodeSlipEntities(raw);
+    if (text.trim() && curAlign === null) curAlign = effectiveAlign();
+    cur += text;
+  };
+  const BLOCK_CLOSE = new Set([
+    "div", "tr", "p", "li", "h1", "h2", "h3", "h4", "h5", "h6",
+    "table", "section", "header", "footer",
+  ]);
+  const VOID = new Set(["img", "br", "hr", "input", "meta", "link"]);
+  const tokens = src.split(/(<[^>]+>)/g);
+  for (const token of tokens) {
+    if (!token) continue;
+    if (!token.startsWith("<")) {
+      addText(token);
+      continue;
+    }
+    const close = /^<\/\s*([a-z0-9]+)/i.exec(token);
+    if (close) {
+      const tag = close[1].toLowerCase();
+      if (tag === "td" || tag === "th") {
+        cur += "  ";
+      } else if (BLOCK_CLOSE.has(tag)) {
+        flush();
+      }
+      for (let i = stack.length - 1; i >= 0; i--) {
+        if (stack[i].tag === tag) {
+          stack.length = i;
+          break;
+        }
+      }
+      continue;
+    }
+    const open = /^<\s*([a-z0-9]+)/i.exec(token);
+    if (!open) continue;
+    const tag = open[1].toLowerCase();
+    if (tag === "br") {
+      flush();
+      continue;
+    }
+    if (VOID.has(tag) || /\/>$/.test(token)) continue;
+    const style = /text-align\s*:\s*(center|right|left)/i.exec(token);
+    stack.push({
+      tag,
+      align: style ? (style[1].toLowerCase() as Align) : null,
+    });
+  }
+  flush();
+  return lines
+    .map((l) =>
+      l.align === "center"
+        ? SLIP_CENTER_MARK + l.text
+        : l.align === "right"
+          ? SLIP_RIGHT_MARK + l.text
+          : l.text,
+    )
     .join("\n");
+}
+
+/** True when a slip HTML document carries the Alkareem logo
+ *  image (the preview's header) — the text print then sends
+ *  the same logo raster above the text, so the shop identity
+ *  the preview shows also reaches the paper. */
+export function slipHtmlHasAlkareemLogo(html: string): boolean {
+  return html.includes("AL-KAREEM CASH");
 }
 
 /** Wrap a plain-text slip (payment / ledger / GRN) in this
@@ -287,6 +379,12 @@ export function slipTextWithSettings(
     line.length >= width
       ? line.slice(0, width)
       : " ".repeat(Math.floor((width - line.length) / 2)) + line;
+  const alignLine = (line: string) =>
+    line.startsWith(SLIP_CENTER_MARK)
+      ? center(line.slice(1))
+      : line.startsWith(SLIP_RIGHT_MARK)
+        ? line.slice(1).padStart(width).slice(-Math.max(width, line.length - 1))
+        : line;
   const extra = (value: string) =>
     value
       ? value.split("\n").map(center).join("\n") + "\n"
@@ -309,7 +407,7 @@ export function slipTextWithSettings(
         : "";
   return (
     prefix + top +
-    text.split("\n").map((line) => line.trimEnd()).join("\n") + "\n" +
+    text.split("\n").map((line) => alignLine(line).trimEnd()).join("\n") + "\n" +
     extra(settings.footerText) + "\x1bE\x00\x1b2\n" + bottom
   );
 }
@@ -335,10 +433,19 @@ export async function sendRetailSlipHtmlDirect(input: {
   const printer =
     configured && !isVirtualPrinterName(configured) ? configured : null;
   try {
+    // Preview = print (owner Dec 23 slip audit): when the slip
+    // HTML carries the shop logo, the text conversion drops
+    // the <img> — send the same logo raster above the text so
+    // the printed slip carries the shop identity the preview
+    // shows (the bill slip already does this).
+    const logoRaster =
+      settings.logo && slipHtmlHasAlkareemLogo(input.html)
+        ? alkareemLogoRasterBase64(settings.logoWidthMm)
+        : null;
     const sent = await printViaAsanPrint(
       printer ?? "POS-80",
       slipTextWithSettings(slipHtmlToText(input.html), settings),
-      null,
+      logoRaster,
       undefined,
       { cut: settings.autoCut },
     );

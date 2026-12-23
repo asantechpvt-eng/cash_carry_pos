@@ -446,7 +446,10 @@ export function retailReceiptBodyHtml(
   parts.push(
     `<table style="width:100%;border-collapse:collapse;"><tr>` +
       `<td style="text-align:left;vertical-align:top;font-size:17px;font-weight:800;">${receipt.is_return ? "REFUND" : "NET AMOUNT"}</td>` +
-      `<td style="text-align:right;vertical-align:top;font-size:17px;font-weight:800;">${money(receipt.grand_total_paisa)}</td>` +
+      // Preview = print (owner Dec 23 slip audit): the direct
+      // text slip prints "Rs" before the NET figure, so the
+      // HTML preview carries it too — one figure, one form.
+      `<td style="text-align:right;vertical-align:top;font-size:17px;font-weight:800;">Rs ${money(receipt.grand_total_paisa)}</td>` +
       `</tr></table>`,
   );
 

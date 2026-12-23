@@ -289,6 +289,8 @@ export default function LabelsApp() {
         name: `${product.name}${labelUnitName(product, code) ? ` — ${labelUnitName(product, code)}` : ""}`,
         pricePaisa: labelPricePaisa(product, code),
         code,
+        // The preview's Bin line prints too (Dec 23 slip audit).
+        binCodes: product.bin_codes,
       }));
       const sentTo = await sendRetailHtmlDirect({
         printer: names.label,

@@ -21,6 +21,11 @@ export interface StickerLabel {
   name: string;
   pricePaisa: number;
   code: string;
+  /** Bin codes the stock labels page preview shows under the
+   *  price — the print document carries them too, so the
+   *  printed label matches the preview (owner Dec 23 slip
+   *  audit). Absent = no bin line, as before. */
+  binCodes?: string[];
 }
 
 /** At most this many labels on one sheet (see the header). */
@@ -102,7 +107,8 @@ function escapeHtml(value: string): string {
 }
 
 /** The label sheet as a standalone print document (A4, flex-wrap
- *  labels ~50×30mm — the same size the stock labels page prints).
+ *  labels 52×34mm — the exact size the stock labels page preview
+ *  renders, bin line included, so print = preview).
  *  An empty list renders an empty document (the caller checks). */
 export function retailStickersHtml(labels: readonly StickerLabel[]): string {
   const body = labels
@@ -110,6 +116,7 @@ export function retailStickersHtml(labels: readonly StickerLabel[]): string {
       (l) => `<div class="label">
   <div class="name">${escapeHtml(l.name)}</div>
   <div class="price">${escapeHtml(formatPaisa(l.pricePaisa))}</div>
+  ${l.binCodes && l.binCodes.length > 0 ? `<div class="bin">Bin ${escapeHtml(l.binCodes.join(", "))}</div>` : ""}
   <div class="bars">${code128SvgString(l.code)}</div>
   <div class="code">${escapeHtml(l.code)}</div>
 </div>`,
@@ -121,11 +128,12 @@ export function retailStickersHtml(labels: readonly StickerLabel[]): string {
   * { box-sizing: border-box; }
   body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; }
   .sheet { display: flex; flex-wrap: wrap; gap: 4mm; padding: 4mm; }
-  .label { width: 50mm; height: 30mm; border: 1px solid #999; border-radius: 2mm;
+  .label { width: 52mm; height: 34mm; border: 1px solid #999; border-radius: 2mm;
     display: flex; flex-direction: column; align-items: center; justify-content: space-between;
     padding: 2mm; text-align: center; break-inside: avoid; page-break-inside: avoid; overflow: hidden; }
   .name { font-size: 10pt; font-weight: bold; line-height: 1.15; max-height: 2.4em; overflow: hidden; }
-  .price { font-size: 9pt; }
+  .price { font-size: 11pt; font-weight: bold; }
+  .bin { font-size: 7.5pt; color: #444; }
   .bars svg { max-width: 100%; height: 28px; }
   .code { font-size: 8pt; letter-spacing: 0.05em; }
   @media print { body { background: #fff; } }
