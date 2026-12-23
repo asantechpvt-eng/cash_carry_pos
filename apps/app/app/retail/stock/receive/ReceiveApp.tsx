@@ -12,8 +12,11 @@
 // bill details, the item picker, the editable lines grid,
 // landed-cost expenses / taxes / adjustment, the live totals and
 // the supplier benefit are all on this one screen at the same
-// time — no Next / Previous steps anywhere. Column checkboxes
-// above the lines grid show or hide the optional columns
+// time — no Next / Previous steps anywhere. The Landed-cost and
+// Supplier scheme / benefit sections start collapsed (owner
+// Dec 24, 2026) so the items list fits 13–14 products before
+// its own scroll. Column checkboxes beside the search field
+// show or hide the optional columns
 // (Batch, MFG, Expiry, Discount %, Purchase Tax %, Comments,
 // Retail Price, Product Detail); the choice is remembered on
 // this PC. Nothing is saved while typing: one click on
@@ -159,9 +162,13 @@ const COLUMNS: { key: ColKey; label: string }[] = [
  *  FormSection (owner Dec 23, 2026: "Purchase Add popup bhi
  *  Product Add popup jaisa ho, sections ke sath"): a bordered
  *  box with the green accent bar + section title on its header
- *  row. Unlike the product form's sections these never collapse
- *  — on the purchase screen everything stays visible on the one
- *  screen at the same time. Presentation only. */
+ *  row. The main sections (Supplier & Bill, Items) never
+ *  collapse — they stay visible on the one screen at the same
+ *  time, and Totals sits inside Items under the product list.
+ *  The two optional sections (Landed-cost expenses and
+ *  Supplier scheme / benefit) use GrnFoldSection below and start
+ *  closed (owner Dec 24, 2026), so the items list gets the room.
+ *  Presentation only. */
 function GrnSection({
   title,
   grow,
@@ -185,6 +192,46 @@ function GrnSection({
         <span className="text-[13px] font-semibold text-ink2">{title}</span>
       </div>
       <div className={grow ? "flex min-h-0 flex-1 flex-col px-2.5 py-1.5" : "px-2.5 py-1.5"}>{children}</div>
+    </section>
+  );
+}
+
+/** Collapsible section — same bordered box + accent bar as
+ *  GrnSection, but the header is a toggle and the body starts
+ *  CLOSED (owner Dec 24, 2026: "Landed-cost expenses taxes
+ *  adjustment aur Supplier scheme benefit sections ko collapse
+ *  laga do, by default band"). Used only for those two optional
+ *  sections, so the room they free goes to the items list, where
+ *  13–14 products fit on the one screen before the grid scrolls.
+ *  Collapsing never clears anything: the field state lives in
+ *  ReceiveApp, the values still count in the totals and still
+ *  save with the GRN. Presentation only. */
+function GrnFoldSection({
+  title,
+  className,
+  children,
+}: {
+  title: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section
+      aria-label={title}
+      className={`shrink-0 rounded-xl border border-line ${className ?? ""}`}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center gap-2 px-2.5 py-1 text-left"
+      >
+        <span className="h-3.5 w-1 shrink-0 rounded-full bg-grad-primary shadow-[0_0_8px_var(--brand-bar-glow)]" />
+        <span className="text-[13px] font-semibold text-ink2">{title}</span>
+        <span aria-hidden className="ml-auto text-xs text-muted">{open ? "▾" : "▸"}</span>
+      </button>
+      {open && <div className="border-t border-line/60 px-2.5 py-1.5">{children}</div>}
     </section>
   );
 }
@@ -884,17 +931,56 @@ export default function ReceiveApp() {
             height, so nothing on this screen ever moves or scrolls
             to make room for results. */}
         <div className="relative">
-          <div className="flex max-w-xl items-end gap-2">
-            <div className="min-w-0 flex-1">
+          {/* Search row — the search field, the Search button and
+              the Columns tick bar all sit on this ONE row (owner
+              Dec 24, 2026: "column wali tick bar ko search bar
+              field ke aage adjust kar do"); the tick bar no longer
+              takes its own row above the grid, so the items list
+              below gets the height. No hint line under the field
+              (owner, same day: woh line remove kar do). */}
+          <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
+            <div className="w-full max-w-xl sm:w-auto sm:min-w-64 sm:flex-1">
               <Field label="Items — scan or search to add">
                 <input ref={searchInputRef} className={inputCls} placeholder="Scan barcode or search by name" value={search} onChange={(e) => { setSearch(e.target.value); setPickerOpen(true); }} onFocus={() => setPickerOpen(true)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); setPickerOpen(true); paged.reload(); } if (e.key === "Escape") setPickerOpen(false); }} aria-label="Search products" />
               </Field>
             </div>
             <button type="button" className={btnGhostCls} onClick={() => { setPickerOpen(true); paged.reload(); }}>Search</button>
+            {/* Column checkboxes — show / hide the optional grid
+                columns (owner Dec 23, 2026). Hiding a column never
+                clears its values; they still save with the GRN. */}
+            <div className="flex h-[30px] flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="text-xs font-medium text-ink2">Columns:</span>
+              {COLUMNS.map((c) => (
+                <label key={c.key} className="flex cursor-pointer items-center gap-1 text-xs text-ink2">
+                  <input
+                    type="checkbox"
+                    checked={cols[c.key]}
+                    onChange={(e) => setCols((cur) => ({ ...cur, [c.key]: e.target.checked }))}
+                  />
+                  {c.label}
+                </label>
+              ))}
+              {lines.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className={btnGhostCls}
+                    onClick={() => setLines((cur) => cur.map((l) => ({ ...l, costRupees: paisaToRupeesInput(l.product.cost_paisa) })))}
+                  >
+                    Clear Rates
+                  </button>
+                  <button
+                    type="button"
+                    className={btnGhostCls}
+                    onClick={() => setLines((cur) => cur.map((l) => ({ ...l, qty: 1 })))}
+                  >
+                    Clear Qty
+                  </button>
+                  <span className="self-center text-xs text-muted">{lines.length} product{lines.length === 1 ? "" : "s"} in this delivery.</span>
+                </div>
+              )}
+            </div>
           </div>
-          {!searchActive && (
-            <p className="mt-1 text-[11px] text-muted">Search above — scan a barcode or type a name or code. The full product list is not shown on its own.</p>
-          )}
           {searchActive && products === null && <p className="mt-1 text-xs text-muted">Loading products…</p>}
           {pickerOpen && searchActive && products !== null && (
             <div className="absolute inset-x-0 top-full z-30 mt-1 max-w-3xl rounded-xl border border-line bg-panel shadow-2xl">
@@ -919,42 +1005,6 @@ export default function ReceiveApp() {
               <div className="border-t border-line px-2 py-1">
                 <ProductPager page={paged.page} total={paged.total} onPage={paged.setPage} />
               </div>
-            </div>
-          )}
-        </div>
-
-        {/* Column checkboxes — show / hide the optional grid
-            columns (owner Dec 23, 2026). Hiding a column never
-            clears its values; they still save with the GRN. */}
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="text-xs font-medium text-ink2">Columns:</span>
-          {COLUMNS.map((c) => (
-            <label key={c.key} className="flex cursor-pointer items-center gap-1 text-xs text-ink2">
-              <input
-                type="checkbox"
-                checked={cols[c.key]}
-                onChange={(e) => setCols((cur) => ({ ...cur, [c.key]: e.target.checked }))}
-              />
-              {c.label}
-            </label>
-          ))}
-          {lines.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                className={btnGhostCls}
-                onClick={() => setLines((cur) => cur.map((l) => ({ ...l, costRupees: paisaToRupeesInput(l.product.cost_paisa) })))}
-              >
-                Clear Rates
-              </button>
-              <button
-                type="button"
-                className={btnGhostCls}
-                onClick={() => setLines((cur) => cur.map((l) => ({ ...l, qty: 1 })))}
-              >
-                Clear Qty
-              </button>
-              <span className="self-center text-xs text-muted">{lines.length} product{lines.length === 1 ? "" : "s"} in this delivery.</span>
             </div>
           )}
         </div>
@@ -994,10 +1044,10 @@ export default function ReceiveApp() {
                   <Fragment key={l.product.id}>
                   <tr className={`border-t border-line ${trCls}`}>
                     <td className={tdCls}>
-                      <span className="font-medium text-ink">{retailProductDisplayName(l.product)}</span>
-                      <span className="block text-xs text-muted">{l.product.sku} · per {l.product.base_unit} · Pack: {formatPacks(l.product.units ?? [])}</span>
+                      <span className="block truncate text-[13px] font-bold leading-tight text-ink">{retailProductDisplayName(l.product)}</span>
+                      <span className="block truncate text-[11px] leading-tight text-muted">{l.product.sku} · per {l.product.base_unit} · Pack: {formatPacks(l.product.units ?? [])}</span>
                       {formatConversions(l.product.units ?? [], l.product.base_unit).length > 0 && (
-                        <span className="block text-xs text-muted">
+                        <span className="block truncate text-[11px] leading-tight text-muted">
                           Conversion: {formatConversions(l.product.units ?? [], l.product.base_unit).join(" · ")}
                           {packQtyText(l) && <> · this line: {l.qty} {l.product.base_unit} = {packQtyText(l)}</>}
                         </span>
@@ -1005,9 +1055,9 @@ export default function ReceiveApp() {
                     </td>
                     <td className={tdNumCls}>
                       <span className="flex items-center justify-end gap-1">
-                        <button type="button" aria-label="Decrease quantity" className="h-7 w-7 shrink-0 rounded-lg border border-line bg-panel text-sm font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.max(0, Math.round((l.qty - 1) * 1000) / 1000) })}>−</button>
+                        <button type="button" aria-label="Decrease quantity" className="h-6 w-6 shrink-0 rounded-md border border-line bg-panel text-sm font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.max(0, Math.round((l.qty - 1) * 1000) / 1000) })}>−</button>
                         <input className={`${inputCls} mt-0 min-w-0 flex-1 text-center`} type="number" min="0" step="0.001" value={l.qty} onChange={(e) => updateLine(l.product.id, { qty: Number(e.target.value) })} aria-label={`Quantity for ${l.product.name}`} />
-                        <button type="button" aria-label="Increase quantity" className="h-7 w-7 shrink-0 rounded-lg border border-line bg-panel text-sm font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.round((l.qty + 1) * 1000) / 1000 })}>+</button>
+                        <button type="button" aria-label="Increase quantity" className="h-6 w-6 shrink-0 rounded-md border border-line bg-panel text-sm font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.round((l.qty + 1) * 1000) / 1000 })}>+</button>
                       </span>
                     </td>
                     <td className={tdNumCls}>
@@ -1089,14 +1139,41 @@ export default function ReceiveApp() {
           </div>
         )}
 
+        {/* Totals live INSIDE the Items section, right under the
+            product list — Candela style (owner Dec 24, 2026:
+            "Totals ko product list ke andar neeche banao, ek
+            screen par sab"). Always visible, never part of the
+            Landed-cost collapse: goods, discount, landed, taxes
+            and adjustment in one strip, Total Amount prominent
+            at the right. Same figures as before — display only. */}
+        {lines.length > 0 && (
+          <div className="mt-2 shrink-0 border-t border-line pt-1.5">
+            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 text-xs">
+              <span className="flex items-baseline gap-1.5"><span className="text-muted">Goods total</span> <strong className="text-ink">{formatPaisa(goodsTotal)}</strong></span>
+              {discountTotal > 0 && <span className="flex items-baseline gap-1.5"><span className="text-muted">Discount</span> <strong className="text-ink">− {formatPaisa(discountTotal)}</strong></span>}
+              {landedTotal > 0 && <span className="flex items-baseline gap-1.5"><span className="text-muted">Landed cost</span> <strong className="text-ink">+ {formatPaisa(landedTotal)}</strong></span>}
+              {purchaseTaxTotal > 0 && <span className="flex items-baseline gap-1.5"><span className="text-muted">Purchase Tax</span> <strong className="text-ink">+ {formatPaisa(purchaseTaxTotal)}</strong></span>}
+              {advanceTaxPaisa > 0 && <span className="flex items-baseline gap-1.5"><span className="text-muted">Advance Tax</span> <strong className="text-ink">+ {formatPaisa(advanceTaxPaisa)}</strong></span>}
+              {(adjPaisa ?? 0) !== 0 && <span className="flex items-baseline gap-1.5"><span className="text-muted">Adjustment</span> <strong className="text-ink">{(adjPaisa ?? 0) > 0 ? "+ " : "− "}{formatPaisa(Math.abs(adjPaisa ?? 0))}</strong></span>}
+              <span className="ml-auto flex items-baseline gap-2"><span className="text-[13px] font-semibold text-ink">Total Amount</span> <strong className="text-base font-bold text-ink">{formatPaisa(grandTotal)}</strong></span>
+            </div>
+            {invoiceAmountPaisa !== null && invoiceAmountPaisa !== grandTotal && (
+              <p className="mt-0.5 text-[11px] text-amber-200">Invoice Amount {formatPaisa(invoiceAmountPaisa)} differs from the computed Total Amount by {formatPaisa(Math.abs(invoiceAmountPaisa - grandTotal))} — check the supplier's bill before receiving.</p>
+            )}
+          </div>
+        )}
+
         </GrnSection>
 
         {/* (172, Candela C4) Landed-cost expenses, advance tax and
-            adjustment — always visible beside the live totals
-            breakdown. Landed cost goes into the batch cost;
-            purchase/advance tax do not. */}
-        <div className="flex shrink-0 items-stretch gap-2">
-        <GrnSection title="Landed-cost expenses, taxes & adjustment" className="min-w-0 flex-1">
+            adjustment — its own full-width fold under the Items
+            section (Totals is NOT in here; it lives under the
+            product list). Landed cost goes into the batch cost;
+            purchase/advance tax do not. The section starts
+            COLLAPSED (owner Dec 24, 2026) so the items list gets
+            the room; its values still show in the totals strip
+            under the list and still save while it is closed. */}
+        <GrnFoldSection title="Landed-cost expenses, taxes & adjustment">
           <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
             <Field label="Loading Expense">
               <input className={inputCls} type="number" min="0" step="0.01" value={loadingRs} onChange={(e) => setLoadingRs(e.target.value)} placeholder="0" />
@@ -1127,27 +1204,13 @@ export default function ReceiveApp() {
             </Field>
           </div>
           <p className="mt-1 text-[11px] leading-snug text-muted">Advance Tax: type a % or the Rs amount directly — the Rs amount is stored. Landed cost joins the batch cost; Purchase Tax and Advance Tax are not part of the cost.</p>
-        </GrnSection>
-        <GrnSection title="Totals" className="w-72 shrink-0">
-        <div className="space-y-0.5 text-xs">
-          <p className="flex justify-between"><span className="text-muted">Goods total</span> <strong className="text-ink">{formatPaisa(goodsTotal)}</strong></p>
-          {discountTotal > 0 && <p className="flex justify-between"><span className="text-muted">Discount</span> <strong className="text-ink">− {formatPaisa(discountTotal)}</strong></p>}
-          {landedTotal > 0 && <p className="flex justify-between"><span className="text-muted">Landed cost (loading {formatPaisa(rupeesToPaisa(loadingRs) ?? 0)} · freight {formatPaisa(rupeesToPaisa(freightRs) ?? 0)} · other {formatPaisa(rupeesToPaisa(otherRs) ?? 0)})</span> <strong className="text-ink">+ {formatPaisa(landedTotal)}</strong></p>}
-          {purchaseTaxTotal > 0 && <p className="flex justify-between"><span className="text-muted">Purchase Tax</span> <strong className="text-ink">+ {formatPaisa(purchaseTaxTotal)}</strong></p>}
-          {advanceTaxPaisa > 0 && <p className="flex justify-between"><span className="text-muted">Advance Tax</span> <strong className="text-ink">+ {formatPaisa(advanceTaxPaisa)}</strong></p>}
-          {(adjPaisa ?? 0) !== 0 && <p className="flex justify-between"><span className="text-muted">Adjustment</span> <strong className="text-ink">{(adjPaisa ?? 0) > 0 ? "+ " : "− "}{formatPaisa(Math.abs(adjPaisa ?? 0))}</strong></p>}
-          <p className="flex justify-between border-t border-line pt-1 text-sm font-semibold text-ink"><span>Total Amount</span> <span>{formatPaisa(grandTotal)}</span></p>
-          {invoiceAmountPaisa !== null && invoiceAmountPaisa !== grandTotal && (
-            <p className="text-[11px] text-amber-200">Invoice Amount {formatPaisa(invoiceAmountPaisa)} differs from the computed Total Amount by {formatPaisa(Math.abs(invoiceAmountPaisa - grandTotal))} — check the supplier's bill before receiving.</p>
-          )}
-        </div>
-        </GrnSection>
-        </div>
+        </GrnFoldSection>
 
         {/* Supplier scheme / benefit (optional) — recorded against
             the created GRN after receiving. Tracking only; it does
-            not change stock. */}
-        <GrnSection title="Supplier scheme / benefit (optional)">
+            not change stock. Starts COLLAPSED like Landed-cost
+            (owner Dec 24, 2026). */}
+        <GrnFoldSection title="Supplier scheme / benefit (optional)">
           <p className="mb-1 text-[11px] text-muted">Rebate tracking only — it does not change stock.</p>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             <Field label="Benefit type">
@@ -1168,7 +1231,7 @@ export default function ReceiveApp() {
               <input className={inputCls} type="text" inputMode="decimal" value={benefitQty} onChange={(e) => setBenefitQty(e.target.value)} placeholder="—" />
             </Field>
           </div>
-        </GrnSection>
+        </GrnFoldSection>
 
         <p className="mt-2 shrink-0 rounded-lg border border-amber-500/30 bg-amber-500/[0.07] px-3 py-1.5 text-[11px] leading-snug text-amber-200">
           Nothing is saved yet. “Confirm &amp; Receive Stock” creates the GRN and receives it in the same action — stock and the supplier payable move at once. “Hold” saves a draft without adding stock.

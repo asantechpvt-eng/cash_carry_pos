@@ -130,22 +130,89 @@ test("one-screen fit: no page scroll at 1366, picker is a dropdown, footer pinne
   assert.ok(receive.includes("justify-end gap-2"), "the action footer is pinned right-aligned");
 });
 
-test("sections like the Product Add popup: named groups, all open on one screen", () => {
+test("sections like the Product Add popup: named groups on one screen", () => {
   assert.ok(receive.includes("function GrnSection"), "the purchase screen groups its parts in Product-popup-style sections");
   for (const title of [
     'title="Supplier & Bill"',
     'title="Items"',
     'title="Landed-cost expenses, taxes & adjustment"',
-    'title="Totals"',
     'title="Supplier scheme / benefit (optional)"',
   ]) {
     assert.ok(receive.includes(title), `a section titled ${title} must be on the screen`);
   }
-  // Sections never collapse on this screen — everything stays
-  // visible at once (the one-screen rule), so GrnSection carries
-  // no open/close state.
-  const grnSection = receive.slice(receive.indexOf("function GrnSection"), receive.indexOf("const COLS_STORAGE_KEY"));
+  // The main sections never collapse — Supplier & Bill and
+  // Items stay visible at once (the one-screen rule), so
+  // GrnSection itself carries no open/close state.
+  const grnSection = receive.slice(receive.indexOf("function GrnSection"), receive.indexOf("function GrnFoldSection"));
   assert.ok(!grnSection.includes("useState"), "GrnSection must not collapse — no open/close state");
+  assert.ok(receive.includes('<GrnSection title="Supplier & Bill">'), "Supplier & Bill is an always-open section");
+  assert.ok(receive.includes('<GrnSection title="Items" grow>'), "Items is an always-open section");
+});
+
+test("totals live under the product list, never inside the Landed collapse (owner Dec 24, 2026)", () => {
+  // Candela style: the totals strip sits INSIDE the Items
+  // section, right under the lines grid — always visible on the
+  // one screen, Total Amount prominent. There is no separate
+  // Totals section any more, and Totals is NOT part of the
+  // Landed-cost fold (the fold holds only the landed fields).
+  assert.ok(!receive.includes('title="Totals"'), "no separate Totals section — totals moved under the product list");
+  const gridIdx = receive.indexOf("grn-lines");
+  const totalIdx = receive.indexOf("Total Amount", gridIdx);
+  const landedIdx = receive.indexOf('<GrnFoldSection title="Landed-cost');
+  assert.ok(totalIdx > gridIdx, "Total Amount renders after (below) the lines grid");
+  assert.ok(totalIdx < landedIdx, "the totals strip is inside Items, before the Landed fold");
+  const foldBody = receive.slice(landedIdx, receive.indexOf('<GrnFoldSection title="Supplier scheme'));
+  assert.ok(!foldBody.includes("Total Amount"), "Totals must not sit inside the Landed-cost collapse");
+  assert.ok(!foldBody.includes("Goods total"), "the totals strip must not sit inside the Landed-cost collapse");
+  assert.ok(foldBody.includes('label="Loading Expense"'), "the Landed fold holds the landed fields only");
+});
+
+test("optional sections start collapsed: Landed-cost and Supplier benefit (owner Dec 24, 2026)", () => {
+  // The two optional sections fold shut by default so the items
+  // list gets the room; opening is one click on the header.
+  // Collapsing is presentation only — the field state lives in
+  // ReceiveApp, so values still count in Totals and still save.
+  const fold = receive.slice(receive.indexOf("function GrnFoldSection"), receive.indexOf("const COLS_STORAGE_KEY"));
+  assert.ok(fold.includes("useState(false)"), "the fold section starts closed");
+  assert.ok(fold.includes("aria-expanded={open}"), "the fold header is a proper toggle");
+  assert.ok(
+    receive.includes('<GrnFoldSection title="Landed-cost expenses, taxes & adjustment"'),
+    "Landed-cost expenses, taxes & adjustment is a fold section",
+  );
+  assert.ok(
+    receive.includes('<GrnFoldSection title="Supplier scheme / benefit (optional)">'),
+    "Supplier scheme / benefit is a fold section",
+  );
+  assert.ok(!receive.includes('<GrnSection title="Landed-cost'), "Landed-cost must not render as an always-open section");
+  assert.ok(!receive.includes('<GrnSection title="Supplier scheme'), "Supplier benefit must not render as an always-open section");
+});
+
+test("items view: tick bar beside the search field, no hint line, bold titles, dense rows (owner Dec 24, 2026)", () => {
+  // The old hint line under the search field is gone.
+  assert.ok(
+    !receive.includes("The full product list is not shown on its own"),
+    "the 'Search above — …' hint line under the search field is removed",
+  );
+  // The Columns tick bar sits in the SAME row as the search
+  // field (before the lines grid), not on its own row above it.
+  const searchIdx = receive.indexOf('aria-label="Search products"');
+  const colsIdx = receive.indexOf("Columns:");
+  const gridIdx = receive.indexOf("grn-lines");
+  assert.ok(searchIdx > -1 && colsIdx > searchIdx, "the Columns tick bar comes right after the search field");
+  assert.ok(colsIdx < gridIdx, "the Columns tick bar sits in the search row, above the lines grid");
+  // Item titles in the lines list are bold.
+  assert.ok(
+    receive.includes('font-bold leading-tight text-ink">{retailProductDisplayName(l.product)}'),
+    "the product title in each grid row is bold",
+  );
+  // Row fields are shorter — the scoped grid CSS pins 24px
+  // inputs so 13–14 products fit before the grid scrolls.
+  const css = read("../app/globals.css");
+  assert.ok(
+    /\.grn-lines input:not\(\[type="checkbox"\]\) \{\s*height: 24px;/.test(css),
+    "lines-grid inputs are 24px high (dense rows)",
+  );
+  assert.ok(css.includes(".grn-lines td"), "lines-grid cell density is scoped to the grid");
 });
 
 test("grid columns never squeeze: fixed layout, min-width = sum of visible columns", () => {

@@ -1520,6 +1520,28 @@ html[data-theme="light"] .counter-entry-focus:focus {
   padding: 2px 8px;
   font-size: 12px;
 }
+/* (owner Dec 24, 2026) Lines grid goes denser still: field
+   heights kam kar ke proper adjust — a row is now ~28px, so at
+   least 13–14 products fit in the items list on the one screen
+   (with the Landed-cost and Supplier-benefit sections starting
+   collapsed) before the grid's own scroll starts. Scoped to the
+   lines grid only; the header fields keep the 30px size above. */
+.retail-shell .grn-one-screen .grn-lines th {
+  padding: 3px 6px;
+  font-size: 11px;
+}
+.retail-shell .grn-one-screen .grn-lines td {
+  padding: 2px 6px;
+}
+.retail-shell .grn-one-screen .grn-lines input:not([type="checkbox"]) {
+  height: 24px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.retail-shell .grn-one-screen .grn-lines button {
+  min-height: 24px;
+}
 
 /* Retail product form, compact (Dec 1, owner order: the Add/Edit
    product form's fields were giant with endless scroll). The form
