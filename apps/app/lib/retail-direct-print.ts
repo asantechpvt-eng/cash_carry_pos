@@ -303,7 +303,8 @@ export function slipTextWithSettings(
         ? `\x1be${String.fromCharCode(Math.min(8, Math.ceil(Math.abs(settings.bottomFeedLines) / 6)))}`
         : "";
   return (
-    prefix + top + text + "\n" +
+    prefix + top +
+    text.split("\n").map((line) => line.trimEnd()).join("\n") + "\n" +
     extra(settings.footerText) + "\x1bE\x00\x1b2\n" + bottom
   );
 }

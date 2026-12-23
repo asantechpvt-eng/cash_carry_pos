@@ -103,14 +103,20 @@ export function isAlkareemShopName(name: string | null | undefined): boolean {
 }
 
 /** The logo raster at the Printer-settings size (owner Dec 22).
- *  Normal is the stored raster exactly (240x137 dots, centred).
- *  Large flips GS v 0 to double width. Small downsamples the
- *  bitmap to 70% so the printed logo really is smaller — the
- *  stored raster itself is never changed. */
+ *  Printed size is unchanged (small 168x96, normal 240x137 dots,
+ *  centred; large double width). Smooth feed (owner Dec 23:
+ *  slip atak atak kar nikalti hai): the stored raster is dense
+ *  (44% ink, 4,124 bytes, 137 rows) — on a cheap POS-80 the
+ *  whole job (logo + text) overruns the printer buffer and the
+ *  paper stops while data trickles in. Small/normal now send a
+ *  half-resolution bitmap (2x2 OR-pool, strokes preserved) with
+ *  GS v 0 m=3, so the printer scales it back to the SAME
+ *  printed size from ~1/4 the bytes and half the rows
+ *  (normal 4,124 -> ~1,046 bytes). The logo prints very slightly
+ *  less sharp; size, position and design are unchanged. */
 export function alkareemLogoRasterBase64(
   size: "small" | "normal" | "large" = "normal",
 ): string {
-  if (size === "normal") return ALKAREEM_SLIP_LOGO_RASTER_BASE64;
   try {
     const bin = atob(ALKAREEM_SLIP_LOGO_RASTER_BASE64);
     const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
@@ -124,27 +130,39 @@ export function alkareemLogoRasterBase64(
       bytes[6] = 1; // GS v 0 m=1: double width, native height
       return btoa(String.fromCharCode(...bytes));
     }
-    const scale = 0.7;
-    const outXBytes = Math.max(1, Math.round(xBytes * scale));
-    const outY = Math.max(1, Math.round(yDots * scale));
-    const out = new Uint8Array(11 + outXBytes * outY);
-    out.set(bytes.slice(0, 11));
-    out[6] = 0;
-    out[7] = outXBytes & 0xff;
-    out[8] = (outXBytes >> 8) & 0xff;
-    out[9] = outY & 0xff;
-    out[10] = (outY >> 8) & 0xff;
+    const scale = size === "small" ? 0.7 : 1;
+    const fullXBytes = Math.max(1, Math.round(xBytes * scale));
+    const fullY = Math.max(1, Math.round(yDots * scale));
     const bit = (x: number, y: number): number => {
       const byte = bytes[11 + y * xBytes + (x >> 3)] ?? 0;
       return (byte >> (7 - (x & 7))) & 1;
     };
+    // Half-resolution pool: one sent dot covers a 2x2 block of
+    // the printed logo (OR, so thin strokes survive), GS v 0
+    // m=3 scales it back double width + double height.
+    const outXBytes = Math.max(1, Math.ceil(fullXBytes / 2));
+    const outY = Math.max(1, Math.ceil(fullY / 2));
+    const out = new Uint8Array(11 + outXBytes * outY);
+    out.set(bytes.slice(0, 11));
+    out[6] = 3;
+    out[7] = outXBytes & 0xff;
+    out[8] = (outXBytes >> 8) & 0xff;
+    out[9] = outY & 0xff;
+    out[10] = (outY >> 8) & 0xff;
     for (let y = 0; y < outY; y++) {
-      const srcY = Math.min(yDots - 1, Math.floor(y / scale));
       for (let x = 0; x < outXBytes * 8; x++) {
-        const srcX = Math.min(xBytes * 8 - 1, Math.floor(x / scale));
-        if (bit(srcX, srcY)) {
-          out[11 + y * outXBytes + (x >> 3)] |= 1 << (7 - (x & 7));
+        let ink = 0;
+        for (let dy = 0; dy < 2 && !ink; dy++) {
+          for (let dx = 0; dx < 2 && !ink; dx++) {
+            const px = x * 2 + dx;
+            const py = y * 2 + dy;
+            if (px >= fullXBytes * 8 || py >= fullY) continue;
+            const srcX = Math.min(xBytes * 8 - 1, Math.floor(px / scale));
+            const srcY = Math.min(yDots - 1, Math.floor(py / scale));
+            ink = bit(srcX, srcY);
+          }
         }
+        if (ink) out[11 + y * outXBytes + (x >> 3)] |= 1 << (7 - (x & 7));
       }
     }
     let text = "";

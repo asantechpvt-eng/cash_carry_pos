@@ -311,7 +311,11 @@ export function retailReceiptText(
       out.push(itemFrame(boldName(extra), nameCol));
     }
     if (itemIndex < receipt.lines.length - 1) {
-      out.push(frame(".".repeat(box ? width - 2 : width)));
+      // Spaced dots (smooth feed Dec 23): a solid dotted line is
+      // a dense ink band on every item; ". . . ." separates the
+      // items just as clearly at half the ink.
+      const sepWidth = box ? width - 2 : width;
+      out.push(frame(". ".repeat(Math.ceil(sepWidth / 2)).slice(0, sepWidth)));
     }
   });
   out.push(box ? "+" + "-".repeat(width - 2) + "+" : "-".repeat(width));
@@ -521,5 +525,13 @@ export function retailReceiptText(
   // No blank tail (owner Dec 15 16:00: design theek, sirf bottom
   // space khatam). One newline ends the footer line; the agent's
   // own ESC d 3 feed alone clears the cutter/tear bar.
-  return boldPrefix + topFeed + out.join("\n") + "\x1bE\x00\x1b2\n" + bottomFeed;
+  // Trim trailing spaces per line (smooth feed Dec 23): padded
+  // blank columns are bytes the printer buffer must swallow for
+  // no ink; the printed slip is identical (box right borders and
+  // right-edge amounts are never trailing spaces).
+  return (
+    boldPrefix + topFeed +
+    out.map((line) => line.trimEnd()).join("\n") +
+    "\x1bE\x00\x1b2\n" + bottomFeed
+  );
 }

@@ -327,9 +327,21 @@ test("item rows differentiate + Rate/QTY/Disc columns exact har template par (ow
     for (const l of itemLines) assert.ok(l.replace(/\|$/, "").length === ends[3] || l.length - 1 === ends[3], `${t.key} total edge: ${l} ends=${ends}`);
     // Items ke darmiyan dotted separator, aakhri ke baad nahi.
     const itemSection = lines.slice(lines.findIndex((l) => l.includes("ITEM NAME")), lines.findIndex((l) => l.startsWith("ITEMS:")));
-    assert.equal(itemSection.filter((l) => /^\|?\.+\|?$/.test(l)).length, 2, t.key);
+    assert.equal(itemSection.filter((l) => /^\|?(\. )+\.?\|?$/.test(l.trimEnd())).length, 2, t.key);
     // Bottom space default 5.
     assert.equal(settings.bottomFeedLines, 5, t.key);
     assert.ok(text.includes("\x1bd\x05"), t.key);
   }
+});
+
+test("smooth feed payload budget (owner Dec 23: slip atak atak)", () => {
+  // Whole job (logo + text) must stay light enough for a cheap
+  // POS-80 buffer: no trailing-space padding, spaced dotted
+  // separators, and the half-pool logo (pinned separately).
+  const data = retailReceiptToReceiptData(shapeRetailReceipt(sale({})));
+  const text = retailReceiptText(data, { bill: false, logo: true });
+  for (const line of text.split("\n")) {
+    assert.equal(line, line.trimEnd(), `no trailing padding: ${JSON.stringify(line)}`);
+  }
+  assert.ok(Buffer.byteLength(text) < 1_600, `text light: ${Buffer.byteLength(text)}`);
 });

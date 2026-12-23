@@ -222,14 +222,23 @@ test("HTML slip + preview: logo on/off/size, header/footer, font, width", () => 
   assert.match(off, /width:260px/, "58mm HTML width");
 });
 
-test("logo raster sizes: normal unchanged, large double width, small shrunk", () => {
+test("logo raster sizes: smooth feed half-pool, same printed size", () => {
+  // Owner Dec 23: slip atak atak kar nikalti hai. Small/normal
+  // send a half-resolution bitmap with GS v 0 m=3 (printer
+  // scales double width + height), so the printed logo is the
+  // same size from ~1/4 the bytes; large stays double width.
   const normal = Buffer.from(alkareemLogoRasterBase64("normal"), "base64");
   const large = Buffer.from(alkareemLogoRasterBase64("large"), "base64");
   const small = Buffer.from(alkareemLogoRasterBase64("small"), "base64");
-  assert.equal(normal[6], 0);
+  assert.equal(normal[6], 3, "GS v 0 double width + height");
+  assert.equal(normal[7], 15, "normal sent 120 dots wide, prints 240");
+  assert.equal(normal[9], 69, "normal sent 69 rows, prints 138");
+  assert.ok(normal.length < 1_100, `normal logo light: ${normal.length}`);
   assert.equal(large[6], 1, "GS v 0 double width");
   assert.ok(small.length < normal.length, "small raster has fewer bytes");
-  assert.equal(small[7], 21, "small raster is 70% width");
+  assert.equal(small[6], 3);
+  assert.equal(small[7], 11, "small sent 88 dots wide, prints ~168");
+  assert.ok(small.length < 600, `small logo light: ${small.length}`);
 });
 
 test("copies: settings count, higher per-bill count wins", () => {
