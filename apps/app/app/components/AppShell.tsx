@@ -1120,12 +1120,30 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       offlineApp?: { updateStatus?: () => Promise<{ status: string; percent: number | null; version: string | null }> };
     }).offlineApp;
     if (!bridge?.updateStatus) return;
+    // Mouse loading circle (owner Dec 23, v1.1.137 still): this
+    // poll ran every second and set a NEW object each time, so the
+    // whole shell re-rendered every second forever — on the shop
+    // PCs (software rendering) that kept the window busy and the
+    // Windows busy circle spinning. Poll fast only while an update
+    // is actually moving, and only re-render on a real change.
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let stopped = false;
     const poll = async () => {
-      try { setUpdateInfo(await bridge.updateStatus!()); } catch { /* live web */ }
+      let next: { status: string; percent: number | null; version: string | null } | null = null;
+      try { next = await bridge.updateStatus!(); } catch { /* live web */ }
+      if (stopped) return;
+      if (next) {
+        setUpdateInfo((cur) =>
+          cur && cur.status === next!.status && cur.percent === next!.percent && cur.version === next!.version
+            ? cur
+            : next,
+        );
+      }
+      const active = next && ["checking", "downloading", "installing"].includes(next.status);
+      timer = setTimeout(() => void poll(), active ? 1000 : 30_000);
     };
     void poll();
-    const t = setInterval(() => void poll(), 1000);
-    return () => clearInterval(t);
+    return () => { stopped = true; if (timer) clearTimeout(timer); };
   }, []);
   // Header Sync popup (owner Dec 16) — offline desktop only.
   // Sidebar panel removed; the top-header Sync button opens a
@@ -1153,7 +1171,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       offlineApp?: { syncStatus?: () => Promise<typeof syncInfo> };
     }).offlineApp;
     if (bridge?.syncStatus) {
-      try { setSyncInfo(await bridge.syncStatus()); } catch { /* live web */ }
+      try {
+        const next = await bridge.syncStatus();
+        // Change-only: a fresh object every poll re-rendered the
+        // whole shell (mouse busy circle, owner Dec 23).
+        setSyncInfo((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
+      } catch { /* live web */ }
     } else if ((window as unknown as { offlineApp?: unknown }).offlineApp) {
       // Offline desktop without sync bridge (older build): still show
       // the Sync button beside Update so it is never hidden.
@@ -1277,7 +1300,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         cache: "no-store",
       });
       if (!res.ok) return;
-      setLiveSync(await res.json());
+      const next = await res.json();
+      setLiveSync((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
     } catch { /* live sync status is best-effort in the header */ }
   }, []);
   useEffect(() => {

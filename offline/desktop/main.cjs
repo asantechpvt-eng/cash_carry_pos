@@ -397,7 +397,11 @@ function installRendererRecovery(win, label, recover) {
   win.on("responsive", () => clearTimeout(unresponsiveTimer));
   const paintedNow = async () => Promise.race([
     win.webContents.executeJavaScript(
-      "(()=>{const b=document.body;if(!b)return false;const text=(b.innerText||'').trim();if(/couldn't load|server error|application error/i.test(text))return false;const visible=[...b.querySelectorAll('*')].some((el)=>{const r=el.getBoundingClientRect();const cs=getComputedStyle(el);return r.width>8&&r.height>8&&cs.visibility!=='hidden'&&cs.display!=='none'&&Number(cs.opacity||1)>0});return text.length>0&&visible})()",
+      // Lightweight paint probe (owner Dec 23 mouse busy circle):
+      // the old probe scanned EVERY element with getComputedStyle
+      // + getBoundingClientRect every 15s, forcing full layout on
+      // big screens (Dashboard/till) and keeping the window busy.
+      "(()=>{const b=document.body;if(!b)return false;const text=(b.innerText||'').trim();if(/couldn't load|server error|application error/i.test(text))return false;return text.length>0&&b.childElementCount>0})()",
       true,
     ).catch(() => false),
     new Promise((resolve) => setTimeout(() => resolve(false), 3_000)),
@@ -416,7 +420,7 @@ function installRendererRecovery(win, label, recover) {
     const url = win.webContents.getURL();
     if (!url.startsWith("http")) return;
     if (!(await paintedNow())) void doRecover(`blank/black page during use at ${url}`);
-  }, 15_000);
+  }, 60_000);
   if (paintTimer.unref) paintTimer.unref();
   win.once("closed", () => clearInterval(paintTimer));
 }
@@ -2313,6 +2317,7 @@ async function bootCounter(cfg) {
   let lastSweepAt = 0;
   let disconnectedByOwner = false;
   let lastWaitLog = 0;
+  let lastConnectedCheckAt = 0;
   const waitLog = (msg) => {
     if (Date.now() - lastWaitLog < 60_000) return;
     lastWaitLog = Date.now();
@@ -2472,6 +2477,13 @@ async function bootCounter(cfg) {
     if (loopStale()) return;
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (checking && !force) return;
+    // Connected + stable: discovery broadcast + HTTP probe every
+    // 3s forever kept counter/main busy (mouse busy circle Dec 23).
+    // Waiting/reconnect still checks every 3s; a healthy connected
+    // counter re-verifies every 15s (disconnect still caught fast,
+    // Retry/force always runs at once).
+    if (!force && connectedHost && wasReachable && Date.now() - lastConnectedCheckAt < 15_000) return;
+    lastConnectedCheckAt = Date.now();
     if (force && checking) {
       // Retry ruka hua tha (owner Dec 16: main ON, counter Retry
       // par atka, khud chale): purani hung check ko stale kar ke
@@ -2861,7 +2873,7 @@ async function bootInner() {
     } catch { /* data: pages */ }
   };
   // Logout / session expiry may not navigate: re-check regularly.
-  setInterval(() => { void refreshOwnerReady(); }, 5_000);
+  setInterval(() => { void refreshOwnerReady(); }, 30_000); // was 5s: /api/me + cookie read forever (mouse busy circle Dec 23); navigation still refreshes at once
   mainWindow.webContents.on("did-navigate", trackOwnerLogin);
   mainWindow.webContents.on("did-navigate-in-page", trackOwnerLogin);
   // Slow first page: do not reload it. Reloading restarted the
