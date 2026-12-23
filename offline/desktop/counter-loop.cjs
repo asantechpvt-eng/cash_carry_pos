@@ -63,7 +63,7 @@ function shouldShowMainOffPopup({
 }) {
   if (!everConnected) return false; // boot/waiting: full off screen pehle se hai
   if (disconnectedByOwner) return false; // owner disconnect ki apni screen hai
-  if (popupShown) return false; // ek dafa dikh gaya, dobara load nahi
+  if (popupShown) return false; // already shown once — do not load again
   if (!lostSince) return false; // abhi abhi gira hai, grace chal raha hai
   return now - lostSince >= graceMs;
 }
