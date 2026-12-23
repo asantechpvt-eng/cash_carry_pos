@@ -36,7 +36,7 @@ const {
 const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup, healPlan, launcherReadyToOpen } = require("./startup-heal.cjs");
 const { randomUUID } = require("node:crypto");
 const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./license.cjs");
-const { GPU_FLAG_FILE, decideGpuMode, shouldFallbackToSoftware } = require("./gpu-mode.cjs");
+const { GPU_FLAG_FILE, decideGpuMode, nextBlankStreak, shouldFallbackToSoftware } = require("./gpu-mode.cjs");
 const {
   LAN_UPDATE_PORT, compareVersions, storeUpdatePackage, servablePackage,
   createLanUpdateServer, checkLanUpdate, downloadLanUpdate,
@@ -366,6 +366,11 @@ function showWhenReady(win, maximize = false) {
 }
 function installRendererRecovery(win, label, recover) {
   let recoveries = 0;
+  // Confirmed-blank streak for the GPU fallback (gpu-mode.cjs):
+  // only paint probes whose JS actually ran and found an empty
+  // page grow it; a probe that times out on a busy renderer is
+  // "unknown" and must never flag a healthy PC as blank.
+  let blankStreak = 0;
   let recovering = false;
   let unresponsiveTimer = null;
   const doRecover = async (reason) => {
@@ -376,13 +381,13 @@ function installRendererRecovery(win, label, recover) {
     // mode instead of reloading the same broken GPU page. The
     // flag makes every later boot start in software mode, so
     // this can never loop.
-    if (shouldFallbackToSoftware({ reason, mode: gpuModeState, alreadyFellBack: gpuFellBackThisBoot })) {
+    if (shouldFallbackToSoftware({ reason, mode: gpuModeState, alreadyFellBack: gpuFellBackThisBoot, blankStreak })) {
       gpuFellBackThisBoot = true;
       try {
         mkdirSync(DATA_DIR, { recursive: true });
         writeFileSync(
           join(DATA_DIR, GPU_FLAG_FILE),
-          JSON.stringify({ software: true, at: new Date().toISOString(), reason: String(reason) }),
+          JSON.stringify({ software: true, version: VERSION, at: new Date().toISOString(), reason: String(reason) }),
         );
       } catch { /* the relaunch still tries software mode next boot via the env-free default path */ }
       log(`${label} blank/black page on GPU rendering (${reason}); switching this PC to software rendering and reopening. Shop data is safe.`);
@@ -424,31 +429,46 @@ function installRendererRecovery(win, label, recover) {
     unresponsiveTimer = setTimeout(() => void doRecover("window stayed unresponsive"), 10_000);
   });
   win.on("responsive", () => clearTimeout(unresponsiveTimer));
-  const paintedNow = async () => Promise.race([
-    win.webContents.executeJavaScript(
-      // Lightweight paint probe (owner Dec 23 mouse busy circle):
-      // the old probe scanned EVERY element with getComputedStyle
-      // + getBoundingClientRect every 15s, forcing full layout on
-      // big screens (Dashboard/till) and keeping the window busy.
-      "(()=>{const b=document.body;if(!b)return false;const text=(b.innerText||'').trim();if(/couldn't load|server error|application error/i.test(text))return false;return text.length>0&&b.childElementCount>0})()",
-      true,
-    ).catch(() => false),
-    new Promise((resolve) => setTimeout(() => resolve(false), 3_000)),
-  ]);
+  // Paint probe, tri-state (mouse busy circle Dec 23, v1.1.150):
+  // "painted" = the JS ran and the page has visible content;
+  // "blank" = the JS ran and the page is genuinely empty/error;
+  // "unknown" = the JS did not answer in time or errored — the
+  // renderer was busy, NOT blank. The old probe collapsed
+  // "unknown" into "blank", so one busy moment on a GPU PC wrote
+  // the permanent software-rendering flag (CPU painting = the
+  // busy circle itself). Unknown now changes nothing at all.
+  const paintProbe = async () => {
+    const outcome = await Promise.race([
+      win.webContents.executeJavaScript(
+        // Lightweight paint probe (owner Dec 23 mouse busy circle):
+        // the old probe scanned EVERY element with getComputedStyle
+        // + getBoundingClientRect every 15s, forcing full layout on
+        // big screens (Dashboard/till) and keeping the window busy.
+        "(()=>{const b=document.body;if(!b)return false;const text=(b.innerText||'').trim();if(/couldn't load|server error|application error/i.test(text))return false;return text.length>0&&b.childElementCount>0})()",
+        true,
+      ).then((value) => ({ settled: true, value: value === true })).catch(() => ({ settled: false })),
+      new Promise((resolve) => setTimeout(() => resolve({ settled: false }), 3_000)),
+    ]);
+    if (!outcome.settled) return "unknown";
+    return outcome.value ? "painted" : "blank";
+  };
   win.webContents.on("did-finish-load", () => {
     const url = win.webContents.getURL();
     setTimeout(async () => {
       if (win.isDestroyed() || recovering || win.webContents.getURL() !== url) return;
-      const painted = await paintedNow();
-      if (!painted) void doRecover(`blank/black page at ${url}`);
-      else recoveries = 0;
+      const probe = await paintProbe();
+      blankStreak = nextBlankStreak(blankStreak, probe);
+      if (probe === "blank") void doRecover(`blank/black page at ${url}`);
+      else if (probe === "painted") recoveries = 0;
     }, 1_500);
   });
   const paintTimer = setInterval(async () => {
     if (win.isDestroyed() || recovering || quitting) return;
     const url = win.webContents.getURL();
     if (!url.startsWith("http")) return;
-    if (!(await paintedNow())) void doRecover(`blank/black page during use at ${url}`);
+    const probe = await paintProbe();
+    blankStreak = nextBlankStreak(blankStreak, probe);
+    if (probe === "blank") void doRecover(`blank/black page during use at ${url}`);
   }, 60_000);
   if (paintTimer.unref) paintTimer.unref();
   win.once("closed", () => clearInterval(paintTimer));
@@ -3004,7 +3024,14 @@ async function bootInner() {
   gpuModeState = decideGpuMode({
     flag: gpuFlag,
     envForce: process.env.CC_FORCE_SOFTWARE_GPU === "1",
+    currentVersion: VERSION,
   });
+  // Har boot par log (mouse busy circle Dec 23): kis mode mein
+  // khula aur flag kis version ka tha, support ko log se hi pata
+  // chal jaye — pehle ye kahin likha hi nahi aata tha. A flag from
+  // an older version does not apply (gpu-mode.cjs): the PC gets
+  // one fresh GPU trial on this version.
+  log(`Rendering mode: ${gpuModeState} (version ${VERSION}, saved flag: ${gpuFlag ? `software=${gpuFlag.software === true}, flag version=${gpuFlag.version || "none"}` : "none"}).`);
 }
 if (gpuModeState === "software") app.disableHardwareAcceleration();
 if (!app.requestSingleInstanceLock()) {

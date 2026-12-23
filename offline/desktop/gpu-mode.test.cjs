@@ -4,13 +4,23 @@
 // left the mouse — while the same screens were clean on live web
 // (Chrome, GPU on). Pure helpers are unit-tested; main.cjs wiring
 // is source-guarded like the other desktop tests.
+//
+// v1.1.150 par bhi circle: the GPU safety net itself was flagging
+// healthy PCs — one paint probe whose JS timed out on a busy
+// renderer counted as "blank" and wrote the PERMANENT software
+// flag. The pins below lock the three guards: tri-state probe
+// streak, confirmed-blank streak before fallback, and the flag's
+// version gate (an old flag earns a fresh GPU trial on update).
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const {
   GPU_FLAG_FILE,
+  BLANK_FALLBACK_STREAK,
+  flagApplies,
   decideGpuMode,
+  nextBlankStreak,
   shouldFallbackToSoftware,
 } = require("./gpu-mode.cjs");
 
@@ -29,25 +39,73 @@ test("persisted flag or env override forces software mode", () => {
   assert.equal(GPU_FLAG_FILE, "gpu-software.json");
 });
 
-test("only a blank/black page on the gpu falls back, once", () => {
+test("a flag from an older version earns a fresh GPU trial", () => {
+  // Every flag written before versions were recorded has no
+  // version field — those PCs (owner's main included) must retry
+  // the GPU once on the new build, not stay on CPU rendering.
+  assert.equal(flagApplies({ software: true }, "1.1.151"), false);
+  assert.equal(flagApplies({ software: true, version: "1.1.148" }, "1.1.151"), false);
+  assert.equal(flagApplies({ software: true, version: "1.1.151" }, "1.1.151"), true);
+  assert.equal(flagApplies({ software: false, version: "1.1.151" }, "1.1.151"), false);
+  assert.equal(flagApplies(null, "1.1.151"), false);
   assert.equal(
-    shouldFallbackToSoftware({ reason: "blank/black page at http://127.0.0.1:3100/", mode: "gpu", alreadyFellBack: false }),
+    decideGpuMode({ flag: { software: true, version: "1.1.148" }, envForce: false, currentVersion: "1.1.151" }),
+    "gpu",
+  );
+  assert.equal(
+    decideGpuMode({ flag: { software: true, version: "1.1.151" }, envForce: false, currentVersion: "1.1.151" }),
+    "software",
+  );
+  // Env override is a support instruction: it wins over the gate.
+  assert.equal(
+    decideGpuMode({ flag: { software: true, version: "1.1.148" }, envForce: true, currentVersion: "1.1.151" }),
+    "software",
+  );
+});
+
+test("unknown probes never grow the blank streak", () => {
+  assert.equal(nextBlankStreak(0, "blank"), 1);
+  assert.equal(nextBlankStreak(1, "blank"), 2);
+  assert.equal(nextBlankStreak(2, "unknown"), 2);
+  assert.equal(nextBlankStreak(2, "painted"), 0);
+  assert.equal(nextBlankStreak(0, "unknown"), 0);
+  assert.equal(nextBlankStreak(undefined, "blank"), 1);
+});
+
+test("only a confirmed blank streak on the gpu falls back, once", () => {
+  assert.equal(BLANK_FALLBACK_STREAK, 3);
+  assert.equal(
+    shouldFallbackToSoftware({ reason: "blank/black page at http://127.0.0.1:3100/", mode: "gpu", alreadyFellBack: false, blankStreak: BLANK_FALLBACK_STREAK }),
     true,
   );
+  // One or two blanks (a busy moment, a slow first paint) never flag the PC.
   assert.equal(
-    shouldFallbackToSoftware({ reason: "blank/black page during use", mode: "software", alreadyFellBack: false }),
+    shouldFallbackToSoftware({ reason: "blank/black page during use", mode: "gpu", alreadyFellBack: false, blankStreak: 1 }),
     false,
   );
   assert.equal(
-    shouldFallbackToSoftware({ reason: "blank/black page at x", mode: "gpu", alreadyFellBack: true }),
+    shouldFallbackToSoftware({ reason: "blank/black page during use", mode: "gpu", alreadyFellBack: false, blankStreak: 2 }),
+    false,
+  );
+  // No confirmed streak passed = no fallback at all.
+  assert.equal(
+    shouldFallbackToSoftware({ reason: "blank/black page at x", mode: "gpu", alreadyFellBack: false }),
     false,
   );
   assert.equal(
-    shouldFallbackToSoftware({ reason: "page failed to load (-105)", mode: "gpu", alreadyFellBack: false }),
+    shouldFallbackToSoftware({ reason: "blank/black page during use", mode: "software", alreadyFellBack: false, blankStreak: 9 }),
     false,
   );
   assert.equal(
-    shouldFallbackToSoftware({ reason: "renderer gone (crashed)", mode: "gpu", alreadyFellBack: false }),
+    shouldFallbackToSoftware({ reason: "blank/black page at x", mode: "gpu", alreadyFellBack: true, blankStreak: 9 }),
+    false,
+  );
+  assert.equal(
+    shouldFallbackToSoftware({ reason: "page failed to load (-105)", mode: "gpu", alreadyFellBack: false, blankStreak: 9 }),
+    false,
+  );
+  assert.equal(
+    shouldFallbackToSoftware({ reason: "renderer gone (crashed)", mode: "gpu", alreadyFellBack: false, blankStreak: 9 }),
     false,
   );
 });
@@ -57,4 +115,15 @@ test("main.cjs never disables hardware acceleration unconditionally", () => {
   assert.match(main, /decideGpuMode\(/);
   assert.match(main, /if \(gpuModeState === "software"\) app\.disableHardwareAcceleration\(\);/);
   assert.match(main, /shouldFallbackToSoftware\(/);
+});
+
+test("main.cjs probe is tri-state and the flag records its version", () => {
+  // A timed-out probe resolves "unknown", never "blank".
+  assert.match(main, /if \(!outcome\.settled\) return "unknown";/);
+  assert.match(main, /blankStreak = nextBlankStreak\(blankStreak, probe\);/);
+  // The persisted flag carries the writing version (the gate).
+  assert.match(main, /JSON\.stringify\(\{ software: true, version: VERSION,/);
+  // Boot decides with the current version and logs the mode.
+  assert.match(main, /currentVersion: VERSION,/);
+  assert.match(main, /Rendering mode: \$\{gpuModeState\}/);
 });
