@@ -147,3 +147,15 @@ test("sections like the Product Add popup: named groups, all open on one screen"
   const grnSection = receive.slice(receive.indexOf("function GrnSection"), receive.indexOf("const COLS_STORAGE_KEY"));
   assert.ok(!grnSection.includes("useState"), "GrnSection must not collapse — no open/close state");
 });
+
+test("adding a product clears the search, closes the dropdown and refocuses search", () => {
+  // (owner Dec 23, 2026) After a product is picked from the
+  // search results, the search field must be empty again, the
+  // results dropdown closed and focus back on the search box so
+  // the next item can be scanned / typed straight away.
+  const add = receive.slice(receive.indexOf("function addProduct"), receive.indexOf("function updateLine"));
+  assert.ok(add.includes('setSearch("")'), "addProduct clears the search field");
+  assert.ok(add.includes("setPickerOpen(false)"), "addProduct closes the results dropdown");
+  assert.ok(add.includes("searchInputRef.current?.focus()"), "addProduct returns focus to the search box");
+  assert.ok(receive.includes("ref={searchInputRef}"), "the search input carries the focus ref");
+});

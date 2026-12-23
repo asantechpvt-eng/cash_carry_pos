@@ -26,7 +26,7 @@
 // receiving. Payload, validations and GRN math are exactly the
 // wizard's — presentation only, no formula change.
 
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiGet, apiPost } from "@/lib/client";
@@ -239,6 +239,7 @@ export default function ReceiveApp() {
   // the till search) — they never take layout height, so the one
   // screen never has to scroll to reach the grid or the totals.
   const [pickerOpen, setPickerOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   // (172, Candela C4) GRN header depth — invoice/bill/due/payment/
   // comments + the purchase order this delivery belongs to.
@@ -406,6 +407,14 @@ export default function ReceiveApp() {
         comment: "",
       }];
     });
+    // (owner Dec 23, 2026) Once a product is added, the search
+    // field clears, the results dropdown closes and focus returns
+    // to the search box — the cashier can scan / type the next
+    // item straight away instead of deleting the old search by
+    // hand while the old results stay open over the grid.
+    setSearch("");
+    setPickerOpen(false);
+    searchInputRef.current?.focus();
   }
 
   function updateLine(id: string, patch: Partial<Line>) {
@@ -837,7 +846,7 @@ export default function ReceiveApp() {
           <div className="flex max-w-xl items-end gap-2">
             <div className="min-w-0 flex-1">
               <Field label="Items — scan or search to add">
-                <input className={inputCls} placeholder="Scan barcode or search by name" value={search} onChange={(e) => { setSearch(e.target.value); setPickerOpen(true); }} onFocus={() => setPickerOpen(true)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); setPickerOpen(true); paged.reload(); } if (e.key === "Escape") setPickerOpen(false); }} aria-label="Search products" />
+                <input ref={searchInputRef} className={inputCls} placeholder="Scan barcode or search by name" value={search} onChange={(e) => { setSearch(e.target.value); setPickerOpen(true); }} onFocus={() => setPickerOpen(true)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); setPickerOpen(true); paged.reload(); } if (e.key === "Escape") setPickerOpen(false); }} aria-label="Search products" />
               </Field>
             </div>
             <button type="button" className={btnGhostCls} onClick={() => { setPickerOpen(true); paged.reload(); }}>Search</button>
