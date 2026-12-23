@@ -208,8 +208,10 @@ function UnitsMatrix({
 
 /** Collapsible open/close section for the product form (Dec 1, owner
  *  order: the form was one endless scroll — sections now open/close
- *  with one tap, and every section stays closed by default — owner
- *  Dec 23, 2026: "by default sb close rhy"). A section whose
+ *  with one tap, and sections stay closed by default — owner
+ *  Dec 23, 2026: "by default sb close rhy" — except the two
+ *  owner-named defaults of Dec 24, 2026: Identity open for a NEW
+ *  product, Pricing & stock open on EDIT). A section whose
  *  fields carry a validation error opens itself and shows a red dot
  *  on its header, so an error is never hidden inside a closed
  *  section. Presentation only — every field inside is unchanged. */
@@ -1142,7 +1144,7 @@ export default function ProductsCatalog({
           design. Same draft, same fields, same save path. */}
       {formOpen && (
         <div
-          className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/60 p-3 sm:p-5 am-overlay"
+          className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto overflow-x-hidden bg-black/60 p-3 sm:p-5 am-overlay"
           role="dialog"
           aria-modal="true"
           aria-label={editing ? `Edit product — ${editing.name}` : "Add product"}
@@ -1150,7 +1152,7 @@ export default function ProductsCatalog({
             if (e.target === e.currentTarget && !busy) cancelForm();
           }}
         >
-          <div ref={formRef} className="retail-product-form my-auto w-full max-w-6xl rounded-2xl border border-line bg-panel shadow-2xl">
+          <div ref={formRef} className="retail-product-form my-auto w-full max-w-[84rem] rounded-2xl border border-line bg-panel shadow-2xl">
             <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
               <p className="min-w-0 truncate text-base font-semibold text-ink">
                 {editing ? `Edit product — ${editing.name}` : "Add product"}
@@ -1184,9 +1186,19 @@ export default function ProductsCatalog({
                   groups packed in two columns, placeholders carry
                   only the example — structure Candela, colours
                   AsanTech. */}
-              <div className="lg:columns-2 lg:gap-2 lg:max-h-[calc(100dvh-12rem)] lg:overflow-y-auto lg:pr-1">
+              {/* Owner Dec 24, 2026: the sections region must NOT
+                  scroll on its own — a height-capped CSS-columns box
+                  spilled extra columns sideways (horizontal scrollbar
+                  at the popup bottom, Notes column clipped). No cap:
+                  the two columns balance inside the popup width and
+                  the whole popup scrolls DOWN (the overlay's vertical
+                  scroll), never sideways. Default-open rule (owner
+                  Dec 24): Edit opens with Pricing & stock open; a new
+                  product opens with Identity open; the rest closed. */}
+              <div className="lg:columns-2 lg:gap-2">
               <FormSection
                 title="Identity"
+                defaultOpen={!editing}
                 hasError={Boolean(fieldErrors.name || fieldErrors.sku)}
               >
                 <div className="grid gap-y-1">
@@ -1347,6 +1359,7 @@ export default function ProductsCatalog({
               </FormSection>
               <FormSection
                 title="Pricing & stock"
+                defaultOpen={Boolean(editing)}
                 hasError={Boolean(
                   fieldErrors.lowStockAlert ||
                     fieldErrors.shelfLifeDays ||
