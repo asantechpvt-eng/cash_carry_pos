@@ -53,19 +53,38 @@ export const AK_GOLD = "#b08d57";
  * (DB row before migration 243, on-device caches). */
 export const AK_OLD_GREEN = "#1fa84a";
 
+const ALKAREEM_BRANDING = {
+  displayName: "Alkareem Cash and Carry",
+  tagline: "Quality Products • Best Prices",
+  logoSrc: "/branding/alkareem-logo.png",
+  iconSrc: "/branding/alkareem-icon-192.png",
+  color: AK_RED,
+  gold: AK_GOLD,
+} as const;
+
 const TENANT_BRANDING: Record<string, TenantBranding> = {
   // Alkareem Cash and Carry, Hasilpur — AK monogram, red primary
   // + gold secondary (owner order 16 Dec 2026, superseding the
   // 6 Dec green: "color scheme poori AK logo red/gold").
-  cashcarry: {
-    slug: "cashcarry",
-    displayName: "Alkareem Cash and Carry",
-    tagline: "Quality Products • Best Prices",
-    logoSrc: "/branding/alkareem-logo.png",
-    iconSrc: "/branding/alkareem-icon-192.png",
-    color: AK_RED,
-    gold: AK_GOLD,
-  },
+  cashcarry: { slug: "cashcarry", ...ALKAREEM_BRANDING },
+  // The same shop on its own domain (pos.akcc.pk, owner Dec 24
+  // 2026): a fresh tenant with slug "akcc" — SAME Alkareem
+  // branding, never the generic ASAN POS fallback.
+  akcc: { slug: "akcc", ...ALKAREEM_BRANDING },
+};
+
+/** Slugs that are the Alkareem Cash and Carry shop (either host). */
+export function isAlkareemSlug(slug: unknown): boolean {
+  if (typeof slug !== "string") return false;
+  const s = slug.trim().toLowerCase();
+  return s === "cashcarry" || s === "akcc";
+}
+
+/** Exact public hostnames that belong to a branded tenant whose
+ * first label is not the slug (pos.akcc.pk — the shop's own
+ * domain, owner Dec 24 2026). */
+const HOSTNAME_SLUG: Record<string, string> = {
+  "pos.akcc.pk": "akcc",
 };
 
 /** Branding for a tenant slug (raw /api/me value), or null. */
@@ -92,6 +111,7 @@ export function getTenantBranding(slug: unknown): TenantBranding | null {
 export function brandingSlugFromHostname(hostname: unknown): string | null {
   if (typeof hostname !== "string") return null;
   const host = hostname.trim().toLowerCase().replace(/:\d+$/, "");
+  if (host in HOSTNAME_SLUG) return HOSTNAME_SLUG[host];
   const first = host.split(".")[0] ?? "";
   if (first in TENANT_BRANDING) return first;
   if (host === "localhost" || host.endsWith(".local")) return "cashcarry";

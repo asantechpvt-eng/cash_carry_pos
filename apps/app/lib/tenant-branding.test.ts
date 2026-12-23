@@ -21,6 +21,28 @@ test("cashcarry resolves to the Alkareem branding", () => {
   assert.equal(b.gold, "#b08d57"); // soft gold
 });
 
+test("akcc (pos.akcc.pk) resolves to the SAME Alkareem branding", () => {
+  // Owner Dec 24 2026: the shop's own domain must show the AK
+  // login, never the generic ASAN POS fallback.
+  const b = getTenantBranding("akcc");
+  assert.ok(b);
+  assert.equal(b.slug, "akcc");
+  assert.equal(b.displayName, "Alkareem Cash and Carry");
+  assert.equal(b.logoSrc, "/branding/alkareem-logo.png");
+  assert.equal(b.iconSrc, "/branding/alkareem-icon-192.png");
+  assert.equal(b.color, "#9c4a44");
+  assert.equal(b.gold, "#b08d57");
+  assert.equal(brandingSlugFromHostname("pos.akcc.pk"), "akcc");
+  assert.equal(
+    getTenantBrandingByHostname("pos.akcc.pk")?.displayName,
+    "Alkareem Cash and Carry",
+  );
+  assert.equal(
+    getTenantBrandingByHostname("POS.AKCC.PK:443")?.slug,
+    "akcc",
+  );
+});
+
 test("slug matching trims and lowercases", () => {
   assert.equal(getTenantBranding("  CashCarry ")?.slug, "cashcarry");
 });

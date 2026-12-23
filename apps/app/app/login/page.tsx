@@ -26,6 +26,7 @@ import { RETAIL_BRAND_FULL_NAME } from "@/lib/brand-copy";
 import {
   getTenantBranding,
   getTenantBrandingByHostname,
+  isAlkareemSlug,
   type TenantBranding,
 } from "@/lib/tenant-branding";
 import { brandThemeVars } from "@/lib/brand-theme";
@@ -489,7 +490,7 @@ export default function LoginPage() {
     // Owner Dec 21: Cash & Carry login opens in the mode the last
     // user on this device chose (light with black text by
     // default, dark only if they switched the header icon).
-    if (branding.slug === "cashcarry") {
+    if (isAlkareemSlug(branding.slug)) {
       let stored: string | null = null;
       try {
         stored = window.localStorage.getItem(RETAIL_THEME_LAST_KEY);
