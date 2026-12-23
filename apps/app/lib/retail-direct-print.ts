@@ -389,12 +389,17 @@ export function slipTextWithSettings(
     value
       ? value.split("\n").map(center).join("\n") + "\n"
       : "";
+  // NO ESC E at any font weight (owner Dec 24 photo, supplier
+  // receipt SPR-21D18504): ESC E emphasized double-strikes
+  // every line on POS-80 clones — the whole payment / ledger /
+  // GRN slip printed doubled/ghosted. The owner's font-weight
+  // choice still applies on the HTML/QZ path; the text path
+  // prints single-strike Font A/B exactly as designed.
   const prefix =
     `\x1dL${String.fromCharCode(Math.max(0, marginDots(settings.leftMarginMm)))}\x00` +
     `\x1bM${settings.fontSize === "small" ? "\x01" : "\x00"}` +
     `\x1d!${settings.fontSize === "large" ? "\x01" : "\x00"}` +
-    `\x1b3${String.fromCharCode(lineSpacingDots(settings.lineSpacingValue))}` +
-    (settings.fontWeightValue >= 600 ? "\x1bE\x01" : "\x1bE\x00");
+    `\x1b3${String.fromCharCode(lineSpacingDots(settings.lineSpacingValue))}`;
   const top =
     settings.topFeedLines > 0
       ? `\x1bd${String.fromCharCode(Math.min(50, settings.topFeedLines))}`
@@ -408,7 +413,7 @@ export function slipTextWithSettings(
   return (
     prefix + top +
     text.split("\n").map((line) => alignLine(line).trimEnd()).join("\n") + "\n" +
-    extra(settings.footerText) + "\x1bE\x00\x1b2\n" + bottom
+    extra(settings.footerText) + "\x1b2\n" + bottom
   );
 }
 
@@ -591,17 +596,20 @@ export async function sendPrinterTestPrint(input: {
     logoRaster = showLogo ? alkareemLogoRasterBase64(settings.logoWidthMm) : null;
   } else if (kind === "sections") {
     // One labelled smooth-feed test (owner Dec 23: slip abhi
-    // bhi atak atak): normal, bold, logo and dense-rule
+    // bhi atak atak): normal, clear, logo and dense-rule
     // sections in ONE job — whichever section pauses names
-    // the cause on this printer.
+    // the cause on this printer. Section 2 pehle ESC E bold
+    // tha — Dec 24 se wo mode hi khatam (double-strike), ab
+    // ye section wahi single-strike text dikhata hai jo har
+    // slip par jata hai.
     const normalLines = Array.from({ length: 12 }, (_, i) => line("Normal", i)).join("\n");
-    const boldLines = Array.from({ length: 12 }, (_, i) => line("Bold", i)).join("\n");
+    const boldLines = Array.from({ length: 12 }, (_, i) => line("Clear", i)).join("\n");
     const denseLines = Array.from({ length: 8 }, () => "-".repeat(width)).join("\n");
     text = slipTextWithSettings(
       `${input.shopName?.trim() || "AsanTech Retail POS"}\n` +
         `TEST PRINT - SMOOTH FEED\nPrinter: ${printer}\n` +
         `--- 1 NORMAL TEXT ---\n${normalLines}\n` +
-        `--- 2 BOLD TEXT ---\n\x1bE\x01${boldLines}\x1bE\x00\n` +
+        `--- 2 CLEAR TEXT (NO DOUBLE STRIKE) ---\n${boldLines}\n` +
         `--- 3 LOGO ABOVE ---\nLogo printed at the top of this slip.\n` +
         `--- 4 DENSE LINES ---\n${denseLines}\n` +
         `--- END TEST ---\n`,
@@ -618,15 +626,18 @@ export async function sendPrinterTestPrint(input: {
     );
     logoRaster = logo ? alkareemLogoRasterBase64(settings.logoWidthMm) : null;
   } else {
+    // "bold" kind bhi ab single-strike plain text hai (Dec 24:
+    // ESC E double-strike har slip se khatam — test print bhi
+    // wahi bheje jo asal slip par jata hai).
     const bold = kind === "bold";
     const body = Array.from({ length: 8 }, (_, i) =>
-      line(bold ? "Bold" : "Normal", i),
+      line(bold ? "Clear" : "Normal", i),
     ).join("\n");
     text = slipTextWithSettings(
       `${input.shopName?.trim() || "AsanTech Retail POS"}\n` +
         `TEST PRINT - ${input.roleLabel}\nPrinter: ${printer}\n` +
-        `--- ${bold ? "BOLD" : "NORMAL"} TEXT ---\n` +
-        (bold ? `\x1bE\x01${body}\x1bE\x00` : body) +
+        `--- ${bold ? "CLEAR (NO DOUBLE STRIKE)" : "NORMAL"} TEXT ---\n` +
+        body +
         `\nDirect printing is working.\n`,
       settings,
     );

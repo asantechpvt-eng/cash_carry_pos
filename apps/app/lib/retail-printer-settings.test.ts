@@ -169,13 +169,15 @@ test("text slip: margins, font, spacing, top/bottom feed, header/footer", () => 
   }
 });
 
-test("text slip: bold whole slip, large font, 58mm, templates differ", () => {
+test("text slip: bold weight prints single-strike (Dec 24), large font, 58mm, templates differ", () => {
   const data = receiptData();
   const bold = retailReceiptText(data, {
     bill: false,
     settings: normalizePrinterSettings({ fontWeight: "bold" }),
   });
-  assert.ok(bold.startsWith("\x1ba\x00") && bold.includes("\x1bE\x01"), "bold mode: bold on from the prefix");
+  // Dec 24: koi font weight ESC E nahi bhejta — double-strike
+  // har line ko double print karta tha (owner photo).
+  assert.ok(bold.startsWith("\x1ba\x00") && !bold.includes("\x1bE"), "bold weight: no ESC E double-strike anywhere");
   const large = retailReceiptText(data, {
     bill: false,
     settings: normalizePrinterSettings({ fontSize: "large" }),

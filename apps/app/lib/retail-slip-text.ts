@@ -97,7 +97,14 @@ export function retailReceiptText(
     ? normalizePrinterSettings(opts.settings)
     : null;
   const template = settings?.template ?? "classic";
-  const bodyBold = settings ? settings.fontWeightValue >= 600 : false;
+  // NO ESC E anywhere in a slip (owner Dec 24 photo, supplier
+  // receipt SPR-21D18504): ESC E emphasized is a double-strike
+  // pass per line on POS-80 clones — every line printed twice
+  // with a small offset, the whole slip ghosted/doubled. The
+  // slip design (fields, layout, width, feed) is frozen; only
+  // the double-strike bold is gone. Prominence comes from
+  // Font A, the rules and the GS ! double-width NET line.
+  // The HTML/QZ preview path keeps its CSS bold untouched.
   const large = settings?.fontSize === "large";
   const sizeReset = large ? "\x01" : "\x00";
   const sizeDoubleWidth = large ? "\x11" : "\x10";
@@ -126,7 +133,7 @@ export function retailReceiptText(
     for (const line of wrap(receipt.branch_address, width)) out.push(center(line, width));
   }
   if (receipt.branch_phone) out.push(center(`Phone: ${receipt.branch_phone}`, width));
-  // Title bold, normal width, one spaced rule below (smooth
+  // Title plain, normal width, one spaced rule below (smooth
   // feed round 3, owner Dec 23: abhi bhi atak atak). The old
   // title was GS ! double-width between two solid full-width
   // rules — magnification plus two dense ink bands before the
@@ -136,18 +143,11 @@ export function retailReceiptText(
     : receipt.is_return
       ? "SALES RETURN"
       : "SALES INVOICE";
-  out.push("\x1bE\x01" + center(title, width) + (bodyBold ? "" : "\x1bE\x00"));
+  out.push(center(title, width));
   const ruleChar = template === "premium" || template === "bold" ? "#" : template === "compact" || template === "minimal" || template === "narrow" ? "-" : template === "ledger" ? "." : template === "modern" ? "_" : "=";
   out.push((ruleChar + " ").repeat(Math.ceil(width / 2)).slice(0, width));
-  // Owner Dec 15 10:01: NO RETURN font chota — bold off for
-  // this line only (Font B regular reads smaller/lighter than
-  // the bold body), centred, then bold back on.
-  // Smooth print round 2 (owner Dec 20 15:19: slip abhi bhi
-  // ruk ruk kar aati hai): ESC E emphasized bold on cheap
-  // POS-80 clones is a double-strike pass per line — whole-slip
-  // bold feeds stop-start, puranay software ki normal slip
-  // smooth nikalti thi. Bold stays on header/title/NET/payment/
-  // footer; info/items/breakdown body prints normal Font B.
+  // NO RETURN line: centred, plain (Dec 24: no ESC E anywhere,
+  // see the title note above — double-strike ghosting).
   out.push(center("NO RETURN OR EXCHANGE WITHOUT BILL", width));
   if (receipt.header) {
     for (const line of receipt.header.split("\n")) {
@@ -294,13 +294,12 @@ export function retailReceiptText(
       `${retailSlipQty(line.qty).padStart(qtyCol)}` +
       `${money(line.line_discount_paisa).padStart(discCol)}` +
       `${money(line.line_total_paisa).padStart(totalCol)}`;
-    // Owner Dec 23 photo (Invoice 7): item names differentiate
-    // nahi ho rahe thay — har item ka naam BOLD, figures normal,
-    // aur har item ke neeche halki dotted line, taake har item
-    // alag saaf parha jaye. Bold sirf naam par hai, poori slip
-    // bold nahi (smooth one feed barkarar).
-    const boldName = (t: string) =>
-      `\x1bE\x01${t.padEnd(nameCol)}\x1bE${bodyBold ? "\x01" : "\x00"}`;
+    // Item names alag saaf parhne ke liye har item ke neeche
+    // halki dotted line hai (Dec 23). Naam pehle ESC E bold
+    // tha — Dec 24 se khatam: double-strike har naam ko
+    // double print karta tha (owner photo). Naam ab plain
+    // Font A mein hai, figures se dotted line alag karti hai.
+    const boldName = (t: string) => t.padEnd(nameCol);
     // frame() pads/slices by string length, ESC codes gin kar
     // figures kaat deta — item line apna frame khud banati hai.
     const itemFrame = (inner: string, visible: number) =>
@@ -398,12 +397,11 @@ export function retailReceiptText(
   // solid full-width band, same separation.
   out.push(("= ").repeat(Math.ceil(width / 2)).slice(0, width));
   // (Owner Dec 14, 2026) Sales person above only.
-  // Owner Dec 15 01:29: font bold/clear, missing aati hai.
-  // GS ! double-width for the NET AMOUNT line only; bold then
-  // STAYS on through payment, saved and footer — one bold
-  // block, no ESC E toggle per section (round 3).
+  // GS ! double-width for the NET AMOUNT line only — the one
+  // prominence device that is NOT a double strike (Dec 24:
+  // ESC E removed everywhere, payment/footer lines plain).
   out.push(
-    "\x1bE\x01\x1d!" + sizeDoubleWidth +
+    "\x1d!" + sizeDoubleWidth +
       row(
         receipt.is_return ? "REFUND" : "NET AMOUNT",
         `Rs ${money(receipt.grand_total_paisa)}`,
@@ -412,8 +410,7 @@ export function retailReceiptText(
       "\x1d!" + sizeReset,
   );
 
-  // Payment block (bold — money lines stay prominent, bold
-  // already on from the NET line).
+  // Payment block (plain — Dec 24, no ESC E anywhere).
   if (!opts.bill) {
     if (receipt.is_return) {
       if ((receipt.refund_paisa ?? 0) > 0) {
@@ -503,26 +500,24 @@ export function retailReceiptText(
     out.push(center("Powered by asanaipos.com", width));
   }
   // Premium full-width prefix: GS L sets the left margin in
-  // dots (4 on 80mm, 7 on 58mm) so the 63/41-char Font B
-  // grid spans the printable area — side space minimal,
-  // both edges safe from cut. ESC M 1 = Font B, ESC E 1 = bold
-  // (owner Dec 15 01:29 bold/clear header; body bold off
-  // Dec 20 smooth print — see NO RETURN line note).
+  // dots (4 on 80mm, 7 on 58mm) so the grid spans the
+  // printable area — side space minimal, both edges safe
+  // from cut. NO ESC E in the prefix at any font weight
+  // (Dec 24 double-strike rule, see the title note).
   const leftDots = settings ? Math.max(0, marginDots(settings.leftMarginMm)) : 12;
   const spacing = settings ? lineSpacingDots(settings.lineSpacingValue) : 28;
   // Minimal commands (smooth feed round 3): the job already
   // starts with ESC @ (printer service), so Font A / normal
-  // size / bold-off are the printer defaults — only what
-  // differs is sent. ESC a 0 always: the logo raster centres
-  // itself, and slip text must never inherit centre mode.
+  // size are the printer defaults — only what differs is
+  // sent. ESC a 0 always: the logo raster centres itself,
+  // and slip text must never inherit centre mode.
   // ESC 3 only when the owner changed line spacing from the
   // 1.45 default (28 dots); ESC M / GS ! only for small/large.
   const boldPrefix =
     `\x1ba\x00\x1dL${String.fromCharCode(leftDots)}\x00` +
     (settings?.fontSize === "small" ? "\x1bM\x01" : "") +
     (large ? `\x1d!${sizeReset}` : "") +
-    (spacing !== 28 ? `\x1b3${String.fromCharCode(spacing)}` : "") +
-    (bodyBold ? "\x1bE\x01" : "");
+    (spacing !== 28 ? `\x1b3${String.fromCharCode(spacing)}` : "");
   const topFeed =
     settings && settings.topFeedLines > 0
       ? `\x1bd${String.fromCharCode(Math.min(50, settings.topFeedLines))}`

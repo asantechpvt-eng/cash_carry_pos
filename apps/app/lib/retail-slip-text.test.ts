@@ -278,10 +278,11 @@ test("info box premium alignment + NO RETURN smaller (owner Dec 15 10:01)", () =
     retailReceiptToReceiptData(shapeRetailReceipt(sale({}))),
     { bill: false },
   );
-  // NO RETURN bold off; body stays normal (smooth print
-  // Dec 20 round 2), bold returns only for NET/payment/footer.
+  // NO RETURN plain; NET sirf GS ! double-width se prominent
+  // hai — ESC E kahin nahi (Dec 24 double-strike rule).
   assert.match(text, /NO RETURN OR EXCHANGE WITHOUT BILL/);
-  assert.match(text, /\x1bE\x01\x1d!\x10NET AMOUNT/);
+  assert.match(text, /\x1d!\x10NET AMOUNT/);
+  assert.ok(!text.includes("\x1bE"), "no ESC E anywhere");
   const lines = text.replace(/[\x1b\x1d][\s\S]/g, "").split("\n");
   const inv = lines.find((l) => l.includes("INVOICE #")) ?? "";
   const cust = lines.find((l) => l.includes("CUST NAME")) ?? "";
@@ -312,8 +313,9 @@ test("item rows differentiate + Rate/QTY/Disc columns exact har template par (ow
   for (const t of SLIP_TEMPLATES) {
     const settings = applySlipTemplate(DEFAULT_PRINTER_SETTINGS, t.key);
     const text = retailReceiptText(data, { bill: false, logo: true, settings });
-    // Item naam bold, figures normal.
-    assert.match(text, /\x1bE\x01AISA/, t.key);
+    // Item naam plain (Dec 24: ESC E bold khatam), figures normal.
+    assert.match(text, /AISA/, t.key);
+    assert.ok(!text.includes("\x1bE"), `${t.key}: no ESC E`);
     const lines = text.replace(/\x1b[ME][\x00\x01]/g, "").replace(/\x1d![\x00\x10\x11]/g, "")
       .replace(/\x1dL..\x00/g, "").replace(/\x1b3./g, "").split("\n");
     const width = charsPerLine(settings);
