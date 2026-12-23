@@ -1460,7 +1460,7 @@ html[data-theme="light"] .counter-entry-focus:focus {
    (.grn-lines) may scroll internally when a delivery has many
    lines. The page/popup itself never scrolls. Density only —
    no layout semantics or data change anywhere else. */
-.retail-shell .grn-one-screen section {
+.retail-shell .grn-one-screen > div > section {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -1473,6 +1473,7 @@ html[data-theme="light"] .counter-entry-focus:focus {
   flex: 1 1 auto;
   min-height: 0;
   margin-top: 6px;
+  gap: 6px;
 }
 .retail-shell .grn-one-screen .ui-field {
   font-size: 11px;

@@ -26,7 +26,7 @@
 // receiving. Payload, validations and GRN math are exactly the
 // wizard's — presentation only, no formula change.
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiGet, apiPost } from "@/lib/client";
@@ -155,6 +155,40 @@ const COLUMNS: { key: ColKey; label: string }[] = [
   { key: "retail", label: "Retail Price" },
   { key: "detail", label: "Product Detail" },
 ];
+/** Section group in the style of the Product Add popup's
+ *  FormSection (owner Dec 23, 2026: "Purchase Add popup bhi
+ *  Product Add popup jaisa ho, sections ke sath"): a bordered
+ *  box with the green accent bar + section title on its header
+ *  row. Unlike the product form's sections these never collapse
+ *  — on the purchase screen everything stays visible on the one
+ *  screen at the same time. Presentation only. */
+function GrnSection({
+  title,
+  grow,
+  className,
+  children,
+}: {
+  title: string;
+  /** The Items section takes the leftover height; its body is a
+   *  flex column so the lines grid inside can flex with it. */
+  grow?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      aria-label={title}
+      className={`rounded-xl border border-line ${grow ? "flex min-h-0 flex-1 flex-col" : "shrink-0"} ${className ?? ""}`}
+    >
+      <div className="flex shrink-0 items-center gap-2 border-b border-line/60 px-2.5 py-1">
+        <span className="h-3.5 w-1 shrink-0 rounded-full bg-grad-primary shadow-[0_0_8px_var(--brand-bar-glow)]" />
+        <span className="text-[13px] font-semibold text-ink2">{title}</span>
+      </div>
+      <div className={grow ? "flex min-h-0 flex-1 flex-col px-2.5 py-1.5" : "px-2.5 py-1.5"}>{children}</div>
+    </section>
+  );
+}
+
 const COLS_STORAGE_KEY = "retail-grn-columns-v1";
 const DEFAULT_COLS: Record<ColKey, boolean> = {
   batch: true,
@@ -721,8 +755,12 @@ export default function ReceiveApp() {
       {/* ONE popup panel — every section below is visible and
           editable at the same time; there are no steps. */}
       <Card title="Add Purchase">
-        {/* Supplier + bill header (the old first section, now
-            simply the top of the one popup). */}
+        {/* Sections like the Product Add popup (owner Dec 23,
+            2026): every part of the purchase sits in its own
+            named, bordered section group — Supplier & Bill,
+            Items, Landed Costs, Totals, Supplier Benefit — all
+            open on the one screen at the same time. */}
+        <GrnSection title="Supplier & Bill">
         <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
           <Field label="Supplier">
             <input className={inputCls} value={supplierName} onChange={(e) => { setSupplierName(e.target.value); setSupplierId(null); }} placeholder="e.g. Metro Cash & Carry" />
@@ -787,13 +825,15 @@ export default function ReceiveApp() {
             </Field>
           </div>
         </div>
+        </GrnSection>
 
+        <GrnSection title="Items" grow>
         {/* Item picker — search / scan; results open as a dropdown
             over the screen and a click adds the item to the lines
             grid directly below. The dropdown takes no layout
             height, so nothing on this screen ever moves or scrolls
             to make room for results. */}
-        <div className="relative mt-3 border-t border-line pt-2">
+        <div className="relative">
           <div className="flex max-w-xl items-end gap-2">
             <div className="min-w-0 flex-1">
               <Field label="Items — scan or search to add">
@@ -836,7 +876,7 @@ export default function ReceiveApp() {
         {/* Column checkboxes — show / hide the optional grid
             columns (owner Dec 23, 2026). Hiding a column never
             clears its values; they still save with the GRN. */}
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-2">
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="text-xs font-medium text-ink2">Columns:</span>
           {COLUMNS.map((c) => (
             <label key={c.key} className="flex cursor-pointer items-center gap-1 text-xs text-ink2">
@@ -994,14 +1034,15 @@ export default function ReceiveApp() {
           </div>
         )}
 
+        </GrnSection>
+
         {/* (172, Candela C4) Landed-cost expenses, advance tax and
             adjustment — always visible beside the live totals
             breakdown. Landed cost goes into the batch cost;
             purchase/advance tax do not. */}
-        <div className="mt-2 flex shrink-0 items-start gap-4 border-t border-line pt-2">
-        <div className="min-w-0 flex-1">
-          <p className="text-xs font-medium text-ink2">Landed-cost expenses, taxes &amp; adjustment</p>
-          <div className="mt-1 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="flex shrink-0 items-stretch gap-2">
+        <GrnSection title="Landed-cost expenses, taxes & adjustment" className="min-w-0 flex-1">
+          <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
             <Field label="Loading Expense">
               <input className={inputCls} type="number" min="0" step="0.01" value={loadingRs} onChange={(e) => setLoadingRs(e.target.value)} placeholder="0" />
             </Field>
@@ -1031,8 +1072,9 @@ export default function ReceiveApp() {
             </Field>
           </div>
           <p className="mt-1 text-[11px] leading-snug text-muted">Advance Tax: type a % or the Rs amount directly — the Rs amount is stored. Landed cost joins the batch cost; Purchase Tax and Advance Tax are not part of the cost.</p>
-        </div>
-        <div className="w-64 shrink-0 space-y-0.5 text-xs">
+        </GrnSection>
+        <GrnSection title="Totals" className="w-72 shrink-0">
+        <div className="space-y-0.5 text-xs">
           <p className="flex justify-between"><span className="text-muted">Goods total</span> <strong className="text-ink">{formatPaisa(goodsTotal)}</strong></p>
           {discountTotal > 0 && <p className="flex justify-between"><span className="text-muted">Discount</span> <strong className="text-ink">− {formatPaisa(discountTotal)}</strong></p>}
           {landedTotal > 0 && <p className="flex justify-between"><span className="text-muted">Landed cost (loading {formatPaisa(rupeesToPaisa(loadingRs) ?? 0)} · freight {formatPaisa(rupeesToPaisa(freightRs) ?? 0)} · other {formatPaisa(rupeesToPaisa(otherRs) ?? 0)})</span> <strong className="text-ink">+ {formatPaisa(landedTotal)}</strong></p>}
@@ -1044,14 +1086,15 @@ export default function ReceiveApp() {
             <p className="text-[11px] text-amber-200">Invoice Amount {formatPaisa(invoiceAmountPaisa)} differs from the computed Total Amount by {formatPaisa(Math.abs(invoiceAmountPaisa - grandTotal))} — check the supplier's bill before receiving.</p>
           )}
         </div>
+        </GrnSection>
         </div>
 
         {/* Supplier scheme / benefit (optional) — recorded against
             the created GRN after receiving. Tracking only; it does
             not change stock. */}
-        <div className="mt-2 shrink-0 border-t border-line pt-2">
-          <p className="text-xs font-medium text-ink2">Supplier scheme / benefit (optional) <span className="font-normal text-muted">— rebate tracking only; it does not change stock.</span></p>
-          <div className="mt-1 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <GrnSection title="Supplier scheme / benefit (optional)">
+          <p className="mb-1 text-[11px] text-muted">Rebate tracking only — it does not change stock.</p>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             <Field label="Benefit type">
               <select className={inputCls} value={benefitType} onChange={(e) => setBenefitType(e.target.value)}>
                 <option value="">— None —</option>
@@ -1070,7 +1113,7 @@ export default function ReceiveApp() {
               <input className={inputCls} type="text" inputMode="decimal" value={benefitQty} onChange={(e) => setBenefitQty(e.target.value)} placeholder="—" />
             </Field>
           </div>
-        </div>
+        </GrnSection>
 
         <p className="mt-2 shrink-0 rounded-lg border border-amber-500/30 bg-amber-500/[0.07] px-3 py-1.5 text-[11px] leading-snug text-amber-200">
           Nothing is saved yet. “Confirm &amp; Receive Stock” creates the GRN and receives it in the same action — stock and the supplier payable move at once. “Hold” saves a draft without adding stock.

@@ -47,7 +47,7 @@ test("one popup: supplier, picker, grid, totals and benefit are all on the same 
     'label="Payment Mode"',
     'aria-label="Search products"',
     "Add to this delivery",
-    "Landed-cost expenses, taxes &amp; adjustment",
+    "Landed-cost expenses, taxes & adjustment",
     'label="Loading Expense"',
     'label="Advance Tax %"',
     'label="Adj. Amount"',
@@ -128,4 +128,22 @@ test("one-screen fit: no page scroll at 1366, picker is a dropdown, footer pinne
   // Footer actions are pinned and right-aligned (the bottom-left
   // Asan FAB can never cover them, so no pb-32 clearance hack).
   assert.ok(receive.includes("justify-end gap-2"), "the action footer is pinned right-aligned");
+});
+
+test("sections like the Product Add popup: named groups, all open on one screen", () => {
+  assert.ok(receive.includes("function GrnSection"), "the purchase screen groups its parts in Product-popup-style sections");
+  for (const title of [
+    'title="Supplier & Bill"',
+    'title="Items"',
+    'title="Landed-cost expenses, taxes & adjustment"',
+    'title="Totals"',
+    'title="Supplier scheme / benefit (optional)"',
+  ]) {
+    assert.ok(receive.includes(title), `a section titled ${title} must be on the screen`);
+  }
+  // Sections never collapse on this screen — everything stays
+  // visible at once (the one-screen rule), so GrnSection carries
+  // no open/close state.
+  const grnSection = receive.slice(receive.indexOf("function GrnSection"), receive.indexOf("const COLS_STORAGE_KEY"));
+  assert.ok(!grnSection.includes("useState"), "GrnSection must not collapse — no open/close state");
 });
