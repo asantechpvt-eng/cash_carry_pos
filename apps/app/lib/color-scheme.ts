@@ -45,6 +45,7 @@ import {
 import { brandThemeVars } from "./brand-theme.ts";
 import type { KeyValueStorage } from "./boot-identity.ts";
 import { isRetailFamilyBusinessType } from "./business-type.ts";
+import { isAlkareemSlug } from "./tenant-branding.ts";
 
 /** The eight colours of one mode, in the order the UI shows them. */
 export const COLOR_SCHEME_FIELDS = [
@@ -276,9 +277,7 @@ export function resolveColorSchemeVars(input: {
   // falling through to the emerald CSS defaults, which is exactly
   // how the active menu item came back green. A saved custom
   // scheme still wins field by field.
-  const isAlkareem =
-    typeof input.tenantSlug === "string" &&
-    input.tenantSlug.trim().toLowerCase() === "cashcarry";
+  const isAlkareem = isAlkareemSlug(input.tenantSlug);
   const stored = parseColorScheme(input.colorScheme);
   const modeValue = stored?.[input.mode] ?? {};
   if (Object.keys(modeValue).length === 0 && !isAlkareem) return null;

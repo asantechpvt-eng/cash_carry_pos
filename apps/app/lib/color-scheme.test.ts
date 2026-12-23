@@ -97,6 +97,24 @@ test("resolve: null for other business types and for a missing mode", () => {
   );
 });
 
+test("resolve: akcc (pos.akcc.pk) with NO scheme renders soft AK, never emerald", () => {
+  // Owner Dec 24 2026: the fresh akcc tenant has no saved scheme —
+  // it must still paint the Alkareem scheme, not the generic
+  // emerald ASAN defaults from the screenshot.
+  for (const mode of ["light", "dark"] as const) {
+    const vars = resolveColorSchemeVars({
+      businessType: "retail",
+      colorScheme: null,
+      brandColor: null,
+      mode,
+      tenantSlug: "akcc",
+    });
+    assert.ok(vars, mode);
+    assert.equal(vars["--brand-grad-2"], ALKAREEM, mode);
+    assert.equal(vars["--brand-solid"], ALKAREEM, mode);
+  }
+});
+
 test("resolve: cashcarry with NO scheme still renders soft AK, never emerald", () => {
   // Owner Dec 16 + Dec 21: with nothing saved the soft AK defaults
   // apply (active item = --brand-grad-2), neutral surface tokens
