@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { formatPaisa, formatPaisaDigits, paisaToRupeesInput, rupeesToPaisa } from "@/lib/money";
 import { lineDisplayCode, nestedDisplayName } from "@/lib/retail-barcodes";
-import { matchesRetailProductSearch } from "@/lib/retail-product-search";
+import { filterRetailProductSearch } from "@/lib/retail-product-search";
 import { toggleRetailSidebar } from "@/lib/retail-shell-nav";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import {
@@ -4373,7 +4373,7 @@ export default function CounterApp() {
     if (!q) return inDept;
     // Owner Dec 23: digits are barcode/code exact-or-prefix only;
     // text keeps name substring search (nested child names too).
-    return inDept.filter((p) => matchesRetailProductSearch(p, q));
+    return filterRetailProductSearch(inDept, q);
   }, [products, search, deptFilter]);
 
   const inCartQty = useMemo(() => {

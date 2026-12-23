@@ -1564,7 +1564,9 @@ export async function fetchStockPage(client: PoolClient, args: StockPageArgs) {
     if (patterns.numeric) {
       params.push(patterns.codePrefix);
       const p = `$${params.length}`;
-      listConds.push(`(sku ILIKE ${p} ESCAPE '\\' OR barcode ILIKE ${p} ESCAPE '\\')`);
+      params.push(patterns.codeExact);
+      const e = `$${params.length}`;
+      listConds.push(`((sku = ${e} OR barcode = ${e}) OR ((sku ILIKE ${p} ESCAPE '\\' OR barcode ILIKE ${p} ESCAPE '\\') AND NOT EXISTS (SELECT 1 FROM products ex WHERE ex.sku = ${e} OR ex.barcode = ${e})))`);
     } else {
       params.push(patterns.contains);
       const containsParam = `$${params.length}`;
@@ -1660,7 +1662,9 @@ export async function fetchStockMatchingIds(
     if (patterns.numeric) {
       params.push(patterns.codePrefix);
       const p = `$${params.length}`;
-      conds.push(`(sku ILIKE ${p} ESCAPE '\\' OR barcode ILIKE ${p} ESCAPE '\\')`);
+      params.push(patterns.codeExact);
+      const e = `$${params.length}`;
+      conds.push(`((sku = ${e} OR barcode = ${e}) OR ((sku ILIKE ${p} ESCAPE '\\' OR barcode ILIKE ${p} ESCAPE '\\') AND NOT EXISTS (SELECT 1 FROM products ex WHERE ex.sku = ${e} OR ex.barcode = ${e})))`);
     } else {
       params.push(patterns.contains);
       const containsParam = `$${params.length}`;

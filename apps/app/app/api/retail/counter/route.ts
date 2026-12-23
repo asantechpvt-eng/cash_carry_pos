@@ -293,8 +293,8 @@ export async function GET(req: Request) {
       if (qParam) {
         const patterns = retailProductSearchPatterns(qParam);
         if (patterns.numeric) {
-          pickerValues.push(patterns.codePrefix);
-          pickerWhere += ` AND (sku ILIKE $1 ESCAPE '\\' OR barcode ILIKE $1 ESCAPE '\\')`;
+          pickerValues.push(patterns.codePrefix, patterns.codeExact);
+          pickerWhere += ` AND ((sku = $2 OR barcode = $2) OR ((sku ILIKE $1 ESCAPE '\\' OR barcode ILIKE $1 ESCAPE '\\') AND NOT EXISTS (SELECT 1 FROM products e WHERE e.is_active = true AND e.is_sellable = true AND (e.sku = $2 OR e.barcode = $2))))`;
         } else {
           pickerValues.push(patterns.contains, patterns.codePrefix);
           pickerWhere += ` AND (name ILIKE $1 ESCAPE '\\' OR sku ILIKE $2 ESCAPE '\\' OR barcode ILIKE $2 ESCAPE '\\')`;

@@ -174,14 +174,22 @@ export async function GET(req: Request) {
         }
         values.push(patterns.codePrefix);
         const prefixParam = `$${values.length}`;
+        values.push(patterns.codeExact);
+        const exactParam = `$${values.length}`;
         // (speed round 2) IN-subqueries, not per-row EXISTS: the
         // planner hashes the (small) matched id sets once instead
         // of probing tables for every one of 46,817 products.
         conds.push(
           patterns.numeric
-            ? `(sku ILIKE ${prefixParam} ESCAPE '\\' OR barcode ILIKE ${prefixParam} ESCAPE '\\'` +
+            ? `((sku = ${exactParam} OR barcode = ${exactParam}` +
+                ` OR id IN (SELECT product_id FROM product_barcodes WHERE barcode = ${exactParam})` +
+                ` OR id IN (SELECT product_id FROM product_units WHERE barcode = ${exactParam}))` +
+                ` OR ((sku ILIKE ${prefixParam} ESCAPE '\\' OR barcode ILIKE ${prefixParam} ESCAPE '\\'` +
                 ` OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE ${prefixParam} ESCAPE '\\')` +
-                ` OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE ${prefixParam} ESCAPE '\\'))`
+                ` OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE ${prefixParam} ESCAPE '\\'))` +
+                ` AND NOT EXISTS (SELECT 1 FROM products e WHERE e.sku = ${exactParam} OR e.barcode = ${exactParam}` +
+                ` OR e.id IN (SELECT product_id FROM product_barcodes WHERE barcode = ${exactParam})` +
+                ` OR e.id IN (SELECT product_id FROM product_units WHERE barcode = ${exactParam}))))`
             : `(name ILIKE ${containsParam} ESCAPE '\\' OR sku ILIKE ${prefixParam} ESCAPE '\\' OR barcode ILIKE ${prefixParam} ESCAPE '\\' OR brand ILIKE ${containsParam} ESCAPE '\\' OR category ILIKE ${containsParam} ESCAPE '\\'` +
                 // Alternate + nested pack-unit barcodes/names are
                 // searchable everywhere product search runs.

@@ -1,11 +1,16 @@
 // Retail product search rule (owner Dec 23, 2026).
 //
 // Typing a barcode/code must narrow from the START of the code:
-// "112" shows the exact 112 item and codes beginning 112..., never
-// a barcode that merely contains 112 in the middle. A digits-only
-// query is therefore a code query only. Text queries keep the
-// familiar name search (substring), while SKU/barcode fields still
-// match by prefix so a partial code cannot surface middle matches.
+// "112" shows codes beginning 112..., never a barcode that merely
+// contains 112 in the middle. A digits-only query is therefore a
+// code query only. Text queries keep the familiar name search
+// (substring), while SKU/barcode fields still match by prefix so a
+// partial code cannot surface middle matches.
+//
+// Owner Dec 23 (100000): once the typed code EXACTLY matches a
+// barcode/SKU/alt/unit code, ONLY that item shows — prefix
+// suggestions (100000xxx) disappear. Prefix suggestions remain
+// only while no exact code exists yet (partial typing).
 
 export interface RetailProductSearchLike {
   name: string;
@@ -35,6 +40,7 @@ export function retailProductSearchPatterns(queryRaw: string): {
   numeric: boolean;
   contains: string | null;
   codePrefix: string;
+  codeExact: string;
 } {
   const q = escapeProductSearchLike(queryRaw);
   const numeric = isNumericProductQuery(queryRaw);
@@ -42,8 +48,10 @@ export function retailProductSearchPatterns(queryRaw: string): {
     numeric,
     contains: numeric ? null : `%${q}%`,
     codePrefix: `${q}%`,
+    codeExact: queryRaw.trim(),
   };
 }
+
 
 function startsWithQuery(
   value: string | null | undefined,
@@ -82,4 +90,38 @@ export function matchesRetailProductSearch(
     containsQuery(product.category, q) ||
     (product.units ?? []).some((u) => containsQuery(u.unit_name, q))
   );
+}
+
+function equalsQuery(value: string | null | undefined, q: string): boolean {
+  return (value ?? "").trim().toLowerCase() === q;
+}
+
+/** True when the typed query is exactly this product's code. */
+export function isExactRetailProductCode(
+  product: RetailProductSearchLike,
+  queryRaw: string,
+): boolean {
+  const q = queryRaw.trim().toLowerCase();
+  if (!q) return false;
+  return (
+    equalsQuery(product.sku, q) ||
+    equalsQuery(product.barcode, q) ||
+    (product.altBarcodes ?? []).some((b) => equalsQuery(b, q)) ||
+    (product.units ?? []).some((u) => equalsQuery(u.barcode, q))
+  );
+}
+
+/** Suggestion filter with the exact-code rule: if any product's
+ *  code exactly equals the typed query, only those exact items
+ *  show (100000 -> only 100000, never 100000xxx). Otherwise the
+ *  prefix/name rule applies for partial typing. */
+export function filterRetailProductSearch<T extends RetailProductSearchLike>(
+  products: readonly T[],
+  queryRaw: string,
+): T[] {
+  const q = queryRaw.trim();
+  if (!q) return [...products];
+  const exact = products.filter((p) => isExactRetailProductCode(p, q));
+  if (exact.length > 0) return exact;
+  return products.filter((p) => matchesRetailProductSearch(p, q));
 }

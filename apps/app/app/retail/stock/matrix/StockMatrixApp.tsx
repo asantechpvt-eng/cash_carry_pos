@@ -7,7 +7,7 @@
 // with no batches anywhere do not appear — the matrix is a stock
 // map, not a catalog.
 import { useCallback, useEffect, useState } from "react";
-import { matchesRetailProductSearch } from "@/lib/retail-product-search";
+import { filterRetailProductSearch } from "@/lib/retail-product-search";
 import Link from "next/link";
 import { apiGet } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
@@ -78,11 +78,7 @@ export default function StockMatrixApp() {
   useRetailRefresh(() => load());
 
   const filtered =
-    rows?.filter((r) => {
-      if (!q.trim()) return true;
-      const needle = q.trim().toLowerCase();
-      return matchesRetailProductSearch(r, needle);
-    }) ?? null;
+    rows ? filterRetailProductSearch(rows, q) : null;
 
   return (
     <div className="retail-neat retail-fit space-y-4">

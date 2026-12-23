@@ -13,7 +13,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatPaisa } from "@/lib/money";
-import { matchesRetailProductSearch } from "@/lib/retail-product-search";
+import { filterRetailProductSearch } from "@/lib/retail-product-search";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import {
   computeSaleReturn,
@@ -408,9 +408,7 @@ export function ManualReturnModal(props: {
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (q.length < 2) return [];
-    return (remoteResults ?? props.products)
-      .filter((p) => matchesRetailProductSearch(p, q))
-      .slice(0, 12);
+    return filterRetailProductSearch(remoteResults ?? props.products, q).slice(0, 12);
   }, [remoteResults, props.products, query]);
 
   const rateEditable = (p: ManualReturnProduct): boolean =>

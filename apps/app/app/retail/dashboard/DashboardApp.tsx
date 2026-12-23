@@ -810,9 +810,9 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
     const bridge = (window as unknown as { offlineSetup?: { counterStatus?: () => Promise<{ role: string; connectedHost: string | null; savedMainIp: string | null }> } }).offlineSetup;
     if (!bridge?.counterStatus) return;
     let live = true;
-    const read = () => { void bridge.counterStatus?.().then((v) => { if (live) setCounterLink(v); }).catch(() => {}); };
+    const read = () => { void bridge.counterStatus?.().then((v) => { if (live) setCounterLink((cur) => (JSON.stringify(cur) === JSON.stringify(v) ? cur : v)); }).catch(() => {}); };
     read();
-    const timer = window.setInterval(read, 5000);
+    const timer = window.setInterval(read, 20000);
     return () => { live = false; window.clearInterval(timer); };
   }, [mode]);
   // Connected Systems list (main computer app only): refreshed
@@ -829,7 +829,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
     setSystemsBridge("present");
     try {
       const next = await bridge.connectedSystems();
-      setConnectedState(next);
+      setConnectedState((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
       setSystemsReadFailed(false);
     } catch {
       // Keep the last list on screen; the next tick retries.
@@ -842,7 +842,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
     if (!bridge?.connectedSystems) { setSystemsBridge("none"); return; }
     setSystemsBridge("present");
     void refreshConnectedSystems();
-    const timer = window.setInterval(() => { void refreshConnectedSystems(); }, 5000);
+    const timer = window.setInterval(() => { void refreshConnectedSystems(); }, 20000);
     return () => window.clearInterval(timer);
   }, [mode, refreshConnectedSystems]);
   const setCounterAllowed = useCallback(async (system: ConnectedSystemRow, allowed: boolean) => {

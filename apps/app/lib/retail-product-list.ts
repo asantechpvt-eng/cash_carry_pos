@@ -5,7 +5,7 @@
 // lookup opened on demand — the Classic bill grid still starts
 // empty and fills only from scan / entry / a pick here.
 
-import { matchesRetailProductSearch } from "./retail-product-search.ts";
+import { filterRetailProductSearch } from "./retail-product-search.ts";
 
 export interface ProductListUnitLike {
   id: string;
@@ -51,11 +51,10 @@ export function filterProductList<T extends ProductListProductLike>(
   category: string | null,
 ): T[] {
   const q = queryRaw.trim().toLowerCase();
-  return products.filter((p) => {
-    if (category && (p.category ?? "").trim() !== category) return false;
-    if (!q) return true;
-    return matchesRetailProductSearch(p, q);
-  });
+  const inCategory = category
+    ? products.filter((p) => (p.category ?? "").trim() === category)
+    : products;
+  return q ? filterRetailProductSearch(inCategory, q) : [...inCategory];
 }
 
 /** The pack shown in the popup's Pack Rate / Pack Qty columns:

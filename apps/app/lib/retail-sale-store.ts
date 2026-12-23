@@ -250,7 +250,9 @@ export async function fetchCounterCatalog(
       [opts.q],
     );
     productRows = exact.rows;
-    if (productRows.length < n) {
+    // Owner Dec 23 (100000): exact barcode typed -> ONLY that item,
+    // prefix suggestions (100000xxx) must not fill the list.
+    if (productRows.length === 0 && productRows.length < n) {
       const exactIds = productRows.map((r) => r.id as string);
       // Owner Dec 23: "112" is a barcode/code prefix, never a
       // substring — a barcode containing 112 in the middle must
