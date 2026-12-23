@@ -26,6 +26,7 @@ import {
 import { fail } from "@/lib/till";
 import { hOfficeBalanceError } from "@/lib/retail-h-office-store";
 import { bankBalanceError } from "@/lib/retail-bank-guard-store";
+import { fetchBankBalances } from "@/lib/retail-money-movement-store";
 import {
   EXPENSE_NAME_MAX,
   buildManualExpenseTotalQuery,
@@ -210,20 +211,32 @@ export async function fetchExpenseHeads(
   return res.rows;
 }
 
-/** Banks + branches for the Add Expense popup (219). */
+/** Banks + branches for the Add Expense popup (219). (Dec 24,
+ *  owner: card se expense par card payment 0 nazar aati thi)
+ *  Each bank also carries its OWN channel balance (Card Bank →
+ *  card channel, others → bank channel, the fetchBankBalances
+ *  figure) so the popup shows the money it is about to spend. */
 export async function fetchExpenseFormOptions(client: PoolClient): Promise<{
-  banks: { id: string; name: string; is_card_bank: boolean }[];
+  banks: { id: string; name: string; is_card_bank: boolean; balance_paisa: number }[];
   branches: { id: string; name: string }[];
 }> {
-  const banks = await client.query(
+  const banksRes = await client.query<{ id: string; name: string; is_card_bank: boolean }>(
     `SELECT id, name, is_card_bank FROM retail_banks
       WHERE is_active = true ORDER BY is_card_bank, name`,
   );
+  const balances = await fetchBankBalances(client);
+  const banks = banksRes.rows.map((b) => ({
+    ...b,
+    balance_paisa:
+      balances.find(
+        (x) => x.bank_id === b.id && x.channel === (b.is_card_bank ? "card" : "bank"),
+      )?.balance_paisa ?? 0,
+  }));
   const branches = await client.query(
     `SELECT id, name FROM branches
       WHERE is_active = true ORDER BY created_at`,
   );
-  return { banks: banks.rows, branches: branches.rows };
+  return { banks, branches: branches.rows };
 }
 
 /**
@@ -406,8 +419,12 @@ export async function createRetailExpense(
     if (hOfficeError) return fail(400, { error: hOfficeError });
   }
   // (Owner Dec 23, 2026) An expense paid from a bank or the
-  // Card Bank may not exceed that bank's balance.
-  if ((paidFrom === "bank" || paidFrom === "card") && bankId) {
+  // Card Bank may not exceed that bank's balance. (Dec 24) The
+  // card check runs even when the shop has no Card Bank row —
+  // bankId null then checks the whole card channel, never
+  // skipped: a card expense the card money does not cover is
+  // refused, and one it covers is never refused on Rs 0.
+  if (paidFrom === "bank" || paidFrom === "card") {
     const bankError = await bankBalanceError(client, {
       bankId,
       channel: paidFrom === "card" ? "card" : "bank",

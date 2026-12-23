@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { apiGet, apiPost } from "@/lib/client";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { EXPENSE_NAME_MAX } from "@/lib/retail-expenses";
+import { formatPaisa } from "@/lib/money";
 import {
   DialogCloseButton,
   ErrorBox,
@@ -54,6 +55,9 @@ export interface ExpenseBankOption {
   id: string;
   name: string;
   is_card_bank: boolean;
+  /** Own-channel balance (fetchBankBalances) — shown in the
+   *  popup so the owner sees the card/bank money being spent. */
+  balance_paisa?: number;
 }
 export interface ExpenseBranchOption {
   id: string;
@@ -316,7 +320,11 @@ export default function AddExpenseModal({
             </div>
             {paidFrom === "card" && (
               <span className="mt-1 block text-xs text-muted">
-                Card money leaves the separate {cardBank?.name ?? "Card Bank"}.
+                Card money leaves the separate {cardBank?.name ?? "Card Bank"}
+                {cardBank
+                  ? ` — Card balance: ${formatPaisa(cardBank.balance_paisa ?? 0)}`
+                  : ""}
+                .
               </span>
             )}
             {paidFrom === "cash" && (
@@ -343,7 +351,7 @@ export default function AddExpenseModal({
                   <option value="">Select bank…</option>
                   {transferBanks.map((b) => (
                     <option key={b.id} value={b.id}>
-                      {b.name}
+                      {b.name} — {formatPaisa(b.balance_paisa ?? 0)}
                     </option>
                   ))}
                 </select>

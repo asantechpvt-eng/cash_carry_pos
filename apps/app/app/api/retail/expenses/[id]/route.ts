@@ -362,10 +362,13 @@ export async function PUT(
       }
       // (Owner Dec 23, 2026) Same bank rule as create: an
       // edit may not raise a bank/card expense past that
-      // bank's balance (old amount added back).
+      // bank's balance (old amount added back). (Dec 24) A
+      // card expense runs the check even with no bank_id
+      // recorded (no Card Bank row when it was created) —
+      // bankId null checks the whole card channel.
       if (
-        (existing.paid_from === "bank" || existing.paid_from === "card") &&
-        existing.bank_id
+        existing.paid_from === "card" ||
+        (existing.paid_from === "bank" && existing.bank_id)
       ) {
         const bankError = await bankBalanceError(client, {
           bankId: existing.bank_id,
