@@ -21,8 +21,8 @@ import { tillLabel } from "@/lib/retail-device-counter";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
-import { CashFlowBadge } from "@/lib/CashFlowBadge";
-import { cashFlowOfAmount, isCashMethod, paymentModeLabel, type CashFlowDirection } from "@/lib/cash-flow-label";
+import { CashFlowBadge, ModeBadge } from "@/lib/CashFlowBadge";
+import { cashFlowOfAmount, entryModeBadge, isCashMethod, paymentModeLabel, type CashFlowDirection } from "@/lib/cash-flow-label";
 import { cashDifference, cashYouShouldHavePaisa } from "@/lib/retail-day-close-easy";
 import {
   denominationsTotalPaisa,
@@ -230,6 +230,7 @@ function Row({
   sub,
   compact,
   cashFlow,
+  modeBadge,
 }: {
   label: string;
   value: string;
@@ -240,6 +241,11 @@ function Row({
   /** Cash+/Cash- badge (owner Dec 12, 2026): cash in/out only —
    * balances and non-cash lines pass nothing. */
   cashFlow?: CashFlowDirection | null;
+  /** Payment-mode badge for NON-cash entries (owner Dec 23,
+   * 2026): a Head Office / Bank Transfer / Card entry carries
+   * its mode as a pill next to the amount, same as cash
+   * entries carry Cash+/Cash-. */
+  modeBadge?: { label: string; direction: CashFlowDirection } | null;
 }) {
   return (
     <div className={`flex items-baseline justify-between gap-3 ${compact ? "py-[3px]" : "py-1.5"}`}>
@@ -252,6 +258,7 @@ function Row({
       >
         {value}
         <CashFlowBadge direction={cashFlow ?? null} />
+        <ModeBadge badge={modeBadge ?? null} />
       </span>
     </div>
   );
@@ -331,6 +338,7 @@ export function EasySummary({
             value={`${e.amount_paisa < 0 ? "− " : ""}${formatPaisa(Math.abs(e.amount_paisa))}`}
             red={e.amount_paisa < 0}
             cashFlow={isCashMethod(e.method) ? cashFlowOfAmount(e.amount_paisa) : null}
+            modeBadge={entryModeBadge(e.method, e.mode_label, e.amount_paisa)}
             compact={compact}
           />
         ))}

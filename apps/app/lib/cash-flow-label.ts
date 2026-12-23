@@ -73,6 +73,30 @@ export function paymentModeLabel(
   }
 }
 
+/**
+ * (Owner Dec 23, 2026, second photo) The badge that sits next
+ * to a money entry's AMOUNT. Cash entries already get the
+ * Cash+/Cash- badge; every OTHER mode (Head Office, Bank
+ * Transfer, Card, Credit, ...) got NO badge at all — the mode
+ * only appeared as small text inside the label, so an expense
+ * paid from Head Office (paid_from "h_office", Rs 1,500) looked
+ * untagged next to a cash expense. Returns the mode badge for
+ * a non-cash entry (null for cash entries, unknown modes and
+ * zero amounts — the caller renders CashFlowBadge for cash).
+ */
+export function entryModeBadge(
+  method: string | null | undefined,
+  modeLabel: string | null | undefined,
+  amountPaisa: number,
+): { label: string; direction: CashFlowDirection } | null {
+  if (isCashMethod(method)) return null;
+  const label = modeLabel ?? paymentModeLabel(method);
+  if (!label) return null;
+  const direction = cashFlowOfAmount(amountPaisa);
+  if (!direction) return null;
+  return { label, direction };
+}
+
 /** Direction of one journal line on the Cash head (code 1000): a
  * debit is cash in, a credit is cash out. Any other head, or a
  * zero line, is not a cash flow. */

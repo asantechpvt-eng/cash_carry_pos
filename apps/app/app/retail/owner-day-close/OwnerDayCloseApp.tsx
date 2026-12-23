@@ -12,8 +12,8 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { readStoredRetailBranch } from "@/lib/retail-branch-selection";
 import { apiGet } from "@/lib/client";
 import { formatPaisa } from "@/lib/money";
-import { CashFlowBadge } from "@/lib/CashFlowBadge";
-import { cashFlowOfAmount, isCashMethod, paymentModeLabel, type CashFlowDirection } from "@/lib/cash-flow-label";
+import { CashFlowBadge, ModeBadge } from "@/lib/CashFlowBadge";
+import { cashFlowOfAmount, entryModeBadge, isCashMethod, paymentModeLabel, type CashFlowDirection } from "@/lib/cash-flow-label";
 import { csvEscape } from "@/lib/retail-csv";
 import { DayClosePopup, SessionCard } from "../day-close/EasyDayClose";
 import { PendingDayCloses } from "../day-close/PendingDayCloses";
@@ -322,6 +322,7 @@ function Line({
   strong,
   sub,
   cashFlow,
+  modeBadge,
 }: {
   label: string;
   paisa: number;
@@ -330,6 +331,10 @@ function Line({
   /** Cash+/Cash- badge (owner Dec 12, 2026): cash in/out only —
    * balances, totals across methods and profit lines pass nothing. */
   cashFlow?: CashFlowDirection | null;
+  /** Payment-mode badge for NON-cash entries (owner Dec 23,
+   * 2026): Head Office / Bank Transfer / Card entries carry
+   * their mode as a pill next to the amount too. */
+  modeBadge?: { label: string; direction: CashFlowDirection } | null;
 }) {
   if (strong) {
     return (
@@ -347,6 +352,7 @@ function Line({
         <div className="text-lg font-extrabold tabular-nums">
           <Money paisa={paisa} />
           <CashFlowBadge direction={cashFlow ?? null} />
+          <ModeBadge badge={modeBadge ?? null} />
         </div>
       </div>
     );
@@ -360,6 +366,7 @@ function Line({
       <div className="font-semibold tabular-nums text-ink">
         <Money paisa={paisa} />
         <CashFlowBadge direction={cashFlow ?? null} />
+        <ModeBadge badge={modeBadge ?? null} />
       </div>
     </div>
   );
@@ -971,6 +978,7 @@ export default function OwnerDayCloseApp() {
                   label={`${e.kind === "expense" ? "Expense — " : e.kind === "receiving" ? "Receiving — " : e.kind === "customer_receipt" ? "Received — " : e.kind === "supplier_payment" ? "Paid — " : ""}${e.title}${e.kind === "expense" && e.h_office_name ? ` (Head Office — ${e.h_office_name})` : ""}${e.party ? (e.kind === "expense" ? ` to ${e.party}` : (e.kind === "owner_cash_out" || e.title === "Head Office") ? ` — ${e.party}` : e.kind === "supplier_payment" || e.kind === "customer_receipt" ? ` (ACC Account — ${e.party})` : e.kind === "purchase_return" || e.kind === "purchase_return_cancelled" ? ` — ${e.party}` : ` from ${e.party}`) : ""}${e.paid_by ? ` (ACC Account — ${e.paid_by})` : ""}${e.note ? ` (${e.note})` : ""}${(e.mode_label ?? paymentModeLabel(e.method)) ? ` · ${e.mode_label ?? paymentModeLabel(e.method)}` : ""}`}
                   paisa={e.amount_paisa}
                   cashFlow={isCashMethod(e.method) ? cashFlowOfAmount(e.amount_paisa) : null}
+                  modeBadge={entryModeBadge(e.method, e.mode_label, e.amount_paisa)}
                 />
               ))}
               {data.drawer.cash_shortage_paisa > 0 ? (
