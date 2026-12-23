@@ -1,15 +1,26 @@
 "use client";
 
-// Retail GRN receiving wizard (038) — five steps:
-//   1 Supplier → 2 Items → 3 Quantities & Rates → 4 Preview → 5 Confirm
-// Nothing is saved during steps 1–4. On the Confirm step, one click
-// creates the draft GRN and records it as received
-// (POST /api/retail/grns, then POST /api/retail/grns/[id]/receive).
-// Receive is ONE flow (audit Dec 15): confirming receives AND
-// posts — stock lands in the branch main store and the supplier
-// payable moves in the same action. No separate Post step.
+// Retail GRN — Add Purchase (owner Dec 23, 2026): the old
+// multi-step receiving wizard is GONE. The whole purchase is
+// added in ONE popup-style screen, Candela-style: supplier and
+// bill details, the item picker, the editable lines grid,
+// landed-cost expenses / taxes / adjustment, the live totals and
+// the supplier benefit are all on this one screen at the same
+// time — no Next / Previous steps anywhere. Column checkboxes
+// above the lines grid show or hide the optional columns
+// (Batch, MFG, Expiry, Discount %, Purchase Tax %, Comments,
+// Retail Price, Product Detail); the choice is remembered on
+// this PC. Nothing is saved while typing: one click on
+// "Confirm & Receive Stock" creates the GRN and records it as
+// received (POST /api/retail/grns, then
+// POST /api/retail/grns/[id]/receive) — receive is ONE flow
+// (audit Dec 15): confirming receives AND posts, so stock lands
+// in the branch main store and the supplier payable moves in the
+// same action. "Hold" saves the same payload as a draft without
+// receiving. Payload, validations and GRN math are exactly the
+// wizard's — presentation only, no formula change.
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiGet, apiPost } from "@/lib/client";
@@ -119,21 +130,61 @@ interface Line {
   comment: string;
 }
 
-const STEPS = ["Supplier", "Items", "Quantities & Rates", "Preview", "Confirm"] as const;
+/** Optional lines-grid columns, toggled by the checkboxes above
+ *  the grid (owner Dec 23, 2026). The choice is remembered on
+ *  this PC only — it changes what is SHOWN, never what is saved:
+ *  a hidden column keeps its value and still goes in the payload. */
+type ColKey = "batch" | "mfg" | "expiry" | "discount" | "tax" | "comment" | "retail" | "detail";
+const COLUMNS: { key: ColKey; label: string }[] = [
+  { key: "batch", label: "Batch No." },
+  { key: "mfg", label: "MFG Date" },
+  { key: "expiry", label: "Expiry Date" },
+  { key: "discount", label: "Discount %" },
+  { key: "tax", label: "Purchase Tax %" },
+  { key: "comment", label: "Comments" },
+  { key: "retail", label: "Retail Price" },
+  { key: "detail", label: "Product Detail" },
+];
+const COLS_STORAGE_KEY = "retail-grn-columns-v1";
+const DEFAULT_COLS: Record<ColKey, boolean> = {
+  batch: true,
+  mfg: true,
+  expiry: true,
+  discount: true,
+  tax: true,
+  comment: true,
+  retail: true,
+  detail: true,
+};
 
 export default function ReceiveApp() {
   const router = useRouter();
-  const [step, setStep] = useState(0);
   const [supplierName, setSupplierName] = useState("");
   const [supplierId, setSupplierId] = useState<string | null>(null);
   const [suppliers, setSuppliers] = useState<SupplierRow[]>([]);
   const [branchId, setBranchId] = useState("");
   const [branches, setBranches] = useState<BranchRowLite[]>([]);
+  const [cols, setCols] = useState<Record<ColKey, boolean>>(DEFAULT_COLS);
+
+  // Column choices are per-PC presentation only — read them after
+  // mount (localStorage is not available during render) and save
+  // every change back.
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(COLS_STORAGE_KEY);
+      if (raw) setCols({ ...DEFAULT_COLS, ...(JSON.parse(raw) as Partial<Record<ColKey, boolean>>) });
+    } catch { /* defaults stay */ }
+  }, []);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(COLS_STORAGE_KEY, JSON.stringify(cols));
+    } catch { /* presentation only — never blocks receiving */ }
+  }, [cols]);
 
   // (speed round 3) Server page (100 rows) + server search for
-  // the Items step — the whole catalog no longer downloads when
-  // the wizard reaches step 2. Added lines keep their product
-  // row, so paging/searching never loses a line.
+  // the item picker — the whole catalog never downloads. Added
+  // lines keep their product row, so paging/searching never
+  // loses a line.
   const [error, setError] = useState<string | null>(null);
   const paged = usePagedProducts<ProductRow>(undefined, setError);
   const products = paged.loaded ? paged.rows : null;
@@ -152,8 +203,8 @@ export default function ReceiveApp() {
   const [grnComments, setGrnComments] = useState("");
   const [poId, setPoId] = useState("");
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderRow[]>([]);
-  // Landed-cost expenses + advance tax + adjustment — edited on the
-  // Preview step, where the totals breakdown shows them live.
+  // Landed-cost expenses + advance tax + adjustment — edited in
+  // the totals section, where the breakdown shows them live.
   const [loadingRs, setLoadingRs] = useState("");
   const [freightRs, setFreightRs] = useState("");
   const [otherRs, setOtherRs] = useState("");
@@ -163,8 +214,8 @@ export default function ReceiveApp() {
 
   // (DOE #21) Per-line product detail — on-hand, average cost,
   // pack sizes and the last posted cost — for the "Show detail"
-  // expander on the Quantities step. Fetched once for all lines
-  // when the first expander opens, then cached for the wizard.
+  // expander on each line. Fetched once for all lines when the
+  // first expander opens, then cached for this purchase.
   interface ProductDetail {
     product_id: string;
     name: string;
@@ -292,7 +343,7 @@ export default function ReceiveApp() {
         mfgDate: new Date().toISOString().slice(0, 10),
         // (172, Candela C4) Discount starts at 0; purchase tax starts
         // at the product's C2 purchase-tax % (0 when the product has
-        // none) — both editable per line on the Quantities step.
+        // none) — both editable per line in the grid.
         discountPercent: "0",
         purchaseTaxPercent: String(p.purchase_tax_percent ?? 0),
         comment: "",
@@ -305,7 +356,7 @@ export default function ReceiveApp() {
   }
 
   // (172, Candela C4) Client-side GRN math — the same pure helpers
-  // the server uses, so the preview the user sees is the GRN the
+  // the server uses, so the totals the user sees are the GRN the
   // server stores. Landed cost is allocated pro-rata by line gross.
   const lineCostPaisa = (l: Line) => rupeesToPaisa(l.costRupees) ?? 0;
   const lineGross = (l: Line) => grnLineTotalPaisa({ qty: l.qty, cost_paisa: lineCostPaisa(l) });
@@ -355,62 +406,58 @@ export default function ReceiveApp() {
   }
 
   const lineTotal = (l: Line) => lineNetTotal(l);
+  const colSpan = useMemo(
+    () =>
+      5 +
+      COLUMNS.filter((c) => c.key !== "detail" && cols[c.key]).length,
+    [cols],
+  );
 
-  function validateStep(): string | null {
-    if (step === 0 && !supplierName.trim()) return "Supplier is required";
-    if (step === 1 && lines.length === 0) return "Add at least one product";
-    if (step === 2) {
-      const today = new Date().toISOString().slice(0, 10);
-      for (const l of lines) {
-        if (!(l.qty > 0)) return `Quantity for ${l.product.name} must be above 0`;
-        if (rupeesToPaisa(l.costRupees) === null) return `Cost for ${l.product.name} must be a valid amount`;
-        // Expiry is optional (owner Dec 7, 2026) — only a given
-        // date is checked, and it must be today or later.
-        if (l.expiryDate && l.expiryDate < today) return `Expiry Date for ${l.product.name} must be today or later — expired stock cannot be received`;
-        // MFG (owner Dec 12, 2026) — a given date must be today or
-        // earlier, and on or before the expiry when both are given.
-        if (l.mfgDate && l.mfgDate > today) return `MFG Date for ${l.product.name} must be today or earlier — a future manufacturing date cannot be received`;
-        if (l.mfgDate && l.expiryDate && l.mfgDate > l.expiryDate) return `MFG Date for ${l.product.name} must be on or before the Expiry Date`;
-        const disc = Number(l.discountPercent);
-        if (l.discountPercent.trim() !== "" && (!Number.isFinite(disc) || disc < 0 || disc > 100)) {
-          return `Discount for ${l.product.name} must be a percentage between 0 and 100`;
-        }
-        const tax = Number(l.purchaseTaxPercent);
-        if (l.purchaseTaxPercent.trim() !== "" && (!Number.isFinite(tax) || tax < 0 || tax > 100)) {
-          return `Purchase Tax for ${l.product.name} must be a percentage between 0 and 100`;
-        }
+  // ONE validation for the whole popup (the old per-step checks,
+  // merged unchanged): supplier, at least one line, every line's
+  // qty / cost / dates / discount / tax, then the header amounts.
+  // Runs before BOTH save actions, so nothing invalid can be
+  // received or held from this screen.
+  function validateAll(): string | null {
+    if (!supplierName.trim()) return "Supplier is required";
+    if (lines.length === 0) return "Add at least one product";
+    const today = new Date().toISOString().slice(0, 10);
+    for (const l of lines) {
+      if (!(l.qty > 0)) return `Quantity for ${l.product.name} must be above 0`;
+      if (rupeesToPaisa(l.costRupees) === null) return `Cost for ${l.product.name} must be a valid amount`;
+      // Expiry is optional (owner Dec 7, 2026) — only a given
+      // date is checked, and it must be today or later.
+      if (l.expiryDate && l.expiryDate < today) return `Expiry Date for ${l.product.name} must be today or later — expired stock cannot be received`;
+      // MFG (owner Dec 12, 2026) — a given date must be today or
+      // earlier, and on or before the expiry when both are given.
+      if (l.mfgDate && l.mfgDate > today) return `MFG Date for ${l.product.name} must be today or earlier — a future manufacturing date cannot be received`;
+      if (l.mfgDate && l.expiryDate && l.mfgDate > l.expiryDate) return `MFG Date for ${l.product.name} must be on or before the Expiry Date`;
+      const disc = Number(l.discountPercent);
+      if (l.discountPercent.trim() !== "" && (!Number.isFinite(disc) || disc < 0 || disc > 100)) {
+        return `Discount for ${l.product.name} must be a percentage between 0 and 100`;
+      }
+      const tax = Number(l.purchaseTaxPercent);
+      if (l.purchaseTaxPercent.trim() !== "" && (!Number.isFinite(tax) || tax < 0 || tax > 100)) {
+        return `Purchase Tax for ${l.product.name} must be a percentage between 0 and 100`;
       }
     }
-    if (step === 3) {
-      if (invoiceAmountRs.trim() !== "" && rupeesToPaisa(invoiceAmountRs) === null) {
-        return "Invoice Amount must be a valid amount";
-      }
-      for (const [label, value] of [["Loading Expense", loadingRs], ["Freight Expense", freightRs], ["Other Expense", otherRs]] as const) {
-        if (value.trim() !== "" && rupeesToPaisa(value) === null) return `${label} must be a valid amount`;
-      }
-      const advPct = Number(advanceTaxPercent);
-      if (advanceTaxPercent.trim() !== "" && (!Number.isFinite(advPct) || advPct < 0 || advPct > 100)) {
-        return "Advance Tax % must be a percentage between 0 and 100";
-      }
-      if (advanceTaxRs.trim() !== "" && rupeesToPaisa(advanceTaxRs) === null) {
-        return "Val must be a valid amount";
-      }
-      if (adjAmountRs.trim() !== "" && parseSignedRupees(adjAmountRs) === null) {
-        return "Adj. Amount must be a valid amount (a negative value is allowed)";
-      }
+    if (invoiceAmountRs.trim() !== "" && rupeesToPaisa(invoiceAmountRs) === null) {
+      return "Invoice Amount must be a valid amount";
+    }
+    for (const [label, value] of [["Loading Expense", loadingRs], ["Freight Expense", freightRs], ["Other Expense", otherRs]] as const) {
+      if (value.trim() !== "" && rupeesToPaisa(value) === null) return `${label} must be a valid amount`;
+    }
+    const advPct = Number(advanceTaxPercent);
+    if (advanceTaxPercent.trim() !== "" && (!Number.isFinite(advPct) || advPct < 0 || advPct > 100)) {
+      return "Advance Tax % must be a percentage between 0 and 100";
+    }
+    if (advanceTaxRs.trim() !== "" && rupeesToPaisa(advanceTaxRs) === null) {
+      return "Val must be a valid amount";
+    }
+    if (adjAmountRs.trim() !== "" && parseSignedRupees(adjAmountRs) === null) {
+      return "Adj. Amount must be a valid amount (a negative value is allowed)";
     }
     return null;
-  }
-
-  function next() {
-    const problem = validateStep();
-    if (problem) { setError(problem); return; }
-    setError(null);
-    setStep((s) => Math.min(s + 1, STEPS.length - 1));
-  }
-  function back() {
-    setError(null);
-    setStep((s) => Math.max(s - 1, 0));
   }
 
   // (172, Candela C4) The full GRN payload, including the header
@@ -450,6 +497,8 @@ export default function ReceiveApp() {
   }
 
   async function confirmAndReceive() {
+    const problem = validateAll();
+    if (problem) { setError(problem); return; }
     setBusy(true);
     setError(null);
     setDraftWarning(null);
@@ -502,6 +551,8 @@ export default function ReceiveApp() {
   // The stock is not added; the draft sits in the Held GRNs list on
   // the Stock screen, where it can be received later (Retrieve).
   async function saveDraft() {
+    const problem = validateAll();
+    if (problem) { setError(problem); return; }
     setBusy(true);
     setError(null);
     setDraftWarning(null);
@@ -522,7 +573,7 @@ export default function ReceiveApp() {
     }
   }
 
-  function resetWizard() {
+  function resetPurchase() {
     setDone(null);
     setHeld(null);
     setLines([]);
@@ -544,14 +595,18 @@ export default function ReceiveApp() {
     setAdvanceTaxPercent("");
     setAdvanceTaxRs("");
     setAdjAmountRs("");
-    setStep(0);
+    setBenefitType("");
+    setBenefitDescription("");
+    setBenefitAmountRs("");
+    setBenefitQty("");
+    setBenefitNote(null);
   }
 
   if (held) {
     return (
       <div className="retail-neat retail-fit space-y-4">
         <PageHeader title="GRN Hold" subtitle="The draft is saved and the stock has NOT been added yet." back={{ href: "/retail/stock", label: "Stock", iconOnly: true }} />
-        {/* (Train C + screens-audit) Bottom clearance — see lib/retail-grn-wizard-layout.ts: the fixed Asan FAB dock (92px) covered this page's bottom row at 1366x768; pb-32 on the scroll region lets the bottom row scroll 36px clear — same geometry inside the fixed-height root. */}
+        {/* Bottom clearance — see lib/retail-grn-wizard-layout.ts: the fixed Asan FAB dock (92px) covered this page's bottom row at 1366x768; pb-32 on the scroll region lets the bottom row scroll 36px clear — same geometry inside the fixed-height root. */}
         <div className={`retail-scroll space-y-4 ${GRN_WIZARD_BOTTOM_CLEARANCE_CLASS}`}>
         <Card title="Draft Saved — Held">
           <div className="space-y-2 text-sm">
@@ -563,7 +618,7 @@ export default function ReceiveApp() {
           </div>
           <div className="mt-5 flex flex-wrap gap-2">
             <Link href="/retail/stock" className={btnCls}>Back to Stock</Link>
-            <button type="button" className={btnGhostCls} onClick={resetWizard}>
+            <button type="button" className={btnGhostCls} onClick={resetPurchase}>
               Receive Another Delivery
             </button>
           </div>
@@ -577,7 +632,7 @@ export default function ReceiveApp() {
     return (
       <div className="retail-neat retail-fit space-y-4">
         <PageHeader title="GRN Received" subtitle="The Goods Receipt Note is received — the stock is now on hand and the supplier payable has moved." back={{ href: "/retail/stock", label: "Stock", iconOnly: true }} />
-        {/* (Train C + screens-audit) Bottom clearance — see lib/retail-grn-wizard-layout.ts: the fixed Asan FAB dock (92px) covered this page's bottom row at 1366x768; pb-32 on the scroll region lets the bottom row scroll 36px clear — same geometry inside the fixed-height root. */}
+        {/* Bottom clearance — see lib/retail-grn-wizard-layout.ts: the fixed Asan FAB dock (92px) covered this page's bottom row at 1366x768; pb-32 on the scroll region lets the bottom row scroll 36px clear — same geometry inside the fixed-height root. */}
         <div className={`retail-scroll space-y-4 ${GRN_WIZARD_BOTTOM_CLEARANCE_CLASS}`}>
         <Card title="Receiving Complete">
           <div className="space-y-2 text-sm">
@@ -593,7 +648,7 @@ export default function ReceiveApp() {
           <div className="mt-5 flex flex-wrap gap-2">
             <Link href={`/retail/stock/label-templates?grn=${done.id}`} className={btnCls}>Print Labels</Link>
             <Link href="/retail/purchases" className={btnGhostCls}>Back to Goods Received Notes</Link>
-            <button type="button" className={btnGhostCls} onClick={resetWizard}>
+            <button type="button" className={btnGhostCls} onClick={resetPurchase}>
               Receive Another Delivery
             </button>
           </div>
@@ -606,14 +661,14 @@ export default function ReceiveApp() {
   return (
     <div
       className="retail-neat retail-fit space-y-4"
-      onKeyDown={(e) => handleEnterToNextField(e, next)}
+      onKeyDown={(e) => handleEnterToNextField(e, () => {})}
     >
       <PageHeader
-        title="Goods Receipt Note"
-        subtitle="Record a supplier delivery in five steps. At the final confirmation the GRN is received and the stock is added in the same action."
+        title="Goods Receipt Note — Add Purchase"
+        subtitle="The whole purchase on one screen: supplier, items, quantities, rates and totals together. Nothing is saved until you press Confirm & Receive Stock — receiving adds the stock and moves the supplier payable in the same action."
         back={{ href: "/retail/stock", label: "Stock", iconOnly: true }}
         actions={
-          /* Close (✕) — the wizard's one clear exit (owner Dec 2:
+          /* Close (✕) — the popup's one clear exit (owner Dec 2:
              no close option on the purchase screens; the arrow
              dumped him on Stock). Returns to the Goods Received
              Note list this flow belongs to. The ← above stays the
@@ -624,7 +679,7 @@ export default function ReceiveApp() {
           />
         }
       />
-      {/* (Train C + screens-audit) Bottom clearance — see lib/retail-grn-wizard-layout.ts: the fixed Asan FAB dock (92px) covered this page's bottom row at 1366x768; pb-32 on the scroll region lets the nav row scroll 36px clear — same geometry inside the fixed-height root (the document itself never scrolls now). */}
+      {/* Bottom clearance — see lib/retail-grn-wizard-layout.ts: the fixed Asan FAB dock (92px) covered this page's bottom row at 1366x768; pb-32 on the scroll region lets the action row scroll 36px clear — same geometry inside the fixed-height root (the document itself never scrolls now). */}
       <div className={`retail-scroll space-y-4 ${GRN_WIZARD_BOTTOM_CLEARANCE_CLASS}`}>
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {draftWarning && (
@@ -634,90 +689,81 @@ export default function ReceiveApp() {
         </p>
       )}
 
-      <ol className="flex flex-wrap gap-2" aria-label="Receiving steps">
-        {STEPS.map((label, i) => (
-          <li key={label} className={`rounded-lg px-3 py-1.5 text-[13px] font-medium ${i === step ? "bg-grad-primary text-white" : i < step ? "bg-emerald-500/12 text-emerald-300" : "bg-inset text-muted"}`}>
-            {i + 1}. {label}
-          </li>
-        ))}
-      </ol>
-
-      {step === 0 && (
-        <Card title="Step 1 — Supplier">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Supplier">
-              <input className={inputCls} value={supplierName} onChange={(e) => { setSupplierName(e.target.value); setSupplierId(null); }} placeholder="e.g. Metro Cash & Carry" />
-            </Field>
-            {suppliers.length > 0 && (
-              <Field label="Or select an existing supplier">
-                <select
-                  className={selectCls}
-                  value={supplierId ?? ""}
-                  onChange={(e) => {
-                    const s = suppliers.find((x) => x.id === e.target.value);
-                    setSupplierId(s ? s.id : null);
-                    if (s) setSupplierName(s.name);
-                  }}
-                >
-                  <option value="">Select a supplier</option>
-                  {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
-              </Field>
-            )}
-            {branches.length > 0 && (
-              <Field label="Branch (optional)">
-                <select className={selectCls} value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-                  <option value="">No specific branch</option>
-                  {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                </select>
-              </Field>
-            )}
-            {purchaseOrders.length > 0 && (
-              <Field label="Purchase Order">
-                <select className={selectCls} value={poId} onChange={(e) => setPoId(e.target.value)}>
-                  <option value="">No purchase order — a standalone delivery</option>
-                  {purchaseOrders.map((p) => <option key={p.id} value={p.id}>{p.po_no} · {p.supplier_name} ({p.status})</option>)}
-                </select>
-              </Field>
-            )}
-          </div>
-          {/* (172, Candela C4) Supplier-bill depth: invoice, bill and
-              payment details are recorded on the GRN, not in a notebook. */}
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <Field label="Invoice No.">
-              <input className={inputCls} value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} placeholder="e.g. INV-2026-118" maxLength={60} />
-            </Field>
-            <Field label="Invoice Amount">
-              <input className={inputCls} type="number" min="0" step="0.01" value={invoiceAmountRs} onChange={(e) => setInvoiceAmountRs(e.target.value)} placeholder="As billed by the supplier" />
-            </Field>
-            <Field label="Bill No.">
-              <input className={inputCls} value={billNo} onChange={(e) => setBillNo(e.target.value)} placeholder="Supplier's bill number" maxLength={60} />
-            </Field>
-            <Field label="Bill Date">
-              <input className={inputCls} type="date" value={billDate} onChange={(e) => setBillDate(e.target.value)} />
-            </Field>
-            <Field label="Due Date">
-              <input className={inputCls} type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
-            </Field>
-            <Field label="Payment Mode">
-              <select className={selectCls} value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)}>
-                <option value="">— Not recorded —</option>
-                <option value="cash">Cash</option>
-                <option value="credit">Credit</option>
+      {/* ONE popup panel — every section below is visible and
+          editable at the same time; there are no steps. */}
+      <Card title="Add Purchase">
+        {/* Supplier + bill header (the old first section, now
+            simply the top of the one popup). */}
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Field label="Supplier">
+            <input className={inputCls} value={supplierName} onChange={(e) => { setSupplierName(e.target.value); setSupplierId(null); }} placeholder="e.g. Metro Cash & Carry" />
+          </Field>
+          {suppliers.length > 0 && (
+            <Field label="Or select an existing supplier">
+              <select
+                className={selectCls}
+                value={supplierId ?? ""}
+                onChange={(e) => {
+                  const s = suppliers.find((x) => x.id === e.target.value);
+                  setSupplierId(s ? s.id : null);
+                  if (s) setSupplierName(s.name);
+                }}
+              >
+                <option value="">Select a supplier</option>
+                {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </Field>
-            <div className="sm:col-span-2">
-              <Field label="Comments">
-                <input className={inputCls} value={grnComments} onChange={(e) => setGrnComments(e.target.value)} placeholder="e.g. Paid half on delivery" maxLength={1000} />
-              </Field>
-            </div>
+          )}
+          {branches.length > 0 && (
+            <Field label="Branch (optional)">
+              <select className={selectCls} value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+                <option value="">No specific branch</option>
+                {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            </Field>
+          )}
+          {purchaseOrders.length > 0 && (
+            <Field label="Purchase Order">
+              <select className={selectCls} value={poId} onChange={(e) => setPoId(e.target.value)}>
+                <option value="">No purchase order — a standalone delivery</option>
+                {purchaseOrders.map((p) => <option key={p.id} value={p.id}>{p.po_no} · {p.supplier_name} ({p.status})</option>)}
+              </select>
+            </Field>
+          )}
+          <Field label="Invoice No.">
+            <input className={inputCls} value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} placeholder="e.g. INV-2026-118" maxLength={60} />
+          </Field>
+          <Field label="Invoice Amount">
+            <input className={inputCls} type="number" min="0" step="0.01" value={invoiceAmountRs} onChange={(e) => setInvoiceAmountRs(e.target.value)} placeholder="As billed by the supplier" />
+          </Field>
+          <Field label="Bill No.">
+            <input className={inputCls} value={billNo} onChange={(e) => setBillNo(e.target.value)} placeholder="Supplier's bill number" maxLength={60} />
+          </Field>
+          <Field label="Bill Date">
+            <input className={inputCls} type="date" value={billDate} onChange={(e) => setBillDate(e.target.value)} />
+          </Field>
+          <Field label="Due Date">
+            <input className={inputCls} type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+          </Field>
+          <Field label="Payment Mode">
+            <select className={selectCls} value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)}>
+              <option value="">— Not recorded —</option>
+              <option value="cash">Cash</option>
+              <option value="credit">Credit</option>
+            </select>
+          </Field>
+          <div className="sm:col-span-2 lg:col-span-3">
+            <Field label="Comments">
+              <input className={inputCls} value={grnComments} onChange={(e) => setGrnComments(e.target.value)} placeholder="e.g. Paid half on delivery" maxLength={1000} />
+            </Field>
           </div>
-        </Card>
-      )}
+        </div>
 
-      {step === 1 && (
-        <Card title="Step 2 — Items">
-          <div className="mb-4 flex max-w-lg gap-2">
+        {/* Item picker — search / scan and click to add; added
+            items land in the lines grid directly below. */}
+        <div className="mt-6 border-t border-line pt-4">
+          <p className="text-sm font-medium text-ink2">Items</p>
+          <div className="mb-3 mt-2 flex max-w-lg gap-2">
             <input className={inputCls} placeholder="Scan barcode or search by name" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); paged.reload(); } }} aria-label="Search products" />
             <button type="button" className={btnGhostCls} onClick={() => paged.reload()}>Search</button>
           </div>
@@ -728,7 +774,7 @@ export default function ReceiveApp() {
           {/* Bounded internal scroll (Dec 1, owner: purchase
               screens must not scroll endlessly) — the product
               grid scrolls inside its box, the page stays put. */}
-          <div className="grid max-h-[430px] gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid max-h-[260px] gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
             {visibleProducts.map((p) => {
               const added = lines.some((l) => l.product.id === p.id);
               return (
@@ -741,288 +787,266 @@ export default function ReceiveApp() {
             })}
           </div>
           <ProductPager page={paged.page} total={paged.total} onPage={paged.setPage} />
-          {lines.length > 0 && <p className="mt-4 text-sm text-muted">{lines.length} product{lines.length === 1 ? "" : "s"} selected for this delivery.</p>}
-        </Card>
-      )}
+        </div>
 
-      {step === 2 && (
-        <Card title="Step 3 — Quantities & Rates">
-          <div className="space-y-4">
-            {lines.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className={btnGhostCls}
-                  onClick={() => setLines((cur) => cur.map((l) => ({ ...l, costRupees: paisaToRupeesInput(l.product.cost_paisa) })))}
-                >
-                  Clear Rates
-                </button>
-                <button
-                  type="button"
-                  className={btnGhostCls}
-                  onClick={() => setLines((cur) => cur.map((l) => ({ ...l, qty: 1 })))}
-                >
-                  Clear Qty
-                </button>
-              </div>
-            )}
-            {/* Bounded internal scroll (Dec 1) — many lines scroll
-                inside this box; the wizard page stays put. */}
-            <div className="max-h-[560px] space-y-4 overflow-y-auto pr-1">
-            {lines.map((l, li) => (
-              <div key={l.product.id} className="rounded-2xl border border-line bg-inset/30 p-4">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <p className="font-medium text-ink">{l.product.name}</p>
-                    <p className="text-xs text-muted">{l.product.sku} · stock is counted in {l.product.base_unit}</p>
-                    {/* (DOE #25) Conversion detail — the same "1 Carton
-                        = 12 pcs" the saved GRN detail shows, plus how
-                        many whole packs this line's quantity is. */}
-                    {formatConversions(l.product.units ?? [], l.product.base_unit).length > 0 && (
-                      <p className="text-xs text-muted">
-                        Conversion: {formatConversions(l.product.units ?? [], l.product.base_unit).join(" · ")}
-                        {packQtyText(l) && <> · this line: {l.qty} {l.product.base_unit} = {packQtyText(l)}</>}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" className={btnGhostCls} onClick={() => toggleDetail(l.product.id)} aria-expanded={detailOpen[l.product.id] ?? false}>
-                      {detailOpen[l.product.id] ? "Hide Product Detail" : "Show Product Detail"}
-                    </button>
-                    <button type="button" className={btnGhostCls} onClick={() => setLines((cur) => cur.filter((x) => x.product.id !== l.product.id))}>Delete</button>
-                  </div>
-                </div>
-                {/* (DOE #21) Product detail expander — current stock,
-                    average cost, last received cost and packs, the
-                    detail Candela shows beside the line. */}
-                {detailOpen[l.product.id] && (
-                  <div className="mt-3 rounded-xl border border-line bg-panel px-3 py-2 text-sm">
-                    {detailLoading && !productInfo ? (
-                      <p className="text-muted">Loading product detail…</p>
-                    ) : (() => {
-                      const info = productInfo?.line_info[l.product.id];
-                      if (!info) return <p className="text-muted">No detail available for this product yet.</p>;
-                      const last = productInfo?.last_costs.find((c) => c.product_id === l.product.id);
-                      return (
-                        <div className="space-y-1">
-                          <p><span className="text-muted">On hand:</span> <strong className="text-ink">{info.on_hand_qty} {info.base_unit}</strong>
-                            <span className="text-muted"> · Avg cost: </span><strong className="text-ink">{info.avg_cost_paisa === null ? "—" : formatPaisa(info.avg_cost_paisa)}</strong>
-                            <span className="text-muted"> · Retail: </span><strong className="text-ink">{info.retail_price_paisa === null ? "—" : formatPaisa(netRetailPaisa({ retail_price_paisa: info.retail_price_paisa, default_discount: info.default_discount }))}</strong></p>
-                          <p><span className="text-muted">Last posted:</span> <strong className="text-ink">{last ? `${formatPaisa(last.cost_paisa)} (${last.grn_no}${last.received_at ? ` · ${last.received_at.slice(0, 10)}` : ""})` : "Never posted before"}</strong></p>
-                          <p><span className="text-muted">Pack:</span> <strong className="text-ink">{formatPacks(info.packs)}</strong></p>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                )}
-                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <Field label={`Unit Qty (${l.product.base_unit})`}>
-                    <span className="mt-1 flex items-center gap-2">
-                      <button type="button" aria-label="Decrease quantity" className="h-11 w-11 shrink-0 rounded-xl border border-line bg-panel text-lg font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.max(0, Math.round((l.qty - 1) * 1000) / 1000) })}>−</button>
-                      <input className={`${inputCls} mt-0 text-center`} type="number" min="0" step="0.001" value={l.qty} onChange={(e) => updateLine(l.product.id, { qty: Number(e.target.value) })} />
-                      <button type="button" aria-label="Increase quantity" className="h-11 w-11 shrink-0 rounded-xl border border-line bg-panel text-lg font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.round((l.qty + 1) * 1000) / 1000 })}>+</button>
-                    </span>
-                  </Field>
-                  <Field label="Cost">
-                    <input className={inputCls} type="number" min="0" step="0.01" value={l.costRupees} onChange={(e) => updateLine(l.product.id, { costRupees: e.target.value })} />
-                  </Field>
-                  <Field label="Batch No.">
-                    <input className={inputCls} value={l.batchNo} onChange={(e) => updateLine(l.product.id, { batchNo: e.target.value })} placeholder="e.g. B-2026-10" />
-                  </Field>
-                  <Field label="Expiry Date (optional)">
-                    <input className={inputCls} type="date" value={l.expiryDate} onChange={(e) => updateLine(l.product.id, { expiryDate: e.target.value })} />
-                  </Field>
-                  <Field label="MFG Date">
-                    <input className={inputCls} type="date" value={l.mfgDate} onChange={(e) => updateLine(l.product.id, { mfgDate: e.target.value })} />
-                  </Field>
-                </div>
-                {/* (172, Candela C4) In-GRN discount + purchase tax +
-                    line comment (this wizard is owner/supervisor only). */}
-                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <Field label="Discount %">
-                    <input className={inputCls} type="number" min="0" max="100" step="0.01" value={l.discountPercent} onChange={(e) => updateLine(l.product.id, { discountPercent: e.target.value })} placeholder="0" />
-                  </Field>
-                  <Field label="Purchase Tax %">
-                    <input className={inputCls} type="number" min="0" max="100" step="0.001" value={l.purchaseTaxPercent} onChange={(e) => updateLine(l.product.id, { purchaseTaxPercent: e.target.value })} placeholder="0" />
-                  </Field>
-                  <div className="sm:col-span-2">
-                    <Field label="Comments">
-                      <input className={inputCls} value={l.comment} onChange={(e) => updateLine(l.product.id, { comment: e.target.value })} placeholder="e.g. Fresh stock" maxLength={200} />
-                    </Field>
-                  </div>
-                </div>
-                <p className="mt-2 text-sm text-muted">
-                  Total Amt: <strong className="text-ink">{formatPaisa(lineTotal(l))}</strong>
-                  {lineDiscount(l) > 0 && <> · Discount {formatPaisa(lineDiscount(l))}</>}
-                  {linePurchaseTax(l) > 0 && <> · Purchase Tax {formatPaisa(linePurchaseTax(l))}</>}
-                  {" · "}Retail {formatPaisa(netRetailPaisa(l.product))}
-                </p>
-              </div>
+        {/* Column checkboxes — show / hide the optional grid
+            columns (owner Dec 23, 2026). Hiding a column never
+            clears its values; they still save with the GRN. */}
+        <div className="mt-6 border-t border-line pt-4">
+          <p className="text-sm font-medium text-ink2">Columns</p>
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
+            {COLUMNS.map((c) => (
+              <label key={c.key} className="flex cursor-pointer items-center gap-1.5 text-sm text-ink2">
+                <input
+                  type="checkbox"
+                  checked={cols[c.key]}
+                  onChange={(e) => setCols((cur) => ({ ...cur, [c.key]: e.target.checked }))}
+                />
+                {c.label}
+              </label>
             ))}
+          </div>
+          {lines.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={btnGhostCls}
+                onClick={() => setLines((cur) => cur.map((l) => ({ ...l, costRupees: paisaToRupeesInput(l.product.cost_paisa) })))}
+              >
+                Clear Rates
+              </button>
+              <button
+                type="button"
+                className={btnGhostCls}
+                onClick={() => setLines((cur) => cur.map((l) => ({ ...l, qty: 1 })))}
+              >
+                Clear Qty
+              </button>
+              <span className="self-center text-sm text-muted">{lines.length} product{lines.length === 1 ? "" : "s"} in this delivery.</span>
             </div>
-            {lines.length === 0 && <EmptyNote>No products selected. Go back to the Items step and add at least one product.</EmptyNote>}
-          </div>
-        </Card>
-      )}
+          )}
+        </div>
 
-      {(step === 3 || step === 4) && (
-        <Card title={step === 3 ? "Step 4 — Preview" : "Step 5 — Confirm"}>
-          <p className="rounded-xl border border-amber-500/30 bg-amber-500/[0.07] px-4 py-3 text-sm text-amber-200">
-            Nothing is saved yet. The draft GRN is created only when you press
-            “Confirm &amp; Receive Stock” (or “Hold” to hold it) on the Confirm step, and it is recorded
-            as received in the same action — stock is added to the branch main store and the supplier
-            payable moves at once.
-          </p>
-          <div className="mt-4 space-y-1 text-sm">
-            <p><span className="text-muted">Supplier:</span> <strong className="text-ink">{supplierName || "—"}</strong></p>
-            <p><span className="text-muted">Branch:</span> <strong className="text-ink">{branches.find((b) => b.id === branchId)?.name ?? "No specific branch"}</strong></p>
-            {poId && <p><span className="text-muted">Purchase Order:</span> <strong className="text-ink">{purchaseOrders.find((p) => p.id === poId)?.po_no ?? poId}</strong></p>}
-            {invoiceNo.trim() && <p><span className="text-muted">Invoice No.:</span> <strong className="text-ink">{invoiceNo.trim()}</strong></p>}
-            {dueDate && <p><span className="text-muted">Due Date:</span> <strong className="text-ink">{dueDate}</strong></p>}
-            {paymentMode && <p><span className="text-muted">Payment Mode:</span> <strong className="text-ink">{paymentMode === "cash" ? "Cash" : "Credit"}</strong></p>}
-            {grnComments.trim() && <p><span className="text-muted">Comments:</span> <strong className="text-ink">{grnComments.trim()}</strong></p>}
+        {/* Lines grid — every line fully editable in place:
+            qty, cost, and whichever optional columns are on. */}
+        {lines.length === 0 ? (
+          <div className="mt-3">
+            <EmptyNote>No products selected yet. Search above and add at least one product.</EmptyNote>
           </div>
-          <div className={`mt-4 ${tableWrapCls}`}>
+        ) : (
+          <div className={`mt-3 ${tableWrapCls}`}>
             <table className="w-full text-sm">
               <thead className={theadCls}>
                 <tr>
                   <th className={thCls}>Product</th>
-                  <th className={thCls}>Batch</th>
-                  <th className={thCls}>MFG</th>
-                  <th className={thCls}>Expiry</th>
-                  <th className={thNumCls}>Unit Qty</th>
-                  <th className={thCls}>Pack</th>
+                  <th className={thNumCls}>Qty</th>
                   <th className={thNumCls}>Cost</th>
-                  <th className={thNumCls}>Discount</th>
-                  <th className={thNumCls}>Purchase Tax</th>
-                  <th className={thNumCls}>R Price</th>
+                  {cols.batch && <th className={thCls}>Batch No.</th>}
+                  {cols.mfg && <th className={thCls}>MFG Date</th>}
+                  {cols.expiry && <th className={thCls}>Expiry Date</th>}
+                  {cols.discount && <th className={thNumCls}>Discount %</th>}
+                  {cols.tax && <th className={thNumCls}>Purchase Tax %</th>}
+                  {cols.comment && <th className={thCls}>Comments</th>}
+                  {cols.retail && <th className={thNumCls}>Retail Price</th>}
                   <th className={thNumCls}>Total Amt</th>
+                  <th className={thCls}> </th>
                 </tr>
               </thead>
               <tbody>
-                {lines.map((l, li) => (
-                  <tr key={l.product.id} className={`border-t border-line ${trCls}`}>
-                    <td className={tdCls}><span className="font-medium text-ink">{l.product.name}</span> <span className="text-xs text-muted">{l.product.sku}</span>{formatConversions(l.product.units ?? [], l.product.base_unit).length > 0 && <span className="block text-xs text-muted">{formatConversions(l.product.units ?? [], l.product.base_unit).join(", ")}</span>}{l.comment.trim() && <span className="block text-xs text-muted">{l.comment.trim()}</span>}</td>
-                    <td className={tdCls}>{l.batchNo.trim() || "No batch"}</td>
-                    <td className={tdCls}>{l.mfgDate || "—"}</td>
-                    <td className={tdCls}>{l.expiryDate || "—"}</td>
-                    <td className={tdNumCls}>{l.qty} {l.product.base_unit}</td>
-                    <td className={tdCls}>{formatPacks(l.product.units ?? [])}</td>
-                    <td className={tdNumCls}>{formatPaisa(rupeesToPaisa(l.costRupees) ?? 0)}</td>
-                    <td className={tdNumCls}>{lineDiscount(l) > 0 ? formatPaisa(lineDiscount(l)) : "—"}</td>
-                    <td className={tdNumCls}>{linePurchaseTax(l) > 0 ? formatPaisa(linePurchaseTax(l)) : "—"}</td>
-                    <td className={tdNumCls}>{formatPaisa(netRetailPaisa(l.product))}</td>
-                    <td className={tdNumCls}>{formatPaisa(lineTotal(l))}</td>
+                {lines.map((l) => (
+                  <Fragment key={l.product.id}>
+                  <tr className={`border-t border-line ${trCls}`}>
+                    <td className={tdCls}>
+                      <span className="font-medium text-ink">{l.product.name}</span>
+                      <span className="block text-xs text-muted">{l.product.sku} · per {l.product.base_unit} · Pack: {formatPacks(l.product.units ?? [])}</span>
+                      {formatConversions(l.product.units ?? [], l.product.base_unit).length > 0 && (
+                        <span className="block text-xs text-muted">
+                          Conversion: {formatConversions(l.product.units ?? [], l.product.base_unit).join(" · ")}
+                          {packQtyText(l) && <> · this line: {l.qty} {l.product.base_unit} = {packQtyText(l)}</>}
+                        </span>
+                      )}
+                    </td>
+                    <td className={tdNumCls}>
+                      <span className="flex items-center justify-end gap-1">
+                        <button type="button" aria-label="Decrease quantity" className="h-8 w-8 shrink-0 rounded-lg border border-line bg-panel text-base font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.max(0, Math.round((l.qty - 1) * 1000) / 1000) })}>−</button>
+                        <input className={`${inputCls} mt-0 w-20 text-center`} type="number" min="0" step="0.001" value={l.qty} onChange={(e) => updateLine(l.product.id, { qty: Number(e.target.value) })} aria-label={`Quantity for ${l.product.name}`} />
+                        <button type="button" aria-label="Increase quantity" className="h-8 w-8 shrink-0 rounded-lg border border-line bg-panel text-base font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.round((l.qty + 1) * 1000) / 1000 })}>+</button>
+                      </span>
+                    </td>
+                    <td className={tdNumCls}>
+                      <input className={`${inputCls} mt-0 w-24 text-right`} type="number" min="0" step="0.01" value={l.costRupees} onChange={(e) => updateLine(l.product.id, { costRupees: e.target.value })} aria-label={`Cost for ${l.product.name}`} />
+                    </td>
+                    {cols.batch && (
+                      <td className={tdCls}>
+                        <input className={`${inputCls} mt-0 w-28`} value={l.batchNo} onChange={(e) => updateLine(l.product.id, { batchNo: e.target.value })} placeholder="e.g. B-2026-10" aria-label={`Batch No. for ${l.product.name}`} />
+                      </td>
+                    )}
+                    {cols.mfg && (
+                      <td className={tdCls}>
+                        <input className={`${inputCls} mt-0 w-36`} type="date" value={l.mfgDate} onChange={(e) => updateLine(l.product.id, { mfgDate: e.target.value })} aria-label={`MFG Date for ${l.product.name}`} />
+                      </td>
+                    )}
+                    {cols.expiry && (
+                      <td className={tdCls}>
+                        <input className={`${inputCls} mt-0 w-36`} type="date" value={l.expiryDate} onChange={(e) => updateLine(l.product.id, { expiryDate: e.target.value })} aria-label={`Expiry Date for ${l.product.name}`} />
+                      </td>
+                    )}
+                    {cols.discount && (
+                      <td className={tdNumCls}>
+                        <input className={`${inputCls} mt-0 w-20 text-right`} type="number" min="0" max="100" step="0.01" value={l.discountPercent} onChange={(e) => updateLine(l.product.id, { discountPercent: e.target.value })} placeholder="0" aria-label={`Discount % for ${l.product.name}`} />
+                      </td>
+                    )}
+                    {cols.tax && (
+                      <td className={tdNumCls}>
+                        <input className={`${inputCls} mt-0 w-20 text-right`} type="number" min="0" max="100" step="0.001" value={l.purchaseTaxPercent} onChange={(e) => updateLine(l.product.id, { purchaseTaxPercent: e.target.value })} placeholder="0" aria-label={`Purchase Tax % for ${l.product.name}`} />
+                      </td>
+                    )}
+                    {cols.comment && (
+                      <td className={tdCls}>
+                        <input className={`${inputCls} mt-0 w-32`} value={l.comment} onChange={(e) => updateLine(l.product.id, { comment: e.target.value })} placeholder="e.g. Fresh stock" maxLength={200} aria-label={`Comments for ${l.product.name}`} />
+                      </td>
+                    )}
+                    {cols.retail && <td className={tdNumCls}>{formatPaisa(netRetailPaisa(l.product))}</td>}
+                    <td className={tdNumCls}>
+                      <strong className="text-ink">{formatPaisa(lineTotal(l))}</strong>
+                      {lineDiscount(l) > 0 && <span className="block text-xs text-muted">Discount {formatPaisa(lineDiscount(l))}</span>}
+                      {linePurchaseTax(l) > 0 && <span className="block text-xs text-muted">Purchase Tax {formatPaisa(linePurchaseTax(l))}</span>}
+                    </td>
+                    <td className={tdCls}>
+                      <span className="flex gap-1">
+                        {cols.detail && (
+                          <button type="button" className={btnGhostCls} onClick={() => toggleDetail(l.product.id)} aria-expanded={detailOpen[l.product.id] ?? false}>
+                            {detailOpen[l.product.id] ? "Hide Detail" : "Detail"}
+                          </button>
+                        )}
+                        <button type="button" className={btnGhostCls} onClick={() => setLines((cur) => cur.filter((x) => x.product.id !== l.product.id))}>Delete</button>
+                      </span>
+                    </td>
                   </tr>
+                  {cols.detail && detailOpen[l.product.id] && (
+                    <tr key={`${l.product.id}-detail`} className="border-t border-line">
+                      <td className={tdCls} colSpan={colSpan}>
+                        {detailLoading && !productInfo ? (
+                          <span className="text-muted">Loading product detail…</span>
+                        ) : (() => {
+                          const info = productInfo?.line_info[l.product.id];
+                          if (!info) return <span className="text-muted">No detail available for this product yet.</span>;
+                          const last = productInfo?.last_costs.find((c) => c.product_id === l.product.id);
+                          return (
+                            <span className="space-y-1">
+                              <span className="block"><span className="text-muted">On hand:</span> <strong className="text-ink">{info.on_hand_qty} {info.base_unit}</strong>
+                                <span className="text-muted"> · Avg cost: </span><strong className="text-ink">{info.avg_cost_paisa === null ? "—" : formatPaisa(info.avg_cost_paisa)}</strong>
+                                <span className="text-muted"> · Retail: </span><strong className="text-ink">{info.retail_price_paisa === null ? "—" : formatPaisa(netRetailPaisa({ retail_price_paisa: info.retail_price_paisa, default_discount: info.default_discount }))}</strong></span>
+                              <span className="block"><span className="text-muted">Last posted:</span> <strong className="text-ink">{last ? `${formatPaisa(last.cost_paisa)} (${last.grn_no}${last.received_at ? ` · ${last.received_at.slice(0, 10)}` : ""})` : "Never posted before"}</strong></span>
+                              <span className="block"><span className="text-muted">Pack:</span> <strong className="text-ink">{formatPacks(info.packs)}</strong></span>
+                            </span>
+                          );
+                        })()}
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
           </div>
-          {/* (172, Candela C4) Landed-cost expenses, advance tax and
-              adjustment — editable on Preview, read on Confirm — with
-              the live totals breakdown. Landed cost goes into the
-              batch cost; purchase/advance tax do not. */}
-          {step === 3 && (
-            <div className="mt-5 border-t border-line pt-4">
-              <p className="text-sm font-medium text-ink2">Landed-cost expenses, taxes &amp; adjustment</p>
-              <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <Field label="Loading Expense">
-                  <input className={inputCls} type="number" min="0" step="0.01" value={loadingRs} onChange={(e) => setLoadingRs(e.target.value)} placeholder="0" />
-                </Field>
-                <Field label="Freight Expense">
-                  <input className={inputCls} type="number" min="0" step="0.01" value={freightRs} onChange={(e) => setFreightRs(e.target.value)} placeholder="0" />
-                </Field>
-                <Field label="Other Expense">
-                  <input className={inputCls} type="number" min="0" step="0.01" value={otherRs} onChange={(e) => setOtherRs(e.target.value)} placeholder="0" />
-                </Field>
-                <Field label="Advance Tax %">
-                  <input
-                    className={inputCls}
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.01"
-                    value={advanceTaxPercent}
-                    onChange={(e) => { setAdvanceTaxPercent(e.target.value); if (e.target.value.trim() !== "") setAdvanceTaxRs(""); }}
-                    placeholder="0"
-                  />
-                </Field>
-                <Field label="Val" hint="Advance Tax value in rupees.">
-                  <input className={inputCls} type="number" min="0" step="0.01" value={advanceTaxRs} onChange={(e) => setAdvanceTaxRs(e.target.value)} placeholder="0" />
-                </Field>
-                <Field label="Adj. Amount">
-                  <input className={inputCls} type="text" inputMode="decimal" value={adjAmountRs} onChange={(e) => setAdjAmountRs(e.target.value)} placeholder="0" />
-                </Field>
-              </div>
-              <p className="mt-2 text-xs text-muted">Advance Tax: type a % to compute it from the net goods value, or type the Rs amount directly — the Rs amount is what is stored. Landed cost is added to the batch cost, so it raises the average cost; Purchase Tax and Advance Tax are shown on the bill but are not part of the cost.</p>
-            </div>
-          )}
-          <div className="mt-4 space-y-1 text-sm">
-            <p className="flex justify-between"><span className="text-muted">Goods total</span> <strong className="text-ink">{formatPaisa(goodsTotal)}</strong></p>
-            {discountTotal > 0 && <p className="flex justify-between"><span className="text-muted">Discount</span> <strong className="text-ink">− {formatPaisa(discountTotal)}</strong></p>}
-            {landedTotal > 0 && <p className="flex justify-between"><span className="text-muted">Landed cost (loading {formatPaisa(rupeesToPaisa(loadingRs) ?? 0)} · freight {formatPaisa(rupeesToPaisa(freightRs) ?? 0)} · other {formatPaisa(rupeesToPaisa(otherRs) ?? 0)})</span> <strong className="text-ink">+ {formatPaisa(landedTotal)}</strong></p>}
-            {purchaseTaxTotal > 0 && <p className="flex justify-between"><span className="text-muted">Purchase Tax</span> <strong className="text-ink">+ {formatPaisa(purchaseTaxTotal)}</strong></p>}
-            {advanceTaxPaisa > 0 && <p className="flex justify-between"><span className="text-muted">Advance Tax</span> <strong className="text-ink">+ {formatPaisa(advanceTaxPaisa)}</strong></p>}
-            {(adjPaisa ?? 0) !== 0 && <p className="flex justify-between"><span className="text-muted">Adjustment</span> <strong className="text-ink">{(adjPaisa ?? 0) > 0 ? "+ " : "− "}{formatPaisa(Math.abs(adjPaisa ?? 0))}</strong></p>}
-            <p className="flex justify-between border-t border-line pt-2 text-base font-semibold text-ink"><span>Total Amount</span> <span>{formatPaisa(grandTotal)}</span></p>
-            {invoiceAmountPaisa !== null && invoiceAmountPaisa !== grandTotal && (
-              <p className="text-xs text-amber-200">Invoice Amount {formatPaisa(invoiceAmountPaisa)} differs from the computed Total Amount by {formatPaisa(Math.abs(invoiceAmountPaisa - grandTotal))} — check the supplier's bill before receiving.</p>
-            )}
+        )}
+
+        {/* (172, Candela C4) Landed-cost expenses, advance tax and
+            adjustment — always visible beside the live totals
+            breakdown. Landed cost goes into the batch cost;
+            purchase/advance tax do not. */}
+        <div className="mt-6 border-t border-line pt-4">
+          <p className="text-sm font-medium text-ink2">Landed-cost expenses, taxes &amp; adjustment</p>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Field label="Loading Expense">
+              <input className={inputCls} type="number" min="0" step="0.01" value={loadingRs} onChange={(e) => setLoadingRs(e.target.value)} placeholder="0" />
+            </Field>
+            <Field label="Freight Expense">
+              <input className={inputCls} type="number" min="0" step="0.01" value={freightRs} onChange={(e) => setFreightRs(e.target.value)} placeholder="0" />
+            </Field>
+            <Field label="Other Expense">
+              <input className={inputCls} type="number" min="0" step="0.01" value={otherRs} onChange={(e) => setOtherRs(e.target.value)} placeholder="0" />
+            </Field>
+            <Field label="Advance Tax %">
+              <input
+                className={inputCls}
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                value={advanceTaxPercent}
+                onChange={(e) => { setAdvanceTaxPercent(e.target.value); if (e.target.value.trim() !== "") setAdvanceTaxRs(""); }}
+                placeholder="0"
+              />
+            </Field>
+            <Field label="Val" hint="Advance Tax value in rupees.">
+              <input className={inputCls} type="number" min="0" step="0.01" value={advanceTaxRs} onChange={(e) => setAdvanceTaxRs(e.target.value)} placeholder="0" />
+            </Field>
+            <Field label="Adj. Amount">
+              <input className={inputCls} type="text" inputMode="decimal" value={adjAmountRs} onChange={(e) => setAdjAmountRs(e.target.value)} placeholder="0" />
+            </Field>
           </div>
-          {step === 4 && (
-            <div className="mt-5 border-t border-line pt-4">
-              <p className="text-sm font-medium text-ink2">Supplier scheme / benefit (optional)</p>
-              <p className="mt-1 text-sm text-muted">
-                If the supplier gave a benefit on this delivery, record it for rebate
-                tracking. This does not change stock — free quantities are added as
-                product lines in the Items step (at zero cost).
-              </p>
-              <div className="mt-3 grid gap-4 sm:grid-cols-2">
-                <Field label="Benefit type">
-                  <select className={inputCls} value={benefitType} onChange={(e) => setBenefitType(e.target.value)}>
-                    <option value="">— None —</option>
-                    <option value="free_qty">Free Quantity</option>
-                    <option value="discount">Discount</option>
-                    <option value="rebate_due">Rebate Due</option>
-                  </select>
-                </Field>
-                <Field label="Description">
-                  <input className={inputCls} value={benefitDescription} onChange={(e) => setBenefitDescription(e.target.value)} placeholder="e.g. Festive offer" />
-                </Field>
-                <Field label="Amount (Rs)">
-                  <input className={inputCls} type="text" inputMode="decimal" value={benefitAmountRs} onChange={(e) => setBenefitAmountRs(e.target.value)} placeholder="0" />
-                </Field>
-                <Field label="Free quantity">
-                  <input className={inputCls} type="text" inputMode="decimal" value={benefitQty} onChange={(e) => setBenefitQty(e.target.value)} placeholder="—" />
-                </Field>
-              </div>
-            </div>
+          <p className="mt-2 text-xs text-muted">Advance Tax: type a % to compute it from the net goods value, or type the Rs amount directly — the Rs amount is what is stored. Landed cost is added to the batch cost, so it raises the average cost; Purchase Tax and Advance Tax are shown on the bill but are not part of the cost.</p>
+        </div>
+        <div className="mt-4 space-y-1 text-sm">
+          <p className="flex justify-between"><span className="text-muted">Goods total</span> <strong className="text-ink">{formatPaisa(goodsTotal)}</strong></p>
+          {discountTotal > 0 && <p className="flex justify-between"><span className="text-muted">Discount</span> <strong className="text-ink">− {formatPaisa(discountTotal)}</strong></p>}
+          {landedTotal > 0 && <p className="flex justify-between"><span className="text-muted">Landed cost (loading {formatPaisa(rupeesToPaisa(loadingRs) ?? 0)} · freight {formatPaisa(rupeesToPaisa(freightRs) ?? 0)} · other {formatPaisa(rupeesToPaisa(otherRs) ?? 0)})</span> <strong className="text-ink">+ {formatPaisa(landedTotal)}</strong></p>}
+          {purchaseTaxTotal > 0 && <p className="flex justify-between"><span className="text-muted">Purchase Tax</span> <strong className="text-ink">+ {formatPaisa(purchaseTaxTotal)}</strong></p>}
+          {advanceTaxPaisa > 0 && <p className="flex justify-between"><span className="text-muted">Advance Tax</span> <strong className="text-ink">+ {formatPaisa(advanceTaxPaisa)}</strong></p>}
+          {(adjPaisa ?? 0) !== 0 && <p className="flex justify-between"><span className="text-muted">Adjustment</span> <strong className="text-ink">{(adjPaisa ?? 0) > 0 ? "+ " : "− "}{formatPaisa(Math.abs(adjPaisa ?? 0))}</strong></p>}
+          <p className="flex justify-between border-t border-line pt-2 text-base font-semibold text-ink"><span>Total Amount</span> <span>{formatPaisa(grandTotal)}</span></p>
+          {invoiceAmountPaisa !== null && invoiceAmountPaisa !== grandTotal && (
+            <p className="text-xs text-amber-200">Invoice Amount {formatPaisa(invoiceAmountPaisa)} differs from the computed Total Amount by {formatPaisa(Math.abs(invoiceAmountPaisa - grandTotal))} — check the supplier's bill before receiving.</p>
           )}
-        </Card>
-      )}
+        </div>
+
+        {/* Supplier scheme / benefit (optional) — recorded against
+            the created GRN after receiving. Tracking only; it does
+            not change stock. */}
+        <div className="mt-6 border-t border-line pt-4">
+          <p className="text-sm font-medium text-ink2">Supplier scheme / benefit (optional)</p>
+          <p className="mt-1 text-sm text-muted">
+            If the supplier gave a benefit on this delivery, record it for rebate
+            tracking. This does not change stock — free quantities are added as
+            product lines in the items grid above (at zero cost).
+          </p>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            <Field label="Benefit type">
+              <select className={inputCls} value={benefitType} onChange={(e) => setBenefitType(e.target.value)}>
+                <option value="">— None —</option>
+                <option value="free_qty">Free Quantity</option>
+                <option value="discount">Discount</option>
+                <option value="rebate_due">Rebate Due</option>
+              </select>
+            </Field>
+            <Field label="Description">
+              <input className={inputCls} value={benefitDescription} onChange={(e) => setBenefitDescription(e.target.value)} placeholder="e.g. Festive offer" />
+            </Field>
+            <Field label="Amount (Rs)">
+              <input className={inputCls} type="text" inputMode="decimal" value={benefitAmountRs} onChange={(e) => setBenefitAmountRs(e.target.value)} placeholder="0" />
+            </Field>
+            <Field label="Free quantity">
+              <input className={inputCls} type="text" inputMode="decimal" value={benefitQty} onChange={(e) => setBenefitQty(e.target.value)} placeholder="—" />
+            </Field>
+          </div>
+        </div>
+
+        <p className="mt-5 rounded-xl border border-amber-500/30 bg-amber-500/[0.07] px-4 py-3 text-sm text-amber-200">
+          Nothing is saved yet. “Confirm &amp; Receive Stock” creates the GRN and records it
+          as received in the same action — stock is added to the branch main store and the supplier
+          payable moves at once. “Hold” saves the same purchase as a draft without adding stock.
+        </p>
+      </Card>
 
       <div className="flex flex-wrap items-center gap-2">
-        {step > 0 && (
-          <button type="button" className={btnGhostCls} onClick={back} disabled={busy}>Previous Step</button>
-        )}
-        {step < 3 && (
-          <button type="button" className={btnCls} onClick={next}>
-            {step === 2 ? "Next Step — Preview" : "Next Step"}
-          </button>
-        )}
-        {step === 3 && (
-          <button type="button" className={btnCls} onClick={next}>Next Step — Confirm</button>
-        )}
-        {step === 4 && (
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={btnCls} onClick={() => void confirmAndReceive()} disabled={busy}>
-              {busy ? "Receiving…" : "Confirm & Receive Stock"}
-            </button>
-            <button type="button" className={btnGhostCls} onClick={() => void saveDraft()} disabled={busy}>
-              {busy ? "Saving…" : "Hold"}
-            </button>
-          </div>
-        )}
+        <button type="button" className={btnCls} onClick={() => void confirmAndReceive()} disabled={busy}>
+          {busy ? "Receiving…" : "Confirm & Receive Stock"}
+        </button>
+        <button type="button" className={btnGhostCls} onClick={() => void saveDraft()} disabled={busy}>
+          {busy ? "Saving…" : "Hold"}
+        </button>
         <Link href="/retail/purchases" className="ml-auto text-sm text-muted transition hover:text-ink">Cancel and return to Goods Received Notes</Link>
       </div>
       </div>
