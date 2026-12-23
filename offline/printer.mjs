@@ -187,9 +187,13 @@ export function buildPrintJob(text, cut = true, logoRasterBase64 = null) {
   // Owner Dec 22 photo: footer agli slip ke TOP par tha —
   // 4 feeds cutter tak footer clear nahi karte thay. 8 feeds
   // footer ko cutter se aage le jate hain, phir cut.
+  // Owner Dec 23 photo: slip neeche se cut, footer kata hua.
+  // ESC d 10 feed phir GS V 66 0 (feed + cut) — footer cutter
+  // se poora aage, phir cut. No-cut par bhi ESC d 6 taake
+  // footer tear bar se bahar aaye, agli slip par na jaye.
   const tail = cut
-    ? Buffer.from([0x0a,0x0a,0x0a,0x0a,0x0a,0x0a,0x0a,0x0a, 0x1d, 0x56, 0x00])
-    : Buffer.from([0x0a, 0x0a]);
+    ? Buffer.from([0x1b, 0x64, 10, 0x1d, 0x56, 66, 0])
+    : Buffer.from([0x1b, 0x64, 6]);
   return Buffer.concat([head, body, tail]);
 }
 

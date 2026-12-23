@@ -472,7 +472,7 @@ export function retailReceiptText(
   const spacing = settings ? lineSpacingDots(settings.lineSpacingValue) : 28;
   const boldPrefix =
     `\x1dL${String.fromCharCode(leftDots)}\x00` +
-    `\x1bM${fontCode}\x1d!${sizeReset}\x1b3${String.fromCharCode(spacing)}\x1bE\x01`;
+    `\x1bM${fontCode}\x1d!${sizeReset}\x1b3${String.fromCharCode(spacing)}\x1bE\x00`;
   const topFeed =
     settings && settings.topFeedLines > 0
       ? `\x1bd${String.fromCharCode(Math.min(50, settings.topFeedLines))}`

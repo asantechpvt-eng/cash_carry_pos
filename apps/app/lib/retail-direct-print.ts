@@ -220,7 +220,7 @@ async function sendOneBillCopy(input: {
     const sent = await printViaAsanPrint(
       printer ?? "POS-80",
       text,
-      logo ? alkareemLogoRasterBase64(settings.logoSize) : null,
+      logo ? alkareemLogoRasterBase64(settings.logoWidthMm <= 16 ? "small" : settings.logoWidthMm >= 26 ? "large" : "normal") : null,
       `copy-${input.copyIndex ?? 0}`,
       { cut: settings.autoCut },
     );
@@ -475,7 +475,7 @@ export async function sendPrinterTestPrint(input: {
     // Owner Dec 23 photo: sample slip asal bill lagi. Test slip
     // par saaf likha ho ke ye sample hai, template check ke liye.
     text = centerTestLine("*** TEST PRINT - SAMPLE SLIP ***", width) + "\n" + text;
-    logoRaster = showLogo ? alkareemLogoRasterBase64(settings.logoSize) : null;
+    logoRaster = showLogo ? alkareemLogoRasterBase64(settings.logoWidthMm <= 16 ? "small" : settings.logoWidthMm >= 26 ? "large" : "normal") : null;
   } else if (kind === "logo") {
     text = slipTextWithSettings(
       `${input.shopName?.trim() || "AsanTech Retail POS"}\nTEST PRINT - LOGO\nPrinter: ${printer}\n` +
@@ -484,7 +484,7 @@ export async function sendPrinterTestPrint(input: {
           : "No logo is set for this shop name, so the shop name prints instead."),
       settings,
     );
-    logoRaster = logo ? alkareemLogoRasterBase64(settings.logoSize) : null;
+    logoRaster = logo ? alkareemLogoRasterBase64(settings.logoWidthMm <= 16 ? "small" : settings.logoWidthMm >= 26 ? "large" : "normal") : null;
   } else {
     const bold = kind === "bold";
     const body = Array.from({ length: 8 }, (_, i) =>

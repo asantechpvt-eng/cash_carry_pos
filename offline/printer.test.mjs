@@ -50,7 +50,7 @@ test("print job: ESC @ head, text, feeds + GS V 0 cut tail", () => {
   assert.equal(job[0], 0x1b);
   assert.equal(job[1], 0x40);
   assert.ok(job.includes(Buffer.from("HELLO")));
-  assert.deepEqual([...job.subarray(-11)], [0x0a,0x0a,0x0a,0x0a,0x0a,0x0a,0x0a,0x0a, 0x1d, 0x56, 0x00]);
+  assert.deepEqual([...job.subarray(-7)], [0x1b, 0x64, 10, 0x1d, 0x56, 66, 0]); // Dec 23: feed+cut, footer kata nahi
   const noCut = buildPrintJob("HELLO", false);
   assert.ok(!noCut.includes(Buffer.from([0x1d, 0x56, 0x00])));
 });
@@ -65,8 +65,8 @@ test("smooth print (owner Dec 20): one job buffer, logo right after ESC @, timin
   assert.deepEqual([...job.subarray(0, 2)], [0x1b, 0x40]);
   assert.deepEqual([...job.subarray(2, 2 + logo.length)], [...logo]);
   assert.equal(job.subarray(2 + logo.length, 2 + logo.length + 6).toString(), "HELLO\n");
-  assert.deepEqual([...job.subarray(-11)], [0x0a,0x0a,0x0a,0x0a,0x0a,0x0a,0x0a,0x0a, 0x1d, 0x56, 0x00]);
-  assert.equal(job.length, 2 + logo.length + 6 + 11);
+  assert.deepEqual([...job.subarray(-7)], [0x1b, 0x64, 10, 0x1d, 0x56, 66, 0]); // Dec 23: feed+cut, footer kata nahi
+  assert.equal(job.length, 2 + logo.length + 6 + 7);
   // Timing/size log line format (saboot, andaza nahi).
   assert.equal(
     printJobLogLine({ printer: "POS-80", bytes: 3925, logoBytes: 1925, ms: 42, ok: true }),
