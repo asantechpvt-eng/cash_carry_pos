@@ -25,7 +25,7 @@
 // listed with their status (a draft can be received from its row;
 // a received note is posted from Goods Receipts Posting). GRN
 // entry itself is NOT rebuilt here: new purchases go through the
-// Purchase Counter or the Receive wizard, linked above.
+// Purchase Counter or the one-screen Add Purchase popup, linked above.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { apiGet } from "@/lib/client";
@@ -161,7 +161,7 @@ export default function PurchasesApp() {
               + New purchase
             </Link>
             <Link href="/retail/stock/receive" className={btnGhostCls}>
-              Receive wizard
+              Add Purchase
             </Link>
             <Link href="/retail/stock/rate-compare" className={btnGhostCls}>
               Compare rates
