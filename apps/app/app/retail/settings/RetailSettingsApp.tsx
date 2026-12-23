@@ -3632,9 +3632,8 @@ export default function RetailSettingsApp() {
       <Phase4Card />
       </div>
 
-      <div id="settings-receipt" className="scroll-mt-24">
-      <ReceiptCard />
-      </div>
+      {/* Owner Dec 23: receipt/slip design ek hi jagah — Settings
+          Printers Slip design. Duplicate Receipt card hata diya. */}
 
       <div id="settings-color-scheme" className="scroll-mt-24">
       <ColorSchemeCard />
