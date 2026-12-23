@@ -206,49 +206,6 @@ function UnitsMatrix({
   );
 }
 
-/** Counter-card mock for the preview step — the shared retail
- *  imageless card (RetailProductCard) composed as a static
- *  look-at-it tile (deliberately not a button), exactly like the
- *  menu item form's till-tile preview. Retail products carry no
- *  photos (owner decision, Oct 2026), so the card is text-only. */
-function CounterCardPreview({ draft }: { draft: RetailProductDraft }) {
-  const grossPaisa = rupeesToPaisa(draft.retailPrice.trim()) ?? 0;
-  const costPaisa = rupeesToPaisa(draft.costPrice.trim()) ?? 0;
-  const unitCount = draft.units.filter((u) => u.unitName.trim()).length;
-  // (owner Dec 6) The preview mirrors the counter card exactly —
-  // net of the draft's Default Discount, saving pill included.
-  const ddValue = draft.defaultDiscountValue.trim();
-  const savingPaisa =
-    ddValue === ""
-      ? 0
-      : defaultDiscountUnitSavingPaisa(
-          grossPaisa,
-          draft.defaultDiscountType === "percent"
-            ? { type: "percent_off", percent: Number(ddValue) || 0 }
-            : {
-                type: "flat_off",
-                amountPaisa: rupeesToPaisa(ddValue) ?? 0,
-              },
-        );
-  return (
-    <div className="w-full max-w-60">
-      <RetailProductCard
-        name={draft.name || "—"}
-        category={draft.category || null}
-        pricePaisa={grossPaisa - savingPaisa}
-        discountPaisa={savingPaisa}
-        priceSuffix={`/ ${retailUnitLabel(draft.baseUnit || "piece")}`}
-        fromLabel={unitCount > 0}
-        code={draft.barcode || draft.sku || null}
-        extraLine={`Cost ${formatPaisa(costPaisa)}${
-          unitCount > 0 ? ` · ${unitCount} unit${unitCount === 1 ? "" : "s"}` : ""
-        }`}
-        inactive={!draft.isActive}
-      />
-    </div>
-  );
-}
-
 /** Collapsible open/close section for the product form (Dec 1, owner
  *  order: the form was one endless scroll — sections now open/close
  *  with one tap, the essential ones open by default). A section whose
@@ -627,14 +584,13 @@ export default function ProductsCatalog({
   });
   const [editing, setEditing] = useState<RetailProductRow | null>(null);
   // Owner Dec 14, 2026: "Add product ko by default collapse
-  // lgao" — the Add/Edit form starts COLLAPSED on page load
-  // (header only), so the product list is right there. Edit
-  // from the list (or the top Add product button) opens it
-  // expanded and smooth-scrolls the screen to it. The one
-  // exception: arriving via ?newCategory= means the owner
-  // came here to add, so the form starts open.
+  // lgao" — superseded Dec 23, 2026: no inline form/bar on
+  // the page at all; the top Add product button (or Edit from
+  // the list) opens the form as ONE popup, so the product
+  // list is right there on page load. The one exception:
+  // arriving via ?newCategory= means the owner came here to
+  // add, so the popup starts open.
   const [formOpen, setFormOpen] = useState(Boolean(initialNewCategory));
-  const [step, setStep] = useState<"form" | "preview">("form");
   const [fieldErrors, setFieldErrors] = useState<DraftErrors>({});
   const [busy, setBusy] = useState(false);
 
@@ -734,19 +690,15 @@ export default function ProductsCatalog({
   // (the form draft is untouched — load only replaces list data).
   useRetailRefresh(() => load());
 
-  const scrollToForm = () =>
-    formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-
-  /** Owner Dec 14, 2026: Edit/Add opens the (collapsed-by-
-   *  default) form expanded and the screen smooth-scrolls to
-   *  it — "edit product ka collapse open ho k screen waha
-   *  pohnch jay". Focus lands on the first field (Product
-   *  name) once the open render has painted. */
+  /** Owner Dec 23, 2026: Add AND Edit both open the SAME
+   *  product popup — Edit fills the draft from the product
+   *  and saves directly from the popup ("Save changes"), no
+   *  separate edit screen, no preview step. Focus lands on
+   *  the first field (Product name) once the popup painted. */
   function openFormAndScroll() {
     setFormOpen(true);
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        scrollToForm();
         nameInputRef.current?.focus({ preventScroll: true });
       });
     });
@@ -755,7 +707,6 @@ export default function ProductsCatalog({
   function resetForm() {
     setDraft(emptyProductDraft);
     setEditing(null);
-    setStep("form");
     setFieldErrors({});
     setBom(null);
     setBomDraft([]);
@@ -764,16 +715,14 @@ export default function ProductsCatalog({
     setAltBarcodes(null);
     setAltError(null);
     setAltPopup(null);
-    // Cancel / save done: back to the collapsed header, so
-    // the list is right below the notice — no endless form.
+    // Cancel / save done: popup closes, the list + notice
+    // are right there — no endless form on the page.
     setFormOpen(false);
   }
 
-  /** Cancel from the form/preview: collapse and bring the
-   *  (now one-line) form header + list back into view. */
+  /** Cancel from the popup: close it, list back in view. */
   function cancelForm() {
     resetForm();
-    requestAnimationFrame(() => scrollToForm());
   }
 
   function startNew() {
@@ -828,7 +777,6 @@ export default function ProductsCatalog({
   function startEdit(product: RetailProductRow) {
     setEditing(product);
     setDraft(productToDraft(product));
-    setStep("form");
     setFieldErrors({});
     setError(null);
     void loadBom(product.id);
@@ -1037,19 +985,16 @@ export default function ProductsCatalog({
     setNotice(`"${name}" deleted permanently.`);
   }
 
-  /** Form submit = validate, then show the preview. NO write here. */
-  function onGoPreview(e: FormEvent) {
+  /** Owner Dec 23, 2026: no preview step — the form submit
+   *  validates and saves the product DIRECTLY. This is the
+   *  only write path. */
+  async function onSaveProduct(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setNotice(null);
     const errs = validateProductDraft(draft);
     setFieldErrors(errs);
     if (Object.keys(errs).length > 0) return;
-    setStep("preview");
-  }
-
-  /** THE ONLY WRITE PATH — the preview's Confirm button. */
-  async function onConfirm() {
     setBusy(true);
     setError(null);
     try {
@@ -1067,9 +1012,8 @@ export default function ProductsCatalog({
       const wasEditing = editing;
       resetForm();
       await load();
-      // Saved: form collapsed (resetForm), bring its header +
-      // the success notice + list back into view.
-      requestAnimationFrame(() => scrollToForm());
+      // Saved: popup closed (resetForm) — the success notice
+      // sits right above the refreshed list.
       if (wasEditing && detail?.product.id === wasEditing.id) setDetail(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed");
@@ -1170,154 +1114,35 @@ export default function ProductsCatalog({
       )}
       <ErrorBox error={error} onDismiss={() => setError(null)} />
 
-      {/* ---------------- New / Edit + Preview → Confirm ---------------- */}
-      <div ref={formRef} className="retail-product-form scroll-mt-4">
-        <Card
-          collapsible
-          open={formOpen}
-          onOpenChange={setFormOpen}
-          title={
-            step === "preview"
-              ? editing
-                ? `Preview changes — ${draft.name || editing.name}`
-                : "Preview — new product"
-              : editing
-                ? `Edit product — ${editing.name}`
-                : "Add product"
-          }
+      {/* ---------------- New / Edit + Preview → Confirm ----------------
+          Owner Dec 23, 2026: the inline "Add product" bar/section
+          is gone from the page — the top Add product button (and
+          Edit from the list) opens ONE popup with every field in
+          it, Candela-style one-popup flow, AsanTech premium
+          design. Same draft, same fields, same save path. */}
+      {formOpen && (
+        <div
+          className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/60 p-3 sm:p-5 am-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={editing ? `Edit product — ${editing.name}` : "Add product"}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) cancelForm();
+          }}
         >
-          {step === "preview" ? (
-            <div className="flex flex-col">
-              <div className="space-y-4 lg:max-h-[calc(100dvh-13rem)] lg:overflow-y-auto lg:pr-1">
-              <p className="text-sm text-muted">
-                Check everything before it goes into the catalog.{" "}
-                <span className="text-ink2">Nothing is saved yet</span> — you can go
-                back and edit, and the product is only written when you confirm.
+          <div ref={formRef} className="retail-product-form my-auto w-full max-w-6xl rounded-2xl border border-line bg-panel shadow-2xl">
+            <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
+              <p className="min-w-0 truncate text-base font-semibold text-ink">
+                {editing ? `Edit product — ${editing.name}` : "Add product"}
               </p>
-              <div className="grid gap-4 md:grid-cols-[auto_1fr] md:gap-6">
-                <div>
-                  <CounterCardPreview draft={draft} />
-                  <p className="mt-2 max-w-60 text-center text-xs text-faint">
-                    How this product appears on the counter.
-                  </p>
-                </div>
-                <div>
-                  <dl className="divide-y divide-line">
-                    <SummaryRow label="Product Name">{draft.name}</SummaryRow>
-                    <SummaryRow label="Product Code">{draft.sku}</SummaryRow>
-                    <SummaryRow label="Barcode">{draft.barcode.trim() || "—"}</SummaryRow>
-                    <SummaryRow label="Brand">{draft.brand.trim() || "—"}</SummaryRow>
-                    <SummaryRow label="Category">{draft.category.trim() || "—"}</SummaryRow>
-                    <SummaryRow label="Line Item">{groupingName(grouping.lineItems, draft.lineItemId) ?? "—"}</SummaryRow>
-                    <SummaryRow label="Sub Category">{groupingName(grouping.subcategories, draft.subcategoryId) ?? "—"}</SummaryRow>
-                    <SummaryRow label="Product Group">{groupingName(grouping.productGroups, draft.productGroupId) ?? "—"}</SummaryRow>
-                    <SummaryRow label="Department">{draft.departmentId ? departmentName(draft.departmentId) : "General"}</SummaryRow>
-                    <SummaryRow label="Supplier">{supplierName(draft.supplierId) ?? "—"}</SummaryRow>
-                    <SummaryRow label="Tax Code">{draft.taxCode.trim() || "—"}</SummaryRow>
-                    <SummaryRow label="Sales Tax (Purchase)">
-                      {draft.purchaseTaxPercent.trim()
-                        ? `${draft.purchaseTaxPercent.trim()}%${draft.purchaseTaxBasis ? ` at ${draft.purchaseTaxBasis === "retail" ? "Retail" : "Purchase"} Price` : ""}`
-                        : "—"}
-                    </SummaryRow>
-                    <SummaryRow label="Sales Tax (Sales)">
-                      {draft.salesTaxMode === "percent"
-                        ? `${draft.salesTaxPercent.trim()}%`
-                        : draft.salesTaxMode === "value"
-                          ? `${formatPaisa(rupeesToPaisa(draft.salesTaxValue.trim()) ?? 0)} per bill line`
-                          : draft.salesTaxMode === "exempt"
-                            ? "Exempt — no tax"
-                            : "Shop GST rate"}
-                    </SummaryRow>
-                    <SummaryRow label="Price Date">{draft.priceEffectiveDate.trim() || "—"}</SummaryRow>
-                    <SummaryRow label="Product Type">{draft.productType === "assembly" ? "Assembly (components in a later batch)" : "Basic"}</SummaryRow>
-                    <SummaryRow label="Average Cost (Unit)">
-                      {editing && editing.average_cost_paisa !== null && editing.average_cost_paisa !== undefined
-                        ? `${formatPaisa(editing.average_cost_paisa)} per ${draft.baseUnit.trim() || "piece"}`
-                        : "— (no stock yet)"}
-                    </SummaryRow>
-                    <SummaryRow label="Optimal">{draft.optimalStock.trim() || "—"}</SummaryRow>
-                    <SummaryRow label="Maximum">{draft.maximumStock.trim() || "—"}</SummaryRow>
-                    <SummaryRow label="Technical Detail">{draft.technicalDetail.trim() || "—"}</SummaryRow>
-                    <SummaryRow label="Internal Comments">{draft.internalComments.trim() || "—"}</SummaryRow>
-                    <SummaryRow label="Attributes">
-                      {[
-                        draft.ageGroup.trim(),
-                        draft.packagingType.trim(),
-                        draft.calSeason.trim(),
-                        draft.productGender.trim(),
-                        draft.quality.trim(),
-                        draft.lifeType.trim(),
-                        draft.acquireType.trim(),
-                        draft.purchaseType.trim(),
-                        draft.additionalAttribute.trim(),
-                      ].filter(Boolean).join(" · ") || "—"}
-                    </SummaryRow>
-                    <SummaryRow label="Flags">
-                      {[
-                        draft.notForDiscount ? "Not For Discount" : "",
-                        !draft.allowPriceChange ? "No price change" : "",
-                        !draft.allowBelowCostSale ? "No below-cost sale" : "",
-                        draft.noBarcodePrint ? "No Barcode Print" : "",
-                        draft.floatingPrice ? "Floating Price" : "",
-                        !draft.userPrice ? "No user price" : "",
-                      ].filter(Boolean).join(" · ") || "None"}
-                    </SummaryRow>
-                    <SummaryRow label="Sellable">{draft.isSellable ? "Yes — on the counter" : "No — not sold at the counter"}</SummaryRow>
-                    <SummaryRow label="Cost price">
-                      {draft.costPrice.trim() ? formatPaisa(rupeesToPaisa(draft.costPrice.trim()) ?? 0) : "—"}
-                    </SummaryRow>
-                    <SummaryRow label="Retail Price (Unit)">{formatPaisa(previewRetailPaisa)}</SummaryRow>
-                    <SummaryRow label="Default Discount">
-                      {draft.defaultDiscountValue.trim() === ""
-                        ? "—"
-                        : draft.defaultDiscountType === "percent"
-                          ? `${draft.defaultDiscountValue.trim()}% off`
-                          : `${formatPaisa(rupeesToPaisa(draft.defaultDiscountValue.trim()) ?? 0)} off`}
-                    </SummaryRow>
-                    <SummaryRow label="Base unit">{draft.baseUnit.trim() || "piece"}</SummaryRow>
-                    <SummaryRow label="Minimum">
-                      {draft.lowStockAlert.trim() === ""
-                        ? "Shop default"
-                        : `${draft.lowStockAlert.trim()} ${draft.baseUnit.trim() || "piece"}`}
-                    </SummaryRow>
-                    <SummaryRow label="Shelf life">
-                      {draft.shelfLifeDays.trim() === ""
-                        ? "No auto-expiry"
-                        : `${draft.shelfLifeDays.trim()} days — finished goods expire this long after production`}
-                    </SummaryRow>
-                    <SummaryRow label="Active">{draft.isActive ? "Yes — sold at the counter" : "No — deactivated"}</SummaryRow>
-                  </dl>
-                  <p className="mb-2 mt-5 text-sm font-medium text-ink2">Pack sizes</p>
-                  <UnitsMatrix
-                    baseUnit={draft.baseUnit.trim() || "piece"}
-                    productRetailPaisa={previewRetailPaisa}
-                    units={draft.units
-                      .filter((u) => u.unitName.trim())
-                      .map((u) => ({
-                        unitName: u.unitName.trim(),
-                        barcode: u.barcode.trim() || null,
-                        factor: u.factorToBase.trim() || "1",
-                        retailPaisa: u.retailPrice.trim() ? rupeesToPaisa(u.retailPrice.trim()) : null,
-                      }))}
-                  />
-                </div>
-              </div>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-                <button type="button" className={btnGhostCls} disabled={busy} onClick={() => setStep("form")}>
-                  ← Edit
-                </button>
-                <button type="button" className={btnCls} disabled={busy} onClick={() => void onConfirm()}>
-                  {busy ? "Saving…" : editing ? "Confirm & Save changes" : "Confirm & Add product"}
-                </button>
-                <button type="button" className={btnGhostCls} disabled={busy} onClick={cancelForm}>
-                  Cancel
-                </button>
-              </div>
-              <ErrorBox error={error} onDismiss={() => setError(null)} />
+              <DialogCloseButton onClose={cancelForm} label="Close product form" />
             </div>
-          ) : (
-            <form onSubmit={onGoPreview} onKeyDown={handleEnterToNextField} className="flex flex-col">
+            <div className="px-4 py-4 sm:px-5">
+              <p className="mb-3 rounded-xl border border-line bg-panel2 px-3.5 py-2 text-xs text-muted">
+                Fill the product details below — only the name, code and prices are needed, everything else is optional. Press{" "}
+                <span className="font-semibold text-ink2">{editing ? "Save changes" : "Add product"}</span> and it is saved at once.
+              </p>
+            <form onSubmit={(e) => void onSaveProduct(e)} onKeyDown={handleEnterToNextField} className="flex flex-col">
               {/* Candela C2: the dense grouped Product Definition
                   form — Identity, Classification, Attributes,
                   Supplier & Tax, Pricing, Inventory, Notes — in
@@ -2180,13 +2005,12 @@ export default function ProductsCatalog({
                   Active
                 </label>
                 <div className="ml-auto flex items-center gap-2">
-                  <button type="submit" className={btnCls}>{editing ? "Preview changes →" : "Preview product →"}</button>
+                  <button type="submit" className={btnCls} disabled={busy}>{busy ? "Saving…" : editing ? "Save changes" : "Add product"}</button>
                   <button type="button" className={btnGhostCls} onClick={cancelForm}>Cancel</button>
                 </div>
               </div>
               <ErrorBox error={error} onDismiss={() => setError(null)} />
             </form>
-          )}
           {/* (170, Candela C2) Inline "+" popup for a grouping row —
               the owner's popup+shortcut rule: add without leaving
               the product form; the new row is selected at once. */}
@@ -2364,8 +2188,10 @@ export default function ProductsCatalog({
               </div>
             </div>
           )}
-        </Card>
-      </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ---------------- Detail panel ---------------- */}
       {detail && (
