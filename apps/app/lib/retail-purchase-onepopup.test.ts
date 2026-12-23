@@ -167,6 +167,22 @@ test("totals live under the product list, never inside the Landed collapse (owne
   assert.ok(foldBody.includes('label="Loading Expense"'), "the Landed fold holds the landed fields only");
 });
 
+test("totals strip: Total Qty at the left, no Goods total, no count line up top (owner Dec 24, 2026)", () => {
+  // Owner: "Total right side wala likha rehne do, left waly ki
+  // quantity likho" — the strip's left slot shows the total
+  // quantity of all lines instead of the Goods total money, and
+  // Total Amount stays prominent at the right. The old
+  // "N products in this delivery." count line next to Clear
+  // Rates / Clear Qty is removed.
+  assert.ok(!receive.includes("in this delivery"), "the products-in-this-delivery count line is removed");
+  const stripIdx = receive.indexOf("Total Qty");
+  assert.ok(stripIdx > receive.indexOf("grn-lines"), "Total Qty renders in the strip under the lines grid");
+  assert.ok(stripIdx < receive.indexOf("Total Amount", stripIdx), "Total Qty sits at the left of the strip, Total Amount after it (right)");
+  const strip = receive.slice(receive.lastIndexOf("lines.length > 0", stripIdx), receive.indexOf("</GrnSection>", stripIdx));
+  assert.ok(!strip.includes("Goods total"), "the totals strip no longer shows a Goods total money figure");
+  assert.ok(receive.includes("const totalQty = lines.reduce("), "total quantity is the sum of the line quantities");
+});
+
 test("optional sections start collapsed: Landed-cost and Supplier benefit (owner Dec 24, 2026)", () => {
   // The two optional sections fold shut by default so the items
   // list gets the room; opening is one click on the header.
@@ -187,30 +203,37 @@ test("optional sections start collapsed: Landed-cost and Supplier benefit (owner
   assert.ok(!receive.includes('<GrnSection title="Supplier scheme'), "Supplier benefit must not render as an always-open section");
 });
 
-test("items view: tick bar beside the search field, no hint line, bold titles, dense rows (owner Dec 24, 2026)", () => {
+test("items view: tick bar on its own row above search with a gap, no hint line, bold titles, dense rows (owner Dec 24, 2026)", () => {
   // The old hint line under the search field is gone.
   assert.ok(
     !receive.includes("The full product list is not shown on its own"),
     "the 'Search above — …' hint line under the search field is removed",
   );
-  // The Columns tick bar sits in the SAME row as the search
-  // field (before the lines grid), not on its own row above it.
+  // The Columns tick bar sits on its OWN row ABOVE the search
+  // row with a gap under it (owner Dec 24, 2026, second pass:
+  // tick bar search ke sath juri hui thi — "use thoda upar karo
+  // gap do"); it no longer shares the search field's row.
   const searchIdx = receive.indexOf('aria-label="Search products"');
   const colsIdx = receive.indexOf("Columns:");
   const gridIdx = receive.indexOf("grn-lines");
-  assert.ok(searchIdx > -1 && colsIdx > searchIdx, "the Columns tick bar comes right after the search field");
-  assert.ok(colsIdx < gridIdx, "the Columns tick bar sits in the search row, above the lines grid");
+  assert.ok(colsIdx > -1 && colsIdx < searchIdx, "the Columns tick bar sits above the search field, on its own row");
+  assert.ok(colsIdx < gridIdx, "the Columns tick bar sits above the lines grid");
+  assert.ok(
+    receive.includes('className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1"'),
+    "the tick bar row carries a bottom gap (mb-2) separating it from the search row",
+  );
   // Item titles in the lines list are bold.
   assert.ok(
-    receive.includes('font-bold leading-tight text-ink">{retailProductDisplayName(l.product)}'),
+    receive.includes('font-bold leading-[1.15] text-ink">{retailProductDisplayName(l.product)}'),
     "the product title in each grid row is bold",
   );
-  // Row fields are shorter — the scoped grid CSS pins 24px
-  // inputs so 13–14 products fit before the grid scrolls.
+  // Row fields are shorter still — the scoped grid CSS pins
+  // 20px inputs (second density pass) so 14–15 products fit
+  // before the grid scrolls.
   const css = read("../app/globals.css");
   assert.ok(
-    /\.grn-lines input:not\(\[type="checkbox"\]\) \{\s*height: 24px;/.test(css),
-    "lines-grid inputs are 24px high (dense rows)",
+    /\.grn-lines input:not\(\[type="checkbox"\]\) \{\s*height: 20px;/.test(css),
+    "lines-grid inputs are 20px high (dense rows)",
   );
   assert.ok(css.includes(".grn-lines td"), "lines-grid cell density is scoped to the grid");
 });

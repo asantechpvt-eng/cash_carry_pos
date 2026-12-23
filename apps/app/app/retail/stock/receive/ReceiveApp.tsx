@@ -250,6 +250,21 @@ const DEFAULT_COLS: Record<ColKey, boolean> = {
 
 export default function ReceiveApp() {
   const router = useRouter();
+  // Close (✕) returns to the screen this popup was OPENED from
+  // (owner Dec 24, 2026: "jahan se popup open kiya wahi screen
+  // aani chahiye cross par") — Add Purchase is reached from the
+  // Stock page, the Goods Received Notes list and the Purchase
+  // Counter, so a fixed link dumps the owner on the wrong screen.
+  // Go back through the in-app history when there is a page
+  // behind us; a direct land (fresh tab / deep link) falls back
+  // to the Goods Received Notes list.
+  const closeToOrigin = () => {
+    if (typeof window !== "undefined" && window.history.length > 1) {
+      router.back();
+    } else {
+      router.push("/retail/purchases");
+    }
+  };
   const [supplierName, setSupplierName] = useState("");
   const [supplierId, setSupplierId] = useState<string | null>(null);
   const [suppliers, setSuppliers] = useState<SupplierRow[]>([]);
@@ -485,6 +500,9 @@ export default function ReceiveApp() {
     });
   const lineNetTotal = (l: Line) => lineGross(l) - lineDiscount(l);
   const goodsTotal = lines.reduce((sum, l) => sum + lineGross(l), 0);
+  // Total quantity across all lines — shown at the LEFT of the totals
+  // strip (owner Dec 24, 2026: Goods total ki jagah total quantity).
+  const totalQty = lines.reduce((sum, l) => sum + (Number(l.qty) || 0), 0);
   const discountTotal = lines.reduce((sum, l) => sum + lineDiscount(l), 0);
   const purchaseTaxTotal = lines.reduce((sum, l) => sum + linePurchaseTax(l), 0);
   const landedTotal =
@@ -822,14 +840,14 @@ export default function ReceiveApp() {
         subtitle="Supplier, items, rates and totals on one screen — nothing is saved until Confirm & Receive Stock."
         back={{ href: "/retail/stock", label: "Stock", iconOnly: true }}
         actions={
-          /* Close (✕) — the popup's one clear exit (owner Dec 2:
-             no close option on the purchase screens; the arrow
-             dumped him on Stock). Returns to the Goods Received
-             Note list this flow belongs to. The ← above stays the
-             sidebar toggle (owner rule Nov 9). */
+          /* Close (✕) — the popup's one clear exit. Returns to
+             the screen the popup was opened from (owner Dec 24,
+             2026), NOT a fixed link: see closeToOrigin above.
+             The ← above stays the sidebar toggle (owner rule
+             Nov 9). */
           <DialogCloseButton
-            onClose={() => router.push("/retail/purchases")}
-            label="Close — back to Goods Received Notes"
+            onClose={closeToOrigin}
+            label="Close — back to the previous screen"
           />
         }
       />
@@ -931,13 +949,47 @@ export default function ReceiveApp() {
             height, so nothing on this screen ever moves or scrolls
             to make room for results. */}
         <div className="relative">
-          {/* Search row — the search field, the Search button and
-              the Columns tick bar all sit on this ONE row (owner
-              Dec 24, 2026: "column wali tick bar ko search bar
-              field ke aage adjust kar do"); the tick bar no longer
-              takes its own row above the grid, so the items list
-              below gets the height. No hint line under the field
-              (owner, same day: woh line remove kar do). */}
+          {/* Columns tick bar — its OWN row ABOVE the search row,
+              with a clear gap under it (owner Dec 24, 2026: tick
+              bar search ke sath juri hui thi, "use thoda upar karo
+              gap do"). Column checkboxes show / hide the optional
+              grid columns (owner Dec 23, 2026); hiding a column
+              never clears its values, they still save with the
+              GRN. Clear Rates / Clear Qty ride on this row too. */}
+          <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="text-xs font-medium text-ink2">Columns:</span>
+            {COLUMNS.map((c) => (
+              <label key={c.key} className="flex cursor-pointer items-center gap-1 text-xs text-ink2">
+                <input
+                  type="checkbox"
+                  checked={cols[c.key]}
+                  onChange={(e) => setCols((cur) => ({ ...cur, [c.key]: e.target.checked }))}
+                />
+                {c.label}
+              </label>
+            ))}
+            {lines.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className={btnGhostCls}
+                  onClick={() => setLines((cur) => cur.map((l) => ({ ...l, costRupees: paisaToRupeesInput(l.product.cost_paisa) })))}
+                >
+                  Clear Rates
+                </button>
+                <button
+                  type="button"
+                  className={btnGhostCls}
+                  onClick={() => setLines((cur) => cur.map((l) => ({ ...l, qty: 1 })))}
+                >
+                  Clear Qty
+                </button>
+              </div>
+            )}
+          </div>
+          {/* Search row — the search field and the Search button.
+              No hint line under the field (owner Dec 24, 2026:
+              woh line remove kar do). */}
           <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
             <div className="w-full max-w-xl sm:w-auto sm:min-w-64 sm:flex-1">
               <Field label="Items — scan or search to add">
@@ -945,41 +997,6 @@ export default function ReceiveApp() {
               </Field>
             </div>
             <button type="button" className={btnGhostCls} onClick={() => { setPickerOpen(true); paged.reload(); }}>Search</button>
-            {/* Column checkboxes — show / hide the optional grid
-                columns (owner Dec 23, 2026). Hiding a column never
-                clears its values; they still save with the GRN. */}
-            <div className="flex h-[30px] flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="text-xs font-medium text-ink2">Columns:</span>
-              {COLUMNS.map((c) => (
-                <label key={c.key} className="flex cursor-pointer items-center gap-1 text-xs text-ink2">
-                  <input
-                    type="checkbox"
-                    checked={cols[c.key]}
-                    onChange={(e) => setCols((cur) => ({ ...cur, [c.key]: e.target.checked }))}
-                  />
-                  {c.label}
-                </label>
-              ))}
-              {lines.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    className={btnGhostCls}
-                    onClick={() => setLines((cur) => cur.map((l) => ({ ...l, costRupees: paisaToRupeesInput(l.product.cost_paisa) })))}
-                  >
-                    Clear Rates
-                  </button>
-                  <button
-                    type="button"
-                    className={btnGhostCls}
-                    onClick={() => setLines((cur) => cur.map((l) => ({ ...l, qty: 1 })))}
-                  >
-                    Clear Qty
-                  </button>
-                  <span className="self-center text-xs text-muted">{lines.length} product{lines.length === 1 ? "" : "s"} in this delivery.</span>
-                </div>
-              )}
-            </div>
           </div>
           {searchActive && products === null && <p className="mt-1 text-xs text-muted">Loading products…</p>}
           {pickerOpen && searchActive && products !== null && (
@@ -1044,10 +1061,10 @@ export default function ReceiveApp() {
                   <Fragment key={l.product.id}>
                   <tr className={`border-t border-line ${trCls}`}>
                     <td className={tdCls}>
-                      <span className="block truncate text-[13px] font-bold leading-tight text-ink">{retailProductDisplayName(l.product)}</span>
-                      <span className="block truncate text-[11px] leading-tight text-muted">{l.product.sku} · per {l.product.base_unit} · Pack: {formatPacks(l.product.units ?? [])}</span>
+                      <span className="block truncate text-xs font-bold leading-[1.15] text-ink">{retailProductDisplayName(l.product)}</span>
+                      <span className="block truncate text-[10px] leading-[1.15] text-muted">{l.product.sku} · per {l.product.base_unit} · Pack: {formatPacks(l.product.units ?? [])}</span>
                       {formatConversions(l.product.units ?? [], l.product.base_unit).length > 0 && (
-                        <span className="block truncate text-[11px] leading-tight text-muted">
+                        <span className="block truncate text-[10px] leading-[1.15] text-muted">
                           Conversion: {formatConversions(l.product.units ?? [], l.product.base_unit).join(" · ")}
                           {packQtyText(l) && <> · this line: {l.qty} {l.product.base_unit} = {packQtyText(l)}</>}
                         </span>
@@ -1055,9 +1072,9 @@ export default function ReceiveApp() {
                     </td>
                     <td className={tdNumCls}>
                       <span className="flex items-center justify-end gap-1">
-                        <button type="button" aria-label="Decrease quantity" className="h-6 w-6 shrink-0 rounded-md border border-line bg-panel text-sm font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.max(0, Math.round((l.qty - 1) * 1000) / 1000) })}>−</button>
+                        <button type="button" aria-label="Decrease quantity" className="h-5 w-5 shrink-0 rounded-md border border-line bg-panel text-xs font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.max(0, Math.round((l.qty - 1) * 1000) / 1000) })}>−</button>
                         <input className={`${inputCls} mt-0 min-w-0 flex-1 text-center`} type="number" min="0" step="0.001" value={l.qty} onChange={(e) => updateLine(l.product.id, { qty: Number(e.target.value) })} aria-label={`Quantity for ${l.product.name}`} />
-                        <button type="button" aria-label="Increase quantity" className="h-6 w-6 shrink-0 rounded-md border border-line bg-panel text-sm font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.round((l.qty + 1) * 1000) / 1000 })}>+</button>
+                        <button type="button" aria-label="Increase quantity" className="h-5 w-5 shrink-0 rounded-md border border-line bg-panel text-xs font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.round((l.qty + 1) * 1000) / 1000 })}>+</button>
                       </span>
                     </td>
                     <td className={tdNumCls}>
@@ -1143,13 +1160,15 @@ export default function ReceiveApp() {
             product list — Candela style (owner Dec 24, 2026:
             "Totals ko product list ke andar neeche banao, ek
             screen par sab"). Always visible, never part of the
-            Landed-cost collapse: goods, discount, landed, taxes
-            and adjustment in one strip, Total Amount prominent
-            at the right. Same figures as before — display only. */}
+            Landed-cost collapse: total quantity at the left,
+            discount, landed, taxes and adjustment in one strip,
+            Total Amount prominent at the right (owner Dec 24,
+            2026: left par quantity, Goods total strip se khatam).
+            Same figures as before — display only. */}
         {lines.length > 0 && (
           <div className="mt-2 shrink-0 border-t border-line pt-1.5">
             <div className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 text-xs">
-              <span className="flex items-baseline gap-1.5"><span className="text-muted">Goods total</span> <strong className="text-ink">{formatPaisa(goodsTotal)}</strong></span>
+              <span className="flex items-baseline gap-1.5"><span className="text-muted">Total Qty</span> <strong className="text-ink">{Number(totalQty.toFixed(3))}</strong></span>
               {discountTotal > 0 && <span className="flex items-baseline gap-1.5"><span className="text-muted">Discount</span> <strong className="text-ink">− {formatPaisa(discountTotal)}</strong></span>}
               {landedTotal > 0 && <span className="flex items-baseline gap-1.5"><span className="text-muted">Landed cost</span> <strong className="text-ink">+ {formatPaisa(landedTotal)}</strong></span>}
               {purchaseTaxTotal > 0 && <span className="flex items-baseline gap-1.5"><span className="text-muted">Purchase Tax</span> <strong className="text-ink">+ {formatPaisa(purchaseTaxTotal)}</strong></span>}

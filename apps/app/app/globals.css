@@ -1465,15 +1465,15 @@ html[data-theme="light"] .counter-entry-focus:focus {
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
-  padding: 10px 14px;
+  padding: 8px 12px;
 }
 .retail-shell .grn-one-screen .card-body {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
-  margin-top: 6px;
-  gap: 6px;
+  margin-top: 4px;
+  gap: 5px;
 }
 .retail-shell .grn-one-screen .ui-field {
   font-size: 11px;
@@ -1481,9 +1481,9 @@ html[data-theme="light"] .counter-entry-focus:focus {
 }
 .retail-shell .grn-one-screen input:not([type="checkbox"]),
 .retail-shell .grn-one-screen select {
-  height: 30px;
+  height: 28px;
   margin-top: 2px;
-  padding: 3px 8px;
+  padding: 2px 8px;
   border-radius: 8px;
   font-size: 12.5px;
 }
@@ -1525,22 +1525,29 @@ html[data-theme="light"] .counter-entry-focus:focus {
    least 13–14 products fit in the items list on the one screen
    (with the Landed-cost and Supplier-benefit sections starting
    collapsed) before the grid's own scroll starts. Scoped to the
-   lines grid only; the header fields keep the 30px size above. */
+   lines grid only; the header fields keep the 30px size above.
+   (owner Dec 24, 2026, second pass) STILL too few products and
+   fields still too tall — grid inputs drop to 20px, cell padding
+   to 1px, header fields to 28px, section padding/gaps tighten:
+   a row is now ~25px, so 14–15 products fit on the one screen
+   before the grid's own scroll starts. */
 .retail-shell .grn-one-screen .grn-lines th {
-  padding: 3px 6px;
+  padding: 2px 6px;
   font-size: 11px;
 }
 .retail-shell .grn-one-screen .grn-lines td {
-  padding: 2px 6px;
+  padding: 1px 6px;
 }
 .retail-shell .grn-one-screen .grn-lines input:not([type="checkbox"]) {
-  height: 24px;
-  padding: 1px 6px;
+  height: 20px;
+  padding: 0 5px;
   border-radius: 6px;
   font-size: 12px;
 }
 .retail-shell .grn-one-screen .grn-lines button {
-  min-height: 24px;
+  min-height: 20px;
+  padding-top: 0;
+  padding-bottom: 0;
 }
 
 /* Retail product form, compact (Dec 1, owner order: the Add/Edit

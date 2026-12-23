@@ -42,12 +42,28 @@ test("purchase counter: Close (✕) to the GRN list, no ← hard link to Stock",
   );
 });
 
-test("receive wizard: Close (✕) in the header, cancel aligned to the GRN list", () => {
+test("receive wizard: Close (✕) returns to the screen it was opened from (owner Dec 24, 2026)", () => {
+  // Owner Dec 24, 2026 supersedes the Dec 2 fixed-link rule for
+  // the Add Purchase popup: "jahan se popup open kiya wahi
+  // screen aani chahiye cross par" — the popup is opened from
+  // Stock, the GRN list and the Purchase Counter, so the ✕ goes
+  // back through history and only falls back to the GRN list on
+  // a direct land. (Purchase Counter + GRN Detail keep the
+  // fixed GRN-list close above.)
   assert.ok(
     receive.includes("DialogCloseButton") &&
-      receive.includes(CLOSE_PUSH) &&
-      receive.includes(CLOSE_LABEL),
-    "the wizard header must carry the Close (✕) to /retail/purchases",
+      receive.includes("onClose={closeToOrigin}") &&
+      receive.includes('label="Close — back to the previous screen"'),
+    "the wizard header Close (✕) must return to the previous screen",
+  );
+  assert.ok(
+    receive.includes("router.back()") &&
+      receive.includes('router.push("/retail/purchases")'),
+    "closeToOrigin goes back in-app and falls back to the GRN list on a direct land",
+  );
+  assert.ok(
+    !receive.includes('onClose={() => router.push("/retail/purchases")}'),
+    "the old fixed-link close on the Add Purchase popup must be gone",
   );
   assert.ok(
     receive.includes(
