@@ -4,6 +4,7 @@ import {
   isNumericProductQuery,
   filterRetailProductSearch,
   matchesRetailProductSearch,
+  retailProductDisplayName,
   retailProductSearchPatterns,
 } from "./retail-product-search.ts";
 
@@ -92,4 +93,12 @@ test("SQL patterns: numeric has no contains arm and escapes LIKE chars", () => {
     codePrefix: "tea\\_900\\%%",
     codeExact: "tea_900%",
   });
+});
+
+test("display name: '..' placeholder falls back to the code (owner Dec 23)", () => {
+  assert.equal(retailProductDisplayName({ name: "..", sku: "101978", barcode: "101978" }), "101978");
+  assert.equal(retailProductDisplayName({ name: "  ", sku: "108960", barcode: null }), "108960");
+  assert.equal(retailProductDisplayName({ name: "—", sku: "", barcode: "896200123860" }), "896200123860");
+  assert.equal(retailProductDisplayName({ name: "Tapal Tea 900g", sku: "TEA-900", barcode: "1" }), "Tapal Tea 900g");
+  assert.equal(retailProductDisplayName({ name: "..", sku: "", barcode: "" }), "Unnamed product");
 });

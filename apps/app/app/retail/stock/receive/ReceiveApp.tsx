@@ -30,6 +30,10 @@ import {
   usePagedProducts,
 } from "../../components/usePagedProducts";
 import { GRN_WIZARD_BOTTOM_CLEARANCE_CLASS } from "@/lib/retail-grn-wizard-layout";
+import {
+  filterRetailProductSearch,
+  retailProductDisplayName,
+} from "@/lib/retail-product-search";
 import { formatPaisa, paisaToRupeesInput, rupeesToPaisa } from "@/lib/money";
 import {
   defaultDiscountValueFromPayload,
@@ -323,7 +327,16 @@ export default function ReceiveApp() {
 
 
 
-  const visibleProducts = products ?? [];
+  // (owner Dec 23, 2026) The item list must NOT sit open under
+  // the search box: nothing shows until the cashier searches,
+  // and the results follow the till rule — a code search is the
+  // shared exact-code filter (filterRetailProductSearch), a name
+  // search the shared name filter. Placeholder names ("..") fall
+  // back to the product code via retailProductDisplayName.
+  const searchActive = search.trim().length > 0;
+  const visibleProducts = searchActive
+    ? filterRetailProductSearch(products ?? [], search)
+    : [];
 
   function addProduct(p: ProductRow) {
     setLines((cur) => {
@@ -767,26 +780,31 @@ export default function ReceiveApp() {
             <input className={inputCls} placeholder="Scan barcode or search by name" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); paged.reload(); } }} aria-label="Search products" />
             <button type="button" className={btnGhostCls} onClick={() => paged.reload()}>Search</button>
           </div>
-          {products === null && <p className="text-sm text-muted">Loading products…</p>}
-          {products !== null && visibleProducts.length === 0 && (
-            <EmptyNote>No products found. Add the product in the retail catalog first, then receive its stock here.</EmptyNote>
+          {!searchActive && (
+            <EmptyNote>Search above — scan a barcode or type a name or code, and the matching items appear here. The full product list is not shown on its own.</EmptyNote>
+          )}
+          {searchActive && products === null && <p className="text-sm text-muted">Loading products…</p>}
+          {searchActive && products !== null && visibleProducts.length === 0 && (
+            <EmptyNote>No products found for this search. Add the product in the retail catalog first, then receive its stock here.</EmptyNote>
           )}
           {/* Bounded internal scroll (Dec 1, owner: purchase
               screens must not scroll endlessly) — the product
               grid scrolls inside its box, the page stays put. */}
+          {searchActive && visibleProducts.length > 0 && (
           <div className="grid max-h-[260px] gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
             {visibleProducts.map((p) => {
               const added = lines.some((l) => l.product.id === p.id);
               return (
                 <button key={p.id} type="button" disabled={added} onClick={() => addProduct(p)} className="rounded-xl border border-line bg-inset/40 px-4 py-3 text-left transition brand-hover-border disabled:opacity-50">
-                  <span className="block font-medium text-ink">{p.name}</span>
+                  <span className="block font-medium text-ink">{retailProductDisplayName(p)}</span>
                   <span className="block text-xs text-muted">{p.sku}{p.barcode ? ` · ${p.barcode}` : ""} · {formatPaisa(netRetailPaisa(p))} · per {p.base_unit}{formatPacks(p.units ?? []) !== "—" ? ` · Pack: ${formatPacks(p.units ?? [])}` : ""}</span>
                   <span className="mt-1 block text-xs font-semibold text-emerald-300">{added ? "Added" : "Add to this delivery"}</span>
                 </button>
               );
             })}
           </div>
-          <ProductPager page={paged.page} total={paged.total} onPage={paged.setPage} />
+          )}
+          {searchActive && <ProductPager page={paged.page} total={paged.total} onPage={paged.setPage} />}
         </div>
 
         {/* Column checkboxes — show / hide the optional grid
@@ -857,7 +875,7 @@ export default function ReceiveApp() {
                   <Fragment key={l.product.id}>
                   <tr className={`border-t border-line ${trCls}`}>
                     <td className={tdCls}>
-                      <span className="font-medium text-ink">{l.product.name}</span>
+                      <span className="font-medium text-ink">{retailProductDisplayName(l.product)}</span>
                       <span className="block text-xs text-muted">{l.product.sku} · per {l.product.base_unit} · Pack: {formatPacks(l.product.units ?? [])}</span>
                       {formatConversions(l.product.units ?? [], l.product.base_unit).length > 0 && (
                         <span className="block text-xs text-muted">

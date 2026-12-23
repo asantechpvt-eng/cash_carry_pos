@@ -55,6 +55,21 @@ export function retailProductSearchPatterns(queryRaw: string): {
 }
 
 
+/** Display name for a product card/line (owner Dec 23, 2026:
+ *  imported rows whose name is literally ".." — or blank, or any
+ *  punctuation-only placeholder — must never render as the name;
+ *  the card falls back to the product code so the cashier can
+ *  still identify the item). Real names pass through untouched. */
+export function retailProductDisplayName(product: {
+  name?: string | null;
+  sku?: string | null;
+  barcode?: string | null;
+}): string {
+  const name = (product.name ?? "").trim();
+  if (name && /[\p{L}\p{N}]/u.test(name)) return name;
+  return (product.sku ?? "").trim() || (product.barcode ?? "").trim() || "Unnamed product";
+}
+
 function startsWithQuery(
   value: string | null | undefined,
   q: string,
