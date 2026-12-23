@@ -261,14 +261,31 @@ function FormSection({
  *  space). The label column is fixed-width and right-aligned so
  *  every field starts at the same x; the control takes the rest.
  *  Presentation only — the control inside is unchanged. */
+/** Field width by TYPE (owner Dec 23, 2026: "fields ki width type
+ *  ke hisb sy honi chahye" — the same rule as the Purchase grid):
+ *  a count like Minimum stock must not stretch as wide as the
+ *  product name. full = names, barcodes, selects, notes (long
+ *  content); medium = codes and short words; short = money and
+ *  percentages; tiny = counts; date = date pickers. */
+const ROW_WIDTH_CLS = {
+  full: "",
+  medium: "max-w-[230px]",
+  short: "max-w-[160px]",
+  tiny: "max-w-[110px]",
+  date: "max-w-[190px]",
+} as const;
+
 function Row({
   label,
   alignTop,
+  width = "full",
   children,
 }: {
   label: string;
   /** Textareas: label sits at the top of the taller control. */
   alignTop?: boolean;
+  /** Control width by field type — see ROW_WIDTH_CLS. */
+  width?: keyof typeof ROW_WIDTH_CLS;
   children: React.ReactNode;
 }) {
   return (
@@ -278,7 +295,7 @@ function Row({
       >
         {label}
       </span>
-      <div className="min-w-0 flex-1">{children}</div>
+      <div className={`min-w-0 flex-1 ${ROW_WIDTH_CLS[width]}`}>{children}</div>
     </div>
   );
 }
@@ -387,8 +404,10 @@ function TierEditor({
       ) : (
         <>
           <div className="space-y-1.5">
+            {/* Tier row width by type: scope select wide, min qty
+                narrow, prices money-width, Remove label-width. */}
             {rows.map((row, i) => (
-              <div key={i} className="grid gap-2 md:grid-cols-2">
+              <div key={i} className="grid gap-2 md:grid-cols-[minmax(0,1fr)_7rem_10rem_10rem_auto]">
                 <select
                   value={row.unitId}
                   onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, unitId: e.target.value } : x)))}
@@ -1183,7 +1202,7 @@ export default function ProductsCatalog({
                   />
                   {fieldErrors.name && <span className="mt-1 block text-xs font-normal text-red-300">{fieldErrors.name}</span>}
                 </Row>
-                <Row label="Product Code">
+                <Row label="Product Code" width="medium">
                   <input
                     value={draft.sku}
                     onChange={(e) => { set({ sku: e.target.value }); if (fieldErrors.sku) setFieldErrors((f) => ({ ...f, sku: undefined })); }}
@@ -1207,7 +1226,7 @@ export default function ProductsCatalog({
                     </button>
                   </span>
                 </Row>
-                <Row label="Brand">
+                <Row label="Brand" width="medium">
                   <input value={draft.brand} onChange={(e) => set({ brand: e.target.value })} className={inputCls} placeholder="e.g. Pepsi" aria-label="Brand" />
                 </Row>
                 </div>
@@ -1338,7 +1357,7 @@ export default function ProductsCatalog({
                 )}
               >
                 <div className="grid gap-y-1">
-                <Row label="Minimum stock">
+                <Row label="Minimum stock" width="tiny">
                   <input
                     value={draft.lowStockAlert}
                     onChange={(e) => { set({ lowStockAlert: e.target.value }); if (fieldErrors.lowStockAlert) setFieldErrors((f) => ({ ...f, lowStockAlert: undefined })); }}
@@ -1350,7 +1369,7 @@ export default function ProductsCatalog({
                   />
                   {fieldErrors.lowStockAlert && <span className="mt-1 block text-xs font-normal text-red-300">{fieldErrors.lowStockAlert}</span>}
                 </Row>
-                <Row label="Shelf life (days)">
+                <Row label="Shelf life (days)" width="tiny">
                   <input
                     value={draft.shelfLifeDays}
                     onChange={(e) => { set({ shelfLifeDays: e.target.value }); if (fieldErrors.shelfLifeDays) setFieldErrors((f) => ({ ...f, shelfLifeDays: undefined })); }}
@@ -1372,7 +1391,7 @@ export default function ProductsCatalog({
                     Sellable on the counter
                   </label>
                 </div>
-                <Row label="Base unit">
+                <Row label="Base unit" width="short">
                   <input
                     value={draft.baseUnit}
                     onChange={(e) => { set({ baseUnit: e.target.value }); if (fieldErrors.baseUnit) setFieldErrors((f) => ({ ...f, baseUnit: undefined })); }}
@@ -1383,7 +1402,7 @@ export default function ProductsCatalog({
                   />
                   {fieldErrors.baseUnit && <span className="mt-1 block text-xs font-normal text-red-300">{fieldErrors.baseUnit}</span>}
                 </Row>
-                <Row label="Cost price (Rs)">
+                <Row label="Cost price (Rs)" width="short">
                   <input
                     inputMode="decimal"
                     value={draft.costPrice}
@@ -1395,7 +1414,7 @@ export default function ProductsCatalog({
                   />
                   {fieldErrors.costPrice && <span className="mt-1 block text-xs font-normal text-red-300">{fieldErrors.costPrice}</span>}
                 </Row>
-                <Row label="Retail Price (Unit)">
+                <Row label="Retail Price (Unit)" width="short">
                   <input
                     inputMode="decimal"
                     value={draft.retailPrice}
@@ -1419,7 +1438,7 @@ export default function ProductsCatalog({
                     Rs 5 off). Backed by the product's discount
                     scheme; a Promotion-page flat/percent scheme
                     for the product shows here too. Blank = none. */}
-                <Row label="Default Discount">
+                <Row label="Default Discount" width="medium">
                   <div className="flex gap-2">
                     <span className="w-[62px] shrink-0">
                       <select
@@ -1451,31 +1470,31 @@ export default function ProductsCatalog({
               </FormSection>
               <FormSection title="Attributes">
                 <div className="grid gap-y-1">
-                  <Row label="Age Group">
+                  <Row label="Age Group" width="medium">
                     <input value={draft.ageGroup} onChange={(e) => set({ ageGroup: e.target.value })} className={inputCls} placeholder="e.g. Adult" aria-label="Age Group" />
                   </Row>
-                  <Row label="Packaging Type">
+                  <Row label="Packaging Type" width="medium">
                     <input value={draft.packagingType} onChange={(e) => set({ packagingType: e.target.value })} className={inputCls} placeholder="e.g. Box" aria-label="Packaging Type" />
                   </Row>
-                  <Row label="Cal. Season">
+                  <Row label="Cal. Season" width="medium">
                     <input value={draft.calSeason} onChange={(e) => set({ calSeason: e.target.value })} className={inputCls} placeholder="e.g. Winter" aria-label="Cal. Season" />
                   </Row>
-                  <Row label="Product Gender">
+                  <Row label="Product Gender" width="medium">
                     <input value={draft.productGender} onChange={(e) => set({ productGender: e.target.value })} className={inputCls} placeholder="e.g. Unisex" aria-label="Product Gender" />
                   </Row>
-                  <Row label="Quality">
+                  <Row label="Quality" width="medium">
                     <input value={draft.quality} onChange={(e) => set({ quality: e.target.value })} className={inputCls} placeholder="e.g. Premium" aria-label="Quality" />
                   </Row>
-                  <Row label="Life Type">
+                  <Row label="Life Type" width="medium">
                     <input value={draft.lifeType} onChange={(e) => set({ lifeType: e.target.value })} className={inputCls} placeholder="e.g. Long life" aria-label="Life Type" />
                   </Row>
-                  <Row label="Acquire Type">
+                  <Row label="Acquire Type" width="medium">
                     <input value={draft.acquireType} onChange={(e) => set({ acquireType: e.target.value })} className={inputCls} placeholder="e.g. Purchase" aria-label="Acquire Type" />
                   </Row>
-                  <Row label="Purchase Type">
+                  <Row label="Purchase Type" width="medium">
                     <input value={draft.purchaseType} onChange={(e) => set({ purchaseType: e.target.value })} className={inputCls} placeholder="e.g. Local" aria-label="Purchase Type" />
                   </Row>
-                  <Row label="Additional Attribute">
+                  <Row label="Additional Attribute" width="medium">
                     <input value={draft.additionalAttribute} onChange={(e) => set({ additionalAttribute: e.target.value })} className={inputCls} placeholder="e.g. Halal certified" aria-label="Additional Attribute" />
                   </Row>
                 </div>
@@ -1502,10 +1521,10 @@ export default function ProductsCatalog({
                       ))}
                     </select>
                   </Row>
-                  <Row label="Tax Code">
+                  <Row label="Tax Code" width="medium">
                     <input value={draft.taxCode} onChange={(e) => set({ taxCode: e.target.value })} className={inputCls} placeholder="e.g. GST-STD" aria-label="Tax Code" />
                   </Row>
-                  <Row label="Sales Tax (Purchase) %">
+                  <Row label="Sales Tax (Purchase) %" width="short">
                     <input
                       value={draft.purchaseTaxPercent}
                       onChange={(e) => { set({ purchaseTaxPercent: e.target.value }); if (fieldErrors.purchaseTaxPercent) setFieldErrors((f) => ({ ...f, purchaseTaxPercent: undefined })); }}
@@ -1543,7 +1562,7 @@ export default function ProductsCatalog({
                     </select>
                   </Row>
                   {draft.salesTaxMode === "percent" && (
-                    <Row label="Percentage">
+                    <Row label="Percentage" width="short">
                       <input
                         value={draft.salesTaxPercent}
                         onChange={(e) => { set({ salesTaxPercent: e.target.value }); if (fieldErrors.salesTaxPercent) setFieldErrors((f) => ({ ...f, salesTaxPercent: undefined })); }}
@@ -1557,7 +1576,7 @@ export default function ProductsCatalog({
                     </Row>
                   )}
                   {draft.salesTaxMode === "value" && (
-                    <Row label="Value">
+                    <Row label="Value" width="short">
                       <input
                         value={draft.salesTaxValue}
                         onChange={(e) => { set({ salesTaxValue: e.target.value }); if (fieldErrors.salesTaxValue) setFieldErrors((f) => ({ ...f, salesTaxValue: undefined })); }}
@@ -1577,7 +1596,7 @@ export default function ProductsCatalog({
                 hasError={Boolean(fieldErrors.priceEffectiveDate)}
               >
                 <div className="grid gap-y-1">
-                  <Row label="Price Date">
+                  <Row label="Price Date" width="date">
                     <input
                       type="date"
                       value={draft.priceEffectiveDate}
@@ -1587,7 +1606,7 @@ export default function ProductsCatalog({
                     />
                     {fieldErrors.priceEffectiveDate && <span className="mt-1 block text-xs font-normal text-red-300">{fieldErrors.priceEffectiveDate}</span>}
                   </Row>
-                  <Row label="Product Type">
+                  <Row label="Product Type" width="medium">
                     <select
                       className={selectCls}
                       value={draft.productType}
@@ -1610,7 +1629,7 @@ export default function ProductsCatalog({
                 hasError={Boolean(fieldErrors.optimalStock || fieldErrors.maximumStock)}
               >
                 <div className="grid gap-y-1">
-                  <Row label="Optimal stock">
+                  <Row label="Optimal stock" width="tiny">
                     <input
                       value={draft.optimalStock}
                       onChange={(e) => { set({ optimalStock: e.target.value }); if (fieldErrors.optimalStock) setFieldErrors((f) => ({ ...f, optimalStock: undefined })); }}
@@ -1622,7 +1641,7 @@ export default function ProductsCatalog({
                     />
                     {fieldErrors.optimalStock && <span className="mt-1 block text-xs font-normal text-red-300">{fieldErrors.optimalStock}</span>}
                   </Row>
-                  <Row label="Maximum stock">
+                  <Row label="Maximum stock" width="tiny">
                     <input
                       value={draft.maximumStock}
                       onChange={(e) => { set({ maximumStock: e.target.value }); if (fieldErrors.maximumStock) setFieldErrors((f) => ({ ...f, maximumStock: undefined })); }}
@@ -1839,7 +1858,9 @@ export default function ProductsCatalog({
                     // pack size too — the unit Wholesale Price
                     // input is gone with the product's.
                     <div key={i} className="rounded-xl border border-line bg-inset/30 px-3 py-2">
-                      <div className="grid gap-2 md:grid-cols-2">
+                      {/* Width by type: unit name short, barcode wide,
+                          contains-count narrow, level price money-width. */}
+                      <div className="grid gap-2 md:grid-cols-[9rem_minmax(0,1fr)_auto]">
                         <input value={u.unitName} onChange={(e) => set({ units: draft.units.map((x, j) => (j === i ? { ...x, unitName: e.target.value } : x)) })} className={inputCls} placeholder="Carton" aria-label="Unit name" />
                         <input value={u.barcode} onChange={(e) => set({ units: draft.units.map((x, j) => (j === i ? { ...x, barcode: e.target.value } : x)) })} className={inputCls} placeholder="Level barcode" aria-label="Unit barcode" />
                         <button
@@ -1850,6 +1871,8 @@ export default function ProductsCatalog({
                         >
                           Generate
                         </button>
+                      </div>
+                      <div className="mt-2 grid gap-2 md:grid-cols-[8rem_10rem_auto]">
                         <input value={u.factorToBase} onChange={(e) => set({ units: draft.units.map((x, j) => (j === i ? { ...x, factorToBase: e.target.value } : x)) })} className={inputCls} placeholder="Contains (e.g. 120)" inputMode="decimal" aria-label="Pieces in this level" />
                         <input value={u.retailPrice} onChange={(e) => set({ units: draft.units.map((x, j) => (j === i ? { ...x, retailPrice: e.target.value } : x)) })} className={inputCls} placeholder="Level Price Rs" inputMode="decimal" aria-label="Unit retail price" />
                         <button type="button" className={btnDangerCls} onClick={() => set({ units: draft.units.filter((_, j) => j !== i) })}>Remove</button>
