@@ -439,7 +439,7 @@ export function EasySummary({
         value: formatPaisa(bucket.net_sales_paisa ?? bucket.total_paisa),
         sub: `${bucket.bills} bill${bucket.bills === 1 ? "" : "s"} · Gross Sales ${formatPaisa(bucket.gross_sales_paisa ?? bucket.total_paisa)} · Returns ${formatPaisa(bucket.returns_paisa)}`,
       },
-      { label: "Cash sale", value: formatPaisa(bucket.cash_paisa), sub: "Cash in the drawer", cashFlow: "in" },
+      { label: "Cash sale", value: formatPaisa(bucket.cash_paisa), sub: bucket.credit_paisa !== 0 ? `Credit given ${formatPaisa(bucket.credit_paisa)} — on customer credit` : "Cash in the drawer", cashFlow: "in" },
       {
         label: "Card + Bank",
         value: formatPaisa(bucket.card_paisa + bucket.bank_transfer_paisa),
@@ -462,6 +462,9 @@ export function EasySummary({
             <SectionTitle compact>{saleTitle}</SectionTitle>
             <Row label="Net Sales" value={formatPaisa(bucket.net_sales_paisa ?? bucket.total_paisa)} strong compact />
             <Row label="Cash sale" value={formatPaisa(bucket.cash_paisa)} cashFlow="in" compact />
+            {bucket.credit_paisa !== 0 && (
+              <Row label="Credit given" value={formatPaisa(bucket.credit_paisa)} sub="On customer credit" compact />
+            )}
             <Row label="Card + Bank" value={formatPaisa(bucket.card_paisa + bucket.bank_transfer_paisa)} compact />
           </div>
         ) : (

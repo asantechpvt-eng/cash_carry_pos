@@ -301,7 +301,7 @@ export async function GET(req: Request) {
       `SELECT s.id, s.branch_id, b.name AS branch_name,
               s.counter_no, s.cashier_user_id,
               u.full_name AS cashier_name,
-              s.status, s.payment_method, s.split_legs,
+              s.status, s.payment_method, s.payment_status, s.split_legs,
               s.subtotal_paisa, s.discount_paisa, s.total_paisa,
               s.amount_received_paisa,
               s.returned_paisa, s.returned_refund_paisa,
@@ -323,6 +323,7 @@ export async function GET(req: Request) {
       cashier_name: (r.cashier_name as string | null) ?? null,
       status: r.status as string,
       payment_method: r.payment_method as string,
+      payment_status: (r.payment_status as string | null) ?? null,
       split_legs: splitLegsFromStored(r.split_legs),
       subtotal_paisa: num(r.subtotal_paisa),
       discount_paisa: num(r.discount_paisa),
@@ -670,6 +671,7 @@ export async function GET(req: Request) {
         cashier_name: (r.cashier_name as string | null) ?? null,
         status: r.status as string,
         payment_method: r.payment_method as string,
+        payment_status: (r.payment_status as string | null) ?? null,
         split_legs: splitLegsFromStored(r.split_legs),
         total_paisa: num(r.total_paisa),
       }));
@@ -765,7 +767,7 @@ export async function GET(req: Request) {
         : "";
     const histSalesRes = await client.query(
       `SELECT s.branch_id, s.counter_no, s.cashier_user_id,
-              u.full_name AS cashier_name, s.status, s.payment_method,
+              u.full_name AS cashier_name, s.status, s.payment_method, s.payment_status,
               s.split_legs, s.subtotal_paisa, s.discount_paisa,
               s.total_paisa, s.amount_received_paisa, s.returned_paisa,
               s.returned_refund_paisa, s.returned_credit_paisa,
@@ -790,6 +792,7 @@ export async function GET(req: Request) {
         cashier_name: (r.cashier_name as string | null) ?? null,
         status: r.status as string,
         payment_method: r.payment_method as string,
+        payment_status: (r.payment_status as string | null) ?? null,
         split_legs: splitLegsFromStored(r.split_legs),
         subtotal_paisa: num(r.subtotal_paisa),
         discount_paisa: num(r.discount_paisa),

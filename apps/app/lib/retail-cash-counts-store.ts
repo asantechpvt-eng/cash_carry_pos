@@ -449,7 +449,7 @@ export async function fetchCounterDrawerExpected(
   }
   const salesRes = await client.query(
     `SELECT s.branch_id, s.counter_no, s.cashier_user_id,
-            s.status, s.payment_method,
+            s.status, s.payment_method, s.payment_status,
             s.subtotal_paisa, s.discount_paisa, s.total_paisa,
             s.amount_received_paisa,
             s.returned_paisa, s.returned_refund_paisa,
@@ -470,6 +470,7 @@ export async function fetchCounterDrawerExpected(
     cashier_name: null,
     status: r.status as string,
     payment_method: r.payment_method as string,
+    payment_status: (r.payment_status as string | null) ?? null,
     subtotal_paisa: num(r.subtotal_paisa),
     discount_paisa: num(r.discount_paisa),
     total_paisa: num(r.total_paisa),

@@ -634,3 +634,29 @@ test("manual returns: absent param is byte-identical to before", () => {
   const b = summarizeDayClose([row({})], []);
   assert.deepEqual(a, b);
 });
+
+test("credit order (Dec 23): UNPAID bill khatay mein, Cash sale mein nahi — method naam cash ho tab bhi", () => {
+  const s = summarizeDayClose([
+    row({ subtotal_paisa: 200000, total_paisa: 200000, amount_received_paisa: 200000 }),
+    row({
+      payment_method: "cash",
+      payment_status: "unpaid",
+      subtotal_paisa: 150000,
+      total_paisa: 150000,
+      amount_received_paisa: 0,
+    }),
+    row({
+      payment_method: "cash",
+      payment_status: "partial",
+      subtotal_paisa: 100000,
+      total_paisa: 100000,
+      amount_received_paisa: 40000,
+    }),
+  ]);
+  const c = s.consolidated;
+  assert.equal(c.net_sales_paisa, 450000);
+  assert.equal(c.cash_paisa, 240000);
+  assert.equal(c.credit_paisa, 210000);
+  assert.equal(c.cash_paisa + c.credit_paisa, c.net_sales_paisa);
+  assert.equal(c.expected_cash_paisa, 240000);
+});

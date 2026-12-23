@@ -44,6 +44,8 @@ export interface ConsolidatedSaleRow {
   branch_name: string | null;
   status: string;
   payment_method: string;
+  payment_status?: string | null;
+  amount_received_paisa?: number;
   total_paisa: number;
   /** (173, Candela C5) What line returns took back from this sale
    *  (retail_sales.returned_paisa). Optional: rows built without
@@ -117,9 +119,16 @@ export function summarizeConsolidatedPnL(args: {
     const netTotal = sale.total_paisa - (sale.returned_paisa ?? 0);
     row.bills += 1;
     row.sales_paisa += netTotal;
-    if (sale.payment_method === "cash") row.cash_paisa += netTotal;
+    // (Dec 23) UNPAID = credit order khatay mein, Cash mein nahi;
+    // PARTIAL cash: received cash, baaki credit.
+    if (sale.payment_status === "unpaid" || sale.payment_method === "credit" || sale.payment_method === "udhaar") row.credit_paisa += netTotal;
+    else if (sale.payment_method === "cash" && sale.payment_status === "partial") {
+      const cashPart = Math.min(Math.max(sale.amount_received_paisa ?? 0, 0), Math.max(netTotal, 0));
+      row.cash_paisa += cashPart;
+      row.credit_paisa += Math.max(netTotal - cashPart, 0);
+    }
+    else if (sale.payment_method === "cash") row.cash_paisa += netTotal;
     else if (sale.payment_method === "card") row.card_paisa += netTotal;
-    else if (sale.payment_method === "credit") row.credit_paisa += netTotal;
     else if (
       sale.payment_method === "split" &&
       sale.split_legs &&

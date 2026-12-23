@@ -112,7 +112,6 @@ export function retailReceiptText(
     : receipt.paper_width_mm === 58
       ? 30
       : 46;
-  const rule = "-".repeat(width);
   const printBalance = opts.printBalance !== false;
   const out: string[] = [];
 
@@ -127,20 +126,19 @@ export function retailReceiptText(
     for (const line of wrap(receipt.branch_address, width)) out.push(center(line, width));
   }
   if (receipt.branch_phone) out.push(center(`Phone: ${receipt.branch_phone}`, width));
-  // Title double-WIDTH (normal height, purani slip jaisi
-  // proportions) — double-height stretched lagta tha.
-  out.push((template === "premium" || template === "bold" ? "#" : template === "compact" || template === "minimal" || template === "narrow" ? "-" : template === "ledger" ? "." : template === "modern" ? "_" : "=").repeat(width));
+  // Title bold, normal width, one spaced rule below (smooth
+  // feed round 3, owner Dec 23: abhi bhi atak atak). The old
+  // title was GS ! double-width between two solid full-width
+  // rules — magnification plus two dense ink bands before the
+  // bill even started. Bold normal-width reads just as clear.
   const title = opts.bill
     ? "BILL - NOT A PAID RECEIPT"
     : receipt.is_return
       ? "SALES RETURN"
       : "SALES INVOICE";
-  out.push(
-    title.length <= Math.floor(width / 2)
-      ? "\x1d!" + sizeDoubleWidth + center(title, Math.floor(width / 2)) + "\x1d!" + sizeReset
-      : center(title, width),
-  );
-  out.push((template === "premium" || template === "bold" ? "#" : template === "compact" || template === "minimal" || template === "narrow" ? "-" : template === "ledger" ? "." : template === "modern" ? "_" : "=").repeat(width));
+  out.push("\x1bE\x01" + center(title, width) + (bodyBold ? "" : "\x1bE\x00"));
+  const ruleChar = template === "premium" || template === "bold" ? "#" : template === "compact" || template === "minimal" || template === "narrow" ? "-" : template === "ledger" ? "." : template === "modern" ? "_" : "=";
+  out.push((ruleChar + " ").repeat(Math.ceil(width / 2)).slice(0, width));
   // Owner Dec 15 10:01: NO RETURN font chota — bold off for
   // this line only (Font B regular reads smaller/lighter than
   // the bold body), centred, then bold back on.
@@ -232,12 +230,11 @@ export function retailReceiptText(
     ));
   }
   // Boxed invoice section (purani slip jaisa feel).
-  const bodyBoldCode = bodyBold ? "\x1bE\x01" : "\x1bE\x00";
   if (template === "compact" || template === "minimal" || template === "modern") {
-    out.push(bodyBoldCode + "-".repeat(width));
+    out.push("-".repeat(width));
     for (const line of infoLines) out.push(line.slice(0, width));
   } else {
-    out.push(bodyBoldCode + "+" + "-".repeat(width - 2) + "+");
+    out.push("+" + "-".repeat(width - 2) + "+");
     for (const line of infoLines) out.push("|" + line.padEnd(width - 2).slice(0, width - 2) + "|");
     out.push("+" + "-".repeat(width - 2) + "+");
   }
@@ -274,7 +271,11 @@ export function retailReceiptText(
   const nameCol = Math.max(8, innerWidth - rateCol - qtyCol - discCol - totalCol);
   const frame = (inner: string) =>
     box ? "|" + inner.padEnd(width - 2).slice(0, width - 2) + "|" : inner.slice(0, width);
-  out.push(box ? "+" + "-".repeat(width - 2) + "+" : "-".repeat(width));
+  // No second border here: the info box bottom border above is
+  // the item table top (smooth feed round 3 — two identical
+  // dense "+---+" lines back to back were pure ink load).
+  // Bina-box templates keep their single rule.
+  if (!box) out.push("-".repeat(width));
   out.push(
     frame(
       "ITEM NAME".padEnd(nameCol) +
@@ -339,7 +340,9 @@ export function retailReceiptText(
     (receipt.adjustment?.amount_paisa ?? 0) !== 0 ||
     (receipt.returns_paisa ?? 0) > 0;
   if (hasBreakdown) {
-    out.push(rule);
+    // No rule above the breakdown (smooth feed round 3): the
+    // ITEMS/UNITS line and the spaced NET rule below already
+    // separate it; one less dense ink band.
     if (itemLevelDiscount > 0) {
       out.push(row("ITEM GROSS AMOUNT", money(receipt.subtotal_paisa), width));
       out.push(row("ITEM LEVEL DISCOUNT", `-${money(itemLevelDiscount)}`, width));
@@ -391,12 +394,14 @@ export function retailReceiptText(
     }
   }
 
-  out.push("=".repeat(width));
+  // Spaced NET rule (smooth feed round 3): half the ink of a
+  // solid full-width band, same separation.
+  out.push(("= ").repeat(Math.ceil(width / 2)).slice(0, width));
   // (Owner Dec 14, 2026) Sales person above only.
   // Owner Dec 15 01:29: font bold/clear, missing aati hai.
-  // GS ! double-height for the NET AMOUNT line only (height
-  // magnification does not change char width, so the 44-char
-  // line still fits with margins); reset right after.
+  // GS ! double-width for the NET AMOUNT line only; bold then
+  // STAYS on through payment, saved and footer — one bold
+  // block, no ESC E toggle per section (round 3).
   out.push(
     "\x1bE\x01\x1d!" + sizeDoubleWidth +
       row(
@@ -404,11 +409,11 @@ export function retailReceiptText(
         `Rs ${money(receipt.grand_total_paisa)}`,
         Math.floor(width / 2),
       ) +
-      "\x1d!" + sizeReset + (bodyBold ? "\x1bE\x01" : "\x1bE\x00"),
+      "\x1d!" + sizeReset,
   );
 
-  // Payment block (bold — money lines stay prominent).
-  if (!opts.bill) out.push("\x1bE\x01");
+  // Payment block (bold — money lines stay prominent, bold
+  // already on from the NET line).
   if (!opts.bill) {
     if (receipt.is_return) {
       if ((receipt.refund_paisa ?? 0) > 0) {
@@ -475,7 +480,7 @@ export function retailReceiptText(
   if (receipt.additional_note) {
     for (const w of wrap(`Additional comments: ${receipt.additional_note}`, width)) out.push(w);
   }
-  out.push("\x1bE\x01");
+  // Bold is already on from the NET block (round 3).
   out.push(
     center(
       opts.bill
@@ -504,11 +509,20 @@ export function retailReceiptText(
   // (owner Dec 15 01:29 bold/clear header; body bold off
   // Dec 20 smooth print — see NO RETURN line note).
   const leftDots = settings ? Math.max(0, marginDots(settings.leftMarginMm)) : 12;
-  const fontCode = settings?.fontSize === "small" ? "\x01" : "\x00";
   const spacing = settings ? lineSpacingDots(settings.lineSpacingValue) : 28;
+  // Minimal commands (smooth feed round 3): the job already
+  // starts with ESC @ (printer service), so Font A / normal
+  // size / bold-off are the printer defaults — only what
+  // differs is sent. ESC a 0 always: the logo raster centres
+  // itself, and slip text must never inherit centre mode.
+  // ESC 3 only when the owner changed line spacing from the
+  // 1.45 default (28 dots); ESC M / GS ! only for small/large.
   const boldPrefix =
-    `\x1dL${String.fromCharCode(leftDots)}\x00` +
-    `\x1bM${fontCode}\x1d!${sizeReset}\x1b3${String.fromCharCode(spacing)}\x1bE\x00`;
+    `\x1ba\x00\x1dL${String.fromCharCode(leftDots)}\x00` +
+    (settings?.fontSize === "small" ? "\x1bM\x01" : "") +
+    (large ? `\x1d!${sizeReset}` : "") +
+    (spacing !== 28 ? `\x1b3${String.fromCharCode(spacing)}` : "") +
+    (bodyBold ? "\x1bE\x01" : "");
   const topFeed =
     settings && settings.topFeedLines > 0
       ? `\x1bd${String.fromCharCode(Math.min(50, settings.topFeedLines))}`
@@ -529,9 +543,11 @@ export function retailReceiptText(
   // blank columns are bytes the printer buffer must swallow for
   // no ink; the printed slip is identical (box right borders and
   // right-edge amounts are never trailing spaces).
+  // No bold-off / line-spacing reset tail: the next job's
+  // ESC @ resets everything (round 3 minimal commands).
   return (
     boldPrefix + topFeed +
     out.map((line) => line.trimEnd()).join("\n") +
-    "\x1bE\x00\x1b2\n" + bottomFeed
+    "\n" + bottomFeed
   );
 }

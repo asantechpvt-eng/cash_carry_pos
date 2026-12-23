@@ -296,7 +296,22 @@ public class RawPrinter {
   [DllImport("winspool.Drv", SetLastError = true)] public static extern bool EndPagePrinter(IntPtr handle);
   [DllImport("winspool.Drv", SetLastError = true)]
   public static extern bool WritePrinter(IntPtr handle, IntPtr bytes, int count, out int written);
-  public static void Send(string printer, byte[] data) {
+  public static void Send(string printer, byte[] data) { Send(printer, null, data); }
+  public static void Send(string printer, string port, byte[] data) {
+    // Direct port write when the queue sits on a COM/LPT port
+    // (smooth feed round 3): old POS software writes straight
+    // to the port; the spooler + vendor driver path can deliver
+    // a RAW job in status-polled chunks and the paper stops
+    // between them. USB queues keep the spooler RAW path.
+    if (!string.IsNullOrEmpty(port) &&
+        System.Text.RegularExpressions.Regex.IsMatch(port, "^(COM|LPT)[0-9]+$")) {
+      using (var fs = new System.IO.FileStream("\\\\.\\" + port,
+          System.IO.FileMode.Open, System.IO.FileAccess.Write)) {
+        fs.Write(data, 0, data.Length);
+        fs.Flush();
+      }
+      return;
+    }
     IntPtr handle;
     if (!OpenPrinter(printer, out handle, IntPtr.Zero))
       throw new Exception("OpenPrinter failed: " + Marshal.GetLastWin32Error());
@@ -328,6 +343,7 @@ $bytes = [System.IO.File]::ReadAllBytes($env:OFFLINE_PRINT_FILE)
 // winspool helper ONCE at startup, not on every slip (that
 // compile + two discovery spawns was the variable slip delay).
 const RAW_WORKER_PS = RAW_PRINT_PS.split("$bytes =")[0] + `
+$portCache = @{}
 while ($true) {
   $line = [Console]::In.ReadLine()
   if ($null -eq $line) { break }
@@ -335,7 +351,11 @@ while ($true) {
   $req = $line | ConvertFrom-Json
   try {
     $bytes = [System.IO.File]::ReadAllBytes($req.file)
-    [RawPrinter]::Send($req.printer, $bytes)
+    if (-not $portCache.ContainsKey($req.printer)) {
+      try { $portCache[$req.printer] = (Get-Printer -Name $req.printer -ErrorAction Stop).PortName }
+      catch { $portCache[$req.printer] = $null }
+    }
+    [RawPrinter]::Send($req.printer, $portCache[$req.printer], $bytes)
     [Console]::Out.WriteLine("OK " + $req.id)
   } catch {
     [Console]::Out.WriteLine("ERR " + $req.id + " " + $_.Exception.Message)

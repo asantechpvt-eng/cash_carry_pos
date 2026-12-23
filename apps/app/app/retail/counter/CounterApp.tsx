@@ -5935,7 +5935,19 @@ export default function CounterApp() {
   // was the Udhaar chip's, not the cashier's explicit UNPAID in
   // the modal, so it must not survive the switch.
   const changeCheckoutMethod = (m: CounterTender) => {
-    if (m === "udhaar" && !canDo("credit_sale")) return;
+    if (m === "udhaar" && !canDo("credit_sale")) {
+      // (Dec 23, owner: credit order Cash sale mein ja raha)
+      // Credit pick chup chaap Cash par nahi girni chahye —
+      // warna credit order cash sale ban jata hai aur khata
+      // khaali rehta hai. Saaf message + refused-pick guard,
+      // taake agla End bhi cash sale na kar de.
+      const message =
+        "Credit sale is not allowed for this user — tick Credit sale in Users first.";
+      setNotice(message);
+      setModalError(message);
+      creditPickRefusedRef.current = true;
+      return;
+    }
     // (Dec 3, Candela per-bill ticks) The Credit pick is gated
     // by the bill's "Allowed" tick: OFF = no credit path, with
     // a clear notice (chip, F1 and the modal's method pick all

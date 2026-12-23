@@ -211,7 +211,7 @@ export async function fetchConsolidatedReport(
   }
   const salesRes = await client.query(
     `SELECT s.id, s.branch_id, b.name AS branch_name,
-            s.status, s.payment_method, s.total_paisa, s.returned_paisa,
+            s.status, s.payment_method, s.payment_status, s.amount_received_paisa, s.total_paisa, s.returned_paisa,
             s.split_legs
        FROM retail_sales s
        LEFT JOIN branches b ON b.id = s.branch_id
@@ -283,6 +283,8 @@ export async function fetchConsolidatedReport(
       branch_name: (r.branch_name as string | null) ?? null,
       status: r.status as string,
       payment_method: r.payment_method as string,
+      payment_status: (r.payment_status as string | null) ?? null,
+      amount_received_paisa: Number(r.amount_received_paisa ?? 0),
       total_paisa: num(r.total_paisa),
       returned_paisa: num(r.returned_paisa),
       split_legs: splitLegsFromStored(r.split_legs),

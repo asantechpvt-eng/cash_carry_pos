@@ -881,6 +881,7 @@ export default function PrintersCard({
                     ["bold", "Test bold text"],
                     ["logo", "Test logo"],
                     ["full", "Test full slip"],
+                    ["sections", "Test smooth feed"],
                   ] as [PrinterTestKind, string][]
                 ).map(([kind, label]) => (
                   <button

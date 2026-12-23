@@ -115,7 +115,12 @@ export async function fetchRetailPrinterNames(
  *  never saved its own. */
 let cachedDesign: unknown = null;
 let designCachedAt = 0;
-const DESIGN_CACHE_MS = 15_000;
+// No cache window (owner Dec 23: template apply nahi ho raha):
+// every print reads the saved shop design fresh, so a template
+// saved seconds ago on another PC applies to the very next
+// slip. The cached copy is only the fallback when the read
+// fails, so a sale never blocks on it.
+const DESIGN_CACHE_MS = 0;
 
 /** The shop-wide slip design saved by the owner (259). Every
  *  print applies it, so the selected template prints the same
@@ -220,7 +225,7 @@ async function sendOneBillCopy(input: {
     const sent = await printViaAsanPrint(
       printer ?? "POS-80",
       text,
-      logo ? alkareemLogoRasterBase64(settings.logoWidthMm <= 16 ? "small" : settings.logoWidthMm >= 26 ? "large" : "normal") : null,
+      logo ? alkareemLogoRasterBase64(settings.logoWidthMm) : null,
       `copy-${input.copyIndex ?? 0}`,
       { cut: settings.autoCut },
     );
@@ -389,7 +394,7 @@ function centerTestLine(line: string, width: number): string {
   return line.length >= width ? line.slice(0, width) : " ".repeat(Math.floor((width - line.length) / 2)) + line;
 }
 
-export type PrinterTestKind = "normal" | "bold" | "logo" | "full";
+export type PrinterTestKind = "normal" | "bold" | "logo" | "full" | "sections";
 
 /** A sample receipt for the full-slip test print and the
  *  Settings live preview — same figures everywhere, clearly a
@@ -476,7 +481,26 @@ export async function sendPrinterTestPrint(input: {
     // Owner Dec 23 photo: sample slip asal bill lagi. Test slip
     // par saaf likha ho ke ye sample hai, template check ke liye.
     text = centerTestLine("*** TEST PRINT - SAMPLE SLIP ***", width) + "\n" + text;
-    logoRaster = showLogo ? alkareemLogoRasterBase64(settings.logoWidthMm <= 16 ? "small" : settings.logoWidthMm >= 26 ? "large" : "normal") : null;
+    logoRaster = showLogo ? alkareemLogoRasterBase64(settings.logoWidthMm) : null;
+  } else if (kind === "sections") {
+    // One labelled smooth-feed test (owner Dec 23: slip abhi
+    // bhi atak atak): normal, bold, logo and dense-rule
+    // sections in ONE job — whichever section pauses names
+    // the cause on this printer.
+    const normalLines = Array.from({ length: 12 }, (_, i) => line("Normal", i)).join("\n");
+    const boldLines = Array.from({ length: 12 }, (_, i) => line("Bold", i)).join("\n");
+    const denseLines = Array.from({ length: 8 }, () => "-".repeat(width)).join("\n");
+    text = slipTextWithSettings(
+      `${input.shopName?.trim() || "AsanTech Retail POS"}\n` +
+        `TEST PRINT - SMOOTH FEED\nPrinter: ${printer}\n` +
+        `--- 1 NORMAL TEXT ---\n${normalLines}\n` +
+        `--- 2 BOLD TEXT ---\n\x1bE\x01${boldLines}\x1bE\x00\n` +
+        `--- 3 LOGO ABOVE ---\nLogo printed at the top of this slip.\n` +
+        `--- 4 DENSE LINES ---\n${denseLines}\n` +
+        `--- END TEST ---\n`,
+      settings,
+    );
+    logoRaster = settings.logo && logo ? alkareemLogoRasterBase64(settings.logoWidthMm) : null;
   } else if (kind === "logo") {
     text = slipTextWithSettings(
       `${input.shopName?.trim() || "AsanTech Retail POS"}\nTEST PRINT - LOGO\nPrinter: ${printer}\n` +
@@ -485,7 +509,7 @@ export async function sendPrinterTestPrint(input: {
           : "No logo is set for this shop name, so the shop name prints instead."),
       settings,
     );
-    logoRaster = logo ? alkareemLogoRasterBase64(settings.logoWidthMm <= 16 ? "small" : settings.logoWidthMm >= 26 ? "large" : "normal") : null;
+    logoRaster = logo ? alkareemLogoRasterBase64(settings.logoWidthMm) : null;
   } else {
     const bold = kind === "bold";
     const body = Array.from({ length: 8 }, (_, i) =>

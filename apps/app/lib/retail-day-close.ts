@@ -67,6 +67,14 @@ export interface DayCloseSaleRow {
   cashier_name: string | null;
   status: string;
   payment_method: string;
+  /** (Dec 23, owner: credit order My Today Cash sale mein ja
+   *  raha) The stored checkout status. An UNPAID bill is a
+   *  credit order whatever tender name the row carries — some
+   *  offline/imported rows kept method 'cash' with status
+   *  'unpaid', and counting by method alone put the whole
+   *  credit bill in Cash sale / Shift Close drawer. Optional:
+   *  rows built without it read by method, as before. */
+  payment_status?: string | null;
   subtotal_paisa: number;
   discount_paisa: number;
   total_paisa: number;
@@ -287,6 +295,7 @@ function cashInHand(row: DayCloseSaleRow): number {
  */
 export function voidCashRefundPaisa(row: {
   payment_method: string;
+  payment_status?: string | null;
   total_paisa: number;
   amount_received_paisa?: number;
   return_offset_paisa?: number;
@@ -294,7 +303,9 @@ export function voidCashRefundPaisa(row: {
   split_legs?: { method: string; amountPaisa: number }[] | null;
 }): number {
   let cashIn = 0;
-  if (row.payment_method === "cash") {
+  if (row.payment_status === "unpaid" || row.payment_method === "udhaar") {
+    cashIn = 0;
+  } else if (row.payment_method === "cash") {
     cashIn = cashInHand(row as DayCloseSaleRow);
   } else if (row.payment_method === "split") {
     cashIn = (row.split_legs ?? [])
@@ -367,7 +378,15 @@ function addSale(bucket: DayCloseBucket, row: DayCloseSaleRow): void {
   // figures are exactly as before.
   const returnOffset = row.return_offset_paisa ?? 0;
   const settled = row.total_paisa - returnOffset;
-  switch (row.payment_method) {
+  // (Dec 23) UNPAID = credit order, hamesha customer khatay
+  // mein — method naam 'cash'/'udhaar' jo bhi ho, Cash sale
+  // mein kabhi nahi. PARTIAL cash rehta hai (received cash,
+  // baaki credit remainder neeche).
+  const effectiveMethod =
+    row.payment_status === "unpaid" || row.payment_method === "udhaar"
+      ? "credit"
+      : row.payment_method;
+  switch (effectiveMethod) {
     case "cash":
       bucket.cash_paisa += cashInHand(row);
       // (DoE money train A) A partial cash sale's credit remainder

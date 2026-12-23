@@ -53,7 +53,7 @@ test("text slip: shop, item, discount and totals exact", () => {
   assert.match(text, /YOU HAVE SAVED Rs\. 90/);
   assert.doesNotMatch(text, /restaurant|kitchen|takeaway|dine/i);
   // ESC/POS bold/Font A prefix (owner Dec 15 01:29).
-  assert.ok(text.startsWith("\x1dL\x0c\x00\x1bM\x00\x1d!\x00\x1b3\x1c\x1bE\x00"));
+  assert.ok(text.startsWith("\x1ba\x00\x1dL\x0c\x00"), "minimal prefix: alignment reset + margin only (smooth round 3)");
   const printable = text.replace(/[\x1b\x1d][^\n]{0,2}/g, "");
   for (const line of printable.split("\n")) {
     // Premium Font B grid: 63 chars x 9 dots + 4/5-dot margins
@@ -112,7 +112,7 @@ test("text slip clean (owner Dec 14 photo): nested name once, no MOP/REFERENCE/U
   assert.match(text, /NET AMOUNT\s+Rs 1,350/);
   assert.match(text, /CASH PAID \(Cash\+\)\s+1,350/);
   assert.match(text, /YOU HAVE SAVED Rs\. 50/);
-  assert.ok(text.endsWith("Powered by asanaipos.com\x1bE\x00\x1b2\n") && !text.endsWith("\n\n"), "no blank tail (owner Dec 15 16:00 bottom space khatam)");
+  assert.ok(text.endsWith("Powered by asanaipos.com\n") && !text.endsWith("\n\n"), "no blank tail (owner Dec 15 16:00 bottom space khatam)");
   // Amounts complete at the right edge, never cut (Dec 15:
   // CASH PAID 220 printed "20" at 48 chars).
   const cashLine = text.split("\n").find((l) => l.includes("CASH PAID")) ?? "";
@@ -182,7 +182,7 @@ test("text slip: branch address + phones under header, long item name wraps full
   assert.ok(lines.some((l) => l.includes("..")), "short dot name prints as-is");
   // Bold/Font A prefix + double-height NET (owner Dec 15
   // 01:29: font bold karo clear nahi aata).
-  assert.ok(text.startsWith("\x1dL\x0c\x00\x1bM\x00\x1d!\x00\x1b3\x1c\x1bE\x00"), "Font A prefix");
+  assert.ok(text.startsWith("\x1ba\x00\x1dL\x0c\x00"), "minimal Font A prefix");
   assert.match(text, /\x1d!\x10NET AMOUNT.*\x1d!\x00/);
   const printable = text.replace(/[\x1b\x1d][^\n]{0,2}/g, "");
   for (const line of printable.split("\n")) assert.ok(line.length <= 46, line);
@@ -240,13 +240,14 @@ test("text slip premium grid (owner Dec 15 03:55): full width, two-column info, 
     { bill: false },
   );
   const lines = text
-    .replace(/\x1dL\x0c\x00\x1bM\x00\x1d!\x00\x1b3\x1c\x1bE\x00/, "")
+    .replace(/\x1ba\x00\x1dL\x0c\x00/, "")
     .replace(/\x1b[ME][\x00\x01]/g, "")
     .replace(/\x1d![\x00\x10]/g, "")
     .split("\n");
-  // Rules span the full 63-char grid (right space gone).
-  assert.ok(lines.some((l) => l === "-".repeat(46)));
-  assert.ok(lines.some((l) => l === "=".repeat(46)));
+  // Box borders span the full grid; title/NET rules are spaced
+  // (smooth feed round 3, half the ink, same width).
+  assert.ok(lines.some((l) => l === "+" + "-".repeat(44) + "+"));
+  assert.ok(lines.some((l) => l === "= ".repeat(23).trimEnd()));
   // Two-column info: invoice + date share one line.
   const inv = lines.find((l) => l.includes("INVOICE #")) ?? "";
   assert.match(inv, /INVOICE #:.*DATE:/);
