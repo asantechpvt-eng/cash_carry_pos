@@ -1494,8 +1494,21 @@ html[data-theme="light"] .counter-entry-focus:focus {
 .retail-shell .grn-one-screen .grn-lines {
   flex: 1 1 auto;
   min-height: 0;
+  overflow-x: auto;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+/* (owner Dec 23, 2026) The lines grid is a fixed-layout table
+   whose min-width is the sum of the visible columns (set inline
+   from ReceiveApp): headers never wrap and cells never spill —
+   on a narrow laptop the box scrolls sideways instead of the
+   columns squeezing until inputs overlap/clip (Comments on
+   karne se layout kharab ho raha tha). */
+.retail-shell .grn-one-screen .grn-lines th {
+  white-space: nowrap;
+}
+.retail-shell .grn-one-screen .grn-lines td {
+  overflow: hidden;
 }
 .retail-shell .grn-one-screen .grn-lines thead th {
   position: sticky;

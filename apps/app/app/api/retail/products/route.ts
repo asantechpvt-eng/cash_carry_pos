@@ -174,8 +174,18 @@ export async function GET(req: Request) {
         }
         values.push(patterns.codePrefix);
         const prefixParam = `$${values.length}`;
-        values.push(patterns.codeExact);
-        const exactParam = `$${values.length}`;
+        // codeExact is only USED by the numeric branch below, so
+        // it is only pushed there. Pushing it for a text search
+        // left an unused $3 in the values array and Postgres
+        // rejected every such query (08P01: "bind message
+        // supplies 3 parameters, but prepared statement requires
+        // 2") — every name search on this endpoint 500'd
+        // (owner Dec 23, 2026, Add Purchase picker).
+        let exactParam = "";
+        if (patterns.numeric) {
+          values.push(patterns.codeExact);
+          exactParam = `$${values.length}`;
+        }
         // (speed round 2) IN-subqueries, not per-row EXISTS: the
         // planner hashes the (small) matched id sets once instead
         // of probing tables for every one of 46,817 products.

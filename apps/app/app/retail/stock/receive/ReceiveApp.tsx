@@ -479,6 +479,43 @@ export default function ReceiveApp() {
     [cols],
   );
 
+  // (owner Dec 23, 2026) Lines-grid column widths. The grid is a
+  // fixed-layout table whose columns keep these widths in EVERY
+  // checkbox combination: with all columns on, the table is wider
+  // than a 1366 laptop, so the grid box scrolls sideways instead
+  // of squeezing the fixed-width inputs until they overlap and
+  // clip (Comments on karne se layout kharab ho raha tha). The
+  // table's min-width is the exact sum of the visible columns, so
+  // no combination can ever compress a column below its width.
+  const GRID_COL_WIDTHS: Record<string, number> = {
+    product: 200,
+    qty: 170,
+    cost: 106,
+    batch: 122,
+    mfg: 148,
+    expiry: 148,
+    discount: 90,
+    tax: 90,
+    comment: 156,
+    retail: 98,
+    total: 110,
+  };
+  const gridColWidths = useMemo(() => {
+    const widths = [
+      GRID_COL_WIDTHS.product,
+      GRID_COL_WIDTHS.qty,
+      GRID_COL_WIDTHS.cost,
+    ];
+    for (const c of COLUMNS) {
+      if (c.key === "detail") continue;
+      if (cols[c.key]) widths.push(GRID_COL_WIDTHS[c.key]);
+    }
+    widths.push(GRID_COL_WIDTHS.total, cols.detail ? 146 : 82);
+    return widths;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cols]);
+  const gridMinWidth = gridColWidths.reduce((a, b) => a + b, 0);
+
   // ONE validation for the whole popup (the old per-step checks,
   // merged unchanged): supplier, at least one line, every line's
   // qty / cost / dates / discount / tax, then the header amounts.
@@ -926,7 +963,12 @@ export default function ReceiveApp() {
           </div>
         ) : (
           <div className={`grn-lines mt-2 ${tableWrapCls}`}>
-            <table className="w-full text-sm">
+            <table className="w-full table-fixed text-sm" style={{ minWidth: gridMinWidth }}>
+              <colgroup>
+                {gridColWidths.map((w, i) => (
+                  <col key={i} style={{ width: w }} />
+                ))}
+              </colgroup>
               <thead className={`${theadCls} [&_th]:bg-inset`}>
                 <tr>
                   <th className={thCls}>Product</th>
@@ -960,41 +1002,41 @@ export default function ReceiveApp() {
                     <td className={tdNumCls}>
                       <span className="flex items-center justify-end gap-1">
                         <button type="button" aria-label="Decrease quantity" className="h-7 w-7 shrink-0 rounded-lg border border-line bg-panel text-sm font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.max(0, Math.round((l.qty - 1) * 1000) / 1000) })}>−</button>
-                        <input className={`${inputCls} mt-0 w-16 text-center`} type="number" min="0" step="0.001" value={l.qty} onChange={(e) => updateLine(l.product.id, { qty: Number(e.target.value) })} aria-label={`Quantity for ${l.product.name}`} />
+                        <input className={`${inputCls} mt-0 min-w-0 flex-1 text-center`} type="number" min="0" step="0.001" value={l.qty} onChange={(e) => updateLine(l.product.id, { qty: Number(e.target.value) })} aria-label={`Quantity for ${l.product.name}`} />
                         <button type="button" aria-label="Increase quantity" className="h-7 w-7 shrink-0 rounded-lg border border-line bg-panel text-sm font-bold text-ink" onClick={() => updateLine(l.product.id, { qty: Math.round((l.qty + 1) * 1000) / 1000 })}>+</button>
                       </span>
                     </td>
                     <td className={tdNumCls}>
-                      <input className={`${inputCls} mt-0 w-24 text-right`} type="number" min="0" step="0.01" value={l.costRupees} onChange={(e) => updateLine(l.product.id, { costRupees: e.target.value })} aria-label={`Cost for ${l.product.name}`} />
+                      <input className={`${inputCls} mt-0 w-full text-right`} type="number" min="0" step="0.01" value={l.costRupees} onChange={(e) => updateLine(l.product.id, { costRupees: e.target.value })} aria-label={`Cost for ${l.product.name}`} />
                     </td>
                     {cols.batch && (
                       <td className={tdCls}>
-                        <input className={`${inputCls} mt-0 w-28`} value={l.batchNo} onChange={(e) => updateLine(l.product.id, { batchNo: e.target.value })} placeholder="e.g. B-2026-10" aria-label={`Batch No. for ${l.product.name}`} />
+                        <input className={`${inputCls} mt-0 w-full`} value={l.batchNo} onChange={(e) => updateLine(l.product.id, { batchNo: e.target.value })} placeholder="e.g. B-2026-10" aria-label={`Batch No. for ${l.product.name}`} />
                       </td>
                     )}
                     {cols.mfg && (
                       <td className={tdCls}>
-                        <input className={`${inputCls} mt-0 w-36`} type="date" value={l.mfgDate} onChange={(e) => updateLine(l.product.id, { mfgDate: e.target.value })} aria-label={`MFG Date for ${l.product.name}`} />
+                        <input className={`${inputCls} mt-0 w-full`} type="date" value={l.mfgDate} onChange={(e) => updateLine(l.product.id, { mfgDate: e.target.value })} aria-label={`MFG Date for ${l.product.name}`} />
                       </td>
                     )}
                     {cols.expiry && (
                       <td className={tdCls}>
-                        <input className={`${inputCls} mt-0 w-36`} type="date" value={l.expiryDate} onChange={(e) => updateLine(l.product.id, { expiryDate: e.target.value })} aria-label={`Expiry Date for ${l.product.name}`} />
+                        <input className={`${inputCls} mt-0 w-full`} type="date" value={l.expiryDate} onChange={(e) => updateLine(l.product.id, { expiryDate: e.target.value })} aria-label={`Expiry Date for ${l.product.name}`} />
                       </td>
                     )}
                     {cols.discount && (
                       <td className={tdNumCls}>
-                        <input className={`${inputCls} mt-0 w-20 text-right`} type="number" min="0" max="100" step="0.01" value={l.discountPercent} onChange={(e) => updateLine(l.product.id, { discountPercent: e.target.value })} placeholder="0" aria-label={`Discount % for ${l.product.name}`} />
+                        <input className={`${inputCls} mt-0 w-full text-right`} type="number" min="0" max="100" step="0.01" value={l.discountPercent} onChange={(e) => updateLine(l.product.id, { discountPercent: e.target.value })} placeholder="0" aria-label={`Discount % for ${l.product.name}`} />
                       </td>
                     )}
                     {cols.tax && (
                       <td className={tdNumCls}>
-                        <input className={`${inputCls} mt-0 w-20 text-right`} type="number" min="0" max="100" step="0.001" value={l.purchaseTaxPercent} onChange={(e) => updateLine(l.product.id, { purchaseTaxPercent: e.target.value })} placeholder="0" aria-label={`Purchase Tax % for ${l.product.name}`} />
+                        <input className={`${inputCls} mt-0 w-full text-right`} type="number" min="0" max="100" step="0.001" value={l.purchaseTaxPercent} onChange={(e) => updateLine(l.product.id, { purchaseTaxPercent: e.target.value })} placeholder="0" aria-label={`Purchase Tax % for ${l.product.name}`} />
                       </td>
                     )}
                     {cols.comment && (
                       <td className={tdCls}>
-                        <input className={`${inputCls} mt-0 w-32`} value={l.comment} onChange={(e) => updateLine(l.product.id, { comment: e.target.value })} placeholder="e.g. Fresh stock" maxLength={200} aria-label={`Comments for ${l.product.name}`} />
+                        <input className={`${inputCls} mt-0 w-full`} value={l.comment} onChange={(e) => updateLine(l.product.id, { comment: e.target.value })} placeholder="e.g. Fresh stock" maxLength={200} aria-label={`Comments for ${l.product.name}`} />
                       </td>
                     )}
                     {cols.retail && <td className={tdNumCls}>{formatPaisa(netRetailPaisa(l.product))}</td>}
