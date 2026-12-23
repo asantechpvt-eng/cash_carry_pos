@@ -48,6 +48,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 import {
   closedDrawerBucketError,
   crossBranchMoneyError,
+  drawerCashOutError,
 } from "@/lib/retail-drawer-guard-store";
 import { currentShiftDate, shiftDateSql } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
@@ -213,6 +214,16 @@ export async function POST(req: Request, { params }: Ctx) {
           branchId: branch.branchId,
         });
         if (closedError) return { error: closedError, status: 409 } as const;
+        // (Owner Dec 23, 2026) A cash payment bigger than
+        // the cash in this counter's drawer is refused —
+        // the drawer cannot pay out money it does not have.
+        const drawerError = await drawerCashOutError(client, {
+          businessDate: entryDate,
+          counterNo: tillCounterNo,
+          branchId: branch.branchId,
+          amountPaisa,
+        });
+        if (drawerError) return { error: drawerError, status: 400 } as const;
       }
       // Oldest-first allocation: which GRN(s) this payment
       // settles — written on the ledger entry + returned for slip.

@@ -8,6 +8,59 @@
 // lands in the still-open hisaab exactly. Entries whose session
 // was never counted (pending day) stay correctable.
 import type { PoolClient } from "pg";
+import { fetchCounterDrawerExpected } from "@/lib/retail-cash-counts-store";
+
+/**
+ * (Owner Dec 23, 2026) A cash-out may never exceed the cash
+ * actually in that counter's drawer. Counter 2's My Today
+ * showed Cash In Rs 4,135 with Rs 35,000 of cash salary
+ * expenses on top, so "Cash you should have" read
+ * −Rs 31,365 — the drawer never held that money. Every
+ * cash-out entry point (expense, supplier payment, Head
+ * Office / owner cash out, cash refund) checks the SAME
+ * expected-drawer figure My Today / Shift Close show
+ * (fetchCounterDrawerExpected) before it records, so the
+ * block and the screens can never disagree. Non-cash
+ * methods never touch the drawer and are never blocked
+ * here. `alreadyCountedPaisa` is for edits: the old amount
+ * is already subtracted inside the expected figure, so it
+ * is added back before comparing the new amount.
+ * Returns the plain-English refusal, or null when it fits.
+ */
+/** Pure decision behind drawerCashOutError (pinned by tests). */
+export function drawerCashOutDecision(args: {
+  amountPaisa: number;
+  expectedPaisa: number;
+  alreadyCountedPaisa?: number;
+}): string | null {
+  const available = args.expectedPaisa + (args.alreadyCountedPaisa ?? 0);
+  if (args.amountPaisa <= 0 || args.amountPaisa <= available) return null;
+  return `Your drawer does not have this much cash. Cash in drawer: Rs ${(Math.max(available, 0) / 100).toLocaleString("en-PK", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}.`;
+}
+
+export async function drawerCashOutError(
+  client: PoolClient,
+  args: {
+    businessDate: string;
+    counterNo: number | null;
+    branchId: string | null;
+    amountPaisa: number;
+    alreadyCountedPaisa?: number;
+  },
+): Promise<string | null> {
+  if (!args.counterNo || args.amountPaisa <= 0) return null;
+  const drawer = await fetchCounterDrawerExpected(
+    client,
+    args.businessDate,
+    args.counterNo,
+    args.branchId,
+  );
+  return drawerCashOutDecision({
+    amountPaisa: args.amountPaisa,
+    expectedPaisa: drawer.expected_paisa,
+    alreadyCountedPaisa: args.alreadyCountedPaisa,
+  });
+}
 
 /**
  * Error message when the (date, counter, branch) drawer bucket

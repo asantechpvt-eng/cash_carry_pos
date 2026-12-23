@@ -26,6 +26,7 @@ import { sessionRole } from "@/lib/api";
 import {
   closedDrawerBucketError,
   crossBranchMoneyError,
+  drawerCashOutError,
 } from "@/lib/retail-drawer-guard-store";
 
 // PUT / DELETE /api/retail/expenses/[id] — the Expenses page's
@@ -312,6 +313,28 @@ export async function PUT(
             failure: true,
             status: 409,
             payload: { error: closedError },
+          } as const;
+        }
+      }
+      // (Owner Dec 23, 2026) Same drawer rule as create: an
+      // edit may not raise a cash expense past the cash in
+      // that counter's drawer (the old amount is already
+      // inside the expected figure, so it is added back).
+      if (existing.paid_from === "cash") {
+        const sameDay =
+          next.expense_date === String(existing.expense_date).slice(0, 10);
+        const drawerError = await drawerCashOutError(client, {
+          businessDate: next.expense_date,
+          counterNo: existing.till_counter_no,
+          branchId: existing.branch_id,
+          amountPaisa: next.amount_paisa,
+          alreadyCountedPaisa: sameDay ? existing.amount_paisa : 0,
+        });
+        if (drawerError) {
+          return {
+            failure: true,
+            status: 400,
+            payload: { error: drawerError },
           } as const;
         }
       }

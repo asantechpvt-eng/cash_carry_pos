@@ -306,10 +306,10 @@ export async function POST(req: Request) {
     return error(
       400,
       outcome.kind === "bank_deposit"
-        ? `The bank deposit is more than the cash in the drawer (${cap}). Count the cash first if the drawer holds more.`
+        ? `Your drawer does not have this much cash. Cash in drawer: ${cap}. Count the cash first if the drawer holds more.`
         : outcome.kind === "owner_cash_out"
-          ? `The Head Office payment is more than the cash in this counter's drawer (${cap}).`
-          : `The safe drop is more than the cash in the drawer (${cap}).`,
+          ? `Your drawer does not have this much cash. Cash in drawer: ${cap}.`
+          : `Your drawer does not have this much cash. Cash in drawer: ${cap}.`,
     );
   }
   return NextResponse.json({

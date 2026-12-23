@@ -19,7 +19,10 @@ import { ensureExpenseCategories } from "@/lib/expense-management";
 import { assertRetailMonthOpen } from "@/lib/retail-month-close-store";
 import { journalExpense } from "@/lib/expenses";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
-import { closedDrawerBucketError } from "@/lib/retail-drawer-guard-store";
+import {
+  closedDrawerBucketError,
+  drawerCashOutError,
+} from "@/lib/retail-drawer-guard-store";
 import { fail } from "@/lib/till";
 import {
   EXPENSE_NAME_MAX,
@@ -419,6 +422,16 @@ export async function createRetailExpense(
       branchId,
     });
     if (closedError) return fail(409, { error: closedError });
+    // (Owner Dec 23, 2026) A cash expense bigger than the
+    // cash in this counter's drawer can never be recorded —
+    // it drove My Today to −Rs 31,365 on Counter 2.
+    const drawerError = await drawerCashOutError(client, {
+      businessDate: input.expenseDate,
+      counterNo: tillCounterNo,
+      branchId,
+      amountPaisa: input.amountPaisa,
+    });
+    if (drawerError) return fail(400, { error: drawerError });
   }
   const id = crypto.randomUUID();
   const entry = await journalExpense(client, session, {

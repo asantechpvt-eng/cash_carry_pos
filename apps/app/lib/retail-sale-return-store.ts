@@ -57,6 +57,7 @@ import {
 import { ensureTillCounterNo } from "./retail-till-identity-store.ts";
 import { currentShiftDate } from "./retail-shift-time.ts";
 import { fetchShiftSettings } from "./retail-shift-settings-store.ts";
+import { drawerCashOutError } from "./retail-drawer-guard-store.ts";
 import { resolveUnitPricePaisa } from "./retail-sale.ts";
 import { canRoleEditPrice } from "./retail-counter-settings.ts";
 import { fetchRetailCounterSettings } from "./retail-counter-settings-store.ts";
@@ -349,6 +350,21 @@ export async function createSaleReturn(
     createdBy: input.createdBy,
     fallbackBranchId: (sale.branch_id as string | null) ?? null,
   });
+  // (Owner Dec 23, 2026) A cash refund bigger than the cash
+  // in this counter's drawer is refused — the drawer cannot
+  // hand back money it does not have. Offline replays land
+  // with their stored figures (already guarded where they
+  // were recorded), so they are not re-blocked here.
+  if (!input.syncReplay && refundPaisa > 0 && stamp.tillCounterNo) {
+    const shift = await fetchShiftSettings(client);
+    const drawerError = await drawerCashOutError(client, {
+      businessDate: currentShiftDate(new Date(), shift),
+      counterNo: stamp.tillCounterNo,
+      branchId: stamp.branchId,
+      amountPaisa: refundPaisa,
+    });
+    if (drawerError) return { error: drawerError, status: 400 };
+  }
   const returnRes = await client.query(
     `INSERT INTO retail_sale_returns
        (tenant_id, sale_id, return_no, reason, total_paisa,
@@ -1221,6 +1237,18 @@ export async function createManualReturn(
     createdBy: input.createdBy,
     explicitBranchId: input.branchId ?? null,
   });
+  // (Owner Dec 23, 2026) Same drawer rule as a bill return:
+  // a cash refund bigger than the drawer's cash is refused.
+  if (!input.syncReplay && refundPaisa > 0 && stamp.tillCounterNo) {
+    const shift = await fetchShiftSettings(client);
+    const drawerError = await drawerCashOutError(client, {
+      businessDate: currentShiftDate(new Date(), shift),
+      counterNo: stamp.tillCounterNo,
+      branchId: stamp.branchId,
+      amountPaisa: refundPaisa,
+    });
+    if (drawerError) return { error: drawerError, status: 400 };
+  }
   const returnRes = await client.query(
     `INSERT INTO retail_sale_returns
        (tenant_id, sale_id, return_no, reason, total_paisa,
