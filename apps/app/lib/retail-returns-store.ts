@@ -43,6 +43,7 @@ import {
   journalPurchaseReturnReversal,
 } from "@/lib/retail-money-movement-store";
 import { todayInKarachi } from "@/lib/customers";
+import { retailProductSearchPatterns } from "@/lib/retail-product-search";
 import { assertRetailMonthOpen } from "@/lib/retail-month-close-store";
 
 function num(value: unknown): number {
@@ -1024,17 +1025,28 @@ export async function lookupReturnProducts(
     rows = res.rows;
     if (rows.length === 0) return { error: "Product not found — check the barcode and try again.", notFound: true };
   } else if (q) {
-    const like = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
-    const res = await client.query(
-      `SELECT id, name, sku, barcode, base_unit, cost_paisa FROM products
-        WHERE is_active = true AND (
-          name ILIKE $1 OR sku ILIKE $1 OR barcode ILIKE $1
-          OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE $1)
-          OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE $1)
+    const patterns = retailProductSearchPatterns(q);
+    const res = patterns.numeric
+      ? await client.query(
+          `SELECT id, name, sku, barcode, base_unit, cost_paisa FROM products
+            WHERE is_active = true AND (
+              sku ILIKE $1 ESCAPE '\\' OR barcode ILIKE $1 ESCAPE '\\'
+              OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE $1 ESCAPE '\\')
+              OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE $1 ESCAPE '\\')
+            )
+            ORDER BY name LIMIT 20`,
+          [patterns.codePrefix],
         )
-        ORDER BY name LIMIT 20`,
-      [like],
-    );
+      : await client.query(
+          `SELECT id, name, sku, barcode, base_unit, cost_paisa FROM products
+            WHERE is_active = true AND (
+              name ILIKE $1 ESCAPE '\\' OR sku ILIKE $2 ESCAPE '\\' OR barcode ILIKE $2 ESCAPE '\\'
+              OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE $2 ESCAPE '\\')
+              OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE $2 ESCAPE '\\' OR unit_name ILIKE $1 ESCAPE '\\')
+            )
+            ORDER BY name LIMIT 20`,
+          [patterns.contains, patterns.codePrefix],
+        );
     rows = res.rows;
   } else {
     return { error: "Scan a product first" };

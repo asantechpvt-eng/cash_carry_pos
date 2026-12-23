@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { nestedDisplayName } from "./retail-barcodes.ts";
 import { belowCostViolation } from "./retail-below-cost.ts";
+import { retailProductSearchPatterns } from "./retail-product-search.ts";
 import {
   allocateFefoWithShortfall,
   computeSaleTotals,
@@ -251,14 +252,29 @@ export async function fetchCounterCatalog(
     productRows = exact.rows;
     if (productRows.length < n) {
       const exactIds = productRows.map((r) => r.id as string);
+      // Owner Dec 23: "112" is a barcode/code prefix, never a
+      // substring — a barcode containing 112 in the middle must
+      // not appear. Digits search codes only; text keeps name
+      // substring search and still matches codes by prefix.
+      const patterns = retailProductSearchPatterns(opts.q);
+      const restValues: unknown[] = patterns.numeric
+        ? [patterns.codePrefix]
+        : [patterns.contains, patterns.codePrefix];
+      const containsParam = patterns.numeric ? null : "$1";
+      const prefixParam = patterns.numeric ? "$1" : "$2";
+      let excludeSql = "";
+      if (exactIds.length > 0) {
+        restValues.push(exactIds);
+        excludeSql = `AND id <> ALL($${restValues.length})`;
+      }
       const rest = await client.query(
         `SELECT ${COLS} FROM products ${BASE_WHERE}
-          AND (name ILIKE $1 OR sku ILIKE $1 OR barcode ILIKE $1
-               OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE $1)
-               OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE $1))
-          ${exactIds.length > 0 ? "AND id <> ALL($2)" : ""}
+          AND (${containsParam ? `name ILIKE ${containsParam} ESCAPE '\\' OR ` : ""}sku ILIKE ${prefixParam} ESCAPE '\\' OR barcode ILIKE ${prefixParam} ESCAPE '\\'
+               OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE ${prefixParam} ESCAPE '\\')
+               OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE ${prefixParam} ESCAPE '\\'${containsParam ? ` OR unit_name ILIKE ${containsParam} ESCAPE '\\'` : ""}))
+          ${excludeSql}
          ORDER BY name LIMIT ${n - productRows.length}`,
-        exactIds.length > 0 ? [`%${opts.q}%`, exactIds] : [`%${opts.q}%`],
+        restValues,
       );
       productRows = [...productRows, ...rest.rows];
     }

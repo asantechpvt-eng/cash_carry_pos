@@ -36,6 +36,7 @@ import {
   syncProductDefaultDiscount,
 } from "@/lib/retail-schemes-store";
 import { defaultDiscountValueOf } from "@/lib/retail-schemes";
+import { retailProductSearchPatterns } from "@/lib/retail-product-search";
 
 // Retail catalog API (036, Retail POS C1 step 2) — data foundation
 // only; the catalog screens are a later step. Every route is behind
@@ -161,26 +162,35 @@ export async function GET(req: Request) {
       const values: unknown[] = [];
       const conds: string[] = [];
       if (query) {
-        values.push(`%${query}%`);
-        const p = `$${values.length}`;
+        // Owner Dec 23: a digits-only query is a barcode/code
+        // exact-or-prefix search only ("112" must not surface a
+        // barcode containing 112 in the middle). Text keeps the
+        // name/brand/category substring search; codes are prefix.
+        const patterns = retailProductSearchPatterns(query);
+        let containsParam: string | null = null;
+        if (!patterns.numeric) {
+          values.push(patterns.contains);
+          containsParam = `$${values.length}`;
+        }
+        values.push(patterns.codePrefix);
+        const prefixParam = `$${values.length}`;
         // (speed round 2) IN-subqueries, not per-row EXISTS: the
-        // planner hashes the (small) name-matched id sets once
-        // instead of probing four tables for every one of 46,817
-        // products. Same nine fields, same matches. brand/category
-        // carry pg_trgm indexes from migration 206, like
-        // name/sku/barcode (196), so every arm can use an index.
+        // planner hashes the (small) matched id sets once instead
+        // of probing tables for every one of 46,817 products.
         conds.push(
-          `(name ILIKE ${p} OR sku ILIKE ${p} OR barcode ILIKE ${p} OR brand ILIKE ${p} OR category ILIKE ${p}` +
-            // Alternate + nested pack-unit barcodes are searchable
-            // everywhere the product search runs (owner Dec 8, 2026
-            // — Candela barcode completion; GRN receive, stock and
-            // movement pickers all ride this search).
-            ` OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE ${p})` +
-            ` OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE ${p})` +
-            ` OR supplier_id IN (SELECT id FROM suppliers WHERE name ILIKE ${p})` +
-            ` OR line_item_id IN (SELECT id FROM retail_line_items WHERE name ILIKE ${p})` +
-            ` OR subcategory_id IN (SELECT id FROM retail_subcategories WHERE name ILIKE ${p})` +
-            ` OR product_group_id IN (SELECT id FROM retail_product_groups WHERE name ILIKE ${p}))`,
+          patterns.numeric
+            ? `(sku ILIKE ${prefixParam} ESCAPE '\\' OR barcode ILIKE ${prefixParam} ESCAPE '\\'` +
+                ` OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE ${prefixParam} ESCAPE '\\')` +
+                ` OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE ${prefixParam} ESCAPE '\\'))`
+            : `(name ILIKE ${containsParam} ESCAPE '\\' OR sku ILIKE ${prefixParam} ESCAPE '\\' OR barcode ILIKE ${prefixParam} ESCAPE '\\' OR brand ILIKE ${containsParam} ESCAPE '\\' OR category ILIKE ${containsParam} ESCAPE '\\'` +
+                // Alternate + nested pack-unit barcodes/names are
+                // searchable everywhere product search runs.
+                ` OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE ${prefixParam} ESCAPE '\\')` +
+                ` OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE ${prefixParam} ESCAPE '\\' OR unit_name ILIKE ${containsParam} ESCAPE '\\')` +
+                ` OR supplier_id IN (SELECT id FROM suppliers WHERE name ILIKE ${containsParam} ESCAPE '\\')` +
+                ` OR line_item_id IN (SELECT id FROM retail_line_items WHERE name ILIKE ${containsParam} ESCAPE '\\')` +
+                ` OR subcategory_id IN (SELECT id FROM retail_subcategories WHERE name ILIKE ${containsParam} ESCAPE '\\')` +
+                ` OR product_group_id IN (SELECT id FROM retail_product_groups WHERE name ILIKE ${containsParam} ESCAPE '\\'))`,
         );
       }
       if (departmentId !== null) {

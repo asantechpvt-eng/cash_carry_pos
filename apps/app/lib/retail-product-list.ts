@@ -5,6 +5,8 @@
 // lookup opened on demand — the Classic bill grid still starts
 // empty and fills only from scan / entry / a pick here.
 
+import { matchesRetailProductSearch } from "./retail-product-search.ts";
+
 export interface ProductListUnitLike {
   id: string;
   unit_name: string;
@@ -39,8 +41,8 @@ export function productListCategories(
 }
 
 /** The popup's filter: optional exact category + a free-text
- *  query matched (case-insensitive) against name, SKU, barcode,
- *  alternate barcodes, brand and category. An empty query lists
+ *  query. Digits match codes exact-or-prefix only; text matches
+ *  name/brand/category by substring and codes by prefix. Empty lists
  *  the whole (category-filtered) catalog — browsing is the
  *  point of the popup; the bill grid is untouched either way. */
 export function filterProductList<T extends ProductListProductLike>(
@@ -52,15 +54,7 @@ export function filterProductList<T extends ProductListProductLike>(
   return products.filter((p) => {
     if (category && (p.category ?? "").trim() !== category) return false;
     if (!q) return true;
-    if (p.name.toLowerCase().includes(q)) return true;
-    if ((p.sku ?? "").toLowerCase().includes(q)) return true;
-    if ((p.barcode ?? "").toLowerCase().includes(q)) return true;
-    if ((p.brand ?? "").toLowerCase().includes(q)) return true;
-    if ((p.category ?? "").toLowerCase().includes(q)) return true;
-    if ((p.altBarcodes ?? []).some((b) => b.toLowerCase().includes(q))) {
-      return true;
-    }
-    return false;
+    return matchesRetailProductSearch(p, q);
   });
 }
 

@@ -34,6 +34,7 @@ import {
 } from "@/lib/retail-schemes-store";
 import { resolveDefaultDiscountByProduct } from "@/lib/retail-schemes";
 import { fetchRetailWave2Settings } from "@/lib/retail-wave2-settings-store";
+import { retailProductSearchPatterns } from "@/lib/retail-product-search";
 import { canRoleBackdate, canRoleEditPrice } from "@/lib/retail-counter-settings";
 import { fetchActiveCoupons } from "@/lib/retail-coupons-store";
 import { fetchRetailCounterSettings } from "@/lib/retail-counter-settings-store";
@@ -290,8 +291,14 @@ export async function GET(req: Request) {
       const pickerValues: unknown[] = [];
       let pickerWhere = `WHERE is_active = true AND is_sellable = true`;
       if (qParam) {
-        pickerValues.push(`%${qParam}%`);
-        pickerWhere += ` AND (name ILIKE $1 OR sku ILIKE $1 OR barcode ILIKE $1)`;
+        const patterns = retailProductSearchPatterns(qParam);
+        if (patterns.numeric) {
+          pickerValues.push(patterns.codePrefix);
+          pickerWhere += ` AND (sku ILIKE $1 ESCAPE '\\' OR barcode ILIKE $1 ESCAPE '\\')`;
+        } else {
+          pickerValues.push(patterns.contains, patterns.codePrefix);
+          pickerWhere += ` AND (name ILIKE $1 ESCAPE '\\' OR sku ILIKE $2 ESCAPE '\\' OR barcode ILIKE $2 ESCAPE '\\')`;
+        }
       }
       if (departmentTill) {
         pickerValues.push(departmentTill.id);

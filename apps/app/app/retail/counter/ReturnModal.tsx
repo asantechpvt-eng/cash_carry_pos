@@ -13,6 +13,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatPaisa } from "@/lib/money";
+import { matchesRetailProductSearch } from "@/lib/retail-product-search";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import {
   computeSaleReturn,
@@ -408,14 +409,7 @@ export function ManualReturnModal(props: {
     const q = query.trim().toLowerCase();
     if (q.length < 2) return [];
     return (remoteResults ?? props.products)
-      .filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.sku.toLowerCase().includes(q) ||
-          (p.barcode ?? "").toLowerCase().includes(q) ||
-          (p.altBarcodes ?? []).some((b) => b.toLowerCase().includes(q)) ||
-          p.units.some((u) => (u.barcode ?? "").toLowerCase().includes(q)),
-      )
+      .filter((p) => matchesRetailProductSearch(p, q))
       .slice(0, 12);
   }, [remoteResults, props.products, query]);
 

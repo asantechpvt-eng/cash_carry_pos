@@ -63,6 +63,19 @@ test("name lookup: ≥2 chars, case-insensitive, name/SKU/barcode", () => {
   );
 });
 
+test("112 lookup: exact/prefix barcode only, middle match hidden", () => {
+  const rows = [
+    { barcode: "112", sku: "112", name: "Exact", units: [] },
+    { barcode: "112278", sku: "112278", name: "Prefix", units: [] },
+    { barcode: "073911205017", sku: "111278", name: "Middle", units: [] },
+    { barcode: "999", sku: "ABC", name: "Name 112", units: [] },
+  ];
+  assert.deepEqual(
+    findNameEntryProducts(rows, "112").map((p) => p.name),
+    ["Exact", "Prefix"],
+  );
+});
+
 test("name lookup: one char or no match returns nothing", () => {
   assert.deepEqual(findNameEntryProducts(PRODUCTS, "s"), []);
   assert.deepEqual(findNameEntryProducts(PRODUCTS, "zzz"), []);

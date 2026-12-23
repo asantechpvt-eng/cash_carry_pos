@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { formatPaisa, formatPaisaDigits, paisaToRupeesInput, rupeesToPaisa } from "@/lib/money";
 import { lineDisplayCode, nestedDisplayName } from "@/lib/retail-barcodes";
+import { matchesRetailProductSearch } from "@/lib/retail-product-search";
 import { toggleRetailSidebar } from "@/lib/retail-shell-nav";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import {
@@ -4359,38 +4360,6 @@ export default function CounterApp() {
     });
   };
 
-  // (speed-2000, owner Dec 6) Search haystacks are built once per
-  // catalog load instead of lowercasing five fields per product
-  // on every keystroke. Fields are joined with "\n" — the query
-  // comes from a single-line input and can never contain a
-  // newline, so a match can never span two fields: the result set
-  // is exactly the old per-field includes() filter's.
-  // (speed-46810) Built from the accumulated cache, so a slice
-  // change never drops a haystack the grid still needs.
-  const searchHaystacks = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const p of cachedProducts) {
-      m.set(
-        p.id,
-        [
-          p.name,
-          p.sku,
-          p.barcode ?? "",
-          ...(p.altBarcodes ?? []),
-          p.brand ?? "",
-          // (Dec 14) Nested child items: their own name and
-          // barcode must find the tile too — a child code
-          // (121213-type) fetched the parent slice but the grid
-          // filter hid it, reading as "No products match".
-          ...p.units.flatMap((u) => [u.unit_name ?? "", u.barcode ?? ""]),
-        ]
-          .join("\n")
-          .toLowerCase(),
-      );
-    }
-    return m;
-  }, [cachedProducts]);
-
   const visibleProducts = useMemo(() => {
     // (155) Department filter first, then the text search — a chip
     // never hides the search box's job, it narrows the shelf.
@@ -4400,10 +4369,12 @@ export default function CounterApp() {
         : deptFilter === "general"
           ? products.filter((p) => !p.department_id)
           : products.filter((p) => p.department_id === deptFilter);
-    const q = search.trim().toLowerCase();
+    const q = search.trim();
     if (!q) return inDept;
-    return inDept.filter((p) => (searchHaystacks.get(p.id) ?? "").includes(q));
-  }, [products, search, deptFilter, searchHaystacks]);
+    // Owner Dec 23: digits are barcode/code exact-or-prefix only;
+    // text keeps name substring search (nested child names too).
+    return inDept.filter((p) => matchesRetailProductSearch(p, q));
+  }, [products, search, deptFilter]);
 
   const inCartQty = useMemo(() => {
     const map = new Map<string, number>();

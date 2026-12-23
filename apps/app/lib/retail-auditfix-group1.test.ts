@@ -92,8 +92,8 @@ test("session gate: counter sale POST requires an open session", () => {
 test("counter search: exact-first bounded reads, no ORDER BY CASE sort", () => {
   assert.doesNotMatch(saleStore, /ORDER BY CASE WHEN barcode/);
   assert.match(saleStore, /barcode = \$1 OR sku = \$1/);
-  assert.match(saleStore, /name ILIKE \$1 OR sku ILIKE \$1 OR barcode ILIKE \$1/);
-  assert.match(saleStore, /AND id <> ALL\(\$2\)/);
+  assert.match(saleStore, /retailProductSearchPatterns\(opts\.q\)/);
+  assert.match(saleStore, /AND id <> ALL\(\$\$\{restValues\.length\}\)/);
   // Branch-price overrides scoped to the search slice, merged
   // client-side instead of shipping the whole branch set.
   assert.match(counterRoute, /WHERE branch_id = \$1 AND product_id = ANY\(\$2\)/);

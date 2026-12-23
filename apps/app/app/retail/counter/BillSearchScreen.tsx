@@ -27,6 +27,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatPaisa } from "@/lib/money";
+import { matchesRetailProductSearch } from "@/lib/retail-product-search";
 import { DialogCloseButton } from "../../components/ui";
 import { formatBillQty } from "@/lib/retail-bill";
 import { slipUnitSuffix } from "@/lib/retail-barcodes";
@@ -305,12 +306,7 @@ export function BillSearchScreen({
     const q = itemName.trim().toLowerCase();
     if (q.length < 2) return [];
     return products
-      .filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.sku.toLowerCase().includes(q) ||
-          (p.barcode ?? "").toLowerCase().includes(q),
-      )
+      .filter((p) => matchesRetailProductSearch(p, q))
       .slice(0, 8);
   }, [itemName, products]);
 

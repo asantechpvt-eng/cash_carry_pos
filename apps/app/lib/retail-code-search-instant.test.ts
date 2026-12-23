@@ -6,7 +6,7 @@
 //  - digits-only code: 35 ms debounce (speed Dec 18), exact `barcode=` lookup first
 //  - exact code already cached: shown in the same keystroke
 //  - "Searching…" while loading, never a false no-match
-//  - server substring search sorts exact code/SKU first
+//  - server search sorts exact code/SKU first; digits are code-prefix only
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -55,7 +55,7 @@ test("product list popup: code fires at once, Searching while loading", () => {
   assert.ok(!popup.includes("}, 250);"), "flat 250ms debounce is gone");
 });
 
-test("server substring search sorts exact code/SKU/alt/unit first", () => {
+test("server search sorts exact code/SKU/alt/unit first, digits prefix-only", () => {
   // (Audit fix Dec 15) Exact-first is now two bounded reads —
   // exact equality first, substring for the remaining slots —
   // not an ORDER BY CASE sort over every substring match (the
@@ -64,7 +64,8 @@ test("server substring search sorts exact code/SKU/alt/unit first", () => {
   assert.ok(store.includes("barcode = $1 OR sku = $1"));
   assert.ok(store.includes("FROM product_units WHERE barcode = $1"));
   assert.ok(store.includes("FROM product_barcodes WHERE barcode = $1"));
-  assert.ok(store.includes("AND id <> ALL($2)"));
+  assert.ok(store.includes("retailProductSearchPatterns(opts.q)"));
+  assert.ok(store.includes("AND id <> ALL($${restValues.length})"));
 });
 
 test("enter still adds exact code remotely even if dropdown never rendered", () => {
@@ -83,9 +84,11 @@ test("exact code match renders a visible row in Classic", () => {
 });
 
 test("cards grid + classic name lookup include nested child name/barcode", () => {
-  assert.ok(counter.includes("p.units.flatMap((u) => [u.unit_name"));
+  assert.ok(counter.includes("matchesRetailProductSearch(p, q)"));
   const entry = readFileSync(new URL("./retail-classic-entry.ts", import.meta.url), "utf8");
-  assert.ok(entry.includes("(u.unit_name ?? \"\").toLowerCase().includes(q)"));
+  assert.ok(entry.includes("matchesRetailProductSearch(p, q)"));
+  const search = readFileSync(new URL("./retail-product-search.ts", import.meta.url), "utf8");
+  assert.ok(search.includes("containsQuery(u.unit_name, q)"));
 });
 
 test("speed Dec 18: shared in-flight slice, pending-code guard, name search from 2 chars", () => {

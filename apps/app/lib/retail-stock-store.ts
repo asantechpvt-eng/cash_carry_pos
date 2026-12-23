@@ -41,6 +41,7 @@ import {
   type GrnInput,
 } from "@/lib/retail-stock";
 import { grossProfitEstimatePaisa } from "@/lib/retail-dashboard";
+import { retailProductSearchPatterns } from "@/lib/retail-product-search";
 import { todayInKarachi } from "@/lib/customers";
 import { assertRetailMonthOpen } from "@/lib/retail-month-close-store";
 import {
@@ -1559,9 +1560,18 @@ export async function fetchStockPage(client: PoolClient, args: StockPageArgs) {
   }
   const q = (args.q ?? "").trim();
   if (q) {
-    params.push(`%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
-    const p = `$${params.length}`;
-    listConds.push(`(name ILIKE ${p} OR sku ILIKE ${p} OR barcode ILIKE ${p})`);
+    const patterns = retailProductSearchPatterns(q);
+    if (patterns.numeric) {
+      params.push(patterns.codePrefix);
+      const p = `$${params.length}`;
+      listConds.push(`(sku ILIKE ${p} ESCAPE '\\' OR barcode ILIKE ${p} ESCAPE '\\')`);
+    } else {
+      params.push(patterns.contains);
+      const containsParam = `$${params.length}`;
+      params.push(patterns.codePrefix);
+      const prefixParam = `$${params.length}`;
+      listConds.push(`(name ILIKE ${containsParam} ESCAPE '\\' OR sku ILIKE ${prefixParam} ESCAPE '\\' OR barcode ILIKE ${prefixParam} ESCAPE '\\')`);
+    }
   }
   const listWhere = listConds.length ? `WHERE ${listConds.join(" AND ")}` : "";
   const totalRes = await client.query(
@@ -1646,9 +1656,18 @@ export async function fetchStockMatchingIds(
   }
   const q = (args.q ?? "").trim();
   if (q) {
-    params.push(`%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
-    const p = `$${params.length}`;
-    conds.push(`(name ILIKE ${p} OR sku ILIKE ${p} OR barcode ILIKE ${p})`);
+    const patterns = retailProductSearchPatterns(q);
+    if (patterns.numeric) {
+      params.push(patterns.codePrefix);
+      const p = `$${params.length}`;
+      conds.push(`(sku ILIKE ${p} ESCAPE '\\' OR barcode ILIKE ${p} ESCAPE '\\')`);
+    } else {
+      params.push(patterns.contains);
+      const containsParam = `$${params.length}`;
+      params.push(patterns.codePrefix);
+      const prefixParam = `$${params.length}`;
+      conds.push(`(name ILIKE ${containsParam} ESCAPE '\\' OR sku ILIKE ${prefixParam} ESCAPE '\\' OR barcode ILIKE ${prefixParam} ESCAPE '\\')`);
+    }
   }
   const res = await client.query(
     `SELECT product_id FROM (${agg}) s WHERE ${conds.join(" AND ")}

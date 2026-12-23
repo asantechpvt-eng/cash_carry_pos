@@ -8,6 +8,7 @@
 // own lookup (≥2 chars, top 8) — it never opens a catalog; the
 // bill grid still starts empty and fills only from scan / entry /
 // a name pick.
+import { matchesRetailProductSearch } from "./retail-product-search.ts";
 
 export interface EntryProductLike {
   barcode?: string | null;
@@ -43,10 +44,10 @@ export function findExactEntryProduct<T extends EntryProductLike>(
   return null;
 }
 
-/** Name lookup for the entry field: ≥2 chars, matched against the
- *  name, SKU, barcode or any alternate barcode (case-insensitive),
- *  best 8 first. An exact code match is NOT a name result — the
- *  caller checks exact first. */
+/** Entry lookup: ≥2 chars. Digits match SKU/barcode/alternate/unit
+ *  codes by exact-or-prefix only; text matches names by substring
+ *  and codes by prefix. Best 8 first. An exact code match is NOT
+ *  a name result — the caller checks exact first. */
 export function findNameEntryProducts<T extends EntryProductLike>(
   products: readonly T[],
   queryRaw: string,
@@ -61,19 +62,10 @@ export function findNameEntryProducts<T extends EntryProductLike>(
   // filter().slice(0, limit) returned.
   const out: T[] = [];
   for (const p of products) {
-    if (
-      p.name.toLowerCase().includes(q) ||
-      (p.sku ?? "").toLowerCase().includes(q) ||
-      (p.barcode ?? "").toLowerCase().includes(q) ||
-      (p.altBarcodes ?? []).some((b) => b.toLowerCase().includes(q)) ||
-      // (Dec 14) Nested child items find by their own name /
-      // barcode in the dropdown too, not only by exact code.
-      (p.units ?? []).some(
-        (u) =>
-          (u.unit_name ?? "").toLowerCase().includes(q) ||
-          (u.barcode ?? "").toLowerCase().includes(q),
-      )
-    ) {
+    // Owner Dec 23: digits are a barcode/code prefix (112 must not
+    // surface a barcode containing 112 in the middle); text keeps
+    // name lookup, including nested child names.
+    if (matchesRetailProductSearch(p, q)) {
       out.push(p);
       if (out.length >= limit) break;
     }
