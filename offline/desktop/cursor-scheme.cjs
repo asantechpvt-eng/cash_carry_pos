@@ -78,12 +78,57 @@ function parseRegValue(output, name) {
   return null;
 }
 
+// ── Session reload (v1.1.155 ka asal gap, owner video Dec 24
+// 04:52): sirf registry value badalna KAAFI NAHI. Windows apni
+// cursor scheme logon par session mein load karke cache kar
+// leta hai; `reg add` ke baad chalte session ke cursors waisay
+// hi rehte hain jab tak SystemParametersInfo(SPI_SETCURSORS)
+// na bulaya jaye ya user log off na kare. v1.1.155 in-app Update
+// se relaunched hua — naya process, wahi session, koi logoff
+// nahi — is liye registry badal bhi gaya ho to bhi screen par
+// circle waisa hi raha. Reload lazmi hai: SPI_SETCURSORS
+// (0x0057) SPIF_UPDATEINIFILE|SPIF_SENDCHANGE (0x03) ke sath,
+// PowerShell ke built-in Add-Type P/Invoke se (koi native
+// module nahi chahiye). Yahi woh call hai jo Control Panel ka
+// Mouse applet scheme apply karte waqt khud karta hai.
+const SPI_SETCURSORS = 0x0057;
+const SPIF_RELOAD_FLAGS = 0x03; // UPDATEINIFILE | SENDCHANGE
+
+function cursorReloadScript() {
+  return (
+    "Add-Type -Namespace CcWin32 -Name CursorNative -MemberDefinition " +
+    "'[System.Runtime.InteropServices.DllImport(\"user32.dll\", SetLastError=true)] " +
+    "public static extern bool SystemParametersInfo(uint uiAction, uint uiParam, System.IntPtr pvParam, uint fWinIni);'; " +
+    "[void][CcWin32.CursorNative]::SystemParametersInfo(" +
+    SPI_SETCURSORS + ", 0, [System.IntPtr]::Zero, " + SPIF_RELOAD_FLAGS + ")"
+  );
+}
+
+function cursorReloadArgs() {
+  return ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", cursorReloadScript()];
+}
+
+/** Verify state: registry se wapas parhi hui values asal mein
+ *  plain arrow par hain ya nahi. Success ka dawa sirf isi par
+ *  hoga — pehle wali unconditional log line jhooti sabit hui. */
+function schemeApplied(values) {
+  if (!values) return false;
+  return BUSY_SLOTS.every((name) => {
+    const v = values[name];
+    return typeof v === "string" && v.trim().toLowerCase() === ARROW_VALUE.toLowerCase();
+  });
+}
+
 module.exports = {
   CURSOR_REG_KEY,
   ARROW_VALUE,
   BUSY_SLOTS,
+  SPI_SETCURSORS,
   cursorSchemePlan,
   regAddArgs,
   regQueryArgs,
   parseRegValue,
+  cursorReloadScript,
+  cursorReloadArgs,
+  schemeApplied,
 };

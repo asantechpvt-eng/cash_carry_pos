@@ -40,7 +40,7 @@ const { GPU_FLAG_FILE, bootFlagPlan, decideGpuMode, nextBlankStreak, shouldFallb
 const { SYNC_SERVER_FILE, normalizeSyncServerUrl, planSyncServerChange, pickRegisteredServerUrl, isRetiredSyncServerUrl, planRetiredSyncCleanup, firstSyncPendingLive } = require("./sync-server.cjs");
 const { BUSY_CURSOR_CSS, busyCursorSuppressed } = require("./cursor-mode.cjs");
 const { WATCH_POLL_MS, WATCH_DEBOUNCE_MS, pendingChanged, watcherGateOpen, deltaDue } = require("./sync-watcher.cjs");
-const { BUSY_SLOTS, cursorSchemePlan, regAddArgs, regQueryArgs, parseRegValue } = require("./cursor-scheme.cjs");
+const { BUSY_SLOTS, cursorSchemePlan, regAddArgs, regQueryArgs, parseRegValue, cursorReloadArgs, schemeApplied } = require("./cursor-scheme.cjs");
 const {
   LAN_UPDATE_PORT, compareVersions, storeUpdatePackage, servablePackage,
   createLanUpdateServer, checkLanUpdate, downloadLanUpdate,
@@ -3337,10 +3337,35 @@ function runReg(args) {
       const p = spawn("reg", args, { windowsHide: true });
       let out = "";
       if (p.stdout) p.stdout.on("data", (d) => { out += d; });
-      p.on("error", () => resolve(null));
-      p.on("close", () => resolve(out));
-    } catch { resolve(null); }
+      p.on("error", () => resolve({ out: null, code: -1 }));
+      p.on("close", (code) => resolve({ out, code: code ?? -1 }));
+    } catch { resolve({ out: null, code: -1 }); }
   });
+}
+// Session reload (v1.1.155 ka asal gap): registry value badalna
+// hi kaafi nahi — Windows scheme ko session mein cache rakhta
+// hai, aur in-app Update ke baad app usi session mein naye
+// process mein khulti hai (koi logoff nahi), is liye v1.1.155
+// mein values badal kar bhi screen par circle waisa hi raha.
+// SPI_SETCURSORS reload ke baghair ye fix kagaz par hi tha.
+// Reload PowerShell Add-Type se (cursor-scheme.cjs), async —
+// main process block nahi hota.
+function runCursorReload() {
+  return new Promise((resolve) => {
+    try {
+      const p = spawn("powershell.exe", cursorReloadArgs(), { windowsHide: true });
+      p.on("error", () => resolve(false));
+      p.on("close", (code) => resolve(code === 0));
+    } catch { resolve(false); }
+  });
+}
+async function readCursorSlotValues() {
+  const values = {};
+  for (const name of BUSY_SLOTS) {
+    const r = await runReg(regQueryArgs(name));
+    values[name] = r && r.out ? parseRegValue(r.out, name) : null;
+  }
+  return values;
 }
 async function applyCursorScheme() {
   const plan = cursorSchemePlan({ platform: process.platform, env: process.env });
@@ -3350,6 +3375,7 @@ async function applyCursorScheme() {
       try {
         const backup = JSON.parse(readFileSync(CURSOR_SCHEME_BACKUP_FILE, "utf8"));
         for (const e of backup.entries || []) await runReg(regAddArgs(e));
+        await runCursorReload();
         log("Busy cursor scheme restored from backup (CC_SHOW_BUSY_CURSOR=1).");
       } catch { /* no backup yet — nothing to restore */ }
       return;
@@ -3361,8 +3387,8 @@ async function applyCursorScheme() {
     if (!haveBackup) {
       const entries = [];
       for (const name of BUSY_SLOTS) {
-        const out = await runReg(regQueryArgs(name));
-        const value = parseRegValue(out, name);
+        const r = await runReg(regQueryArgs(name));
+        const value = r && r.out ? parseRegValue(r.out, name) : null;
         if (value) entries.push({ name, value });
       }
       if (entries.length) {
@@ -3371,7 +3397,17 @@ async function applyCursorScheme() {
       }
     }
     for (const e of plan.entries) await runReg(regAddArgs(e));
-    log("Busy cursor scheme: AppStarting/Wait set to plain arrow — Windows OS busy circle can no longer appear.");
+    const reloaded = await runCursorReload();
+    // Proof route: dawa nahi, registry se wapas parhi hui asal
+    // values log mein — offline-pos.log ki ye line hi saboot
+    // hai ke scheme PC par asal mein badli ya nahi.
+    const values = await readCursorSlotValues();
+    log(`Cursor scheme verify: AppStarting=${values.AppStarting || "(none)"}, Wait=${values.Wait || "(none)"}, sessionReload=${reloaded ? "ok" : "FAILED"}.`);
+    if (schemeApplied(values) && reloaded) {
+      log("Busy cursor scheme: AppStarting/Wait plain arrow par hain aur session reload ho gaya — Windows OS busy circle ab nahi ban sakta.");
+    } else {
+      log("Busy cursor scheme: WARNING — verify poora nahi hua (upar wali line dekhein); circle is PC par abhi aa sakta hai.");
+    }
   } catch { /* best effort: cursor scheme kabhi boot nahi rokta */ }
 }
 app.whenReady().then(() => {
