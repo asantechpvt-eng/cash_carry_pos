@@ -33,9 +33,16 @@ high-water mark; pull is by `updated_at` + id cursor.
   carries its branch (stock through its location's branch).
 - Staff are bound to their own branch (server-side, as today);
   only the owner can switch branches and see all branches.
-- The sync receiver rejects a pushed row whose `branch_id` is not
-  the sending device's branch (owner devices excepted). A counter
-  can never write into another branch.
+- The sync receiver does NOT bind a device to one branch
+  (corrected Dec 24, 2026 — earlier wording claimed a
+  device-branch rejection that the code never implemented):
+  the device record carries no branch, authorisation is by
+  device token + the pinned tenant only, and receivers check
+  that a pushed row's `branch_id` EXISTS (tenant isolation is
+  enforced by the pinned tenant / RLS). One registered main
+  computer serves every branch of its own shop. Whether a
+  device should ever be bound to a single branch is an open
+  owner decision — it is not implemented today.
 
 ## Conflict and idempotency rules
 
@@ -206,6 +213,18 @@ the connected offline main + last sync). Default is everything
 ON both ways. Only the owner can change settings; counters
 never see sync settings on either side.
 
+Near-realtime (owner Dec 24, 2026): on top of the owner's
+interval timer, the desktop shell watches the local outbox —
+a pending-count change triggers one auto (delta) run after a
+5–10s debounce, and even with nothing pending a light auto
+delta run fires about every 30s while Auto Sync is ON, so a
+change made on either side reaches the other in seconds. The
+watcher honours every gate (main computer only, Sync OFF /
+Auto Sync OFF = nothing, retired host refused, no duplicate
+run while one is in flight) and only ever runs mode `auto` —
+the first import is never automatic and Upload First Time
+stays manual-only.
+
 Toggles gate the real paths, never UI-only
 (`offline/sync-categories.mjs` is the one definition):
 queueing, outbox push (per entity / master table) and table
@@ -350,9 +369,17 @@ do."
   offline till on the same counter number run independent
   series. Offline bills keep their printed number when they
   sync up (replay path stays `offline` series); the live-import
-  clash check is series-scoped too. Offline sales that were
-  never printed are labelled `offline` locally before they
-  push, so they can never land in the live series.
+  clash check is series-scoped too. The labelling is by local
+  ORIGIN, not by print status (corrected Dec 24, 2026 — there
+  is no printed flag in the code): every locally punched bill
+  is labelled `offline` locally before it pushes, printed or
+  not, so it can never land in the live series. The payload's
+  `printedInvoiceNo` is likewise simply the bill's local
+  invoice number — the number it was punched with on this
+  computer — whether or not a slip was actually printed; on
+  replay it is kept when free in the offline series, else the
+  bill takes the next offline number and keeps the local
+  number as its permanent `printed_invoice_no` reference.
 - **Till sessions are per origin, both visible** (migration
   261): `retail_cash_counts.origin` is `live` or `offline`.
   Session open/close, the carried float, the drawer cap and

@@ -39,6 +39,7 @@ const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./licens
 const { GPU_FLAG_FILE, bootFlagPlan, decideGpuMode, nextBlankStreak, shouldFallbackToSoftware } = require("./gpu-mode.cjs");
 const { SYNC_SERVER_FILE, normalizeSyncServerUrl, planSyncServerChange, pickRegisteredServerUrl, isRetiredSyncServerUrl, planRetiredSyncCleanup, firstSyncPendingLive } = require("./sync-server.cjs");
 const { BUSY_CURSOR_CSS, busyCursorSuppressed } = require("./cursor-mode.cjs");
+const { WATCH_POLL_MS, WATCH_DEBOUNCE_MS, pendingChanged, watcherGateOpen, deltaDue } = require("./sync-watcher.cjs");
 const {
   LAN_UPDATE_PORT, compareVersions, storeUpdatePackage, servablePackage,
   createLanUpdateServer, checkLanUpdate, downloadLanUpdate,
@@ -1786,7 +1787,7 @@ async function lanUpdateFromMain(found) {
   }
 }
 
-function syncNow(manual, mode = "selected") {
+function syncNow(manual, mode = "selected", opts = {}) {
   // Sync runs on the main computer only (owner Dec 16/17). A
   // computer switched main -> counter still holds its old
   // sync-config.json; it must never push/pull against its stale
@@ -1807,7 +1808,11 @@ function syncNow(manual, mode = "selected") {
   if (!manual) {
     const fresh = syncSettings();
     if (!fresh.autoSync) return;
-    if (lastSyncRunAt && Date.now() - lastSyncRunAt < fresh.intervalMinutes * 60000 - 5000) return;
+    // Near-realtime soon-path (owner Dec 24): bypasses ONLY
+    // this interval gate — every other gate above and below
+    // (role, retired host, Sync OFF, Auto Sync OFF, duplicate
+    // guard, config presence) still applies in full.
+    if (!opts.soon && lastSyncRunAt && Date.now() - lastSyncRunAt < fresh.intervalMinutes * 60000 - 5000) return;
   }
   if (syncRunning) { log("[sync] already running; skipping duplicate."); return; }
   // No sync config yet = nothing to sync; do not spawn a worker
@@ -1910,8 +1915,88 @@ function saveSyncSettings(next, opts) {
 function scheduleSync() {
   if (syncTimer) clearInterval(syncTimer);
   const s = syncSettings();
+  startSyncWatcher();
   if (s.syncEnabled === false || !s.autoSync) return;
   syncTimer = setInterval(() => syncNow(false, "auto"), s.intervalMinutes * 60 * 1000);
+}
+
+// Near-realtime sync (owner Dec 24, 2026: live change offline
+// mein foran, offline change live par foran). A light watcher
+// polls the local outbox pending count every WATCH_POLL_MS via
+// the bundled psql (a count query only — punching is never
+// touched, and the sync itself still runs in the separate
+// worker process syncNow spawns). A changed count with rows
+// waiting schedules ONE auto run after the debounce; with
+// nothing pending, a light auto delta run still fires every
+// ~30s while Auto Sync is ON so live-side changes arrive in
+// seconds. Mode is always "auto": the first import never runs
+// from here and Upload First Time stays manual-only.
+let syncWatcherTimer = null;
+let lastSeenPending = null;
+let syncDebounceTimer = null;
+let lastDeltaActivityAt = 0;
+function syncNowSoon() {
+  syncNow(false, "auto", { soon: true });
+}
+function readPendingOutboxCount() {
+  return new Promise((resolveCount) => {
+    const ctl = pgCtlPath();
+    if (!ctl) return resolveCount(null);
+    const psql = join(ctl, "..", IS_WINDOWS ? "psql.exe" : "psql");
+    if (!existsSync(psql)) return resolveCount(null);
+    let out = "";
+    let settled = false;
+    const done = (v) => { if (!settled) { settled = true; resolveCount(v); } };
+    try {
+      const child = spawn(psql, [
+        "-h", "127.0.0.1", "-p", String(activePgPort()),
+        "-d", "cash_carry_offline", "-t", "-A",
+        "-c", "SELECT count(*) FROM offline_outbox WHERE synced_at IS NULL AND parked_at IS NULL",
+      ], { windowsHide: true });
+      const killer = setTimeout(() => { try { child.kill(); } catch { /* gone */ } done(null); }, 5000);
+      child.stdout.on("data", (d) => (out += d));
+      child.on("error", () => { clearTimeout(killer); done(null); });
+      child.on("close", () => {
+        clearTimeout(killer);
+        const n = Number(out.trim());
+        done(Number.isFinite(n) && out.trim() !== "" ? n : null);
+      });
+    } catch { done(null); }
+  });
+}
+async function syncWatcherTick() {
+  const s = syncSettings();
+  const gateOpenNow = watcherGateOpen({
+    role: currentRole,
+    syncEnabled: s.syncEnabled,
+    autoSync: s.autoSync,
+    configured: existsSync(join(DATA_DIR, "sync-config.json")),
+    running: syncRunning,
+  });
+  if (!gateOpenNow) {
+    if (syncDebounceTimer) { clearTimeout(syncDebounceTimer); syncDebounceTimer = null; }
+    return;
+  }
+  const now = Date.now();
+  if (deltaDue({ now, lastActivityAt: Math.max(lastDeltaActivityAt, lastSyncRunAt || 0) })) {
+    lastDeltaActivityAt = now;
+    syncNowSoon();
+    return;
+  }
+  const count = await readPendingOutboxCount();
+  if (count === null) return;
+  if (pendingChanged(lastSeenPending, count) && !syncDebounceTimer) {
+    syncDebounceTimer = setTimeout(() => {
+      syncDebounceTimer = null;
+      lastDeltaActivityAt = Date.now();
+      syncNowSoon();
+    }, WATCH_DEBOUNCE_MS);
+  }
+  lastSeenPending = count;
+}
+function startSyncWatcher() {
+  if (syncWatcherTimer) return;
+  syncWatcherTimer = setInterval(() => { void syncWatcherTick(); }, WATCH_POLL_MS);
 }
 
 // Per-system folders (owner Dec 15): Backup/<system>/Daily/... and
