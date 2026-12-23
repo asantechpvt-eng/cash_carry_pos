@@ -21,15 +21,19 @@ const read = (rel: string) =>
 
 // --- The server read is the sale's own numbering expression ---
 
-test("fetchNextRetailInvoiceNo reads MAX(invoice_no)+1 per tenant+branch+counter", async () => {
+test("fetchNextRetailInvoiceNo reads MAX(invoice_no)+1 per tenant+branch+counter+series", async () => {
   const calls: { text: string; params: unknown[] }[] = [];
   // Two counters on Branch 1, one on Branch 2: each scope has
   // its own running number, exactly like the sale INSERT.
+  // Series (owner Dec 24): live and offline number separately —
+  // the default runtime series here is "live"; the offline
+  // series has its own independent running numbers.
   const maxByScope = new Map<string, number>([
-    ["t1|b1|1", 412],
-    ["t1|b1|2", 87],
-    ["t1|b2|1", 5],
-    ["t1|b1|99", 0],
+    ["t1|b1|1|live", 412],
+    ["t1|b1|2|live", 87],
+    ["t1|b2|1|live", 5],
+    ["t1|b1|99|live", 0],
+    ["t1|b1|1|offline", 40],
   ]);
   const client = {
     async query(text: string, params?: unknown[]) {
@@ -46,15 +50,18 @@ test("fetchNextRetailInvoiceNo reads MAX(invoice_no)+1 per tenant+branch+counter
   assert.equal(await fetchNextRetailInvoiceNo(client, "t1", "b2", 1), 6);
   // Owner till with no bills yet starts at 1, never 0.
   assert.equal(await fetchNextRetailInvoiceNo(client, "t1", "b1", 99), 1);
+  // The offline series runs on its own numbers, never mixed
+  // with the live series on the same counter.
+  assert.equal(await fetchNextRetailInvoiceNo(client, "t1", "b1", 1, "offline"), 41);
 
   for (const call of calls) {
     assert.match(call.text, /COALESCE\(MAX\(invoice_no\),0\)\+1/);
     assert.match(
       call.text,
-      /FROM retail_sales\s+WHERE tenant_id = \$1 AND branch_id = \$2 AND counter_no = \$3/,
+      /FROM retail_sales\s+WHERE tenant_id = \$1 AND branch_id = \$2 AND counter_no = \$3 AND invoice_series = \$4/,
     );
   }
-  assert.deepEqual(calls[0].params, ["t1", "b1", 1]);
+  assert.deepEqual(calls[0].params, ["t1", "b1", 1, "live"]);
 });
 
 test("the read expression matches the sale INSERT assignment", () => {
@@ -62,7 +69,15 @@ test("the read expression matches the sale INSERT assignment", () => {
   // Sale assignment (under the per-counter advisory lock).
   assert.ok(
     store.includes(
-      "ELSE COALESCE(MAX(invoice_no),0)+1 END FROM retail_sales WHERE tenant_id=$1 AND branch_id=$2 AND counter_no=$3",
+      "ELSE COALESCE(MAX(invoice_no),0)+1 END FROM retail_sales WHERE tenant_id=$1 AND branch_id=$2 AND counter_no=$3 AND invoice_series=$42",
+    ),
+  );
+  // The printed-number keep check is scoped to the same series:
+  // an offline bill may only take a number free in the OFFLINE
+  // series, never one from the live series (owner Dec 24).
+  assert.ok(
+    store.includes(
+      "NOT EXISTS (SELECT 1 FROM retail_sales WHERE tenant_id=$1 AND branch_id=$2 AND counter_no=$3 AND invoice_series=$42 AND invoice_no=$41)",
     ),
   );
   assert.ok(

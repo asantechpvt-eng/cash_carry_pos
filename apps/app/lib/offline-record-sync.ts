@@ -757,12 +757,16 @@ async function receiveSessionOpen(
     throw new OfflineSyncParkError("This offline session open is incomplete — parked for checking");
   }
   const branchId = uuid(p.branchId);
+  // Origin (owner Dec 24, migration 261): an offline session
+  // lives in its OWN bucket (origin='offline') — it never
+  // merges into the live bucket for the same counter and date.
   const bucket = (
     await client.query(
       `SELECT id, counted_cash_paisa, float_paisa, updated_at
          FROM retail_cash_counts
         WHERE tenant_id = $1 AND counter_no = $2 AND business_date = $3::date
           AND branch_id IS NOT DISTINCT FROM $4
+          AND origin = 'offline'
         ORDER BY created_at DESC LIMIT 1`,
       [ctx.tenantId, counterNo, businessDate, branchId],
     )
@@ -796,9 +800,9 @@ async function receiveSessionOpen(
   await client.query(
     `INSERT INTO retail_cash_counts
        (id, tenant_id, branch_id, counter_no, business_date, float_paisa,
-        counted_by, note, created_at, updated_at)
+        counted_by, note, created_at, updated_at, origin)
      VALUES ($1,$2,$3,$4,$5::date,$6,$7,$8,
-             COALESCE($9::timestamptz, now()), COALESCE($10::timestamptz, now()))`,
+             COALESCE($9::timestamptz, now()), COALESCE($10::timestamptz, now()), 'offline')`,
     [
       id, ctx.tenantId, branchId, counterNo, businessDate,
       Math.trunc(num(p.floatPaisa)),

@@ -28,6 +28,10 @@ export interface CounterSessionHistoryRow {
   branch_name: string | null;
   counter_no: number;
   business_date: string;
+  /** Session origin (owner Dec 24, migration 261): live and
+   *  offline till sessions are separate rows, both shown here
+   *  and tagged — never merged into one another. */
+  origin: "live" | "offline";
   status: "open" | "closed";
   opened_by_name: string | null;
   opened_by_username?: string | null;
@@ -105,7 +109,10 @@ export function dedupeCounterHistoryRows(
   const seen = new Set<string>();
   const out: CounterSessionHistoryRow[] = [];
   for (const row of rows) {
-    const key = `${row.branch_id ?? ""}::${row.counter_no}::${row.business_date}`;
+    // Origin is part of the identity (owner Dec 24): the live
+    // session and the offline session of one counter on one
+    // date are two sessions, both kept.
+    const key = `${row.branch_id ?? ""}::${row.counter_no}::${row.business_date}::${row.origin ?? "live"}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(row);
@@ -166,9 +173,13 @@ export function summarizeCounterHistory(
   // Counter 1 session close kiya phir bhi Session ON dikha).
   // Purani unclosed rows aur carried-float row (opened_at null)
   // ON nahi dikhayengi, warna Open Session button bhi gayab.
+  // Latest session per (branch, counter, ORIGIN): a counter
+  // can hold a live session and an offline session at once
+  // (owner Dec 24) — each origin's open state counts on its
+  // own, neither hides the other.
   const latestByCounter = new Map<string, CounterSessionHistoryRow>();
   for (const row of currentRows ?? rows) {
-    const key = `${row.branch_id ?? ""}::${row.counter_no}`;
+    const key = `${row.branch_id ?? ""}::${row.counter_no}::${row.origin ?? "live"}`;
     const prev = latestByCounter.get(key);
     if (
       !prev ||
@@ -275,7 +286,8 @@ export function summarizeCounterHistory(
       });
     }
   }
-  for (const [key, latest] of latestByCounter) {
+  for (const [originKey, latest] of latestByCounter) {
+    const key = originKey.split("::").slice(0, 2).join("::");
     let summary = byCounter.get(key);
     if (!summary && currentRows) {
       summary = {
@@ -307,7 +319,9 @@ export function summarizeCounterHistory(
       byCounter.set(key, summary);
     }
     if (!summary) continue;
-    summary.open_sessions =
+    // One count per origin: live-open + offline-open on one
+    // counter is 2 open sessions, not 1 (owner Dec 24).
+    summary.open_sessions +=
       latest.status === "open" &&
       latest.opened_at !== null &&
       (today === undefined || latest.business_date === today)
@@ -340,7 +354,7 @@ export function normalizeSessionStatuses(
 ): CounterSessionHistoryRow[] {
   const latestByCounter = new Map<string, CounterSessionHistoryRow>();
   for (const row of currentRows ?? rows) {
-    const key = `${row.branch_id ?? ""}::${row.counter_no}`;
+    const key = `${row.branch_id ?? ""}::${row.counter_no}::${row.origin ?? "live"}`;
     const prev = latestByCounter.get(key);
     if (
       !prev ||
@@ -352,7 +366,7 @@ export function normalizeSessionStatuses(
     }
   }
   return rows.map((row) => {
-    const key = `${row.branch_id ?? ""}::${row.counter_no}`;
+    const key = `${row.branch_id ?? ""}::${row.counter_no}::${row.origin ?? "live"}`;
     const isCurrentOpen =
       (currentRows
         ? latestByCounter.get(key)?.id === row.id
@@ -365,13 +379,18 @@ export function normalizeSessionStatuses(
   });
 }
 
-/** Session key: branch + counter + business date. */
+/** Session key: branch + counter + business date. Origin
+ *  (owner Dec 24) separates the series WITHOUT renaming the
+ *  historic live key: live keeps the plain key, offline gets
+ *  the `::offline` suffix — existing bucket consumers and
+ *  pins keep working, offline buckets are their own key. */
 export function counterSessionKey(
   branchId: string | null | undefined,
   counterNo: number,
   businessDate: string,
+  origin?: string | null,
 ): string {
-  return `${branchId ?? ""}::${counterNo}::${businessDate}`;
+  return `${branchId ?? ""}::${counterNo}::${businessDate}${origin && origin !== "live" ? `::${origin}` : ""}`;
 }
 
 export interface CounterHistorySaleBucket {
@@ -396,14 +415,18 @@ export interface CounterHistorySaleBucket {
  * one aggregation keeps every surface on the same figures.
  */
 export function counterHistorySaleBuckets(
-  sales: readonly (DayCloseSaleRow & { business_date: string })[],
+  sales: readonly (DayCloseSaleRow & { business_date: string; invoice_series?: string | null })[],
 ): Map<string, CounterHistorySaleBucket> {
   const groups = new Map<string, DayCloseSaleRow[]>();
   for (const sale of sales) {
+    // Series = session origin (owner Dec 24): a bill belongs
+    // to the session of its own series — offline bills to the
+    // offline session row, live bills to the live one.
     const key = counterSessionKey(
       sale.branch_id,
       sale.counter_no,
       sale.business_date,
+      sale.invoice_series ?? "live",
     );
     const list = groups.get(key) ?? [];
     list.push(sale);
@@ -524,7 +547,7 @@ export function synthesizeMissingSessionRows(
   branchNames: ReadonlyMap<string, string | null> = new Map(),
 ): CounterSessionHistoryRow[] {
   const existing = new Set(
-    rows.map((r) => counterSessionKey(r.branch_id, r.counter_no, r.business_date)),
+    rows.map((r) => counterSessionKey(r.branch_id, r.counter_no, r.business_date, r.origin ?? "live")),
   );
   const keys = new Set<string>([
     ...saleBuckets.keys(),
@@ -534,7 +557,9 @@ export function synthesizeMissingSessionRows(
   const out: CounterSessionHistoryRow[] = [...rows];
   for (const key of keys) {
     if (existing.has(key)) continue;
-    const [branchIdRaw, counterRaw, businessDate] = key.split("::");
+    // Sale bucket keys carry the series as a 4th segment;
+    // money/movement keys stay plain and synthesize live rows.
+    const [branchIdRaw, counterRaw, businessDate, originRaw] = key.split("::");
     const branch_id = branchIdRaw === "" ? null : branchIdRaw;
     const counter_no = Number(counterRaw);
     const sales = saleBuckets.get(key);
@@ -546,6 +571,7 @@ export function synthesizeMissingSessionRows(
       branch_name: branchNames.get(branchIdRaw) ?? null,
       counter_no,
       business_date: businessDate,
+      origin: originRaw === "offline" ? "offline" : "live",
       status: "closed",
       opened_by_name: null,
       counted_by_name: null,

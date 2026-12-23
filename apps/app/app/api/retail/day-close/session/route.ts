@@ -18,6 +18,7 @@ import {
   resolveReportScope,
 } from "@/lib/retail-counter-session";
 import {
+  cashCountOriginForRuntime,
   fetchCashSession,
   fetchCounterDrawerExpected,
   openCashSession,
@@ -406,8 +407,9 @@ export async function POST(req: Request) {
             AND counter_no = $3::int
             AND branch_id IS NOT DISTINCT FROM $4::uuid
             AND counted_cash_paisa IS NULL AND opened_at IS NULL
+            AND origin = $5
             AND note = 'Opening float carried from Shift Close'`,
-        [session.tenantId, tomorrow.toISOString().slice(0, 10), counter, branchId],
+        [session.tenantId, tomorrow.toISOString().slice(0, 10), counter, branchId, cashCountOriginForRuntime()],
       );
       await audit(client, session, "retail.session.reopen", "retail_cash_count", reopened.countId, {
         counter_no: counter,

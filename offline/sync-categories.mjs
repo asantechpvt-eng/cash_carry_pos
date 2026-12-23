@@ -220,7 +220,39 @@ export const SYNC_INTERVALS = [1, 5, 10, 15, 30, 60, 120, 360, 720, 1440];
 // categories, "full-everything" = every category both ways for
 // this one run. "auto" is the background timer: delta only, and
 // it never runs the first full import on its own.
-export const SYNC_MODES = ["selected", "import-all", "full-everything", "auto"];
+// "upload-first" (owner Dec 24, 2026): the first attach to a
+// FRESH sync server — this computer's data goes UP first and
+// nothing is imported at all in that run. Manual-only: it is
+// never a live-side request mode and auto never picks it.
+export const SYNC_MODES = ["selected", "import-all", "full-everything", "upload-first", "auto"];
+
+/** Canonical origin for comparing two sync server addresses. */
+export function syncServerOrigin(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  try {
+    const u = new URL(raw.includes("://") ? raw : `https://${raw}`);
+    return `${u.protocol}//${u.host}`.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * First-sync state is PER SERVER (owner Dec 24, 2026): the
+ * first import is never automatic — not on the very first
+ * connect, and not again when the owner moves this computer
+ * to a new sync address (fresh subdomain). A full import
+ * completed against the OLD address does not count for the
+ * new one: auto sync waits for the owner's click, exactly
+ * like the first time.
+ */
+export function firstSyncPendingForServer({ fullImportCompletedAt, stateServerUrl, serverUrl }) {
+  if (!fullImportCompletedAt) return true;
+  const a = syncServerOrigin(stateServerUrl);
+  const b = syncServerOrigin(serverUrl);
+  if (!a || !b) return true;
+  return a !== b;
+}
 
 export function normalizeSyncRequest(raw) {
   if (!raw || typeof raw !== "object") return null;

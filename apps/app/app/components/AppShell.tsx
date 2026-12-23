@@ -1165,6 +1165,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     serverUrl?: string | null;
     role?: string; pulled?: number | null; importMode?: string | null;
     fullImportCompletedAt?: string | null; lastError?: string | null;
+    firstSyncPending?: boolean | null;
     importCounts?: Record<string, number> | null;
     categories?: SyncCategorySettings;
     pendingByCategory?: Record<string, number> | null;
@@ -3464,7 +3465,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     if (result?.ok) {
                       setSyncPassword("");
                       setSyncReconnect(false);
-                      setSyncMsg({ ok: true, text: "Connected. Nothing is imported yet — choose Sync Now, Import All, or Full Everything below." });
+                      setSyncMsg({ ok: true, text: "Connected. Nothing is imported yet — choose Sync Now, Import All, Full Everything, or Upload First Time below." });
                       setTimeout(() => void refreshSync(), 1200);
                     } else {
                       setSyncMsg({ ok: false, text: result?.error || "Could not connect. Please try again." });
@@ -3545,7 +3546,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       ? "Sync is running in the background. Punching will not slow down."
                       : syncInfo.fullImportCompletedAt
                         ? "Live shop data is imported. Only changed data syncs now."
-                        : "Connected. Nothing imports by itself — press Sync Now, Import All, or Full Everything when you are ready."}
+                        : "Connected. Nothing imports by itself — press Sync Now, Import All, Full Everything, or Upload First Time when you are ready."}
                   </p>
                   {syncInfo.lastError ? (
                     <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-bold text-red-800 ring-1 ring-red-200">
@@ -3565,6 +3566,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       ["selected", "Sync Now", "Ticked categories only, both ways. Live changes come here, offline work goes live."],
                       ["import-all", "Import All from Live", "Full live data import into this computer for the ticked categories."],
                       ["full-everything", "Full Everything", "Every category, both ways, one time. Live and offline become the same."],
+                      ...((!syncInfo.fullImportCompletedAt || syncInfo.firstSyncPending)
+                        ? [["upload-first", "Upload First Time", "First time on a new sync server: send THIS computer's data up to the server. Nothing is imported."] as const]
+                        : []),
                     ] as const).map(([mode, label, hint]) => (
                       <button
                         key={mode}

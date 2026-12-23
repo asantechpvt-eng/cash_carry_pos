@@ -169,24 +169,38 @@ function priceRow<T extends Record<string, unknown>>(row: T): T {
  *  Dec 22, 2026 — shown beside the Customer button on the
  *  till). This is the EXACT expression the sale INSERT below
  *  assigns (COALESCE(MAX(invoice_no),0)+1 per
- *  tenant+branch+counter, migration 244), read back without
- *  writing: what the till shows is what the next completed
- *  bill on this counter will carry. Holds never consume a
- *  number (retail_held_receipts has none); a return through
- *  the till is a retail_sales row and does. The unique index
- *  (tenant_id, branch_id, counter_no, invoice_no) serves the
- *  MAX, so the read stays cheap at any bill count. */
+ *  tenant+branch+counter+series, migrations 244 + 260), read
+ *  back without writing: what the till shows is what the next
+ *  completed bill on this counter will carry. Holds never
+ *  consume a number (retail_held_receipts has none); a return
+ *  through the till is a retail_sales row and does. The unique
+ *  index (tenant_id, branch_id, counter_no, invoice_series,
+ *  invoice_no) serves the MAX, so the read stays cheap at any
+ *  bill count. */
+/** Invoice series for THIS runtime (owner Dec 24, 2026:
+ *  "invoice number har session ke apne apne hon, mix na hon —
+ *  live, offline, counter sab alag series"). Migration 260
+ *  scopes invoice_no per tenant+branch+counter+series: the
+ *  offline desktop app (its server carries OFFLINE_VERSION)
+ *  numbers its own bills in the 'offline' series, the live
+ *  server in the 'live' series, and sync replay always lands
+ *  in 'offline'. The series never share numbers. */
+export function invoiceSeriesForRuntime(): "live" | "offline" {
+  return process.env.OFFLINE_VERSION ? "offline" : "live";
+}
+
 export async function fetchNextRetailInvoiceNo(
   client: PoolClient,
   tenantId: string,
   branchId: string,
   counterNo: number,
+  series: "live" | "offline" = invoiceSeriesForRuntime(),
 ): Promise<number> {
   const res = await client.query<{ next_invoice_no: string | number }>(
     `SELECT COALESCE(MAX(invoice_no),0)+1 AS next_invoice_no
        FROM retail_sales
-      WHERE tenant_id = $1 AND branch_id = $2 AND counter_no = $3`,
-    [tenantId, branchId, counterNo],
+      WHERE tenant_id = $1 AND branch_id = $2 AND counter_no = $3 AND invoice_series = $4`,
+    [tenantId, branchId, counterNo, series],
   );
   return Number(res.rows[0]?.next_invoice_no ?? 1);
 }
@@ -2233,24 +2247,31 @@ export async function createRetailSale(
 
   // Every check has passed — write the sale, its lines, the FEFO
   // record, and deduct the batches, all in this transaction.
-  // Sequential invoice number per branch+counter, no duplicate
-  // (owner Dec 16): advisory lock serializes counters racing.
-  // Offline sync (249): keep the printed number when it is still
-  // free for this tenant+branch+counter, so the customer's slip
-  // and the live bill carry the same number. When live already
-  // used it for another bill, renumber to the next live number
-  // and store the printed number as the permanent reference —
-  // never a duplicate, never a silent remap. The check runs
-  // under the same advisory lock, and the 244 unique index is
-  // the structural backstop.
+  // Sequential invoice number per branch+counter+SERIES, no
+  // duplicate (owner Dec 16 + Dec 24): advisory lock serializes
+  // counters racing. Series (260): live till bills number in
+  // the 'live' series, offline bills in the 'offline' series —
+  // the two never mix. Offline sync replay (249): keep the
+  // printed number when it is still free inside the OFFLINE
+  // series, so the customer's slip and the synced bill carry
+  // the same number. When the offline series already used it
+  // for another bill, renumber to the next OFFLINE number and
+  // store the printed number as the permanent reference —
+  // never a duplicate, never a silent remap, and never a
+  // number taken from the live series. The check runs under
+  // the same advisory lock, and the 260 unique index is the
+  // structural backstop.
   const printedInvoiceNo = replay?.printedInvoiceNo ?? null;
+  const saleSeries: "live" | "offline" = replay
+    ? "offline"
+    : invoiceSeriesForRuntime();
   await client.query(
     "SELECT pg_advisory_xact_lock(hashtext($1))",
     [`retail-invoice:${tenantId}:${branchId}:${input.counterNo}`],
   );
   const saleRes = await client.query(
     `INSERT INTO retail_sales
-       (invoice_no, printed_invoice_no, tenant_id, branch_id, counter_no, cashier_user_id, customer_id,
+       (invoice_no, printed_invoice_no, invoice_series, tenant_id, branch_id, counter_no, cashier_user_id, customer_id,
         status, payment_method, payment_status, amount_received_paisa,
         salesperson_name, salesperson_id, note, additional_note,
         receipt_adjustment_paisa, receipt_adjustment_note,
@@ -2263,7 +2284,7 @@ export async function createRetailSale(
         payment_bank_id, split_legs, walk_in_name, customer_discount_paisa,
         return_total_paisa, return_offset_paisa,
         coupon_id, coupon_discount_paisa)
-     VALUES ((SELECT CASE WHEN $41::bigint IS NOT NULL AND NOT EXISTS (SELECT 1 FROM retail_sales WHERE tenant_id=$1 AND branch_id=$2 AND counter_no=$3 AND invoice_no=$41) THEN $41 ELSE COALESCE(MAX(invoice_no),0)+1 END FROM retail_sales WHERE tenant_id=$1 AND branch_id=$2 AND counter_no=$3),$41,$1,$2,$3,$4,$5,'completed',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40)
+     VALUES ((SELECT CASE WHEN $41::bigint IS NOT NULL AND NOT EXISTS (SELECT 1 FROM retail_sales WHERE tenant_id=$1 AND branch_id=$2 AND counter_no=$3 AND invoice_series=$42 AND invoice_no=$41) THEN $41 ELSE COALESCE(MAX(invoice_no),0)+1 END FROM retail_sales WHERE tenant_id=$1 AND branch_id=$2 AND counter_no=$3 AND invoice_series=$42),$41,$42,$1,$2,$3,$4,$5,'completed',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40)
      RETURNING *`,
     [
       tenantId,
@@ -2316,6 +2337,7 @@ export async function createRetailSale(
       couponId,
       couponDiscountPaisa,
       printedInvoiceNo,
+      saleSeries,
     ],
   );
   const sale = priceRow(saleRes.rows[0]);

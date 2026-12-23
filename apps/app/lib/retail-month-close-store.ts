@@ -106,12 +106,12 @@ export async function computeMonthSummary(
   const cash = await client.query(
     `SELECT count(*)::bigint AS n, COALESCE(sum(variance_paisa), 0)::bigint AS variance
        FROM (
-         SELECT DISTINCT ON (counter_no, business_date, branch_id)
+         SELECT DISTINCT ON (counter_no, business_date, branch_id, origin)
                 variance_paisa
            FROM retail_cash_counts
           WHERE business_date >= $1::date AND business_date <= $2::date
             AND counted_cash_paisa IS NOT NULL
-          ORDER BY counter_no, business_date, branch_id, created_at DESC
+          ORDER BY counter_no, business_date, branch_id, origin, created_at DESC
        ) latest`,
     [from, to],
   );

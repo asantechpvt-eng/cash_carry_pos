@@ -667,12 +667,12 @@ export async function fetchCashPosition(
   );
   // Latest cash count per counter per day (float + counted).
   const counts = await client.query(
-    `SELECT DISTINCT ON (counter_no, business_date)
+    `SELECT DISTINCT ON (counter_no, business_date, origin)
             business_date::text AS date, float_paisa, counted_cash_paisa
        FROM retail_cash_counts
       WHERE ${businessShiftDateSql("business_date", "created_at")} >= $1::date AND ${businessShiftDateSql("business_date", "created_at")} <= $2::date
         AND ($3::uuid IS NULL OR branch_id = $3)
-      ORDER BY counter_no, business_date, created_at DESC`,
+      ORDER BY counter_no, business_date, origin, created_at DESC`,
     [from, to, branchId],
   );
 

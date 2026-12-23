@@ -725,6 +725,7 @@ export async function GET(req: Request) {
       // HIST_LIMIT upar defined hai
       const histRes = await client.query(
         `SELECT c.id, c.branch_id, b.name AS branch_name, c.counter_no,
+                c.origin,
                 c.business_date::text AS business_date,
                 c.float_paisa, c.counted_cash_paisa, c.expected_cash_paisa,
                 c.variance_paisa, c.deposit_paisa, c.next_float_paisa,
@@ -781,7 +782,7 @@ export async function GET(req: Request) {
                 s.total_paisa, s.amount_received_paisa, s.returned_paisa,
                 s.returned_refund_paisa, s.returned_credit_paisa,
                 s.returned_gross_paisa, s.returned_discount_paisa,
-                s.return_offset_paisa,
+                s.return_offset_paisa, s.invoice_series,
                 ${returnedRefundElsewhereExprSql(shift)} AS returned_refund_elsewhere_paisa,
                 ${voidRefundElsewhereSql(shift)},
                 ${shiftDateSql("s.created_at", shift)}::text AS business_date
@@ -813,6 +814,7 @@ export async function GET(req: Request) {
           returned_gross_paisa: num(r.returned_gross_paisa),
           returned_discount_paisa: num(r.returned_discount_paisa),
           return_offset_paisa: num(r.return_offset_paisa),
+          invoice_series: (r.invoice_series as string | null) ?? "live",
           returned_refund_elsewhere_paisa: num(r.returned_refund_elsewhere_paisa),
         void_refund_elsewhere_paisa: num(r.void_refund_elsewhere_paisa ?? 0),
         })),
@@ -845,19 +847,36 @@ export async function GET(req: Request) {
       };
       const counterHistory: CounterSessionHistoryRow[] = dedupeCounterHistoryRows(histRows.map((r) => {
         const businessDate = String(r.business_date).slice(0, 10);
+        // Session origin (owner Dec 24, migration 261): sales
+        // split by invoice series — exact. Money/movement
+        // figures carry no origin in their source rows, so
+        // they stay on the live row only; attaching them to
+        // both rows would double the Counter History totals.
+        // A closed offline row still shows its own stored
+        // expected/counted/variance from its bucket.
+        const rowOrigin = (r.origin as string | null) === "offline" ? "offline" : "live";
         const key = counterSessionKey(
+          (r.branch_id as string | null) ?? null,
+          num(r.counter_no),
+          businessDate,
+          rowOrigin,
+        );
+        const plainKey = counterSessionKey(
           (r.branch_id as string | null) ?? null,
           num(r.counter_no),
           businessDate,
         );
         const sales = saleBuckets.get(key) ?? emptySaleBucket;
-        const money = moneyBuckets.get(key) ?? emptyMoneyBucket;
+        const money = rowOrigin === "offline"
+          ? emptyMoneyBucket
+          : moneyBuckets.get(plainKey) ?? emptyMoneyBucket;
         const base = {
         id: r.id as string,
         branch_id: (r.branch_id as string | null) ?? null,
         branch_name: (r.branch_name as string | null) ?? null,
         counter_no: num(r.counter_no),
         business_date: businessDate,
+        origin: rowOrigin as "live" | "offline",
         status: (r.counted_cash_paisa === null ? "open" : "closed") as "open" | "closed",
         opened_by_name: (r.opened_by_name as string | null) ?? null,
         opened_by_username: (r.opened_by_username as string | null) ?? null,
@@ -882,11 +901,11 @@ export async function GET(req: Request) {
         expenses_paisa: money.expenses_paisa,
         supplier_payments_paisa: money.supplier_payments_paisa,
         customer_receipts_paisa: money.customer_receipts_paisa,
-        receiving_paisa: num(r.receiving_paisa ?? 0),
-        head_office_out_paisa: num(r.head_office_out_paisa ?? 0),
+        receiving_paisa: rowOrigin === "offline" ? 0 : num(r.receiving_paisa ?? 0),
+        head_office_out_paisa: rowOrigin === "offline" ? 0 : num(r.head_office_out_paisa ?? 0),
         manual_return_refunds_paisa: money.manual_return_refunds_paisa,
-        safe_drops_paisa: num(r.safe_drops_paisa ?? 0),
-        bank_deposits_paisa: num(r.bank_deposits_paisa ?? 0),
+        safe_drops_paisa: rowOrigin === "offline" ? 0 : num(r.safe_drops_paisa ?? 0),
+        bank_deposits_paisa: rowOrigin === "offline" ? 0 : num(r.bank_deposits_paisa ?? 0),
         };
         return { ...base, drawer_expected_paisa: sessionDrawerExpectedPaisa(base) };
       }));
@@ -954,6 +973,7 @@ export async function GET(req: Request) {
       }
       const currentRes = await client.query(
         `SELECT c.id, c.branch_id, b.name AS branch_name, c.counter_no,
+                c.origin,
                 c.business_date::text AS business_date,
                 c.float_paisa, c.counted_cash_paisa, c.expected_cash_paisa,
                 c.variance_paisa, c.deposit_paisa, c.next_float_paisa,
@@ -975,6 +995,7 @@ export async function GET(req: Request) {
           branch_name: (r.branch_name as string | null) ?? null,
           counter_no: num(r.counter_no),
           business_date: String(r.business_date).slice(0, 10),
+          origin: ((r.origin as string | null) === "offline" ? "offline" : "live") as "live" | "offline",
           status: (r.counted_cash_paisa === null ? "open" : "closed") as "open" | "closed",
           opened_by_name: (r.opened_by_name as string | null) ?? null,
           opened_by_username: (r.opened_by_username as string | null) ?? null,

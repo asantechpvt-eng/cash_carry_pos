@@ -31,6 +31,7 @@ import {
   shiftDateSql,
 } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import { cashCountOriginForRuntime } from "@/lib/retail-cash-counts-store";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { pickTillCounterNo } from "@/lib/retail-device-counter";
 import {
@@ -583,6 +584,11 @@ export async function GET(req: Request) {
         amount_paisa: num(r.amount_paisa),
       }));
     const floatQ = easyConditions();
+    // Origin scope (owner Dec 24, migration 261): Day Close
+    // shows THIS runtime's own session float — the other
+    // origin's bucket is a separate drawer.
+    floatQ.vals.push(cashCountOriginForRuntime());
+    floatQ.conds.push(`origin = $${floatQ.vals.length}`);
     const floatRes = await client.query(
       `SELECT branch_id, counter_no, float_paisa AS total FROM (
          SELECT DISTINCT ON (branch_id, counter_no)
@@ -632,8 +638,11 @@ export async function GET(req: Request) {
          LEFT JOIN users ou ON ou.id = c.opened_by
         WHERE c.business_date = $1::date AND c.counted_cash_paisa IS NOT NULL
           ${scope.branchId !== null ? "AND (c.branch_id = $2 OR c.branch_id IS NULL)" : ""}
+          AND c.origin = $${scope.branchId !== null ? 3 : 2}
         ORDER BY c.created_at DESC`,
-      scope.branchId !== null ? [date, scope.branchId] : [date],
+      scope.branchId !== null
+        ? [date, scope.branchId, cashCountOriginForRuntime()]
+        : [date, cashCountOriginForRuntime()],
     );
     const latestCounts: Record<string, unknown>[] = [];
     const seenCounters = new Set<string>();

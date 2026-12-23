@@ -23,6 +23,7 @@ import { pushOutbox, ensureOutboxQuarantineColumns, parkedOutboxCount, pendingOu
 import {
   allCategoriesOn,
   decideSyncRun,
+  firstSyncPendingForServer,
   loadSyncSettings,
   pendingByCategory,
   pushEnabled,
@@ -30,6 +31,7 @@ import {
 import {
   ensureMasterSyncTriggers,
   logSyncConflict,
+  queueAllMasters,
   recentSyncConflicts,
   refreshMasterPayloads,
 } from "./master-queue.mjs";
@@ -60,7 +62,7 @@ export async function syncStatus(adminUrl) {
       lastError: null,
     }));
     const state = await client.query(
-      `SELECT last_push_at, last_pull_at,
+      `SELECT last_push_at, last_pull_at, server_url,
               to_jsonb(offline_sync_state) ->> 'full_import_completed_at' AS full_import_completed_at,
               to_jsonb(offline_sync_state) -> 'category_pull_at' AS category_pull_at
          FROM offline_sync_state WHERE id = 1`,
@@ -91,6 +93,7 @@ export async function syncStatus(adminUrl) {
         createdAt: c.created_at,
       })),
       fullImportCompletedAt: state.rows[0]?.full_import_completed_at ?? null,
+      serverUrl: state.rows[0]?.server_url ?? null,
     };
   } finally {
     await client.end();
@@ -329,6 +332,54 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
     await ensureMasterSyncTriggers(client).catch((e) =>
       log(`[sync] master triggers: ${e.message}`),
     );
+    // Invoice series relabel (owner Dec 24, migration 260):
+    // this worker only ever runs against the LOCAL database,
+    // where a sale with no printed_invoice_no was punched on
+    // this computer and belongs to the 'offline' series. Rows
+    // pulled from live always carry printed_invoice_no
+    // (live-import sets it), so they are never relabelled.
+    // Idempotent; covers bills punched before the series
+    // column existed.
+    await client.query(
+      `ALTER TABLE retail_sales ADD COLUMN IF NOT EXISTS invoice_series text NOT NULL DEFAULT 'live'`,
+    ).catch(() => {});
+    await client.query(
+      `UPDATE retail_sales SET invoice_series = 'offline'
+        WHERE printed_invoice_no IS NULL AND invoice_series = 'live'`,
+    ).catch(() => {});
+    // Session origin relabel (owner Dec 24, migration 261),
+    // one time only: buckets this computer created before the
+    // origin column existed are its own OFFLINE sessions (the
+    // old model merged pulled live buckets into them, so they
+    // carry this computer's session figures). Buckets pulled
+    // after the migration arrive with their own origin stamp
+    // and are never touched — the marker file makes this run
+    // exactly once.
+    const originMarker = join(dataDir, "cash-counts-origin-relabelled.json");
+    if (!existsSync(originMarker)) {
+      const flipped = await client.query(
+        `ALTER TABLE retail_cash_counts ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT 'live'`,
+      ).then(() => client.query(
+        `UPDATE retail_cash_counts SET origin = 'offline' WHERE origin = 'live'`,
+      )).catch(() => null);
+      if (flipped) {
+        writeFileSync(originMarker, JSON.stringify({ at: new Date().toISOString(), rows: flipped.rowCount ?? 0 }, null, 2));
+        log(`[sync] relabelled ${flipped.rowCount ?? 0} local session bucket(s) as offline (one-time, migration 261)`);
+      }
+    }
+    // First-sync state is per server (owner Dec 24): a full
+    // import completed against a DIFFERENT sync address does
+    // not count here — on a fresh subdomain nothing imports
+    // automatically again, the owner chooses first (Sync Now /
+    // Import All / Full Everything / Upload First Time).
+    const firstSyncPending = firstSyncPendingForServer({
+      fullImportCompletedAt: before.fullImportCompletedAt,
+      stateServerUrl: before.serverUrl,
+      serverUrl: cfg.serverUrl,
+    });
+    const effectiveFullImportCompletedAt = firstSyncPending
+      ? null
+      : before.fullImportCompletedAt;
     // Sync settings newer-wins (owner Dec 22): adopt whichever
     // side changed last before gating this sync with them.
     settings = await reconcileSyncSettings(client, dataDir, log)
@@ -344,7 +395,7 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
     } catch { /* no live request handled yet */ }
     let decision = decideSyncRun({
       mode,
-      fullImportCompletedAt: before.fullImportCompletedAt,
+      fullImportCompletedAt: effectiveFullImportCompletedAt,
       syncRequest: settings.syncRequest,
       handledRequestAt,
     });
@@ -364,7 +415,7 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
         .catch(() => settings);
       decision = decideSyncRun({
         mode,
-        fullImportCompletedAt: before.fullImportCompletedAt,
+        fullImportCompletedAt: effectiveFullImportCompletedAt,
         syncRequest: settings.syncRequest,
         handledRequestAt,
       });
@@ -375,6 +426,8 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
         importMode: null, pending: before.pending ?? 0,
         pendingByCategory: before.pendingByCategory ?? {},
         fullImportCompletedAt: null,
+        firstSyncPending,
+        importServerUrl: before.serverUrl ?? null,
       };
       writeFileSync(
         join(dataDir, "sync-status.json"),
@@ -384,6 +437,79 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       return result;
     }
     const runMode = decision.mode;
+    // Upload First Time (owner Dec 24, 2026): the first attach
+    // to a FRESH sync server — this computer's data goes UP and
+    // NOTHING is imported in this run. Every local sale, money
+    // entry, record and master row is queued (already-synced
+    // rows re-queue; the server dedupes by identity, so nothing
+    // doubles) and pushed. Only when the queue fully drains is
+    // this server's first sync marked complete — from then on
+    // normal two-way delta sync runs. A part-drained run keeps
+    // its progress in the outbox and the next press resumes.
+    if (runMode === "upload-first") {
+      if (pushEnabled(categories, "sale")) {
+        await queueLocalSales(client).catch((e) => log(`[sync] queue: ${e.message}`));
+      }
+      await queueLocalMoney(client, log, categories).catch((e) =>
+        log(`[sync] queue money: ${e.message}`),
+      );
+      await queueLocalRecords(client, categories, log).catch((e) =>
+        log(`[sync] queue records: ${e.message}`),
+      );
+      await queueAllMasters(client, log).catch((e) =>
+        log(`[sync] queue masters: ${e.message}`),
+      );
+      await client.query(
+        `UPDATE offline_outbox SET synced_at = NULL, attempts = 0
+          WHERE synced_at IS NOT NULL AND parked_at IS NULL`,
+      ).catch(() => {});
+      await refreshMasterPayloads(client, log).catch((e) =>
+        log(`[sync] master refresh: ${e.message}`),
+      );
+      const pushedUp = await pushOutbox(client, send, 100, {
+        allow: (row) => pushEnabled(categories, row.entity, row.payload),
+      });
+      const drained = pushedUp.remaining === 0 && !pushedUp.error;
+      if (drained) {
+        await client.query(
+          `UPDATE offline_sync_state
+              SET full_import_completed_at = now(), server_url = $1
+            WHERE id = 1`,
+          [cfg.serverUrl],
+        ).catch(() => {});
+      }
+      const upStatus = await syncStatus(adminUrl).catch(() => ({}));
+      const upResult = {
+        ok: drained,
+        reason: drained ? null : "upload-incomplete",
+        pushed: pushedUp,
+        pulled: 0,
+        importMode: "upload-first",
+        runMode,
+        importCounts: null,
+        pending: upStatus.pending ?? pushedUp.remaining ?? 0,
+        pendingByCategory: upStatus.pendingByCategory ?? {},
+        categoryPullAt: upStatus.categoryPullAt ?? {},
+        conflicts: upStatus.conflicts ?? [],
+        skippedCategories: [],
+        heldCategories: [],
+        parked: upStatus.parked ?? pushedUp.parked ?? 0,
+        lastError: pushedUp.error ?? null,
+        fullImportCompletedAt: drained
+          ? (upStatus.fullImportCompletedAt ?? new Date().toISOString())
+          : null,
+        firstSyncPending: !drained,
+        importServerUrl: drained ? cfg.serverUrl : (before.serverUrl ?? null),
+      };
+      writeFileSync(
+        join(dataDir, "sync-status.json"),
+        JSON.stringify({ ...upStatus, lastRunAt: new Date().toISOString(), ...upResult }, null, 2),
+      );
+      log(drained
+        ? "[sync] first upload complete — this server now holds this computer's data; nothing was imported"
+        : `[sync] first upload part-done: ${pushedUp.remaining} row(s) still queued — press Upload First Time again to resume`);
+      return upResult;
+    }
     const forceFull = runMode === "import-all" || runMode === "full-everything";
     categories = runMode === "full-everything"
       ? allCategoriesOn()
@@ -391,9 +517,16 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
     // First sync: full live import BEFORE queueing bills, so bill
     // payloads carry live branch/product/customer UUIDs, never
     // demo-seed IDs. Then push, then a delta pull reconciles
-    // stock with whatever those bills did on live.
-    if (!before.fullImportCompletedAt) {
-      imported = await importLiveData({ client, fetchPage, log, categories });
+    // stock with whatever those bills did on live. On a server
+    // change the import is forced full even though the local
+    // state still carries the old server's completion stamp —
+    // the new server's data is imported whole, never delta-
+    // guessed from the old server's watermarks.
+    if (!effectiveFullImportCompletedAt) {
+      imported = await importLiveData({
+        client, fetchPage, log, categories,
+        forceFull: firstSyncPending && Boolean(before.fullImportCompletedAt),
+      });
     }
     if (pushEnabled(categories, "sale")) {
       await queueLocalSales(client).catch((e) => log(`[sync] queue: ${e.message}`));
@@ -473,6 +606,14 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       parked: status.parked ?? pushed.parked ?? 0,
       lastError: status.lastError ?? pushed.error ?? null,
       fullImportCompletedAt: status.fullImportCompletedAt ?? null,
+      firstSyncPending: status.fullImportCompletedAt
+        ? firstSyncPendingForServer({
+            fullImportCompletedAt: status.fullImportCompletedAt,
+            stateServerUrl: status.serverUrl,
+            serverUrl: cfg.serverUrl,
+          })
+        : firstSyncPending,
+      importServerUrl: status.serverUrl ?? null,
     };
     writeFileSync(
       join(dataDir, "sync-status.json"),

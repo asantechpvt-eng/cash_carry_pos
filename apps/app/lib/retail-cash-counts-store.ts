@@ -37,6 +37,20 @@ function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
 }
 
+/** Session origin for THIS runtime (owner Dec 24, 2026,
+ *  migration 261): live and offline till sessions are separate
+ *  buckets that never merge. The offline desktop app (its
+ *  server carries OFFLINE_VERSION) runs 'offline' sessions;
+ *  the live server runs 'live' sessions. Own-session reads and
+ *  writes below are scoped to this origin; listings that show
+ *  the record (Counter History, Day Close) read every origin
+ *  and tag each row with it. Sync receivers stamp 'offline'
+ *  explicitly — they run on the live server but write the
+ *  offline computer's sessions. */
+export function cashCountOriginForRuntime(): "live" | "offline" {
+  return process.env.OFFLINE_VERSION ? "offline" : "live";
+}
+
 function shape(row: Record<string, unknown>): Record<string, unknown> {
   const out = { ...row };
   for (const key of ["float_paisa", "counted_cash_paisa", "expected_cash_paisa", "variance_paisa", "deposit_paisa", "next_float_paisa"]) {
@@ -225,10 +239,11 @@ export async function resolveCloseBranchId(
     // on the NULL row instead of the Branch-1 session that way.
     `SELECT branch_id FROM retail_cash_counts
        WHERE tenant_id = $1 AND business_date = $2::date AND counter_no = $3
+         AND origin = $5
        ORDER BY (counted_cash_paisa IS NULL) DESC,
                 (branch_id IS NOT DISTINCT FROM $4) DESC, created_at DESC
        LIMIT 1`,
-    [tenantId, businessDate, counterNo, mainBranchId],
+    [tenantId, businessDate, counterNo, mainBranchId, cashCountOriginForRuntime()],
   );
   return res.rows[0]?.branch_id ?? null;
 }
@@ -296,8 +311,9 @@ export async function submitCashCount(
     `SELECT * FROM retail_cash_counts
       WHERE business_date = $1::date AND counter_no = $2
         AND branch_id IS NOT DISTINCT FROM $3
+        AND origin = $4
       ORDER BY created_at DESC LIMIT 1`,
-    [input.business_date, input.counter_no, branchId],
+    [input.business_date, input.counter_no, branchId, cashCountOriginForRuntime()],
   );
   const floatPaisa = resolveSubmitFloatPaisa({
     submittedFloatPaisa: input.float_paisa,
@@ -356,14 +372,15 @@ export async function submitCashCount(
          (tenant_id, branch_id, counter_no, business_date, float_paisa,
           counted_cash_paisa, expected_cash_paisa, variance_paisa, counted_by, note,
           denominations_paisa, closed_at, deposit_paisa, deposit_bank_id,
-          next_float_paisa)
+          next_float_paisa, origin)
        VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,
-               CASE WHEN $6::bigint IS NULL THEN NULL ELSE now() END,$12,$13,$14)
+               CASE WHEN $6::bigint IS NULL THEN NULL ELSE now() END,$12,$13,$14,$15)
        RETURNING *`,
       [tenantId, branchId, input.counter_no, input.business_date, floatPaisa,
        input.counted_cash_paisa, expected, variance, userId, input.note,
        input.denominations_paisa, disposition?.depositPaisa ?? 0,
-       disposition?.depositBankId ?? null, disposition?.nextFloatPaisa ?? null],
+       disposition?.depositBankId ?? null, disposition?.nextFloatPaisa ?? null,
+       cashCountOriginForRuntime()],
     );
     row = shape(res.rows[0]);
   }
@@ -565,8 +582,9 @@ export async function fetchCounterDrawerExpected(
     `SELECT float_paisa FROM retail_cash_counts
       WHERE business_date = $1::date AND counter_no = $2
         AND branch_id IS NOT DISTINCT FROM $3
+        AND origin = $4
       ORDER BY created_at DESC LIMIT 1`,
-    [businessDate, counterNo, branchId ?? null],
+    [businessDate, counterNo, branchId ?? null, cashCountOriginForRuntime()],
   );
   const floatPaisa = floatRes.rowCount ? num(floatRes.rows[0].float_paisa) : 0;
 
@@ -629,6 +647,9 @@ export interface CashSession {
   /** Float carried from the previous close (prefill), else the
    *  shop's configured default is the caller's fallback. */
   suggested_float_paisa: number | null;
+  /** Which side this session belongs to (261): the session
+   *  shown here is always this runtime's own origin. */
+  origin: "live" | "offline";
 }
 
 export async function fetchCashSession(
@@ -643,8 +664,9 @@ export async function fetchCashSession(
        LEFT JOIN users u ON u.id = c.opened_by
       WHERE c.business_date = $1::date AND c.counter_no = $2
         AND (c.branch_id IS NOT DISTINCT FROM $3 OR c.branch_id IS NULL)
+        AND c.origin = $4
       ORDER BY (c.branch_id IS NOT DISTINCT FROM $3) DESC, c.created_at DESC LIMIT 1`,
-    [businessDate, counterNo, branchId],
+    [businessDate, counterNo, branchId, cashCountOriginForRuntime()],
   );
   const prev = await client.query<{ next_float_paisa: string | null; counted_cash_paisa: string | null; deposit_paisa: string }>(
     `SELECT next_float_paisa, counted_cash_paisa, deposit_paisa
@@ -652,8 +674,9 @@ export async function fetchCashSession(
       WHERE business_date < $1::date AND counter_no = $2
         AND branch_id IS NOT DISTINCT FROM $3
         AND counted_cash_paisa IS NOT NULL
+        AND origin = $4
       ORDER BY business_date DESC, created_at DESC LIMIT 1`,
-    [businessDate, counterNo, branchId],
+    [businessDate, counterNo, branchId, cashCountOriginForRuntime()],
   );
   const prevRow = prev.rows[0];
   const suggested = prevRow
@@ -679,6 +702,7 @@ export async function fetchCashSession(
       opened_at: null,
       closed_at: null,
       suggested_float_paisa: suggested,
+      origin: cashCountOriginForRuntime(),
     };
   }
   const counted =
@@ -712,6 +736,7 @@ export async function fetchCashSession(
     // close's figure.
     suggested_float_paisa:
       state === "not_open" ? num(row.float_paisa) : suggested,
+    origin: cashCountOriginForRuntime(),
   };
 }
 
@@ -789,8 +814,8 @@ export async function openCashSession(
     `INSERT INTO retail_cash_counts
        (tenant_id, branch_id, counter_no, business_date, float_paisa,
         counted_cash_paisa, counted_by, opened_by, opened_at,
-        opening_denominations_paisa)
-     VALUES ($1,$2,$3,$4::date,$5,NULL,$6,$6,now(),$7)`,
+        opening_denominations_paisa, origin)
+     VALUES ($1,$2,$3,$4::date,$5,NULL,$6,$6,now(),$7,$8)`,
     [
       tenantId,
       args.branchId,
@@ -799,6 +824,7 @@ export async function openCashSession(
       args.floatPaisa,
       userId,
       args.denominations,
+      cashCountOriginForRuntime(),
     ],
   );
   return {

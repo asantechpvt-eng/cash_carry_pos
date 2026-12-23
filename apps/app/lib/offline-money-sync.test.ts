@@ -487,13 +487,17 @@ test("session close updates live bucket exact, variance hit + deposit + carried 
   assert.equal(db.table("retail_cash_movements").length, 1, "deposit never doubles");
 });
 
-test("conflicting live close parks with both figures; supersedes re-close updates", async () => {
+test("conflicting offline close parks with both figures; supersedes re-close updates", async () => {
   const db = fakeDb({
     ...baseSeed(),
     retail_cash_counts: [
       {
+        // The OFFLINE bucket for this counter/date is already
+        // closed on the server (owner Dec 24, migration 261):
+        // the live bucket is a separate drawer and never
+        // conflicts with an offline close.
         id: uuid(110), tenant_id: TENANT, branch_id: BRANCH, counter_no: 1,
-        business_date: "2026-12-17", float_paisa: 15700,
+        business_date: "2026-12-17", float_paisa: 15700, origin: "offline",
         counted_cash_paisa: 390000, expected_cash_paisa: 385000,
         variance_paisa: 5000, deposit_paisa: 0, next_float_paisa: 11400,
       },
@@ -506,7 +510,7 @@ test("conflicting live close parks with both figures; supersedes re-close update
     expectedCashPaisa: 385000, variancePaisa: -5000, countedBy: CASHIER,
     depositPaisa: 0, nextFloatPaisa: 11400,
   });
-  assert.ok("error" in conflict && conflict.error.includes("already closed on live"));
+  assert.ok("error" in conflict && conflict.error.includes("offline session was already closed"));
   assert.equal(db.table("retail_cash_counts")[0].counted_cash_paisa, 390000);
 
   const reclose = await push(db, deps, "session_close", {

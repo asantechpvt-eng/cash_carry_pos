@@ -16,6 +16,7 @@
 // is gone), so the server always receives the newest state and
 // applies newer-wins with a conflict log.
 
+import { createHash } from "node:crypto";
 import { DEVICE_SETTING_COLUMNS, MASTER_SYNC_TABLES } from "./sync-categories.mjs";
 
 /** Primary-key columns per master table (default: id). */
@@ -151,6 +152,78 @@ export async function recentSyncConflicts(client, limit = 10) {
     [limit],
   ).catch(() => ({ rows: [] }));
   return r.rows;
+}
+
+/** The outbox entity id the capture trigger derives for a
+ *  master row: the single uuid pk itself, or md5(table|pk…)
+ *  as a uuid for composite keys. Must match the trigger in
+ *  offline_sync_master_capture() exactly, or one row would
+ *  queue twice under two identities. */
+export function masterEntityId(table, pk) {
+  const cols = masterPk(table);
+  if (cols.length === 1 && ["id", "user_id", "tenant_id"].includes(cols[0])) {
+    return String(pk[cols[0]]);
+  }
+  const pkText = cols.map((c) => `|${pk[c] ?? ""}`).join("");
+  const hex = createHash("md5").update(`${table}${pkText}`).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
+ * Upload-first (owner Dec 24, 2026): queue EVERY local master
+ * row for the first attach to a fresh sync server — not only
+ * rows edited since the triggers were installed. Masters that
+ * arrived here by import were never trigger-queued, and a
+ * fresh server has none of them. Payloads carry the full row
+ * (device columns stripped, demo rows skipped), in the exact
+ * shape the capture trigger + refresh produce, and already-
+ * synced rows re-queue (the server dedupes by pk, so a row
+ * the server already has is a no-op upsert, never a copy).
+ */
+export async function queueAllMasters(client, log = console.log) {
+  const tenant = await client
+    .query(
+      `SELECT id FROM tenants WHERE slug IN ('cashcarry', 'offline-demo')
+        ORDER BY slug LIMIT 1`,
+    )
+    .catch(() => ({ rows: [] }));
+  const fallbackTenantId = tenant.rows[0]?.id ?? null;
+  let queued = 0;
+  for (const table of MASTER_SYNC_TABLES) {
+    const cols = masterPk(table);
+    const res = await client
+      .query(`SELECT * FROM ${table}`)
+      .catch(() => ({ rows: [] }));
+    for (const row of res.rows) {
+      if (isDemoMasterRow(table, row)) continue;
+      const pk = {};
+      for (const c of cols) pk[c] = row[c];
+      const payload = {
+        table,
+        pk,
+        deleted: false,
+        changedAt: new Date().toISOString(),
+        row: stripDeviceColumns(table, row),
+      };
+      await client.query(
+        `INSERT INTO offline_outbox (tenant_id, branch_id, entity, entity_id, action, payload)
+         VALUES ($1,$2,'master',$3,'upsert',$4)
+         ON CONFLICT (entity, entity_id, action) DO UPDATE
+            SET payload = EXCLUDED.payload, synced_at = NULL,
+                parked_at = NULL, park_reason = NULL, attempts = 0,
+                last_error = NULL`,
+        [
+          row.tenant_id ?? fallbackTenantId,
+          row.branch_id ?? null,
+          masterEntityId(table, pk),
+          JSON.stringify(payload),
+        ],
+      );
+      queued++;
+    }
+  }
+  if (queued) log(`[sync] queued all ${queued} master row(s) for first upload`);
+  return queued;
 }
 
 /** Demo-seed identities never travel to live. */

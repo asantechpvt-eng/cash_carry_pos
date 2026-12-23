@@ -19,6 +19,7 @@ import {
 } from "@/lib/retail-counter-session";
 import { parseCashCountBody } from "@/lib/retail-cash-counts";
 import {
+  cashCountOriginForRuntime,
   fetchCounterDrawerExpected,
   resolveCloseBranchId,
   submitCashCount,
@@ -250,6 +251,7 @@ export async function POST(req: Request) {
             AND branch_id IS NOT DISTINCT FROM $2::uuid
             AND counted_cash_paisa IS NULL
             AND opened_at IS NULL
+            AND origin = $7
             AND note = 'Opening float carried from Shift Close'`,
         [
           session.tenantId,
@@ -262,17 +264,19 @@ export async function POST(req: Request) {
           tomorrowDate,
           disposition.next_float_paisa,
           session.userId,
+          cashCountOriginForRuntime(),
         ],
       );
       await client.query(
         `INSERT INTO retail_cash_counts
            (tenant_id, branch_id, counter_no, business_date, float_paisa,
-            counted_cash_paisa, counted_by, note)
-         SELECT $1,$2::uuid,$3::int,$4::date,$5::bigint,NULL,$6,'Opening float carried from Shift Close'
+            counted_cash_paisa, counted_by, note, origin)
+         SELECT $1,$2::uuid,$3::int,$4::date,$5::bigint,NULL,$6,'Opening float carried from Shift Close',$7
           WHERE NOT EXISTS (
             SELECT 1 FROM retail_cash_counts
              WHERE business_date = $4::date AND counter_no = $3::int
                AND branch_id IS NOT DISTINCT FROM $2::uuid
+               AND origin = $7
           )`,
         [
           session.tenantId,
@@ -281,6 +285,7 @@ export async function POST(req: Request) {
           tomorrowDate,
           disposition.next_float_paisa,
           session.userId,
+          cashCountOriginForRuntime(),
         ],
       );
 

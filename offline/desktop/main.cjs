@@ -1224,6 +1224,10 @@ ipcMain.handle("offline:sync-status", () => {
     importMode: status.importMode ?? null,
     importCounts: status.importCounts ?? null,
     fullImportCompletedAt: status.fullImportCompletedAt ?? null,
+    // First sync on THIS server still waiting for the owner's
+    // choice (owner Dec 24): the popup offers Upload First
+    // Time beside the import choices while this is true.
+    firstSyncPending: status.firstSyncPending ?? null,
     lastError: status.ok === false && status.reason ? String(status.reason) : null,
   };
 });
@@ -1234,8 +1238,9 @@ ipcMain.handle("offline:sync-now", (event, quiet, mode) => {
   if (!localAppSenderOk(event)) return false;
   if (currentRole !== "main") return false;
   // Only an explicit owner button reaches here: Sync Now
-  // (selected), Import All, or Full Everything.
-  const m = ["selected", "import-all", "full-everything"].includes(mode)
+  // (selected), Import All, Full Everything, or Upload First
+  // Time (owner Dec 24 — first attach to a fresh sync server).
+  const m = ["selected", "import-all", "full-everything", "upload-first"].includes(mode)
     ? mode : "selected";
   syncNow(quiet !== true, m);
   return true;
@@ -1753,8 +1758,12 @@ function syncNow(manual, mode = "selected") {
       let msg = "Sync complete.";
       try {
         const r = JSON.parse(out.trim().split("\n").pop());
-        msg = r.ok
+        msg = r.ok && r.importMode === "upload-first"
+          ? "First upload complete — this computer's data is now on the sync server. Nothing was imported."
+          : r.ok
           ? `Sync complete (${r.importMode || "delta"}). Imported/updated: ${r.pulled ?? 0}. Pending bills: ${r.pending ?? 0}.`
+          : r.reason === "upload-incomplete"
+            ? `First upload part-done: ${r.pending ?? 0} item(s) still waiting — press Upload First Time again to finish. Nothing was imported.`
           : r.reason === "bills-pending" || r.reason === "stock-waiting-for-pending"
             ? `Sync done. Stock quantities will refresh after the pending bills/work (${r.pending ?? 0}) sync. Nothing is lost.`
             : r.reason === "waiting-import-choice"

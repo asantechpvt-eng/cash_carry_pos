@@ -16,6 +16,7 @@ import {
   type CashMovementInput,
 } from "@/lib/retail-cash-movements";
 import {
+  cashCountOriginForRuntime,
   fetchCounterDrawerExpected,
   lockCashSessionBucket,
 } from "@/lib/retail-cash-counts-store";
@@ -178,12 +179,19 @@ async function fetchLatestCashCount(
   branchId?: string | null,
 ): Promise<{ float_paisa: number; counted_cash_paisa: number | null } | null> {
   const branchScoped = branchId !== undefined && branchId !== null;
+  // Origin scope (owner Dec 24, migration 261): the drawer cap
+  // reads THIS runtime's own session bucket — the other
+  // origin's counted row never caps this drawer's movements.
+  const origin = cashCountOriginForRuntime();
   const res = await client.query(
     `SELECT float_paisa, counted_cash_paisa FROM retail_cash_counts
       WHERE business_date = $1::date AND counter_no = $2
         ${branchScoped ? `AND (branch_id = $3 OR branch_id IS NULL)` : ""}
+        AND origin = $${branchScoped ? 4 : 3}
       ORDER BY ${branchScoped ? `(branch_id = $3) DESC, ` : ""}created_at DESC LIMIT 1`,
-    branchScoped ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
+    branchScoped
+      ? [businessDate, counterNo, branchId, origin]
+      : [businessDate, counterNo, origin],
   );
   if (!res.rowCount) return null;
   return {

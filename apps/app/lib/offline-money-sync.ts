@@ -1215,15 +1215,18 @@ async function receiveSessionClose(
   const nextFloat = intOrNull(p.nextFloatPaisa);
   const floatPaisa = Math.trunc(num(p.floatPaisa));
 
-  // The close lands on the live bucket row (branch + counter +
-  // date) — inserting a second counted row would double the
-  // close in Counter History / Day Close.
+  // The close lands on the OFFLINE bucket row (branch + counter
+  // + date + origin='offline', owner Dec 24 / migration 261) —
+  // never on the live session's own bucket: the two sessions
+  // stay separate, and inserting a second counted row in the
+  // offline bucket would double the close in Counter History.
   const bucket = await client.query(
     `SELECT id, counted_cash_paisa, expected_cash_paisa, variance_paisa,
             deposit_paisa, next_float_paisa
        FROM retail_cash_counts
       WHERE tenant_id = $1 AND business_date = $2::date AND counter_no = $3
         AND branch_id IS NOT DISTINCT FROM $4
+        AND origin = 'offline'
       ORDER BY created_at DESC LIMIT 1`,
     [ctx.tenantId, date, counterNo, branchId],
   );
@@ -1269,9 +1272,9 @@ async function receiveSessionClose(
     if (!isMyEarlierClose) {
       return {
         error:
-          `Counter ${counterNo} was already closed on live for ${date} ` +
+          `Counter ${counterNo} offline session was already closed for ${date} ` +
           `with counted Rs ${(num(live.counted_cash_paisa) / 100).toLocaleString("en-PK")}, ` +
-          `and offline with counted Rs ${(counted / 100).toLocaleString("en-PK")} — ` +
+          `and this close says counted Rs ${(counted / 100).toLocaleString("en-PK")} — ` +
           `both closes kept, parked for the owner to decide`,
         status: 422,
       };
@@ -1305,10 +1308,10 @@ async function receiveSessionClose(
          (id, tenant_id, branch_id, counter_no, business_date, float_paisa,
           counted_cash_paisa, expected_cash_paisa, variance_paisa, counted_by,
           note, denominations_paisa, opened_by, opened_at, closed_at,
-          deposit_paisa, deposit_bank_id, next_float_paisa, created_at)
+          deposit_paisa, deposit_bank_id, next_float_paisa, created_at, origin)
        VALUES ($1,$2,$3,$4,$5::date,$6,$7,$8,$9,$10,$11,$12,$13,
                $14::timestamptz, COALESCE($15::timestamptz, now()),
-               $16,$17,$18,COALESCE($19::timestamptz, now()))`,
+               $16,$17,$18,COALESCE($19::timestamptz, now()), 'offline')`,
       [
         id, ctx.tenantId, branchId, counterNo, date, floatPaisa, counted,
         expected, variance, actorId, str(p.note, 1000),
@@ -1397,19 +1400,21 @@ async function receiveSessionClose(
           AND counter_no = $3::int
           AND branch_id IS NOT DISTINCT FROM $2::uuid
           AND counted_cash_paisa IS NULL AND opened_at IS NULL
+          AND origin = 'offline'
           AND note = 'Opening float carried from Shift Close'`,
       [ctx.tenantId, branchId, counterNo, tomorrowDate, nextFloat, actorId],
     );
     await client.query(
       `INSERT INTO retail_cash_counts
          (tenant_id, branch_id, counter_no, business_date, float_paisa,
-          counted_cash_paisa, counted_by, note)
+          counted_cash_paisa, counted_by, note, origin)
        SELECT $1,$2::uuid,$3::int,$4::date,$5::bigint,NULL,$6,
-              'Opening float carried from Shift Close'
+              'Opening float carried from Shift Close', 'offline'
         WHERE NOT EXISTS (
           SELECT 1 FROM retail_cash_counts
            WHERE business_date = $4::date AND counter_no = $3::int
-             AND branch_id IS NOT DISTINCT FROM $2::uuid)`,
+             AND branch_id IS NOT DISTINCT FROM $2::uuid
+             AND origin = 'offline')`,
       [ctx.tenantId, branchId, counterNo, tomorrowDate, nextFloat, actorId],
     );
   }

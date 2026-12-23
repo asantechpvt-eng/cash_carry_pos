@@ -8,7 +8,10 @@
 // lands in the still-open hisaab exactly. Entries whose session
 // was never counted (pending day) stay correctable.
 import type { PoolClient } from "pg";
-import { fetchCounterDrawerExpected } from "@/lib/retail-cash-counts-store";
+import {
+  cashCountOriginForRuntime,
+  fetchCounterDrawerExpected,
+} from "@/lib/retail-cash-counts-store";
 
 /**
  * (Owner Dec 23, 2026) A cash-out may never exceed the cash
@@ -85,8 +88,13 @@ export async function closedDrawerBucketError(
         AND counted_cash_paisa IS NOT NULL
         AND ($2::int IS NULL OR counter_no = $2)
         AND (branch_id IS NOT DISTINCT FROM $3 OR branch_id IS NULL)
+        AND origin = $4
       ORDER BY counter_no LIMIT 1`,
-    [args.businessDate, args.counterNo, args.branchId],
+    // Origin scope (owner Dec 24, migration 261): only THIS
+    // runtime's closed bucket blocks its money entries — the
+    // offline session being closed never blocks live entries
+    // and vice versa.
+    [args.businessDate, args.counterNo, args.branchId, cashCountOriginForRuntime()],
   );
   if (!res.rowCount) return null;
   const counterNo = Number(res.rows[0].counter_no);

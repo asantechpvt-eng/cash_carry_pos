@@ -309,3 +309,62 @@ do."
   still only accepts the pinned shop's active owner, so an
   address typed wrong can never attach this computer to another
   shop.
+
+## First sync is per-server + Upload First Time (owner Dec 24, 2026)
+
+- **No auto import, ever, on any server.** Registering or
+  changing the sync server address imports nothing by itself.
+  The first import for a server runs only when the owner clicks
+  one of the popup actions (Sync Now / Import All from Live /
+  Full Everything / Upload First Time).
+- The "first import done" stamp (`full_import_completed_at`)
+  now belongs to a server: it is stored together with the
+  server origin it was completed against
+  (`offline_sync_state.server_url`). When the configured server
+  differs from the stamped origin, the first import is pending
+  again for the new server (`firstSyncPending`) and that first
+  run is forced full for it — a completion earned on the old
+  subdomain never counts as the new subdomain's first import.
+- **Upload First Time** (popup button, shown only while the
+  first sync for the current server is pending): the reverse
+  first move for a fresh subdomain — the offline computer's own
+  data goes UP first. It queues every local master row
+  (products, customers, suppliers, users, settings — full row
+  payloads, ids derived exactly as the DB queue triggers derive
+  them), re-queues any already-synced outbox rows, refreshes
+  queued master payloads, then pushes the whole outbox
+  (sales, money, records, masters). Only when the queue drains
+  completely is the first-sync stamp written, against the new
+  server. A partial drain leaves the stamp unset so the button
+  stays available. The mode is manual-only: it exists in the
+  desktop IPC whitelist and the popup, never in a live-side
+  sync request, so the server can never trigger it.
+
+## Invoice series + session origin (owner Dec 24, 2026)
+
+- **Invoice numbers are per series, never mixed** (migration
+  260): `retail_sales.invoice_series` is `live` or `offline`.
+  The next-number read and the sale insert both scope
+  MAX(invoice_no) to (tenant, branch, counter, series), and the
+  unique index is on that same tuple. A live till and the
+  offline till on the same counter number run independent
+  series. Offline bills keep their printed number when they
+  sync up (replay path stays `offline` series); the live-import
+  clash check is series-scoped too. Offline sales that were
+  never printed are labelled `offline` locally before they
+  push, so they can never land in the live series.
+- **Till sessions are per origin, both visible** (migration
+  261): `retail_cash_counts.origin` is `live` or `offline`.
+  Session open/close, the carried float, the drawer cap and
+  the closed-bucket guard all read and write only their own
+  runtime's origin (`OFFLINE_VERSION` set = offline). Offline
+  session open/close arriving by sync is stamped `offline` on
+  the server; the local mirror merge keeps origins apart.
+  Counter History (dashboard) lists BOTH origins' sessions as
+  separate rows tagged **Live** / **Offline**; sales split by
+  invoice series exactly, money/movement figures (which carry
+  no origin in their source rows) stay on the live row so
+  totals never double. Month-close variance and the C7 cash
+  position take the latest counted row per origin. On the
+  offline computer the same screen shows the live sessions the
+  same way — the record is one, the drawers are two.

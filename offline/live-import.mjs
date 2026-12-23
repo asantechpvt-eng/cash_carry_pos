@@ -419,6 +419,10 @@ async function mergeCashCountMirrors(client, tenantId, rows, idMaps) {
       out.push(row);
       continue;
     }
+    // Origin scope (owner Dec 24, migration 261): a pulled
+    // bucket mirrors only a local bucket of the SAME origin —
+    // a live session record lands as its own visible row here,
+    // it never merges into this computer's offline session.
     const local = await client
       .query(
         `SELECT id FROM retail_cash_counts
@@ -426,8 +430,9 @@ async function mergeCashCountMirrors(client, tenantId, rows, idMaps) {
             AND business_date = $3::date
             AND branch_id IS NOT DISTINCT FROM $4
             AND id::text <> $5
+            AND origin = $6
           ORDER BY created_at DESC LIMIT 1`,
-        [tenantId, row.counter_no, date, row.branch_id ?? null, String(row.id)],
+        [tenantId, row.counter_no, date, row.branch_id ?? null, String(row.id), row.origin ?? "live"],
       )
       .catch(() => ({ rows: [] }));
     if (local.rows[0]) {
@@ -657,12 +662,17 @@ async function transformSales(client, tenantId, rows, idMaps) {
     }
     let next = row;
     if (row.invoice_no != null) {
+      // Series scope (owner Dec 24): a pulled bill only clashes
+      // with a local bill in the SAME invoice series — a live
+      // series #50 and an offline series #50 on one counter are
+      // different bills' numbers and both keep them.
       const clash = await client
         .query(
           `SELECT id FROM retail_sales
             WHERE tenant_id = $1 AND branch_id IS NOT DISTINCT FROM $2
-              AND counter_no = $3 AND invoice_no = $4 AND id::text <> $5 LIMIT 1`,
-          [tenantId, row.branch_id ?? null, row.counter_no, row.invoice_no, String(row.id)],
+              AND counter_no = $3 AND invoice_no = $4 AND id::text <> $5
+              AND invoice_series = $6 LIMIT 1`,
+          [tenantId, row.branch_id ?? null, row.counter_no, row.invoice_no, String(row.id), row.invoice_series ?? "live"],
         )
         .catch(() => ({ rows: [] }));
       if (clash.rows[0]) {

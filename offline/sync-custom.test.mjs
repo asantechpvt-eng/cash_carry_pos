@@ -8,12 +8,16 @@ import { readFileSync } from "node:fs";
 import {
   SYNC_CATEGORIES,
   SYNC_CATEGORY_IDS,
+  SYNC_MODES,
   categoryForMasterTable,
+  firstSyncPendingForServer,
   normalizeCategorySettings,
+  normalizeSyncRequest,
   normalizeSyncSettings,
   pendingByCategory,
   pullEnabled,
   pushEnabled,
+  syncServerOrigin,
 } from "./sync-categories.mjs";
 import { importLiveData, IMPORT_TABLES } from "./live-import.mjs";
 import { pushOutbox } from "./sync.mjs";
@@ -508,4 +512,30 @@ test("explicit choice: auto never first-imports; buttons/request run once", asyn
   assert.ok(shell.includes("Full Everything"));
   assert.ok(shell.includes("nothing starts by itself"));
   assert.ok(!shell.includes("Connect & Import Live Data"));
+});
+
+test("first sync is per-server and Upload First Time is manual-only (owner Dec 24)", () => {
+  // Origin normalisation: scheme + host + port, no path/case noise.
+  assert.equal(syncServerOrigin("https://POS.akcc.pk/"), "https://pos.akcc.pk");
+  assert.equal(syncServerOrigin("pos.akcc.pk"), "https://pos.akcc.pk");
+  assert.equal(syncServerOrigin(""), null);
+  assert.equal(syncServerOrigin(null), null);
+  const done = "2026-12-24T00:00:00.000Z";
+  // Never imported at all -> pending.
+  assert.equal(firstSyncPendingForServer({ fullImportCompletedAt: null, stateServerUrl: null, serverUrl: "https://pos.akcc.pk" }), true);
+  // Completed against the SAME server -> not pending.
+  assert.equal(firstSyncPendingForServer({ fullImportCompletedAt: done, stateServerUrl: "https://pos.akcc.pk", serverUrl: "https://pos.akcc.pk/" }), false);
+  // Completed against the OLD subdomain -> pending again on the new one.
+  assert.equal(firstSyncPendingForServer({ fullImportCompletedAt: done, stateServerUrl: "https://cashcarry.asanaipos.com", serverUrl: "https://pos.akcc.pk" }), true);
+  // Legacy stamp with no recorded server: only the default host counts.
+  assert.equal(firstSyncPendingForServer({ fullImportCompletedAt: done, stateServerUrl: null, serverUrl: "https://pos.akcc.pk" }), true);
+  // Upload First Time exists as a mode but a live-side sync
+  // request can never trigger it (manual-only by construction).
+  assert.ok(SYNC_MODES.includes("upload-first"));
+  assert.equal(normalizeSyncRequest({ mode: "upload-first", requestedAt: done }), null);
+  const worker = read("./sync-worker.mjs");
+  assert.ok(worker.includes('runMode === "upload-first"'), "worker has the upload-first branch");
+  assert.ok(worker.includes("queueAllMasters"), "upload-first queues every master row");
+  const shell = read("../apps/app/app/components/AppShell.tsx");
+  assert.ok(shell.includes("Upload First Time"), "popup offers Upload First Time");
 });
