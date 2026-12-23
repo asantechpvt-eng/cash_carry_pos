@@ -36,6 +36,7 @@ const {
 const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup, healPlan, launcherReadyToOpen } = require("./startup-heal.cjs");
 const { randomUUID } = require("node:crypto");
 const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./license.cjs");
+const { GPU_FLAG_FILE, decideGpuMode, shouldFallbackToSoftware } = require("./gpu-mode.cjs");
 const {
   LAN_UPDATE_PORT, compareVersions, storeUpdatePackage, servablePackage,
   createLanUpdateServer, checkLanUpdate, downloadLanUpdate,
@@ -148,6 +149,13 @@ function killLauncherOnly(pid) {
 
 const DATA_DIR = join(app.getPath("appData"), "CashCarryOfflinePOS");
 const LOG_FILE = join(DATA_DIR, "offline-pos.log");
+
+// Rendering mode for this boot (gpu-mode.cjs): decided at the
+// bottom of this file, before the app is ready. The renderer
+// recovery below reads it to fall back to software rendering
+// (once, persisted) if a GPU PC ever paints a blank/black page.
+let gpuModeState = "gpu";
+let gpuFellBackThisBoot = false;
 
 let launcher = null;
 let counterPrinter = null;
@@ -362,6 +370,27 @@ function installRendererRecovery(win, label, recover) {
   let unresponsiveTimer = null;
   const doRecover = async (reason) => {
     if (recovering || win.isDestroyed() || quitting) return;
+    // GPU safety net (mouse busy circle Dec 23): a blank/black
+    // page is the failure software rendering exists for. On a GPU
+    // boot, persist the software flag and reopen once in software
+    // mode instead of reloading the same broken GPU page. The
+    // flag makes every later boot start in software mode, so
+    // this can never loop.
+    if (shouldFallbackToSoftware({ reason, mode: gpuModeState, alreadyFellBack: gpuFellBackThisBoot })) {
+      gpuFellBackThisBoot = true;
+      try {
+        mkdirSync(DATA_DIR, { recursive: true });
+        writeFileSync(
+          join(DATA_DIR, GPU_FLAG_FILE),
+          JSON.stringify({ software: true, at: new Date().toISOString(), reason: String(reason) }),
+        );
+      } catch { /* the relaunch still tries software mode next boot via the env-free default path */ }
+      log(`${label} blank/black page on GPU rendering (${reason}); switching this PC to software rendering and reopening. Shop data is safe.`);
+      try { app.relaunch(); } catch { /* best effort */ }
+      quitting = true;
+      app.exit(0);
+      return;
+    }
     if (recoveries >= 5) {
       // Retry screen nahi: poora boot heal kar ke khud khulega.
       log(`${label} renderer recovery limit reached (${reason}); auto heal reopen.`);
@@ -2959,7 +2988,25 @@ async function bootInner() {
   log(`POS counter open. Startup benchmark total: ${Date.now() - BOOT_STARTED_AT}ms.`);
 }
 
-app.disableHardwareAcceleration();
+// Rendering mode (mouse busy circle Dec 23, offline only): the
+// shell used to disable GPU rendering unconditionally, so every
+// screen painted through the CPU on the shop PCs — the small
+// always-on repaints (till clock, spinners, dashboard refresh)
+// kept the renderer behind and Windows showed the busy circle
+// beside the mouse for good, while the same screens were clean
+// on live web (Chrome, GPU on). GPU is now the default; software
+// rendering is kept only for PCs that asked for it (persisted
+// blank-page fallback in gpu-mode.cjs, or the support override
+// CC_FORCE_SOFTWARE_GPU=1).
+{
+  let gpuFlag = null;
+  try { gpuFlag = JSON.parse(readFileSync(join(DATA_DIR, GPU_FLAG_FILE), "utf8")); } catch { /* first boot */ }
+  gpuModeState = decideGpuMode({
+    flag: gpuFlag,
+    envForce: process.env.CC_FORCE_SOFTWARE_GPU === "1",
+  });
+}
+if (gpuModeState === "software") app.disableHardwareAcceleration();
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {

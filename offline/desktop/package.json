@@ -12,6 +12,7 @@
       "connected-systems.cjs",
       "counter-gate.cjs",
       "counter-loop.cjs",
+      "gpu-mode.cjs",
       "role-config.cjs",
       "firewall.cjs",
       "license.cjs",
