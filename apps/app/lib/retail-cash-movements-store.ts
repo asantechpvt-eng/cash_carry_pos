@@ -34,6 +34,7 @@ import {
   fetchHOfficeAccounts,
   hOfficeShortDecision,
 } from "@/lib/retail-h-office-store";
+import { bankBalanceError } from "@/lib/retail-bank-guard-store";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -455,6 +456,23 @@ export async function recordCashMovement(
       receivingBankName = cardBank.rows[0]?.name ?? "Card Bank";
     } else {
       receivingBankId = null;
+    }
+  }
+  // (Owner Dec 23, 2026) A Head Office payment by Bank
+  // Transfer / Card is money OUT of that bank: it may not
+  // exceed the bank's balance. (A Receiving by bank is
+  // money IN — never blocked.)
+  if (
+    input.kind === "owner_cash_out" &&
+    (input.payment_method === "bank_transfer" || input.payment_method === "card")
+  ) {
+    const bankError = await bankBalanceError(client, {
+      bankId: receivingBankId,
+      channel: input.payment_method === "card" ? "card" : "bank",
+      amountPaisa: input.amount_paisa,
+    });
+    if (bankError) {
+      return { error: "bank_insufficient", capPaisa: 0, kind: input.kind };
     }
   }
   const res = await client.query(

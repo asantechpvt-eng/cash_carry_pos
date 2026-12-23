@@ -29,6 +29,7 @@ import {
   drawerCashOutError,
 } from "@/lib/retail-drawer-guard-store";
 import { hOfficeBalanceError } from "@/lib/retail-h-office-store";
+import { bankBalanceError } from "@/lib/retail-bank-guard-store";
 
 // PUT / DELETE /api/retail/expenses/[id] — the Expenses page's
 // Edit and Delete (owner Dec 12, 2026: the premium page must let
@@ -80,6 +81,7 @@ interface RetailExpenseExisting {
   till_counter_no: number | null;
   source_cash_count_id: string | null;
   h_office_account_id: string | null;
+  bank_id: string | null;
 }
 
 async function loadExpense(
@@ -90,7 +92,7 @@ async function loadExpense(
     `SELECT id, branch_id, category_id, account_id, amount_paisa,
             expense_date::text AS expense_date, note, status, paid_from,
             paid_to, journal_entry_id, till_counter_no,
-            source_cash_count_id, h_office_account_id
+            source_cash_count_id, h_office_account_id, bank_id
        FROM expenses WHERE id = $1`,
     [id],
   );
@@ -355,6 +357,27 @@ export async function PUT(
             failure: true,
             status: 400,
             payload: { error: hOfficeError },
+          } as const;
+        }
+      }
+      // (Owner Dec 23, 2026) Same bank rule as create: an
+      // edit may not raise a bank/card expense past that
+      // bank's balance (old amount added back).
+      if (
+        (existing.paid_from === "bank" || existing.paid_from === "card") &&
+        existing.bank_id
+      ) {
+        const bankError = await bankBalanceError(client, {
+          bankId: existing.bank_id,
+          channel: existing.paid_from === "card" ? "card" : "bank",
+          amountPaisa: next.amount_paisa,
+          alreadyCountedPaisa: existing.amount_paisa,
+        });
+        if (bankError) {
+          return {
+            failure: true,
+            status: 400,
+            payload: { error: bankError },
           } as const;
         }
       }

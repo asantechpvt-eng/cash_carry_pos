@@ -25,6 +25,7 @@ import {
 } from "@/lib/retail-drawer-guard-store";
 import { fail } from "@/lib/till";
 import { hOfficeBalanceError } from "@/lib/retail-h-office-store";
+import { bankBalanceError } from "@/lib/retail-bank-guard-store";
 import {
   EXPENSE_NAME_MAX,
   buildManualExpenseTotalQuery,
@@ -403,6 +404,16 @@ export async function createRetailExpense(
       amountPaisa: input.amountPaisa,
     });
     if (hOfficeError) return fail(400, { error: hOfficeError });
+  }
+  // (Owner Dec 23, 2026) An expense paid from a bank or the
+  // Card Bank may not exceed that bank's balance.
+  if ((paidFrom === "bank" || paidFrom === "card") && bankId) {
+    const bankError = await bankBalanceError(client, {
+      bankId,
+      channel: paidFrom === "card" ? "card" : "bank",
+      amountPaisa: input.amountPaisa,
+    });
+    if (bankError) return fail(400, { error: bankError });
   }
   const methodLabel =
     paidFrom === "card"

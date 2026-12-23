@@ -50,6 +50,7 @@ import {
   crossBranchMoneyError,
   drawerCashOutError,
 } from "@/lib/retail-drawer-guard-store";
+import { bankBalanceError } from "@/lib/retail-bank-guard-store";
 import { currentShiftDate, shiftDateSql } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 import {
@@ -224,6 +225,16 @@ export async function POST(req: Request, { params }: Ctx) {
           amountPaisa,
         });
         if (drawerError) return { error: drawerError, status: 400 } as const;
+      }
+      // (Owner Dec 23, 2026) A bank payment may not exceed
+      // that bank's balance — the bank never goes minus.
+      if (method === "bank_transfer" || method === "cheque" || method === "card") {
+        const bankError = await bankBalanceError(client, {
+          bankId: bank.bankId,
+          channel: method === "card" ? "card" : "bank",
+          amountPaisa,
+        });
+        if (bankError) return { error: bankError, status: 400 } as const;
       }
       // Oldest-first allocation: which GRN(s) this payment
       // settles — written on the ledger entry + returned for slip.

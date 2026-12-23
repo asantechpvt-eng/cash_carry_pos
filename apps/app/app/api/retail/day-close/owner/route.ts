@@ -330,7 +330,7 @@ export async function GET(req: Request) {
                      WHEN m.h_office_account_id IS NOT NULL THEN 'Head Office'
                      WHEN a.code = '3000' THEN 'ACC Account'
                      ELSE COALESCE(a.name, 'Other Income') END,
-                m.party_name, NULL AS paid_by, m.note, m.payment_method,
+                m.party_name, NULL AS paid_by, m.note, COALESCE(m.payment_method, 'cash') AS payment_method,
                 CASE WHEN m.kind = 'owner_cash_out' THEN -m.amount_paisa
                      ELSE m.amount_paisa END,
                 NULL AS h_office_name
