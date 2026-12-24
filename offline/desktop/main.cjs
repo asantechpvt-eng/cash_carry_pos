@@ -1537,7 +1537,14 @@ ipcMain.handle("offline:sync-now", (event, quiet, mode) => {
   // Time (owner Dec 24 — first attach to a fresh sync server).
   const m = ["selected", "import-all", "full-everything", "upload-first"].includes(mode)
     ? mode : "selected";
-  syncNow(quiet !== true, m);
+  // A popup button press is ALWAYS a manual run (owner Dec 25,
+  // 2026): "quiet" only suppresses the completion dialog — it
+  // must never demote the press to an auto run. The old line
+  // passed manual=false whenever quiet=true (which the popup
+  // always sends), so every press silently died on the auto
+  // gates (Auto Sync OFF, or the interval gate) — no worker, no
+  // progress line, no error, nothing pushed.
+  syncNow(true, m, { quiet: quiet === true });
   return true;
 });
 /** This computer's persistent sync device key (owner Dec 24,
@@ -2156,7 +2163,7 @@ function syncNow(manual, mode = "selected", opts = {}) {
         }, null, 2));
       } catch { /* display only */ }
     }
-    if (manual) {
+    if (manual && !opts.quiet) {
       let msg = "Sync complete.";
       try {
         const r = JSON.parse(out.trim().split("\n").pop());
