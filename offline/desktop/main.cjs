@@ -3487,9 +3487,9 @@ async function restoreLegacyCursorScheme() {
     const restored = backup.entries.every((e) => (values[e.name] || "").trim().toLowerCase() === String(e.value).trim().toLowerCase());
     if (restored && reloaded) {
       renameSync(CURSOR_SCHEME_BACKUP_FILE, CURSOR_SCHEME_BACKUP_FILE + ".restored.json");
-      log("Legacy cursor scheme: purani build ki badli hui Windows cursor setting asal values par restore ho gayi (one-time cleanup). Ab app koi system setting nahi badalta — circle in-app cursor guard se handle hota hai.");
+      log("Legacy cursor scheme restored: the Windows cursor setting changed by the older build is back to its original values (one-time cleanup). The app no longer changes any system setting — the busy circle is handled inside the app by the cursor guard.");
     } else {
-      log(`Legacy cursor scheme restore WARNING: restored=${restored}, sessionReload=${reloaded ? "ok" : "FAILED"} — agli restart par dobara koshish hogi.`);
+      log(`Legacy cursor scheme restore WARNING: restored=${restored}, sessionReload=${reloaded ? "ok" : "FAILED"} — will retry on the next start.`);
     }
   } catch { /* best effort: restore kabhi boot nahi rokta */ }
 }
