@@ -1,18 +1,13 @@
-// In-app busy-cursor guard (owner Dec 24, 2026, long-term
-// hukm): "permanent solution chahiye, har kisi ke system mein
-// setting nahi kar sakte — app apne andar hi circle wala masla
-// khud handle kare, customer ke system par alag setting na
-// karni paray."
-//
-// Is liye v1.1.155/156-early wala rasta (Windows ki HKCU cursor
-// scheme registry mein badalna) KHATAM hai: wo system ki
-// setting thi, is app ke bahar ki har app par asar karti thi,
-// aur har customer ke system par app ko wahi system change
-// karna parta tha. Ab app koi system setting NAHI badalta.
-// (Jin PCs par purani build ne scheme badli thi, un ki asal
-// values startup par EK dafa backup se wapas restore ho jati
-// hain — main.cjs restoreLegacyCursorScheme — phir registry ko
-// kabhi haath nahi lagta.)
+// In-app busy-cursor guard (owner Dec 24, 2026): renderer ke
+// andar atak jane wale PAGE cursor ke liye doosri layer.
+// Pehli aur asal layer ab cursor-scheme.cjs hai (owner ka
+// naya hukm Dec 24: manual setting restart par reset ho
+// jati hai, is liye app har start par busy slots khud plain
+// arrow par set karti hai + watchdog). Guard us ke sath
+// barkarar hai kyunke ye page ke andar ke stuck cursor ko
+// bhi saaf karta hai — lekin akela ye restart wale OS
+// cold-start circle ko rok hi nahi sakta tha (wajah
+// cursor-scheme.cjs ke header mein hai).
 //
 // Asal masla (video forensics Dec 24): Windows ka animated
 // "Working in background" cursor (IDC_APPSTARTING) Chromium
