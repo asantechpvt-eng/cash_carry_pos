@@ -14,7 +14,7 @@
 // showing an empty or invented report.
 
 import { useEffect, useState } from "react";
-import SyncReport from "../../../components/SyncReport";
+import SyncReport from "../../components/SyncReport";
 import type { SyncHistoryEntry } from "@/lib/sync-report";
 import { Card, EmptyNote } from "../../components/ui";
 
