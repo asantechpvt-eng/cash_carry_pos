@@ -52,15 +52,28 @@ test("self-heal only when the database never finished first setup", () => {
 // the tenant count, so a real shop with 0 local sales — exactly a
 // counter PC, whose sales live on the main computer — passed the
 // heal test and its database was renamed aside with a fresh seed
-// on top (v1.1.157 counter report). Any sign of a real shop must
-// block the heal, above all the shop tenant itself.
-test("self-heal never touches a database that holds a real shop", () => {
-  // The exact counter case: shop tenant exists, 0 local sales.
-  assert.equal(healDecision({ ...EMPTY_DB, tenants: 1 }), false);
-  // Every other single sign of a shop blocks it on its own too.
-  for (const key of Object.keys(EMPTY_DB)) {
+// on top (v1.1.157 counter report). Any shop BUSINESS record
+// (products, customers, suppliers, sales, cash counts) must block
+// the heal; seed identity alone (tenant/users/branches from an
+// unfinished first setup) must not, or the build-14 partial
+// database bricks the PC on every start.
+test("self-heal never touches a database that holds shop business data", () => {
+  // Every single kind of business record blocks the heal on its
+  // own — above all a working counter's synced products, even
+  // with 0 local sales (its sales live on the main computer).
+  for (const key of ["products", "customers", "suppliers", "salesRows", "cashCounts"]) {
     assert.equal(healDecision({ ...EMPTY_DB, [key]: 1 }), false, `heal must not fire when ${key} is present`);
   }
+  assert.equal(healDecision({ ...EMPTY_DB, tenants: 1, products: 5 }), false);
+});
+
+test("self-heal still repairs a seed-only partial first setup", () => {
+  // The build-14 / Actions smoke case: schema applied and the
+  // seed shop created, but the applied-files record is gone and
+  // no business was ever recorded. Without the heal this PC
+  // fails every start forever; the seed-only database is moved
+  // aside as a backup (never deleted) and setup completes.
+  assert.equal(healDecision({ ...EMPTY_DB, tenants: 1, users: 3, branches: 1 }), true);
 });
 
 // Dec 24, 2026 pin: the pgdata rename-aside path only ever fires

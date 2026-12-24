@@ -488,23 +488,29 @@ async function pgClient(db, opts = {}) {
 // (its sales live on the main computer), so the heal could rename
 // a real shop database aside and seed a fresh empty one — the
 // counter then opened like a brand-new shop (v1.1.157 report).
-// The heal now requires EVERY sign of a shop to be absent: no
-// tenant of any slug (the seed creates the shop tenant before the
-// shop can ever be used), no users, no branches, no products, no
-// customers, no suppliers, no sales and no cash counts. Any one of
-// them present means a real shop exists and the database is NEVER
-// renamed or rebuilt automatically; the original error surfaces
-// instead so the shop keeps its data.
+// The heal now requires every sign of shop BUSINESS data to be
+// absent: no products, no customers, no suppliers, no sales and
+// no cash counts. Any one of them present means the shop has real
+// records and the database is NEVER renamed or rebuilt
+// automatically; the original error surfaces instead so the shop
+// keeps its data. The seed identity alone (tenant, users,
+// branches — created by first setup itself, before any business
+// exists) does not block the heal: a database holding only the
+// seed is a first setup that never finished (the build-14 partial
+// database: schema applied, applied-files record gone, seed in
+// place), and without the heal that PC fails every start forever.
+// Even then the old database is only renamed aside as a
+// timestamped backup — nothing is ever deleted.
 const ALREADY_EXISTS_CODES = new Set(["42P07", "42710", "42P06", "42701"]);
 export function isAlreadyExistsError(e) {
   return !!e && ALREADY_EXISTS_CODES.has(e.code);
 }
 export function healDecision(facts) {
-  const signs = [
-    facts.tenants, facts.users, facts.branches, facts.products,
-    facts.customers, facts.suppliers, facts.salesRows, facts.cashCounts,
+  const businessSigns = [
+    facts.products, facts.customers, facts.suppliers,
+    facts.salesRows, facts.cashCounts,
   ];
-  return signs.every((n) => n === 0);
+  return businessSigns.every((n) => n === 0);
 }
 
 // Folders/files that only exist inside a real PostgreSQL cluster.
