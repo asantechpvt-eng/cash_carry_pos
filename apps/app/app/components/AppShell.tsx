@@ -3419,47 +3419,47 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           onClick={() => { setSyncMsg(null); setSyncReconnect(false); setSyncOpen(false); }}
         >
           <div
-            className="max-h-[calc(100vh-2rem)] w-full max-w-6xl overflow-y-auto rounded-3xl bg-[#faf8f5] text-[#2b2624] shadow-2xl ring-1 ring-[#bfa06f]/60"
+            className="max-h-[calc(100vh-1rem)] w-full max-w-6xl overflow-y-auto rounded-2xl bg-[#faf8f5] text-[#2b2624] shadow-2xl ring-1 ring-[#bfa06f]/60"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center gap-3 bg-gradient-to-r from-[#5d3a36] via-[#8a4a44] to-[#9c554d] px-5 py-4 text-white">
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#d9b96a] text-lg font-black tracking-tight text-[#5d3a36] shadow">
+            <div className="flex items-center gap-3 bg-gradient-to-r from-[#5d3a36] via-[#8a4a44] to-[#9c554d] px-4 py-2 text-white">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#d9b96a] text-sm font-black tracking-tight text-[#5d3a36] shadow">
                 AK
               </span>
               <div className="min-w-0 flex-1">
-                <h2 className="text-xl font-black leading-tight">Live Sync</h2>
-                <p className="truncate text-[13px] font-medium text-[#f0e2c4]">
+                <h2 className="text-base font-black leading-tight">Live Sync</h2>
+                <p className="truncate text-[11px] font-medium text-[#f0e2c4]">
                   Alkareem Cash and Carry · Main computer
                 </p>
               </div>
               <button
                 type="button"
                 aria-label="Close Sync"
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-xl font-bold text-white transition hover:bg-white/25"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-lg font-bold text-white transition hover:bg-white/25"
                 onClick={() => { setSyncMsg(null); setSyncReconnect(false); setSyncOpen(false); }}
               >×</button>
             </div>
 
-            <div className="space-y-4 px-5 py-5">
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-2xl bg-white px-2 py-3 ring-1 ring-[#ead9b0]">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Connection</p>
-                  <p className={`mt-1 text-sm font-extrabold ${syncInfo.connected ? "text-emerald-700" : "text-red-700"}`}>
+            <div className="space-y-2.5 px-4 py-3">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-0.5 rounded-xl bg-white px-3 py-1.5 text-xs ring-1 ring-[#ead9b0]">
+                <span className="font-semibold text-[#8a6d1f]">
+                  Connection:{" "}
+                  <span className={`font-extrabold ${syncInfo.connected ? "text-emerald-700" : "text-red-700"}`}>
                     {syncInfo.connected ? "Connected" : "Not connected"}
-                  </p>
-                </div>
-                <div className="rounded-2xl bg-white px-2 py-3 ring-1 ring-[#ead9b0]">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Last sync</p>
-                  <p className="mt-1 truncate text-sm font-extrabold">
+                  </span>
+                </span>
+                <span className="font-semibold text-[#8a6d1f]">
+                  Last sync:{" "}
+                  <span className="font-extrabold text-[#2b2624]">
                     {syncInfo.lastSyncAt ? new Date(syncInfo.lastSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "Not yet"}
-                  </p>
-                </div>
-                <div className="rounded-2xl bg-white px-2 py-3 ring-1 ring-[#ead9b0]">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Waiting to sync</p>
-                  <p className={`mt-1 text-sm font-extrabold ${(syncInfo.pending ?? 0) > 0 ? "text-red-700" : "text-[#92600a]"}`}>
+                  </span>
+                </span>
+                <span className="font-semibold text-[#8a6d1f]">
+                  Waiting to sync:{" "}
+                  <span className={`font-extrabold ${(syncInfo.pending ?? 0) > 0 ? "text-red-700" : "text-[#92600a]"}`}>
                     {syncInfo.pending ?? 0}
-                  </p>
-                </div>
+                  </span>
+                </span>
               </div>
 
               <SyncConnectionCard
@@ -3491,7 +3491,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 </p>
               ) : !syncInfo.configured || syncReconnect ? (
                 <form
-                  className="space-y-3"
+                  className="space-y-2.5"
                   onSubmit={async (e) => {
                     e.preventDefault();
                     setSyncBusy(true);
@@ -3512,8 +3512,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     }
                   }}
                 >
-                  <div className="space-y-3 rounded-3xl bg-white p-4 ring-2 ring-[#9c554d]/60">
-                    <p className="text-base font-black text-[#5d3a36]">
+                  <div className="space-y-2 rounded-2xl bg-white p-3 ring-2 ring-[#9c554d]/60">
+                    <p className="text-sm font-black text-[#5d3a36]">
                       {syncInfo.configured ? "Reconnect this main computer" : "Connect this main computer"}
                     </p>
                     <label className="block">
@@ -3523,11 +3523,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                         onChange={(e) => setSyncServer(e.target.value)}
                         autoComplete="off"
                         spellCheck={false}
-                        className="w-full rounded-xl border-2 border-[#9c554d]/50 bg-[#faf8f5] px-3.5 py-3.5 text-lg font-extrabold text-[#5d3a36] outline-none focus:border-[#9c554d] focus:ring-2 focus:ring-[#bfa06f]/40"
+                        className="w-full rounded-xl border-2 border-[#9c554d]/50 bg-[#faf8f5] px-3 py-2 text-base font-extrabold text-[#5d3a36] outline-none focus:border-[#9c554d] focus:ring-2 focus:ring-[#bfa06f]/40"
                         placeholder="pos.akcc.pk"
                         autoFocus
                       />
-                      <span className="mt-1 block text-xs font-semibold text-[#8a6d1f]">
+                      <span className="mt-0.5 block text-[11px] font-semibold text-[#8a6d1f]">
                         The address of your live site — the same address you open in the browser.
                       </span>
                     </label>
@@ -3539,7 +3539,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                           value={syncUsername}
                           onChange={(e) => setSyncUsername(e.target.value)}
                           autoComplete="username"
-                          className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3.5 py-3 text-[15px] font-semibold outline-none focus:border-[#9c554d] focus:ring-2 focus:ring-[#bfa06f]/40"
+                          className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#9c554d] focus:ring-2 focus:ring-[#bfa06f]/40"
                           placeholder="Username"
                         />
                       </label>
@@ -3550,7 +3550,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                           value={syncPassword}
                           onChange={(e) => setSyncPassword(e.target.value)}
                           autoComplete="current-password"
-                          className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3.5 py-3 text-[15px] font-semibold outline-none focus:border-[#9c554d] focus:ring-2 focus:ring-[#bfa06f]/40"
+                          className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#9c554d] focus:ring-2 focus:ring-[#bfa06f]/40"
                           placeholder="Password"
                         />
                       </label>
@@ -3558,14 +3558,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     <button
                       type="submit"
                       disabled={syncBusy || !syncUsername.trim() || !syncPassword || !syncServer.trim()}
-                      className="w-full rounded-2xl bg-gradient-to-r from-[#7d423c] to-[#9c554d] px-4 py-3.5 text-base font-black text-white shadow ring-1 ring-[#bfa06f]/70 transition hover:brightness-110 disabled:opacity-50"
+                      className="w-full rounded-xl bg-gradient-to-r from-[#7d423c] to-[#9c554d] px-4 py-2.5 text-sm font-black text-white shadow ring-1 ring-[#bfa06f]/70 transition hover:brightness-110 disabled:opacity-50"
                     >
                       {syncBusy ? "Connecting…" : syncInfo.configured ? "Reconnect Main Computer" : "Connect Main Computer"}
                     </button>
                     {syncInfo.configured ? (
                       <button
                         type="button"
-                        className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3 py-2.5 text-sm font-extrabold text-[#5d3a36] transition hover:bg-[#f1eadf]"
+                        className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3 py-2 text-[13px] font-extrabold text-[#5d3a36] transition hover:bg-[#f1eadf]"
                         onClick={() => setSyncReconnect(false)}
                       >Cancel</button>
                     ) : null}
@@ -3575,19 +3575,20 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   </div>
                 </form>
               ) : (
-                <div className="space-y-3">
+                <div className="grid items-start gap-3 lg:grid-cols-2">
+                  <div className="space-y-2.5">
                   {syncInfo.serverUrl ? (
-                    <div className="rounded-2xl bg-white px-4 py-3 ring-2 ring-[#9c554d]/40">
+                    <div className="rounded-xl bg-white px-3 py-2 ring-2 ring-[#9c554d]/40">
                       <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Sync server:</p>
-                      <p className="mt-0.5 text-lg font-black leading-tight text-[#5d3a36]">
+                      <p className="mt-0.5 text-base font-black leading-tight text-[#5d3a36]">
                         {syncInfo.serverUrl.replace(/^https?:\/\//, "").replace(/\/$/, "")}
                       </p>
-                      <p className="mt-0.5 text-xs font-semibold text-[#8a6d1f]">
+                      <p className="mt-0.5 text-[11px] font-semibold text-[#8a6d1f]">
                         To change the address, use Reconnect below.
                       </p>
                     </div>
                   ) : null}
-                  <p className="rounded-2xl bg-[#f6f1e9] px-4 py-3 text-sm font-semibold text-[#6f5b3e] ring-1 ring-[#bfa06f]/50">
+                  <p className="rounded-xl bg-[#f6f1e9] px-3 py-2 text-[13px] font-semibold text-[#6f5b3e] ring-1 ring-[#bfa06f]/50">
                     {syncInfo.syncEnabled === false
                       ? "Sync is OFF — turn it ON below."
                       : syncInfo.running
@@ -3597,7 +3598,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                         : "Connected. Nothing imports by itself — choose an action below."}
                   </p>
                   {syncInfo.lastError ? (
-                    <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-bold text-red-800 ring-1 ring-red-200">
+                    <p className="rounded-xl bg-red-50 px-3 py-2 text-[13px] font-bold text-red-800 ring-1 ring-red-200">
                       Last sync needs attention. Press Sync Now, or reconnect the main computer below.
                     </p>
                   ) : null}
@@ -3622,7 +3623,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                         key={mode}
                         type="button"
                         disabled={syncInfo.running || syncInfo.syncEnabled === false}
-                        className={`w-full rounded-2xl px-4 py-3 text-left shadow ring-1 transition disabled:opacity-60 ${mode === "selected" ? "bg-gradient-to-r from-[#7d423c] to-[#9c554d] text-white ring-[#bfa06f]/70 hover:brightness-110" : "bg-white text-[#5d3a36] ring-[#ddd3c4] hover:bg-[#f1eadf]"}`}
+                        className={`w-full rounded-xl px-3 py-2 text-left shadow ring-1 transition disabled:opacity-60 ${mode === "selected" ? "bg-gradient-to-r from-[#7d423c] to-[#9c554d] text-white ring-[#bfa06f]/70 hover:brightness-110" : "bg-white text-[#5d3a36] ring-[#ddd3c4] hover:bg-[#f1eadf]"}`}
                         onClick={async () => {
                           if (mode !== "selected" && !window.confirm(`${label}? This can take a few minutes. Punching stays fast and no data is deleted.`)) return;
                           const bridge = (window as unknown as { offlineApp?: { syncNow?: (quiet: boolean, mode: string) => Promise<boolean> } }).offlineApp;
@@ -3631,7 +3632,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                           setTimeout(() => void refreshSync(), 1200);
                         }}
                       >
-                        <span className="block text-base font-black">
+                        <span className="block text-sm font-black">
                           {syncInfo.syncEnabled === false ? "Sync is OFF" : syncInfo.running ? "Syncing…" : label}
                         </span>
                         <span className={`block text-xs font-semibold ${mode === "selected" ? "text-[#f0e2c4]" : "text-[#8a6d1f]"}`}>{hint}</span>
@@ -3641,7 +3642,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   <button
                     type="button"
                     disabled={me?.role !== "owner"}
-                    className={`w-full rounded-xl px-3 py-2.5 text-sm font-extrabold ring-1 transition disabled:cursor-not-allowed disabled:opacity-50 ${syncInfo.syncEnabled === false ? "bg-red-50 text-red-800 ring-red-200 hover:bg-red-100" : "bg-[#f6f1e9] text-[#6f5b3e] ring-[#bfa06f]/50 hover:bg-[#f1eadf]"}`}
+                    className={`w-full rounded-xl px-3 py-2 text-[13px] font-extrabold ring-1 transition disabled:cursor-not-allowed disabled:opacity-50 ${syncInfo.syncEnabled === false ? "bg-red-50 text-red-800 ring-red-200 hover:bg-red-100" : "bg-[#f6f1e9] text-[#6f5b3e] ring-[#bfa06f]/50 hover:bg-[#f1eadf]"}`}
                     onClick={async () => {
                       const bridge = (window as unknown as { offlineApp?: { syncSettings?: (n: object) => Promise<unknown> } }).offlineApp;
                       await bridge?.syncSettings?.({ syncEnabled: syncInfo.syncEnabled === false }).catch(() => {});
@@ -3666,7 +3667,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     <select
                       disabled={me?.role !== "owner"}
                       aria-label="Auto sync interval"
-                      className="rounded-xl border border-[#ddd3c4] bg-white px-3 py-2.5 text-sm font-extrabold text-[#5d3a36]"
+                      className="rounded-xl border border-[#ddd3c4] bg-white px-3 py-2 text-[13px] font-extrabold text-[#5d3a36]"
                       value={syncInfo.intervalMinutes}
                       onChange={async (e) => {
                         const bridge = (window as unknown as { offlineApp?: { syncSettings?: (n: object) => Promise<unknown> } }).offlineApp;
@@ -3681,6 +3682,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       ))}
                     </select>
                   </div>
+                  </div>
+                  <div className="space-y-2.5">
                   <SyncCategories
                     categories={syncInfo.categories ?? defaultSyncCategories()}
                     pendingByCategory={syncInfo.pendingByCategory}
@@ -3696,13 +3699,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   <SyncReport history={syncInfo.history} />
                   <button
                     type="button"
-                    className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3 py-2.5 text-sm font-extrabold text-[#5d3a36] transition hover:bg-[#f1eadf]"
+                    className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3 py-2 text-[13px] font-extrabold text-[#5d3a36] transition hover:bg-[#f1eadf]"
                     onClick={() => { setSyncMsg(null); setSyncReconnect(true); }}
                   >Reconnect Main Computer</button>
                   <button
                     type="button"
                     disabled={me?.role !== "owner"}
-                    className="w-full rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm font-extrabold text-red-800 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="w-full rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[13px] font-extrabold text-red-800 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
                     onClick={async () => {
                       if (!window.confirm("Disconnect this main computer? Sync will stop until a main computer connects again. Unsynced work stays safe on this computer — nothing is deleted.")) return;
                       const bridge = (window as unknown as { offlineApp?: { syncDisconnect?: () => Promise<{ ok: boolean; serverReleased?: boolean }> } }).offlineApp;
@@ -3716,11 +3719,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       setTimeout(() => void refreshSync(), 800);
                     }}
                   >Disconnect This Computer</button>
+                  </div>
                 </div>
               )}
 
               {syncMsg ? (
-                <p className={`rounded-2xl px-4 py-3 text-sm font-bold ring-1 ${syncMsg.ok ? "bg-[#f6f1e9] text-[#6f5b3e] ring-[#bfa06f]/50" : "bg-red-50 text-red-800 ring-red-200"}`}>
+                <p className={`rounded-xl px-3 py-2 text-[13px] font-bold ring-1 ${syncMsg.ok ? "bg-[#f6f1e9] text-[#6f5b3e] ring-[#bfa06f]/50" : "bg-red-50 text-red-800 ring-red-200"}`}>
                   {syncMsg.text}
                 </p>
               ) : null}
@@ -3740,31 +3744,33 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           onClick={() => setLiveSyncOpen(false)}
         >
           <div
-            className="max-h-[calc(100vh-2rem)] w-full max-w-6xl overflow-y-auto rounded-3xl bg-[#faf8f5] text-[#2b2624] shadow-2xl ring-1 ring-[#bfa06f]/60"
+            className="max-h-[calc(100vh-1rem)] w-full max-w-6xl overflow-y-auto rounded-2xl bg-[#faf8f5] text-[#2b2624] shadow-2xl ring-1 ring-[#bfa06f]/60"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center gap-3 bg-gradient-to-r from-[#5d3a36] via-[#8a4a44] to-[#9c554d] px-5 py-4 text-white">
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#d9b96a] text-lg font-black tracking-tight text-[#5d3a36] shadow">
+            <div className="flex items-center gap-3 bg-gradient-to-r from-[#5d3a36] via-[#8a4a44] to-[#9c554d] px-4 py-2 text-white">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#d9b96a] text-sm font-black tracking-tight text-[#5d3a36] shadow">
                 AK
               </span>
               <div className="min-w-0 flex-1">
-                <h2 className="text-xl font-black leading-tight">Live Sync</h2>
-                <p className="truncate text-[13px] font-medium text-[#f0e2c4]">
+                <h2 className="text-base font-black leading-tight">Live Sync</h2>
+                <p className="truncate text-[11px] font-medium text-[#f0e2c4]">
                   Alkareem Cash and Carry · Live settings
                 </p>
               </div>
               <button
                 type="button"
                 aria-label="Close Sync"
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-xl font-bold text-white transition hover:bg-white/25"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-lg font-bold text-white transition hover:bg-white/25"
                 onClick={() => setLiveSyncOpen(false)}
               >×</button>
             </div>
-            <div className="space-y-4 px-5 py-5">
-              <div className={`rounded-2xl px-4 py-3.5 ring-1 ${liveSync.connected ? "bg-emerald-50 ring-emerald-300" : "bg-white ring-[#ead9b0]"}`}>
+            <div className="space-y-2.5 px-4 py-3">
+              <div className="grid items-start gap-3 lg:grid-cols-2">
+                <div className="space-y-2.5">
+              <div className={`rounded-xl px-3 py-2 ring-1 ${liveSync.connected ? "bg-emerald-50 ring-emerald-300" : "bg-white ring-[#ead9b0]"}`}>
                 <div className="flex items-center gap-2.5">
                   <span className={`h-3.5 w-3.5 shrink-0 rounded-full ${liveSync.connected ? "bg-emerald-500" : liveSync.configured ? "bg-red-500" : "bg-[#bfa06f]"}`} />
-                  <p className={`text-base font-black ${liveSync.connected ? "text-emerald-900" : "text-[#5d3a36]"}`}>
+                  <p className={`text-sm font-black ${liveSync.connected ? "text-emerald-900" : "text-[#5d3a36]"}`}>
                     {liveSync.connected
                       ? "Main computer is connected"
                       : liveSync.configured
@@ -3773,22 +3779,22 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   </p>
                 </div>
                 {liveSync.configured ? (
-                  <div className="mt-3 grid grid-cols-3 gap-2">
-                    <div className="rounded-xl bg-white/80 px-3 py-2 ring-1 ring-[#ead9b0]">
+                  <div className="mt-2 grid grid-cols-3 gap-2">
+                    <div className="rounded-lg bg-white/80 px-2.5 py-1.5 ring-1 ring-[#ead9b0]">
                       <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Computer</p>
-                      <p className="mt-0.5 truncate text-sm font-extrabold text-[#5d3a36]">
+                      <p className="mt-0.5 truncate text-[13px] font-extrabold text-[#5d3a36]">
                         {liveSync.deviceName || "Main Computer"}
                       </p>
                     </div>
-                    <div className="rounded-xl bg-white/80 px-3 py-2 ring-1 ring-[#ead9b0]">
+                    <div className="rounded-lg bg-white/80 px-2.5 py-1.5 ring-1 ring-[#ead9b0]">
                       <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Connected to</p>
-                      <p className="mt-0.5 truncate text-sm font-extrabold text-[#5d3a36]">
+                      <p className="mt-0.5 truncate text-[13px] font-extrabold text-[#5d3a36]">
                         {typeof window !== "undefined" ? window.location.host : ""}
                       </p>
                     </div>
-                    <div className="rounded-xl bg-white/80 px-3 py-2 ring-1 ring-[#ead9b0]">
+                    <div className="rounded-lg bg-white/80 px-2.5 py-1.5 ring-1 ring-[#ead9b0]">
                       <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Last sync</p>
-                      <p className="mt-0.5 truncate text-sm font-extrabold text-[#5d3a36]">
+                      <p className="mt-0.5 truncate text-[13px] font-extrabold text-[#5d3a36]">
                         {liveSync.lastSyncAt
                           ? new Date(liveSync.lastSyncAt).toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
                           : "Not yet"}
@@ -3796,17 +3802,17 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     </div>
                   </div>
                 ) : (
-                  <p className="mt-1 text-[13px] font-semibold text-[#6f5b3e]">
+                  <p className="mt-1 text-xs font-semibold text-[#6f5b3e]">
                     Connect it from the main computer — the address is below.
                   </p>
                 )}
               </div>
-              <div className="rounded-2xl bg-white px-4 py-3.5 ring-2 ring-[#9c554d]/50">
+              <div className="rounded-xl bg-white px-3 py-2 ring-2 ring-[#9c554d]/50">
                 <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Sync server address</p>
-                <p className="mt-0.5 text-lg font-black leading-tight text-[#5d3a36]">
+                <p className="mt-0.5 text-base font-black leading-tight text-[#5d3a36]">
                   {typeof window !== "undefined" ? window.location.host : ""}
                 </p>
-                <p className="mt-1 text-[13px] font-semibold leading-relaxed text-[#6f5b3e]">
+                <p className="mt-0.5 text-xs font-semibold leading-snug text-[#6f5b3e]">
                   To connect the shop: on the <strong>main computer</strong>, open the
                   offline app, tap <strong>Sync</strong> in the top bar, type this address
                   in <strong>“Sync server address”</strong> and sign in with the live
@@ -3816,7 +3822,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 </p>
               </div>
               {liveSync.configured ? (
-                <p className="rounded-2xl bg-[#f6f1e9] px-4 py-3 text-sm font-semibold text-[#6f5b3e] ring-1 ring-[#bfa06f]/50">
+                <p className="rounded-xl bg-[#f6f1e9] px-3 py-2 text-[13px] font-semibold text-[#6f5b3e] ring-1 ring-[#bfa06f]/50">
                   {liveSync.connected
                     ? "Settings saved here reach the main computer on its next sync."
                     : "Settings saved here apply when the main computer connects again."}
@@ -3824,27 +3830,27 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               ) : null}
               <button
                 type="button"
-                className={`w-full rounded-xl px-3 py-2.5 text-sm font-extrabold ring-1 transition ${liveSync.settings.syncEnabled === false ? "bg-red-50 text-red-800 ring-red-200 hover:bg-red-100" : "bg-[#f6f1e9] text-[#6f5b3e] ring-[#bfa06f]/50 hover:bg-[#f1eadf]"}`}
+                className={`w-full rounded-xl px-3 py-2 text-[13px] font-extrabold ring-1 transition ${liveSync.settings.syncEnabled === false ? "bg-red-50 text-red-800 ring-red-200 hover:bg-red-100" : "bg-[#f6f1e9] text-[#6f5b3e] ring-[#bfa06f]/50 hover:bg-[#f1eadf]"}`}
                 onClick={() => void saveLiveSync({ ...liveSync.settings, syncEnabled: !liveSync.settings.syncEnabled })}
               >
                 Sync: {liveSync.settings.syncEnabled === false ? "OFF — tap to turn ON" : "ON — tap to turn OFF"}
               </button>
               {liveSync.settings.syncEnabled === false ? (
-                <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 ring-1 ring-amber-200">
+                <p className="rounded-lg bg-amber-50 px-3 py-1.5 text-[11px] font-bold text-amber-900 ring-1 ring-amber-200">
                   Applies on the main computer at its next sync.
                 </p>
               ) : null}
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  className="flex-1 rounded-xl border border-[#ddd3c4] bg-white px-3 py-2.5 text-sm font-extrabold text-[#5d3a36] transition hover:bg-[#f1eadf]"
+                  className="flex-1 rounded-xl border border-[#ddd3c4] bg-white px-3 py-2 text-[13px] font-extrabold text-[#5d3a36] transition hover:bg-[#f1eadf]"
                   onClick={() => void saveLiveSync({ ...liveSync.settings, autoSync: !liveSync.settings.autoSync })}
                 >
                   Auto Sync: {liveSync.settings.autoSync ? "ON" : "OFF"}
                 </button>
                 <select
                   aria-label="Auto sync interval"
-                  className="rounded-xl border border-[#ddd3c4] bg-white px-3 py-2.5 text-sm font-extrabold text-[#5d3a36]"
+                  className="rounded-xl border border-[#ddd3c4] bg-white px-3 py-2 text-[13px] font-extrabold text-[#5d3a36]"
                   value={liveSync.settings.intervalMinutes}
                   onChange={(e) => void saveLiveSync({ ...liveSync.settings, intervalMinutes: Number(e.target.value) })}
                 >
@@ -3868,7 +3874,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     key={mode}
                     type="button"
                     disabled={liveSync.settings.syncEnabled === false}
-                    className={`w-full rounded-2xl px-4 py-3 text-left shadow ring-1 transition disabled:opacity-60 ${mode === "selected" ? "bg-gradient-to-r from-[#7d423c] to-[#9c554d] text-white ring-[#bfa06f]/70 hover:brightness-110" : "bg-white text-[#5d3a36] ring-[#ddd3c4] hover:bg-[#f1eadf]"}`}
+                    className={`w-full rounded-xl px-3 py-2 text-left shadow ring-1 transition disabled:opacity-60 ${mode === "selected" ? "bg-gradient-to-r from-[#7d423c] to-[#9c554d] text-white ring-[#bfa06f]/70 hover:brightness-110" : "bg-white text-[#5d3a36] ring-[#ddd3c4] hover:bg-[#f1eadf]"}`}
                     onClick={() => {
                       if (mode !== "selected" && !window.confirm(`${label}? The offline main computer will run it on its next sync.`)) return;
                       void saveLiveSync({
@@ -3878,11 +3884,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       setLiveSyncMsg(`${label} requested. The offline main computer will run it on its next sync — if Auto Sync is OFF, press Sync there.`);
                     }}
                   >
-                    <span className="block text-base font-black">{label}</span>
+                    <span className="block text-sm font-black">{label}</span>
                     <span className={`block text-xs font-semibold ${mode === "selected" ? "text-[#f0e2c4]" : "text-[#8a6d1f]"}`}>{hint}</span>
                   </button>
                 ))}
               </div>
+                </div>
+                <div className="space-y-2.5">
               <SyncCategories
                 categories={liveSync.settings.categories}
                 canEdit
@@ -3892,7 +3900,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               {liveSync.configured ? (
                 <button
                   type="button"
-                  className="w-full rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm font-extrabold text-red-800 transition hover:bg-red-100"
+                  className="w-full rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[13px] font-extrabold text-red-800 transition hover:bg-red-100"
                   onClick={async () => {
                     if (!window.confirm("Disconnect the main computer? Its sync sign-in stops working at once and sync pauses until a main computer connects again. No shop data is deleted.")) return;
                     try {
@@ -3907,11 +3915,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 >Disconnect Main Computer</button>
               ) : null}
               {liveSyncMsg ? (
-                <p className="rounded-2xl bg-[#f6f1e9] px-4 py-3 text-sm font-bold text-[#6f5b3e] ring-1 ring-[#bfa06f]/50">
+                <p className="rounded-xl bg-[#f6f1e9] px-3 py-2 text-[13px] font-bold text-[#6f5b3e] ring-1 ring-[#bfa06f]/50">
                   {liveSyncMsg}
                 </p>
               ) : null}
-              <p className="text-center text-xs font-medium text-[#8a6d1f]">
+                </div>
+              </div>
+              <p className="text-center text-[11px] font-medium text-[#8a6d1f]">
                 Only changed data syncs · Background sync · Punching stays fast
               </p>
             </div>

@@ -83,7 +83,7 @@ export function SyncConnectionCard({
   const checking = connected === null;
   return (
     <div
-      className={`rounded-2xl px-4 py-3.5 ring-1 ${
+      className={`rounded-xl px-3 py-2 ring-1 ${
         isUp
           ? "bg-emerald-50 ring-emerald-300"
           : checking
@@ -97,7 +97,7 @@ export function SyncConnectionCard({
             isUp ? "bg-emerald-500" : checking ? "bg-[#bfa06f]" : "bg-red-500"
           } ${checking ? "animate-pulse" : ""}`}
         />
-        <p className={`text-base font-black ${isUp ? "text-emerald-900" : checking ? "text-[#5d3a36]" : "text-red-900"}`}>
+        <p className={`text-sm font-black ${isUp ? "text-emerald-900" : checking ? "text-[#5d3a36]" : "text-red-900"}`}>
           {isUp ? "Connected" : checking ? "Checking connection…" : "Not connected"}
         </p>
         {serverUrl ? (
@@ -106,7 +106,7 @@ export function SyncConnectionCard({
           </span>
         ) : null}
       </div>
-      <p className="mt-1.5 text-[13px] font-semibold leading-relaxed text-[#6f5b3e]">
+      <p className="mt-1 text-xs font-semibold leading-snug text-[#6f5b3e]">
         {isUp
           ? `Connection is live${lastSyncAt ? ` — last sync ${fmtTime(lastSyncAt)}` : ""}. Changes move both ways within seconds while Auto Sync is on.`
           : checking
@@ -116,11 +116,11 @@ export function SyncConnectionCard({
                 ? "The sync server is not reachable right now. Check the internet connection."
                 : "This main computer is not signed in to the sync server yet.")}
       </p>
-      <div className="mt-2.5 flex items-center gap-2">
+      <div className="mt-1.5 flex items-center gap-2">
         <button
           type="button"
           disabled={testing}
-          className="rounded-xl bg-white px-3.5 py-2 text-sm font-extrabold text-[#5d3a36] ring-1 ring-[#d8c9a8] transition hover:bg-[#f1eadf] disabled:opacity-50"
+          className="rounded-lg bg-white px-3 py-1.5 text-xs font-extrabold text-[#5d3a36] ring-1 ring-[#d8c9a8] transition hover:bg-[#f1eadf] disabled:opacity-50"
           onClick={async () => {
             setTesting(true);
             setResult(null);
@@ -135,16 +135,14 @@ export function SyncConnectionCard({
           {testing ? "Testing…" : "Test Connection"}
         </button>
         {result ? (
-          <p className={`text-[13px] font-bold ${result.ok ? "text-emerald-800" : "text-red-800"}`}>
+          <p className={`text-xs font-bold ${result.ok ? "text-emerald-800" : "text-red-800"}`}>
             {result.message}
             {typeof result.ms === "number" ? ` (${result.ms} ms)` : ""}
           </p>
         ) : null}
       </div>
-      <p className="mt-2.5 text-xs font-semibold text-[#8a6d1f]">
-        Sync connects only from the main computer — counters never
-        connect to the sync server themselves; they work through
-        the main computer.
+      <p className="mt-1.5 text-[11px] font-semibold text-[#8a6d1f]">
+        Sync connects only from the main computer — counters work through it.
       </p>
     </div>
   );
@@ -171,9 +169,9 @@ export function SyncProgressBar({
         ? 100
         : null;
   return (
-    <div className="rounded-2xl bg-white px-4 py-3 ring-1 ring-[#ead9b0]">
+    <div className="rounded-xl bg-white px-3 py-2 ring-1 ring-[#ead9b0]">
       <div className="flex items-baseline justify-between gap-2">
-        <p className="text-sm font-black text-[#5d3a36]">
+        <p className="text-xs font-black text-[#5d3a36]">
           {phase === "done"
             ? "Sync finished"
             : phase === "receiving"
@@ -188,7 +186,7 @@ export function SyncProgressBar({
               : ""}
         </p>
       </div>
-      <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[#eee4cd]">
+      <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-[#eee4cd]">
         {pct === null ? (
           <div className="h-full w-1/3 animate-pulse rounded-full bg-gradient-to-r from-[#7d423c] to-[#9c554d]" />
         ) : (
@@ -226,7 +224,7 @@ export default function SyncReport({
   }, [history, period, direction, category, customFrom, customTo]);
 
   const chip = (active: boolean) =>
-    `rounded-full px-3 py-1.5 text-xs font-extrabold ring-1 transition ${
+    `rounded-full px-2.5 py-1 text-[11px] font-extrabold ring-1 transition ${
       active
         ? "bg-gradient-to-r from-[#7d423c] to-[#9c554d] text-white ring-[#bfa06f]/70"
         : "bg-white text-[#5d3a36] ring-[#ddd3c4] hover:bg-[#f1eadf]"
@@ -235,8 +233,8 @@ export default function SyncReport({
   return (
     <div className="space-y-2.5">
       <div>
-        <h3 className="text-sm font-black text-[#5d3a36]">Data movement report</h3>
-        <p className="text-xs font-medium text-[#8a6d1f]">
+        <h3 className="text-[13px] font-black text-[#5d3a36]">Data movement report</h3>
+        <p className="text-[11px] font-medium text-[#8a6d1f]">
           What moved, when, which way and how much — recorded from
           every real sync run on this computer.
         </p>
@@ -260,7 +258,7 @@ export default function SyncReport({
             aria-label="From date"
             value={customFrom}
             onChange={(e) => setCustomFrom(e.target.value)}
-            className="flex-1 rounded-xl border border-[#ddd3c4] bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#9c554d]"
+            className="flex-1 rounded-lg border border-[#ddd3c4] bg-white px-2.5 py-1.5 text-[13px] font-semibold outline-none focus:border-[#9c554d]"
           />
           <span className="text-xs font-bold text-[#8a6d1f]">to</span>
           <input
@@ -268,7 +266,7 @@ export default function SyncReport({
             aria-label="To date"
             value={customTo}
             onChange={(e) => setCustomTo(e.target.value)}
-            className="flex-1 rounded-xl border border-[#ddd3c4] bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#9c554d]"
+            className="flex-1 rounded-lg border border-[#ddd3c4] bg-white px-2.5 py-1.5 text-[13px] font-semibold outline-none focus:border-[#9c554d]"
           />
         </div>
       ) : null}
@@ -286,7 +284,7 @@ export default function SyncReport({
           aria-label="Category filter"
           value={category}
           onChange={(e) => setCategory(e.target.value)}
-          className="ml-auto rounded-full border border-[#ddd3c4] bg-white px-3 py-1.5 text-xs font-extrabold text-[#5d3a36]"
+          className="ml-auto rounded-full border border-[#ddd3c4] bg-white px-2.5 py-1 text-[11px] font-extrabold text-[#5d3a36]"
         >
           <option value="">All categories</option>
           {SYNC_CATEGORY_UI.map((c) => (
@@ -297,28 +295,28 @@ export default function SyncReport({
         </select>
       </div>
       <div className="grid grid-cols-2 gap-2 text-center">
-        <div className="rounded-2xl bg-white px-2 py-2.5 ring-1 ring-[#ead9b0]">
+        <div className="rounded-xl bg-white px-2 py-1.5 ring-1 ring-[#ead9b0]">
           <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">
             Offline → Live
           </p>
-          <p className="mt-0.5 text-base font-black text-[#5d3a36]">
+          <p className="mt-0.5 text-sm font-black text-[#5d3a36]">
             {report.sentTotal.toLocaleString()} records
           </p>
         </div>
-        <div className="rounded-2xl bg-white px-2 py-2.5 ring-1 ring-[#ead9b0]">
+        <div className="rounded-xl bg-white px-2 py-1.5 ring-1 ring-[#ead9b0]">
           <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">
             Live → Offline
           </p>
-          <p className="mt-0.5 text-base font-black text-[#5d3a36]">
+          <p className="mt-0.5 text-sm font-black text-[#5d3a36]">
             {report.receivedTotal.toLocaleString()} records
           </p>
         </div>
       </div>
       {report.rows.length ? (
         <div className="divide-y divide-[#ead9b0]/70 rounded-2xl bg-white ring-1 ring-[#ead9b0]">
-          {report.rows.slice(0, 25).map((row, i) => (
-            <div key={`${row.at}-${i}`} className="px-3.5 py-2.5">
-              <p className="flex flex-wrap items-center gap-2 text-sm font-extrabold text-[#2b2624]">
+          {report.rows.slice(0, 5).map((row, i) => (
+            <div key={`${row.at}-${i}`} className="px-3 py-1.5">
+              <p className="flex flex-wrap items-center gap-2 text-[13px] font-extrabold text-[#2b2624]">
                 {fmtTime(row.at)}
                 <span className="rounded-full bg-[#f6f1e9] px-2 py-0.5 text-[11px] font-black text-[#6f5b3e] ring-1 ring-[#bfa06f]/50">
                   {syncModeLabel(row.mode)}
@@ -354,7 +352,7 @@ export default function SyncReport({
           ))}
         </div>
       ) : (
-        <p className="rounded-2xl bg-white px-4 py-3 text-sm font-semibold text-[#6f5b3e] ring-1 ring-[#ead9b0]">
+        <p className="rounded-xl bg-white px-3 py-2 text-[13px] font-semibold text-[#6f5b3e] ring-1 ring-[#ead9b0]">
           No data movement in this period yet. Press Sync Now and
           the movement will appear here.
         </p>

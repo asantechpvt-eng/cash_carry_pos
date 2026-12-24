@@ -53,15 +53,15 @@ function Switch({
       aria-label={label}
       disabled={disabled}
       onClick={onToggle}
-      className={`relative h-6 w-11 shrink-0 rounded-full ring-1 transition ${
+      className={`relative h-5 w-9 shrink-0 rounded-full ring-1 transition ${
         on
           ? "bg-gradient-to-r from-[#7d423c] to-[#9c554d] ring-[#bfa06f]/70"
           : "bg-[#e7ddcb] ring-[#d8c9a8]"
       } ${disabled ? "cursor-not-allowed opacity-50" : "hover:brightness-110"}`}
     >
       <span
-        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
-          on ? "left-[22px]" : "left-0.5"
+        className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${
+          on ? "left-[18px]" : "left-0.5"
         }`}
       />
     </button>
@@ -92,14 +92,14 @@ export default function SyncCategories({
     <div className="space-y-2">
       <div className="flex items-end justify-between gap-2 px-1">
         <div>
-          <h3 className="text-sm font-black text-[#5d3a36]">What syncs</h3>
-          <p className="text-xs font-medium text-[#8a6d1f]">
+          <h3 className="text-[13px] font-black text-[#5d3a36]">What syncs</h3>
+          <p className="text-[11px] font-medium text-[#8a6d1f]">
             OFF never loses data — it syncs when turned back ON.
           </p>
         </div>
-        <div className="flex shrink-0 gap-4 text-[10px] font-black uppercase tracking-wide text-[#8a6d1f]">
-          <span className="w-11 text-center">Live →<br />Offline</span>
-          <span className="w-11 text-center">Offline →<br />Live</span>
+        <div className="flex shrink-0 gap-3 text-[10px] font-black uppercase tracking-wide text-[#8a6d1f]">
+          <span className="w-9 text-center">Live →<br />Offline</span>
+          <span className="w-9 text-center">Offline →<br />Live</span>
         </div>
       </div>
       {!canEdit ? (
@@ -113,9 +113,9 @@ export default function SyncCategories({
           const pending = pendingByCategory?.[cat.id] ?? 0;
           const lastPull = categoryPullAt?.[cat.id];
           return (
-            <div key={cat.id} className="flex items-center gap-3 px-3.5 py-2.5">
+            <div key={cat.id} className="flex items-center gap-2.5 px-3 py-1.5">
               <div className="min-w-0 flex-1">
-                <p className="flex flex-wrap items-center gap-2 text-sm font-extrabold text-[#2b2624]">
+                <p className="flex flex-wrap items-center gap-2 text-[13px] font-extrabold text-[#2b2624]">
                   {cat.label}
                   {pending > 0 ? (
                     <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-black text-red-700 ring-1 ring-red-200">
@@ -123,14 +123,14 @@ export default function SyncCategories({
                     </span>
                   ) : null}
                 </p>
-                <p className="truncate text-xs font-medium text-[#8a6d1f]" title={cat.hint}>
+                <p className="truncate text-[11px] font-medium text-[#8a6d1f]" title={cat.hint}>
                   {cat.hint}
                   {lastPull
                     ? ` · Last received ${new Date(lastPull).toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}`
                     : ""}
                 </p>
               </div>
-              <div className="flex shrink-0 gap-4">
+              <div className="flex shrink-0 gap-3">
                 <Switch
                   on={sw.pull}
                   disabled={!canEdit}
@@ -148,7 +148,7 @@ export default function SyncCategories({
           );
         })}
       </div>
-      <p className="px-1 text-xs font-medium text-[#8a6d1f]">
+      <p className="px-1 text-[11px] font-medium text-[#8a6d1f]">
         Printer settings never sync. If the same record changes on both
         sides, the newer change wins; the older one stays in the
         conflict log below.
@@ -170,8 +170,8 @@ export interface SyncConflictView {
 export function SyncConflictLog({ conflicts }: { conflicts?: SyncConflictView[] | null }) {
   if (!conflicts?.length) return null;
   return (
-    <div className="rounded-2xl bg-[#f6f1e9] px-4 py-3 ring-1 ring-[#bfa06f]/50">
-      <h3 className="text-sm font-black text-[#5d3a36]">Conflict log</h3>
+    <div className="rounded-xl bg-[#f6f1e9] px-3 py-2 ring-1 ring-[#bfa06f]/50">
+      <h3 className="text-[13px] font-black text-[#5d3a36]">Conflict log</h3>
       <p className="text-xs font-medium text-[#8a6d1f]">
         Changed on both sides — the newer change was kept.
       </p>
