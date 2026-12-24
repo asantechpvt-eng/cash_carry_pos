@@ -180,6 +180,10 @@ import {
   recentBillsF9Blocked,
   shouldPayOnCashPaidEnd,
 } from "@/lib/retail-classic-print";
+import {
+  classifyActiveElement,
+  shouldReclaimEntryFocus,
+} from "@/lib/retail-entry-focus";
 import type { RetailCounterRate } from "@/lib/retail-counter-rate";
 import type { RetailCounterView } from "@/lib/retail-counter-view";
 import {
@@ -2489,6 +2493,52 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     // The guards + lines read the current state at press time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plusFocusSignal]);
+  // Entry focus guard (owner Dec 25, 2026 video: owner
+  // session mein entry field par click ke bawajood cursor
+  // nahi aaya, typing kahin nahi gayi — focus body par gir
+  // gaya tha). Jab bhi focus kisi field/button se hat kar
+  // KAHIN NAHI (document.body) jaye aur koi popup/panel/gate
+  // screen par na ho, cursor khud entry field par wapas —
+  // kisi asal focus holder (Qty/Price/customer/discount…)
+  // se kabhi nahi ladhta. Faisla lib/retail-entry-focus
+  // mein pin hai.
+  useEffect(() => {
+    const onFocusOut = () => {
+      requestAnimationFrame(() => {
+        if (!entryRef.current) return;
+        const popupOpen =
+          openCounterPopupLabels().length > 0 ||
+          openPanel !== null ||
+          billSearchOpen ||
+          recentBillsOpen ||
+          customerFormOpen ||
+          deleteRowOpen ||
+          productListOpen;
+        if (
+          shouldReclaimEntryFocus({
+            activeKind: classifyActiveElement(
+              document.activeElement,
+              entryRef.current,
+            ),
+            popupOpen,
+            gateBlocking: false,
+          })
+        ) {
+          entryRef.current.focus();
+        }
+      });
+    };
+    window.addEventListener("focusout", onFocusOut);
+    return () => window.removeEventListener("focusout", onFocusOut);
+  }, [
+    openPanel,
+    billSearchOpen,
+    recentBillsOpen,
+    customerFormOpen,
+    deleteRowOpen,
+    productListOpen,
+    entryRef,
+  ]);
   // Product List popup (Dec 1, Candela completion T3): the
   // on-demand stock-help list (Alt+L or the function-strip
   // button). A pick adds at once (addFromList — merge rules
