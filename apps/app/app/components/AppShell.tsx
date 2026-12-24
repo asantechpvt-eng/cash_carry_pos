@@ -3419,7 +3419,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           onClick={() => { setSyncMsg(null); setSyncReconnect(false); setSyncOpen(false); }}
         >
           <div
-            className="max-h-[calc(100vh-2rem)] w-full max-w-2xl overflow-y-auto rounded-3xl bg-[#faf8f5] text-[#2b2624] shadow-2xl ring-1 ring-[#bfa06f]/60"
+            className="max-h-[calc(100vh-2rem)] w-full max-w-6xl overflow-y-auto rounded-3xl bg-[#faf8f5] text-[#2b2624] shadow-2xl ring-1 ring-[#bfa06f]/60"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center gap-3 bg-gradient-to-r from-[#5d3a36] via-[#8a4a44] to-[#9c554d] px-5 py-4 text-white">
@@ -3739,7 +3739,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           onClick={() => setLiveSyncOpen(false)}
         >
           <div
-            className="max-h-[calc(100vh-2rem)] w-full max-w-2xl overflow-y-auto rounded-3xl bg-[#faf8f5] text-[#2b2624] shadow-2xl ring-1 ring-[#bfa06f]/60"
+            className="max-h-[calc(100vh-2rem)] w-full max-w-6xl overflow-y-auto rounded-3xl bg-[#faf8f5] text-[#2b2624] shadow-2xl ring-1 ring-[#bfa06f]/60"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center gap-3 bg-gradient-to-r from-[#5d3a36] via-[#8a4a44] to-[#9c554d] px-5 py-4 text-white">
