@@ -3,7 +3,7 @@
 // as a plain literal (owner Dec 15: D: install "psql failed").
 import test from "node:test";
 import assert from "node:assert/strict";
-import { prepareMigrationSql, isAlreadyExistsError, healDecision, pgBinNeedsRuntimeCopy, initdbArgs, readyStateMatches } from "./launcher.mjs";
+import { prepareMigrationSql, isAlreadyExistsError, healDecision, incompletePgdataDecision, pgdataClusterMarkers, pgBinNeedsRuntimeCopy, initdbArgs, readyStateMatches } from "./launcher.mjs";
 
 test("strips psql meta-commands and substitutes password", () => {
   const sql = [
@@ -37,10 +37,41 @@ test("already-exists errors trigger self-heal check", () => {
   assert.equal(isAlreadyExistsError(new Error("boom")), false);
 });
 
-test("self-heal only with no real shop data", () => {
-  assert.equal(healDecision({ nonDemoTenants: 0, salesRows: 0 }), true);
-  assert.equal(healDecision({ nonDemoTenants: 1, salesRows: 0 }), false);
-  assert.equal(healDecision({ nonDemoTenants: 0, salesRows: 3 }), false);
+const EMPTY_DB = {
+  tenants: 0, users: 0, branches: 0, products: 0,
+  customers: 0, suppliers: 0, salesRows: 0, cashCounts: 0,
+};
+
+test("self-heal only when the database never finished first setup", () => {
+  assert.equal(healDecision(EMPTY_DB), true);
+  assert.equal(healDecision({ ...EMPTY_DB, salesRows: 3 }), false);
+});
+
+// Dec 24, 2026 pin (owner order: never again on any update): the
+// old test excluded the shop tenant's own slug 'cashcarry' from
+// the tenant count, so a real shop with 0 local sales — exactly a
+// counter PC, whose sales live on the main computer — passed the
+// heal test and its database was renamed aside with a fresh seed
+// on top (v1.1.157 counter report). Any sign of a real shop must
+// block the heal, above all the shop tenant itself.
+test("self-heal never touches a database that holds a real shop", () => {
+  // The exact counter case: shop tenant exists, 0 local sales.
+  assert.equal(healDecision({ ...EMPTY_DB, tenants: 1 }), false);
+  // Every other single sign of a shop blocks it on its own too.
+  for (const key of Object.keys(EMPTY_DB)) {
+    assert.equal(healDecision({ ...EMPTY_DB, [key]: 1 }), false, `heal must not fire when ${key} is present`);
+  }
+});
+
+// Dec 24, 2026 pin: the pgdata rename-aside path only ever fires
+// for a failed first initdb. A folder that holds real cluster
+// folders is a real (possibly damaged) shop database and must
+// never be moved aside as "incomplete".
+test("pgdata move-aside only for a folder with no cluster content", () => {
+  assert.equal(incompletePgdataDecision(["postgresql.auto.conf", "PG_VERSION.bak"]), true);
+  assert.equal(incompletePgdataDecision(["base", "global", "pg_wal"]), false);
+  assert.equal(incompletePgdataDecision(["postgresql.conf"]), false);
+  assert.deepEqual(pgdataClusterMarkers(["base", "random.txt"]), ["base"]);
 });
 
 // Owner other laptop first install in Program Files: the "&" in

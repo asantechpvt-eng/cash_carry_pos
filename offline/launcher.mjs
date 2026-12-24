@@ -476,15 +476,48 @@ async function pgClient(db, opts = {}) {
 // every start retries file 001, hits "relation tenants already
 // exists", rolls back, same start error forever. Permanent fix:
 // self-heal. When a file fails with an already-exists error and the
-// database holds no real shop data (never finished first setup:
-// no non-demo tenant, no sales), rename the broken database aside
-// as a timestamped backup (nothing is deleted) and rebuild clean.
+// database provably never finished first setup, rename the broken
+// database aside as a timestamped backup (nothing is deleted) and
+// rebuild clean.
+//
+// Dec 24, 2026 hardening (owner order: this must never happen again
+// on any update): the old test counted tenants whose slug was NOT
+// 'cashcarry' — but the real shop tenant's own slug IS 'cashcarry',
+// so that count was 0 even on a full shop, and the only real guard
+// left was "no sales". A counter PC legitimately has 0 local sales
+// (its sales live on the main computer), so the heal could rename
+// a real shop database aside and seed a fresh empty one — the
+// counter then opened like a brand-new shop (v1.1.157 report).
+// The heal now requires EVERY sign of a shop to be absent: no
+// tenant of any slug (the seed creates the shop tenant before the
+// shop can ever be used), no users, no branches, no products, no
+// customers, no suppliers, no sales and no cash counts. Any one of
+// them present means a real shop exists and the database is NEVER
+// renamed or rebuilt automatically; the original error surfaces
+// instead so the shop keeps its data.
 const ALREADY_EXISTS_CODES = new Set(["42P07", "42710", "42P06", "42701"]);
 export function isAlreadyExistsError(e) {
   return !!e && ALREADY_EXISTS_CODES.has(e.code);
 }
-export function healDecision({ nonDemoTenants, salesRows }) {
-  return nonDemoTenants === 0 && salesRows === 0;
+export function healDecision(facts) {
+  const signs = [
+    facts.tenants, facts.users, facts.branches, facts.products,
+    facts.customers, facts.suppliers, facts.salesRows, facts.cashCounts,
+  ];
+  return signs.every((n) => n === 0);
+}
+
+// Folders/files that only exist inside a real PostgreSQL cluster.
+// A failed first initdb leaves at most a few config files behind;
+// it never creates these. If any is present, the folder is (or
+// was) a real database and must never be moved aside as
+// "incomplete first setup".
+const PGDATA_CLUSTER_MARKERS = ["base", "global", "pg_wal", "pg_xact", "pg_multixact", "postgresql.conf"];
+export function pgdataClusterMarkers(entries) {
+  return entries.filter((name) => PGDATA_CLUSTER_MARKERS.includes(name));
+}
+export function incompletePgdataDecision(entries) {
+  return pgdataClusterMarkers(entries).length === 0;
 }
 
 async function countIfTable(client, table, where = "") {
@@ -501,8 +534,14 @@ async function healPartialDatabase() {
   let facts;
   try {
     facts = {
-      nonDemoTenants: await countIfTable(probe, "tenants", "WHERE slug NOT IN ('offline-demo', 'cashcarry')"),
+      tenants: await countIfTable(probe, "tenants"),
+      users: await countIfTable(probe, "users"),
+      branches: await countIfTable(probe, "branches"),
+      products: await countIfTable(probe, "products"),
+      customers: await countIfTable(probe, "customers"),
+      suppliers: await countIfTable(probe, "suppliers"),
       salesRows: await countIfTable(probe, "retail_sales"),
+      cashCounts: await countIfTable(probe, "retail_cash_counts"),
     };
   } finally {
     await probe.end().catch(() => {});
@@ -703,8 +742,22 @@ export async function setupDatabase() {
     // A failed first initdb can leave a non-empty pgdata with no
     // PG_VERSION; initdb then refuses every retry ("directory
     // exists but is not empty") forever. Move the incomplete
-    // folder aside (nothing deleted) and create clean.
+    // folder aside (nothing deleted) and create clean — but ONLY
+    // when nothing in the folder looks like a real database
+    // cluster. Dec 24, 2026 hardening: a real cluster always has
+    // PG_VERSION, so a folder with cluster folders (base, global,
+    // pg_wal, ...) but no PG_VERSION is a damaged real shop
+    // database, never a failed first setup; renaming it aside and
+    // seeding fresh would hide the shop's whole data. In that
+    // case stop with a clear message and touch nothing.
     if (existsSync(PGDATA) && readdirSync(PGDATA).length > 0) {
+      const entries = readdirSync(PGDATA);
+      if (!incompletePgdataDecision(entries)) {
+        throw new Error(
+          "The local database folder looks like a real shop database but its version file is missing. " +
+          "The POS stopped to protect your data: nothing was moved, renamed or changed. " +
+          "Please contact support and share this message.");
+      }
       const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
       const aside = `${PGDATA}-incomplete-${stamp}`;
       renameSync(PGDATA, aside);
