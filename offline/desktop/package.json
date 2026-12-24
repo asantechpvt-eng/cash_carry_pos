@@ -17,6 +17,7 @@
       "sync-watcher.cjs",
       "cursor-mode.cjs",
       "cursor-scheme.cjs",
+      "cursor-guard.cjs",
       "role-config.cjs",
       "firewall.cjs",
       "license.cjs",

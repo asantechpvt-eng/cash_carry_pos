@@ -10,7 +10,7 @@
 // connected-systems are the same on both platforms; a Windows main
 // and Linux counters (or the reverse) work in one shop.
 
-const { app, BrowserWindow, dialog, shell, Menu, ipcMain, safeStorage, Tray, nativeImage, powerMonitor } = require("electron");
+const { app, BrowserWindow, dialog, shell, Menu, ipcMain, safeStorage, Tray, nativeImage, powerMonitor, screen } = require("electron");
 const dgram = require("node:dgram");
 const os = require("node:os");
 const {
@@ -41,6 +41,7 @@ const { SYNC_SERVER_FILE, normalizeSyncServerUrl, planSyncServerChange, pickRegi
 const { BUSY_CURSOR_CSS, busyCursorSuppressed } = require("./cursor-mode.cjs");
 const { WATCH_POLL_MS, WATCH_DEBOUNCE_MS, pendingChanged, watcherGateOpen, deltaDue } = require("./sync-watcher.cjs");
 const { BUSY_SLOTS, cursorSchemePlan, regAddArgs, regQueryArgs, parseRegValue, cursorReloadArgs, schemeApplied } = require("./cursor-scheme.cjs");
+const { REASSERT_INTERVAL_MS, cursorReassertPoint } = require("./cursor-guard.cjs");
 const {
   LAN_UPDATE_PORT, compareVersions, storeUpdatePackage, servablePackage,
   createLanUpdateServer, checkLanUpdate, downloadLanUpdate,
@@ -386,6 +387,36 @@ function installRendererRecovery(win, label, recover) {
     };
     win.webContents.on("dom-ready", applyBusyCursorSuppression);
     win.webContents.on("did-finish-load", applyBusyCursorSuppression);
+    // In-app cursor guard (cursor-guard.cjs, owner Dec 24
+    // long-term hukm — koi system setting nahi badalti): OS ka
+    // busy circle Chromium window par atak jata hai aur sirf
+    // mouse-move par dobara compute hota hai. Guard focused
+    // window par current position par hi mouseMove reassert
+    // bhejta hai — pointer hilta nahi, Chromium CSS wala
+    // cursor (default/pointer/text) dobara laga deta hai aur
+    // circle khatam ho jata hai. Freeze safety: sirf halki
+    // Electron API calls, koi sync IO nahi, interval unref'd
+    // hai aur window band honay par clear ho jata hai; har
+    // call try/catch mein hai — guard kabhi screen nahi rok
+    // sakta.
+    const reassertCursor = () => {
+      try {
+        if (win.isDestroyed() || !win.isVisible() || !win.isFocused() || win.isMinimized()) return;
+        const point = cursorReassertPoint({
+          cursor: screen.getCursorScreenPoint(),
+          bounds: win.getBounds(),
+          focused: true,
+          minimized: false,
+          visible: true,
+        });
+        if (point) win.webContents.sendInputEvent({ type: "mouseMove", x: point.x, y: point.y });
+      } catch { /* cursor guard best effort — kabhi boot/flow nahi rokta */ }
+    };
+    win.webContents.on("did-finish-load", reassertCursor);
+    win.on("focus", reassertCursor);
+    const cursorGuardTimer = setInterval(reassertCursor, REASSERT_INTERVAL_MS);
+    if (cursorGuardTimer.unref) cursorGuardTimer.unref();
+    win.once("closed", () => clearInterval(cursorGuardTimer));
   }
   let recoveries = 0;
   // Confirmed-blank streak for the GPU fallback (gpu-mode.cjs):
@@ -1997,7 +2028,13 @@ async function syncWatcherTick() {
 }
 function startSyncWatcher() {
   if (syncWatcherTimer) return;
+  // Freeze safety (owner Dec 24 verify): tick async hai, pending
+  // count alag psql process se 5s kill-timeout ke sath aata hai,
+  // aur asal sync hamesha alag child process mein chalta hai —
+  // watcher kabhi main/renderer ko block nahi kar sakta. Timer
+  // unref'd hai taake ye akele process ko zinda na rakhe.
   syncWatcherTimer = setInterval(() => { void syncWatcherTick(); }, WATCH_POLL_MS);
+  if (syncWatcherTimer.unref) syncWatcherTimer.unref();
 }
 
 // Per-system folders (owner Dec 15): Backup/<system>/Daily/... and
@@ -3322,14 +3359,17 @@ if (gpuModeState === "software") app.disableHardwareAcceleration();
 // Once the app is ready, log the ACTUAL feature status + device
 // so offline-pos.log settles it without guessing, and log every
 // GPU process exit after that.
-// Windows busy-cursor scheme override (cursor-scheme.cjs,
-// owner Dec 24 urgent): video saboot hai ke ghoomne wala circle
-// Windows ka OS-level APPSTARTING cursor hai jo CSS suppression
-// se band nahi hota — is liye startup par, window banne se
-// pehle, scheme ke busy slots plain arrow par set hote hain
-// (async, main process kabhi block nahi hota). Purani values
-// pehli dafa backup ho jati hain; CC_SHOW_BUSY_CURSOR=1 par
-// wahi backup restore ho jata hai.
+// Windows busy-cursor — LEGACY restore only (owner Dec 24
+// long-term hukm: app system ki setting nahi badalta, circle
+// app ke andar cursor-guard.cjs se handle hota hai). Jin PCs
+// par v1.1.155/.156-early ne HKCU cursor scheme badli thi,
+// un ki asal values (backup file) startup par EK dafa wapas
+// restore ho jati hain + session reload, phir backup file
+// .restored.json ho jati hai aur registry ko kabhi haath nahi
+// lagta. Backup na ho to ye function kuch nahi karta.
+// Freeze safety: saari reg/PowerShell calls async spawn hain,
+// startup par ek hi dafa, koi loop nahi — screen freeze ka
+// is se koi chance nahi.
 const CURSOR_SCHEME_BACKUP_FILE = join(DATA_DIR, "cursor-scheme-backup.json");
 function runReg(args) {
   return new Promise((resolve) => {
@@ -3342,12 +3382,10 @@ function runReg(args) {
     } catch { resolve({ out: null, code: -1 }); }
   });
 }
-// Session reload (v1.1.155 ka asal gap): registry value badalna
-// hi kaafi nahi — Windows scheme ko session mein cache rakhta
-// hai, aur in-app Update ke baad app usi session mein naye
-// process mein khulti hai (koi logoff nahi), is liye v1.1.155
-// mein values badal kar bhi screen par circle waisa hi raha.
-// SPI_SETCURSORS reload ke baghair ye fix kagaz par hi tha.
+// Session reload: registry value badalna hi kaafi nahi —
+// Windows scheme ko session mein cache rakhta hai. Legacy
+// restore ke baad SPI_SETCURSORS reload lazmi hai warna
+// chalta session purani (badli hui) scheme hi dikhata rahega.
 // Reload PowerShell Add-Type se (cursor-scheme.cjs), async —
 // main process block nahi hota.
 function runCursorReload() {
@@ -3367,48 +3405,31 @@ async function readCursorSlotValues() {
   }
   return values;
 }
-async function applyCursorScheme() {
-  const plan = cursorSchemePlan({ platform: process.platform, env: process.env });
-  if (!plan.apply && !plan.restore) return;
+async function restoreLegacyCursorScheme() {
+  let backup = null;
   try {
-    if (plan.restore) {
-      try {
-        const backup = JSON.parse(readFileSync(CURSOR_SCHEME_BACKUP_FILE, "utf8"));
-        for (const e of backup.entries || []) await runReg(regAddArgs(e));
-        await runCursorReload();
-        log("Busy cursor scheme restored from backup (CC_SHOW_BUSY_CURSOR=1).");
-      } catch { /* no backup yet — nothing to restore */ }
-      return;
-    }
-    let haveBackup = false;
-    try {
-      haveBackup = Boolean(JSON.parse(readFileSync(CURSOR_SCHEME_BACKUP_FILE, "utf8"))?.entries?.length);
-    } catch { /* first run */ }
-    if (!haveBackup) {
-      const entries = [];
-      for (const name of BUSY_SLOTS) {
-        const r = await runReg(regQueryArgs(name));
-        const value = r && r.out ? parseRegValue(r.out, name) : null;
-        if (value) entries.push({ name, value });
-      }
-      if (entries.length) {
-        mkdirSync(DATA_DIR, { recursive: true });
-        writeFileSync(CURSOR_SCHEME_BACKUP_FILE, JSON.stringify({ at: new Date().toISOString(), entries }, null, 2));
-      }
-    }
-    for (const e of plan.entries) await runReg(regAddArgs(e));
+    backup = JSON.parse(readFileSync(CURSOR_SCHEME_BACKUP_FILE, "utf8"));
+  } catch { /* backup nahi — is PC par purani build ne scheme kabhi nahi badli */ }
+  const plan = cursorSchemePlan({
+    platform: process.platform,
+    backupExists: Boolean(backup && Array.isArray(backup.entries) && backup.entries.length),
+  });
+  if (!plan.restore) return;
+  try {
+    for (const e of backup.entries) await runReg(regAddArgs(e));
     const reloaded = await runCursorReload();
-    // Proof route: dawa nahi, registry se wapas parhi hui asal
-    // values log mein — offline-pos.log ki ye line hi saboot
-    // hai ke scheme PC par asal mein badli ya nahi.
+    // Restore ka saboot registry se wapas parh kar: asal
+    // (backup wali) values wapas honi chahiye, hamari lagayi
+    // hui arrow value nahi.
     const values = await readCursorSlotValues();
-    log(`Cursor scheme verify: AppStarting=${values.AppStarting || "(none)"}, Wait=${values.Wait || "(none)"}, sessionReload=${reloaded ? "ok" : "FAILED"}.`);
-    if (schemeApplied(values) && reloaded) {
-      log("Busy cursor scheme: AppStarting/Wait plain arrow par hain aur session reload ho gaya — Windows OS busy circle ab nahi ban sakta.");
+    const restored = backup.entries.every((e) => (values[e.name] || "").trim().toLowerCase() === String(e.value).trim().toLowerCase());
+    if (restored && reloaded) {
+      renameSync(CURSOR_SCHEME_BACKUP_FILE, CURSOR_SCHEME_BACKUP_FILE + ".restored.json");
+      log("Legacy cursor scheme: purani build ki badli hui Windows cursor setting asal values par restore ho gayi (one-time cleanup). Ab app koi system setting nahi badalta — circle in-app cursor guard se handle hota hai.");
     } else {
-      log("Busy cursor scheme: WARNING — verify poora nahi hua (upar wali line dekhein); circle is PC par abhi aa sakta hai.");
+      log(`Legacy cursor scheme restore WARNING: restored=${restored}, sessionReload=${reloaded ? "ok" : "FAILED"} — agli restart par dobara koshish hogi.`);
     }
-  } catch { /* best effort: cursor scheme kabhi boot nahi rokta */ }
+  } catch { /* best effort: restore kabhi boot nahi rokta */ }
 }
 app.whenReady().then(() => {
   try {
@@ -3441,7 +3462,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("second-instance", reopenFromShortcut);
   // Linux dock / macOS icon click bhi wahi reopen hai.
   app.on("activate", reopenFromShortcut);
-  void applyCursorScheme();
+  void restoreLegacyCursorScheme();
   app.whenReady().then(() => boot()).catch((e) => {
     log(`Boot failed: ${e.message}`);
     scheduleAutoHeal(e.message);

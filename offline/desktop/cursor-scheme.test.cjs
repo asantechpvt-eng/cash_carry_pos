@@ -1,9 +1,9 @@
-// cursor-scheme.cjs pins (owner Dec 24, 2026): Windows busy
-// cursor (IDC_APPSTARTING arrow+ring / IDC_WAIT) OS level par
-// lagta hai, CSS suppression wahan pohanchti hi nahi — is liye
-// scheme ke dono busy slots plain arrow par jana lazmi hai,
-// sirf Windows par, opt-out par restore, aur reg arguments
-// bilkul wahi jo module asal mein chalata hai.
+// cursor-scheme.cjs pins (owner Dec 24, 2026, long-term
+// hukm): app AB system ki cursor scheme KABHI apply nahi
+// karti — circle app ke andar cursor-guard.cjs se handle hota
+// hai. Is module ka ek hi kaam bacha hai: purani build ke
+// backup se asal values EK dafa restore (legacy cleanup),
+// aur us restore ke liye session reload.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
@@ -19,26 +19,28 @@ const {
   schemeApplied,
 } = require("./cursor-scheme.cjs");
 
-test("windows par dono busy slots plain arrow par jate hain", () => {
-  const plan = cursorSchemePlan({ platform: "win32", env: {} });
-  assert.equal(plan.apply, true);
-  assert.equal(plan.restore, false);
-  assert.deepEqual(plan.entries.map((e) => e.name), ["AppStarting", "Wait"]);
-  for (const e of plan.entries) assert.equal(e.value, ARROW_VALUE);
+test("app scheme KABHI apply nahi karti — backup ho ya na ho", () => {
+  for (const backupExists of [true, false]) {
+    const plan = cursorSchemePlan({ platform: "win32", backupExists });
+    assert.equal(plan.apply, false);
+    assert.deepEqual(plan.entries, []);
+  }
   assert.equal(ARROW_VALUE, "%SystemRoot%\\cursors\\aero_arrow.cur");
   assert.deepEqual(BUSY_SLOTS, ["AppStarting", "Wait"]);
 });
 
-test("CC_SHOW_BUSY_CURSOR=1 par apply nahi, restore hota hai", () => {
-  const plan = cursorSchemePlan({ platform: "win32", env: { CC_SHOW_BUSY_CURSOR: "1" } });
-  assert.equal(plan.apply, false);
+test("restore sirf tab jab purani build ka backup mojood ho (legacy cleanup)", () => {
+  const plan = cursorSchemePlan({ platform: "win32", backupExists: true });
   assert.equal(plan.restore, true);
-  assert.deepEqual(plan.entries, []);
+  assert.equal(plan.reason, "legacy-restore-once");
+  const none = cursorSchemePlan({ platform: "win32", backupExists: false });
+  assert.equal(none.restore, false);
+  assert.equal(none.reason, "in-app-guard");
 });
 
 test("windows ke ilawa kuch nahi hota", () => {
   for (const platform of ["linux", "darwin"]) {
-    const plan = cursorSchemePlan({ platform, env: {} });
+    const plan = cursorSchemePlan({ platform, backupExists: true });
     assert.equal(plan.apply, false);
     assert.equal(plan.restore, false);
   }

@@ -1,59 +1,39 @@
-// Windows busy-cursor scheme override (owner Dec 24, 2026,
-// urgent: ".154 par bhi circle ghoom raha hai, jaisay marzi
-// hatao").
+// Windows busy-cursor — LEGACY scheme restore only (owner
+// Dec 24, 2026, long-term hukm): "permanent solution chahiye,
+// har kisi ke system mein setting nahi kar sakte — app apne
+// andar hi circle wala masla khud handle kare."
 //
-// Saboot (video forensics, Dec 24 04:19 wali video): Sync popup
-// khula hai, Sync OFF hai, waiting 0, mouse ruka hua hai — phir
-// bhi poori 7s video ke har frame mein arrow ke sath neela ring
-// ghoom raha hai. Ye Windows ka animated "Working in
-// background" cursor hai (IDC_APPSTARTING: arrow + spinning
-// ring) jo Chromium/Windows OS level par set karta hai jab
-// renderer busy/loading ho. Ye cursor page CSS se aata hi nahi,
-// is liye cursor-mode.cjs ki CSS suppression (globals.css +
-// insertCSS) is tak pohanch hi nahi sakti — CSS sirf us cursor
-// ko badalti hai jo page compute kare; OS wala busy cursor CSS
-// ke upar lagta hai. Pichle saare fixes (CSS hide sameet) is
-// liye is screen par be-asar rahe.
+// v1.1.155/.156-early mein app HKCU cursor scheme badal kar
+// busy slots plain arrow par set karti thi. Wo SYSTEM ki
+// setting thi — is app ke bahar har program par asar, aur har
+// customer ke system par wahi change. Owner ke hukm par wo
+// rasta band hai: ab circle app ke andar cursor-guard.cjs se
+// handle hota hai (mouseMove reassert, koi registry write
+// nahi, koi system change nahi).
 //
-// Pakka hal OS level par hi hai: Windows ki apni cursor scheme
-// (HKCU\Control Panel\Cursors) mein "AppStarting" aur "Wait"
-// dono slots ko plain arrow wali file (%SystemRoot%\cursors\
-// aero_arrow.cur) par set kar do. Phir Chromium jitni marzi
-// dafa IDC_APPSTARTING/IDC_WAIT mange, Windows use wahi plain
-// arrow dikhayega — circle ban hi nahi sakta, kisi bhi screen
-// par, kisi bhi busy lamhe mein. Ye per-user setting hai, admin
-// nahi chahiye, aur poori tarah reversible hai: pehli dafa
-// badalne se pehle purani values DATA_DIR/cursor-scheme-
-// backup.json mein save hoti hain, aur CC_SHOW_BUSY_CURSOR=1
-// (support opt-out, cursor-mode.cjs wala hi switch) par backup
-// wapas restore ho jata hai aur aage koi change nahi hota.
-//
-// Timing: app apne startup par, koi window banne se pehle, ye
-// values likhta hai (async, main process block nahi hota) —
-// update ke baad app naye process mein khulti hai, is liye
-// nayi scheme usi pehle khulne se lagu ho jati hai. Sirf cursor
-// ki shakal badalti hai; koi kaam, hisaab ya data nahi badalta.
-// Linux par ye masla is shakal mein hai hi nahi (wahan koi
-// registry scheme nahi) — wahan ye module kuch nahi karta.
+// Is module ka ab SIRF ek kaam hai: jin PCs par purani build
+// ne scheme badli thi, un ki asal values (jo pehli dafa
+// DATA_DIR/cursor-scheme-backup.json mein save hui thi) EK
+// dafa wapas restore karna — apni ki hui system tabdeeli ki
+// safai — us ke baad registry ko kabhi haath nahi lagta.
+// Restore ke baad bhi SPI_SETCURSORS reload lazmi hai warna
+// chalta session purani (hamari badli hui) scheme hi dikhata
+// rahega; reload helper is liye yahan barkarar hai.
 
 const CURSOR_REG_KEY = "HKCU\\Control Panel\\Cursors";
 const ARROW_VALUE = "%SystemRoot%\\cursors\\aero_arrow.cur";
 const BUSY_SLOTS = ["AppStarting", "Wait"];
 
-/** Pure plan: kya karna hai, bina koi side effect ke (tests isi
- *  ko pin karte hain). Sirf Windows par, aur opt-out na ho to,
- *  dono busy slots plain arrow par jayenge. */
-function cursorSchemePlan({ platform, env } = {}) {
-  const e = env || (typeof process !== "undefined" ? process.env : {});
-  const optedOut = e && e.CC_SHOW_BUSY_CURSOR === "1";
+/** Pure plan: app AB scheme kabhi apply NAHI karti (apply
+ *  hamesha false — circle app ke andar cursor-guard.cjs se
+ *  handle hota hai, system setting se nahi). Sirf ek surat
+ *  mein registry chhoota hai: purani build ka backup mojood
+ *  ho to us ki asal values EK dafa restore (legacy cleanup) —
+ *  backup na ho to restore bhi nahi, kuch bhi nahi. */
+function cursorSchemePlan({ platform, backupExists } = {}) {
   if (platform !== "win32") return { apply: false, restore: false, entries: [], reason: "not-windows" };
-  if (optedOut) return { apply: false, restore: true, entries: [], reason: "opt-out" };
-  return {
-    apply: true,
-    restore: false,
-    entries: BUSY_SLOTS.map((name) => ({ name, value: ARROW_VALUE })),
-    reason: "suppress-busy-cursor",
-  };
+  if (backupExists) return { apply: false, restore: true, entries: [], reason: "legacy-restore-once" };
+  return { apply: false, restore: false, entries: [], reason: "in-app-guard" };
 }
 
 /** reg.exe ke arguments ek entry ke liye (REG_EXPAND_SZ taake
