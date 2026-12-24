@@ -321,16 +321,18 @@ export function retailReceiptBodyHtml(
   const itemRows = receipt.lines
     .map((line) => {
       const name = `${esc(line.name)}${esc(slipUnitSuffix(line.name, line.variant))}`;
-      // Owner Dec 23: item name differentiate nahi ho raha tha —
-      // naam bold, har item ke neeche dotted line, zyada saans
-      // (padding), figures normal. Text slip bhi yahi karta hai.
+      // Item naam bold, figures normal, zyada saans (padding).
+      // Items ke darmiyan KOI dotted line nahi (owner Dec 24
+      // photo, slip design popup): Dec 23 wali har-item dotted
+      // border slip ko bakwas banati thi — text slip bhi ab
+      // bina line ke hai, dono paths ek jaisay.
       return (
         `<tr>` +
-        `<td style="text-align:left;vertical-align:top;padding:5px 4px 5px 0;word-wrap:break-word;font-weight:800;border-bottom:1px dotted #555;">${name}</td>` +
-        `<td style="text-align:right;vertical-align:top;padding:5px 8px 5px 0;border-bottom:1px dotted #555;">${money(line.unit_price_paisa)}</td>` +
-        `<td style="text-align:right;vertical-align:top;padding:5px 8px 5px 0;border-bottom:1px dotted #555;">${retailSlipQty(line.qty)}</td>` +
-        `<td style="text-align:right;vertical-align:top;padding:5px 8px 5px 0;border-bottom:1px dotted #555;">${money(line.line_discount_paisa)}</td>` +
-        `<td style="text-align:right;vertical-align:top;padding:5px 0;border-bottom:1px dotted #555;">${money(line.line_total_paisa)}</td>` +
+        `<td style="text-align:left;vertical-align:top;padding:5px 4px 5px 0;word-wrap:break-word;font-weight:800;">${name}</td>` +
+        `<td style="text-align:right;vertical-align:top;padding:5px 8px 5px 0;">${money(line.unit_price_paisa)}</td>` +
+        `<td style="text-align:right;vertical-align:top;padding:5px 8px 5px 0;">${retailSlipQty(line.qty)}</td>` +
+        `<td style="text-align:right;vertical-align:top;padding:5px 8px 5px 0;">${money(line.line_discount_paisa)}</td>` +
+        `<td style="text-align:right;vertical-align:top;padding:5px 0;">${money(line.line_total_paisa)}</td>` +
         `</tr>`
       );
     })

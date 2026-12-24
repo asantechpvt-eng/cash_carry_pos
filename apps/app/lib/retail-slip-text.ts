@@ -286,7 +286,7 @@ export function retailReceiptText(
     ),
   );
   out.push(box ? "+" + "-".repeat(width - 2) + "+" : "-".repeat(width));
-  receipt.lines.forEach((line, itemIndex) => {
+  receipt.lines.forEach((line) => {
     const name = `${line.name}${slipUnitSuffix(line.name, line.variant)}`;
     const nameLines = wrap(name, nameCol);
     const figures =
@@ -294,11 +294,13 @@ export function retailReceiptText(
       `${retailSlipQty(line.qty).padStart(qtyCol)}` +
       `${money(line.line_discount_paisa).padStart(discCol)}` +
       `${money(line.line_total_paisa).padStart(totalCol)}`;
-    // Item names alag saaf parhne ke liye har item ke neeche
-    // halki dotted line hai (Dec 23). Naam pehle ESC E bold
-    // tha — Dec 24 se khatam: double-strike har naam ko
-    // double print karta tha (owner photo). Naam ab plain
-    // Font A mein hai, figures se dotted line alag karti hai.
+    // Item naam plain Font A mein hai (Dec 24: ESC E bold
+    // khatam — double-strike har naam ko double print karta
+    // tha, owner photo). Items ke darmiyan KOI line nahi
+    // (owner Dec 24 photo, slip design popup): Dec 23 wali
+    // dotted separator line slip ko bakwas banati thi aur
+    // har item par ek dense ink band feed ko atak karti thi —
+    // items sirf apni row ki jagah se alag parhte hain.
     const boldName = (t: string) => t.padEnd(nameCol);
     // frame() pads/slices by string length, ESC codes gin kar
     // figures kaat deta — item line apna frame khud banati hai.
@@ -310,13 +312,8 @@ export function retailReceiptText(
     for (const extra of nameLines.slice(1)) {
       out.push(itemFrame(boldName(extra), nameCol));
     }
-    if (itemIndex < receipt.lines.length - 1) {
-      // Spaced dots (smooth feed Dec 23): a solid dotted line is
-      // a dense ink band on every item; ". . . ." separates the
-      // items just as clearly at half the ink.
-      const sepWidth = box ? width - 2 : width;
-      out.push(frame(". ".repeat(Math.ceil(sepWidth / 2)).slice(0, sepWidth)));
-    }
+    // No separator line between items (owner Dec 24, above):
+    // one less ink band per item, the feed stays smooth.
   });
   out.push(box ? "+" + "-".repeat(width - 2) + "+" : "-".repeat(width));
   const units = receipt.lines.reduce(
