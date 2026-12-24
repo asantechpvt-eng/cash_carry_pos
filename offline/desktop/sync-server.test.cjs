@@ -12,7 +12,6 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const {
   SYNC_SERVER_FILE,
-  RETIRED_SYNC_HOSTS,
   isRetiredSyncServerUrl,
   normalizeSyncServerUrl,
   syncServerHost,
@@ -113,56 +112,37 @@ test("the stored address is the owner's host, never a surprise host", () => {
   assert.equal(syncServerHost("not a url"), null);
 });
 
-test("retired sync address is refused on every path (owner Dec 24 photo)", () => {
-  assert.deepEqual(RETIRED_SYNC_HOSTS, ["cashcarry.asanaipos.com"]);
-  // Typed into the popup — refused with a plain-English reason.
+test("any domain may connect — no address is retired (owner Dec 24 reversal)", () => {
+  // cashcarry.asanaipos.com included: it normalizes like any
+  // other valid address now.
   for (const typed of [
     "cashcarry.asanaipos.com",
     "https://cashcarry.asanaipos.com",
     "https://cashcarry.asanaipos.com/",
     "cashcarry.asanaipos.com:443",
   ]) {
-    const r = normalizeSyncServerUrl(typed);
-    assert.equal(r.ok, false, typed);
-    assert.match(r.error, /retired/i, typed);
-    assert.match(r.error, /pos\.akcc\.pk/, typed);
+    assert.deepEqual(normalizeSyncServerUrl(typed), {
+      ok: true,
+      serverUrl: "https://cashcarry.asanaipos.com",
+    }, typed);
   }
-  // Stored-file detection works on raw values, ports included.
-  assert.equal(isRetiredSyncServerUrl("https://cashcarry.asanaipos.com"), true);
-  assert.equal(isRetiredSyncServerUrl("cashcarry.asanaipos.com"), true);
+  // Nothing is ever judged retired, whatever the value.
+  assert.equal(isRetiredSyncServerUrl("https://cashcarry.asanaipos.com"), false);
+  assert.equal(isRetiredSyncServerUrl("cashcarry.asanaipos.com"), false);
   assert.equal(isRetiredSyncServerUrl("https://pos.akcc.pk"), false);
   assert.equal(isRetiredSyncServerUrl(""), false);
   assert.equal(isRetiredSyncServerUrl(null), false);
-  assert.equal(isRetiredSyncServerUrl("not a url"), false);
 });
 
-test("boot cleanup retires only the files that point at the retired host", () => {
-  assert.deepEqual(
-    planRetiredSyncCleanup({
-      configUrl: "https://cashcarry.asanaipos.com",
-      savedUrl: "https://cashcarry.asanaipos.com",
-    }),
-    { retireConfig: true, retireSaved: true },
-  );
-  assert.deepEqual(
-    planRetiredSyncCleanup({
-      configUrl: "https://pos.akcc.pk",
-      savedUrl: "https://pos.akcc.pk",
-    }),
-    { retireConfig: false, retireSaved: false },
-  );
-  assert.deepEqual(
-    planRetiredSyncCleanup({ configUrl: null, savedUrl: null }),
-    { retireConfig: false, retireSaved: false },
-  );
-  // The owner's own address already saved stays exactly as-is.
-  assert.deepEqual(
-    planRetiredSyncCleanup({
-      configUrl: "https://pos.akcc.pk",
-      savedUrl: "https://cashcarry.asanaipos.com",
-    }),
-    { retireConfig: false, retireSaved: true },
-  );
+test("boot cleanup never retires any stored registration", () => {
+  for (const urls of [
+    { configUrl: "https://cashcarry.asanaipos.com", savedUrl: "https://cashcarry.asanaipos.com" },
+    { configUrl: "https://pos.akcc.pk", savedUrl: "https://pos.akcc.pk" },
+    { configUrl: null, savedUrl: null },
+    { configUrl: "https://pos.akcc.pk", savedUrl: "https://cashcarry.asanaipos.com" },
+  ]) {
+    assert.deepEqual(planRetiredSyncCleanup(urls), { retireConfig: false, retireSaved: false });
+  }
 });
 
 test("desktop shell: no hardcoded sync address remains", () => {
@@ -176,17 +156,13 @@ test("desktop shell: no hardcoded sync address remains", () => {
   assert.match(preload, /syncRegister: \(username, password, serverUrl\)/);
 });
 
-test("desktop shell: stored retired registration is cleaned up, never shown or used", () => {
-  assert.match(main, /retireLegacySyncServer/);
-  assert.match(main, /planRetiredSyncCleanup/);
-  assert.match(main, /isRetiredSyncServerUrl/);
-  // Boot cleanup runs before the sync schedule starts (the boot
-  // call is the LAST call site — syncNow's guard sits earlier).
-  const boot = main.lastIndexOf("retireLegacySyncServer();");
-  const schedule = main.indexOf("scheduleSync();", boot);
-  assert.ok(boot > -1 && schedule > boot, "retire before scheduleSync");
-  // Moved aside, never deleted.
-  assert.match(main, /retired\.bak/);
+test("desktop shell: no address is blocked — stored registrations stay usable", () => {
+  // The old retired-host machinery may still be referenced, but
+  // it must be inert: sync-server.cjs never judges an address
+  // retired and the cleanup plan is always all-false.
+  const syncServer = readFileSync(join(__dirname, "sync-server.cjs"), "utf8");
+  assert.doesNotMatch(syncServer, /RETIRED_SYNC_HOSTS/);
+  assert.match(syncServer, /function isRetiredSyncServerUrl\(_value\) \{\n  return false;/);
   assert.doesNotMatch(main, /rmSync\([^)]*sync-config/);
 });
 

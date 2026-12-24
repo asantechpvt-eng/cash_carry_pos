@@ -1256,18 +1256,13 @@ function configuredSyncServerUrl() {
     return norm.ok && cfg.deviceToken ? norm.serverUrl : null;
   } catch { return null; }
 }
-// Retired sync address (owner Dec 24, 2026): a main computer
-// registered by an older build still holds sync-config.json /
-// sync-server.json pointing at the retired host, so the popup
-// kept showing it as the sync server and the worker kept using
-// it. On boot, any stored file whose address is the retired host
-// is moved aside (renamed .retired.bak — recoverable, never
-// deleted; the pending outbox is a different store and is never
-// touched). Afterwards the computer is simply NOT connected:
-// the popup opens with an empty sync server field and the owner
-// types his own address (pos.akcc.pk) and signs in himself.
-// normalizeSyncServerUrl also refuses the retired host on every
-// path, so it can never come back as a default or a fallback.
+// Retired sync address — REVERSED (owner Dec 24, 2026, later
+// the same day): any domain the owner types may connect; the
+// only guard is the server-side one-main-computer lock. The
+// cleanup below is therefore a permanent no-op
+// (planRetiredSyncCleanup always returns false) — a stored
+// registration is never moved aside or refused for its
+// address, cashcarry.asanaipos.com included.
 function retireLegacySyncServer() {
   const read = (name) => {
     try { return JSON.parse(readFileSync(join(DATA_DIR, name), "utf8")); } catch { return null; }
@@ -1332,10 +1327,9 @@ ipcMain.handle("offline:sync-status", async () => {
   let configuredDeviceToken = null;
   try {
     const cfg = JSON.parse(readFileSync(join(DATA_DIR, "sync-config.json"), "utf8"));
-    // A stored registration on the retired host counts as NOT
-    // connected and is never shown (owner Dec 24, 2026) — the
-    // boot cleanup moves the file aside; this filter also covers
-    // a file restored while the app is already running.
+    // Any saved address counts (owner Dec 24, 2026 reversal —
+    // no address is retired); isRetiredSyncServerUrl is always
+    // false now.
     configured = Boolean(cfg.serverUrl && cfg.deviceToken) && !isRetiredSyncServerUrl(cfg.serverUrl);
     if (configured) {
       configuredServerUrl = cfg.serverUrl;
@@ -2016,9 +2010,8 @@ function syncNow(manual, mode = "selected", opts = {}) {
   // sync-config.json; it must never push/pull against its stale
   // local database — counters show only the small Sync dot.
   if (currentRole !== "main") return;
-  // Retired sync address (owner Dec 24, 2026): never run the
-  // worker against the retired host, even if a stored config
-  // reappears after boot (backup restore) — retire it instead.
+  // No address is retired any more (owner Dec 24, 2026
+  // reversal) — this check never fires; kept as a guard rail.
   try {
     const cfg = JSON.parse(readFileSync(join(DATA_DIR, "sync-config.json"), "utf8"));
     if (isRetiredSyncServerUrl(cfg?.serverUrl || "")) { retireLegacySyncServer(); return; }
@@ -3490,11 +3483,8 @@ async function bootInner() {
   }
   setTimeout(() => checkForUpdates(false), 420_000).unref?.();
   scheduleFeedUpdateRecheck();
-  // Retired sync address cleanup BEFORE the first sync run or
-  // the schedule starts (owner Dec 24, 2026). Harmless on a
-  // counter too — counters never use these files (syncNow is
-  // main-only), and a stale retired config must not survive a
-  // later switch back to main.
+  // Retired-address cleanup call — now a no-op (owner Dec 24,
+  // 2026 reversal: no address is retired).
   retireLegacySyncServer();
   setTimeout(() => syncNow(false, "auto"), 300_000).unref?.();
   scheduleSync();
