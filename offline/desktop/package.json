@@ -19,6 +19,7 @@
       "cursor-mode.cjs",
       "cursor-scheme.cjs",
       "cursor-guard.cjs",
+      "process-run.cjs",
       "role-config.cjs",
       "firewall.cjs",
       "license.cjs",
@@ -140,7 +141,7 @@
     "dist": "electron-builder --win nsis --x64",
     "dist:linux": "electron-builder --linux AppImage deb --x64"
   },
-  "version": "1.1.159",
+  "version": "1.1.160",
   "dependencies": {
     "electron-updater": "6.3.9"
   },

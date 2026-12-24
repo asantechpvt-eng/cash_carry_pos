@@ -18,6 +18,15 @@
 //      PowerShell calls async spawn hain, watchdog timer
 //      unref'd hai aur sirf 2 halki queries/60s karta hai,
 //      koi sync/blocking call nahi.
+//   6. cold-start jad fix (owner Dec 24: jugar nahi, jad
+//      se hal): boot/heal ke raste par tasklist/taskkill
+//      kabhi spawnSync se nahi — pehchan aur kill async
+//      helpers (process-run.cjs) se hote hain taake main
+//      (UI) process freeze hi na ho; freeze hi Windows ko
+//      busy circle dikhane par majboor karta tha. Aur
+//      cursor scheme ka PowerShell/reg bojh bhi ab boot
+//      ke baad peeche hota hai, cold start ki race mein
+//      nahi — startup halka, window foran responsive.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
@@ -56,6 +65,34 @@ test("cursor guard: interval unref'd, closed par clear, sync IO nahi", () => {
   assert.match(block, /cursorGuardTimer\.unref\(\)/);
   assert.match(block, /clearInterval\(cursorGuardTimer\)/);
   assert.ok(!/readFileSync|writeFileSync|execSync|spawnSync/.test(block), "guard body mein koi sync IO nahi");
+});
+
+test("cold-start jad fix: boot/heal raste par tasklist/taskkill spawnSync se kabhi nahi", () => {
+  assert.ok(!/spawnSync\("tasklist"/.test(mainSrc), "tasklist pehchan hamesha async runCapture se — spawnSync main process freeze karta hai");
+  const bootStart = mainSrc.indexOf("async function killRecordedApp");
+  const bootEnd = mainSrc.indexOf("function portOpen", bootStart);
+  assert.ok(bootStart > 0 && bootEnd > bootStart, "async kill helpers mojood hon");
+  const block = mainSrc.slice(bootStart, bootEnd);
+  assert.ok(!/spawnSync\(/.test(block), "killRecordedApp/killStaleLauncher mein koi spawnSync call nahi");
+  assert.match(block, /await pidBelongsToPosAsync\(pid\)/);
+  assert.match(block, /await killProcessTreeAsync/);
+  assert.match(mainSrc, /await killStaleLauncher\(\{ preserveDatabase: dbPortOpen \}\)/, "bootInner stale launcher ko await karke hatata hai");
+  assert.match(mainSrc, /await killStaleLauncher\(\{ preserveDatabase: !plan\.stopDatabase \}\)/, "heal bhi async rasta istemal karta hai");
+});
+
+test("cold-start jad fix: cursor scheme apply boot ke baad defer hota hai", () => {
+  const schedStart = mainSrc.indexOf("function scheduleCursorSchemeAfterBoot");
+  assert.ok(schedStart > 0, "scheduleCursorSchemeAfterBoot mojood ho");
+  const schedBlock = mainSrc.slice(schedStart, mainSrc.indexOf("\n}\n", schedStart) + 3);
+  assert.match(schedBlock, /setTimeout\(\(\) => \{ void initBusyCursorScheme\(\); \}, 5_000\)/);
+  assert.match(schedBlock, /cursorSchemeDeferredStarted/);
+  const bootStart = mainSrc.indexOf("async function boot() {");
+  const bootBlock = mainSrc.slice(bootStart, mainSrc.indexOf("\n}\n", bootStart) + 3);
+  assert.match(bootBlock, /scheduleCursorSchemeAfterBoot\(\)/, "har boot ke baad scheme schedule hota hai");
+  const readyIdx = mainSrc.indexOf('app.whenReady().then(() => boot())');
+  assert.ok(readyIdx > 0, "boot wala whenReady mojood ho");
+  const beforeBoot = mainSrc.slice(Math.max(0, readyIdx - 600), readyIdx);
+  assert.ok(!/void initBusyCursorScheme\(\)/.test(beforeBoot), "process start hotay hi scheme apply NAHI — PowerShell bojh cold start ki race se bahar hai");
 });
 
 test("cursor scheme: apply async spawn par, watchdog unref'd, sync IO nahi", () => {
