@@ -383,6 +383,72 @@ export async function runDataReset(
   return { snapshotId, counts, categoryCounts, stockShortfall };
 }
 
+/** One reset (or restore) per tenant at a time. A transaction-level
+ *  advisory lock keyed by tenant: a second caller in a concurrent
+ *  transaction gets false at once instead of queueing behind a
+ *  minutes-long reset. The lock releases with the transaction. */
+export async function tryDataResetLock(
+  client: PoolClient,
+  tenantId: string,
+): Promise<boolean> {
+  const res = await client.query(
+    `SELECT pg_try_advisory_xact_lock(hashtext($1)) AS locked`,
+    [`retail-data-reset:${tenantId}`],
+  );
+  return Boolean(res.rows[0]?.locked);
+}
+
+export const DATA_RESET_RUNNING_MESSAGE =
+  "A data reset or restore is already running. Please wait for it to finish — do not start it again.";
+
+/** Retry guard (owner live, Dec 24, 2026): the reset page timed out
+ *  at 45 s while the server kept working and committed, so the
+ *  owner pressed Reset again and the whole reset ran a second time.
+ *  An identical reset (same categories + scope) that already
+ *  completed inside this window is NOT run again — its original
+ *  result is returned, so a retry is harmless. */
+export const DUPLICATE_RESET_WINDOW_MINUTES = 15;
+
+export async function findRecentDuplicateReset(
+  client: PoolClient,
+  parsed: ParsedDataReset,
+): Promise<(DataResetResult & { alreadyDone: true }) | null> {
+  const res = await client.query(
+    `SELECT s.id, s.counts, a.details
+       FROM retail_data_reset_snapshots s
+       LEFT JOIN audit_log a
+         ON a.action = 'retail.data_reset'
+        AND a.entity_id = s.id::text
+      WHERE s.restored_at IS NULL
+        AND s.created_at > now() - ($3 || ' minutes')::interval
+        AND s.categories @> $1::jsonb
+        AND s.categories <@ $1::jsonb
+        AND s.scope = $2::jsonb
+        AND (a.details ->> 'branch_id') IS NOT DISTINCT FROM $4
+      ORDER BY s.created_at DESC
+      LIMIT 1`,
+    [
+      JSON.stringify(parsed.categories),
+      JSON.stringify(parsed.scope),
+      String(DUPLICATE_RESET_WINDOW_MINUTES),
+      parsed.branchId ?? null,
+    ],
+  );
+  if (!res.rows[0]) return null;
+  const row = res.rows[0];
+  const details = (row.details ?? {}) as Record<string, unknown>;
+  return {
+    snapshotId: String(row.id),
+    counts: (row.counts ?? {}) as Record<string, number>,
+    categoryCounts: (details.category_counts ?? {}) as Record<
+      string,
+      number
+    >,
+    stockShortfall: Number(details.stock_shortfall_qty ?? 0),
+    alreadyDone: true,
+  };
+}
+
 export interface LastResetInfo {
   id: string;
   categories: string[];

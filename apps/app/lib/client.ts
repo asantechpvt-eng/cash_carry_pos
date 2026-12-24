@@ -6,18 +6,32 @@
 // throws, so callers' catch/finally reset their loading state.
 export const API_GET_TIMEOUT_MS = 30_000;
 export const API_WRITE_TIMEOUT_MS = 45_000;
+/** Long operations (data reset / restore on a full catalog) run for
+ *  minutes on the server inside one transaction. The standard 45 s
+ *  write timeout made the page cry "server did not answer" while the
+ *  server kept working and COMMITTED the reset (owner live,
+ *  Dec 24, 2026 — he retried and the reset ran twice). Callers doing
+ *  that kind of work pass this bound instead; the server side also
+ *  refuses a duplicate reset, so a retry can never re-run it. */
+export const API_LONG_TIMEOUT_MS = 15 * 60_000;
 export const API_TIMEOUT_MESSAGE =
   "The server did not answer. Please try again.";
 
+export type ApiInit = RequestInit & {
+  /** Per-call timeout override (ms). Default: GET 30 s, write 45 s. */
+  timeoutMs?: number;
+};
+
 export async function api<T = Record<string, unknown>>(
   path: string,
-  init?: RequestInit,
+  init?: ApiInit,
 ): Promise<T> {
   const method = (init?.method ?? "GET").toUpperCase();
   const timeoutMs =
-    method === "GET" || method === "HEAD"
+    init?.timeoutMs ??
+    (method === "GET" || method === "HEAD"
       ? API_GET_TIMEOUT_MS
-      : API_WRITE_TIMEOUT_MS;
+      : API_WRITE_TIMEOUT_MS);
   const controller = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -90,6 +104,19 @@ export function errorText(e: unknown, fallback: string): string {
 }
 export const apiPost = <T = Record<string, unknown>>(path: string, body: unknown) =>
   api<T>(path, { method: "POST", body: JSON.stringify(body) });
+/** POST for server work that legitimately takes minutes (data
+ *  reset / restore). Same as apiPost but with the long timeout, so
+ *  the page never reports failure while the server is still
+ *  working — and still finishes the job. */
+export const apiPostLong = <T = Record<string, unknown>>(
+  path: string,
+  body: unknown,
+) =>
+  api<T>(path, {
+    method: "POST",
+    body: JSON.stringify(body),
+    timeoutMs: API_LONG_TIMEOUT_MS,
+  });
 export const apiPut = <T = Record<string, unknown>>(path: string, body: unknown) =>
   api<T>(path, { method: "PUT", body: JSON.stringify(body) });
 // (172, Candela C4) PATCH for partial updates (GRN draft edits).

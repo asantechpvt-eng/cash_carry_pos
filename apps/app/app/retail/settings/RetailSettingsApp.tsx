@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { api, apiDelete, apiGet, apiPatch, apiPost } from "@/lib/client";
+import { api, apiDelete, apiGet, apiPatch, apiPost, apiPostLong } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import HoursEditor from "../../components/HoursEditor";
@@ -2651,7 +2651,11 @@ function DataResetCard() {
     }
     setBusy(true);
     try {
-      const res = await apiPost<{
+      // Long timeout on purpose: a full-catalog reset runs for
+      // minutes on the server. The old 45 s write timeout made this
+      // page report failure while the server finished the reset
+      // anyway (Dec 24, 2026, live).
+      const res = await apiPostLong<{
         categoryCounts: Record<string, number>;
         stockShortfall: number;
       }>("/api/retail/data-reset", {
@@ -2672,9 +2676,45 @@ function DataResetCard() {
       setPin("");
       await load();
     } catch (err) {
+      // Even with the long wait, never tell the owner to retry a
+      // reset blind: the server may have finished it after this
+      // page stopped waiting. Check the last reset first — a fresh
+      // one means it completed, and pressing Reset again is safe
+      // anyway (the server refuses a duplicate), but the truth is
+      // shown here instead of a scary error.
+      if (err instanceof Error && err.name === "TimeoutError") {
+        const fresh = await fetchLastResetInfo();
+        if (
+          fresh &&
+          Date.now() - new Date(fresh.created_at).getTime() < 15 * 60_000
+        ) {
+          setNotice(
+            "Data reset complete — the server finished it even though this page stopped waiting. A backup snapshot was saved; the last reset can be restored below.",
+          );
+          setConfirmText("");
+          setPin("");
+          await load();
+          return;
+        }
+      }
       setError(err instanceof Error ? err.message : "The data reset could not be completed.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** Fresh last-reset read for the timeout path above (the load()
+   *  state may be stale by the time a long reset settles). */
+  async function fetchLastResetInfo(): Promise<LastResetInfo | null> {
+    try {
+      const res = await fetch("/api/retail/data-reset");
+      if (!res.ok) return null;
+      const data = (await res.json().catch(() => ({}))) as {
+        lastReset?: LastResetInfo | null;
+      };
+      return data.lastReset ?? null;
+    } catch {
+      return null;
     }
   }
 
@@ -2684,7 +2724,7 @@ function DataResetCard() {
     setNotice(null);
     setBusy(true);
     try {
-      const res = await apiPost<{ restoredCounts: Record<string, number> }>(
+      const res = await apiPostLong<{ restoredCounts: Record<string, number> }>(
         "/api/retail/data-reset/restore",
         { pin: restorePin },
       );
@@ -2693,6 +2733,20 @@ function DataResetCard() {
       setRestorePin("");
       await load();
     } catch (err) {
+      if (err instanceof Error && err.name === "TimeoutError") {
+        const fresh = await fetchLastResetInfo();
+        if (
+          fresh?.restored_at &&
+          Date.now() - new Date(fresh.restored_at).getTime() < 15 * 60_000
+        ) {
+          setNotice(
+            "Restore complete — the server finished it even though this page stopped waiting.",
+          );
+          setRestorePin("");
+          await load();
+          return;
+        }
+      }
       setError(err instanceof Error ? err.message : "The restore could not be completed.");
     } finally {
       setBusy(false);

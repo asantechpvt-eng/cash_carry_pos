@@ -18,9 +18,12 @@ import {
   parseResetScope,
 } from "@/lib/retail-data-reset";
 import {
+  DATA_RESET_RUNNING_MESSAGE,
   fetchLastReset,
   fetchResetCounts,
+  findRecentDuplicateReset,
   runDataReset,
+  tryDataResetLock,
 } from "@/lib/retail-data-reset-store";
 
 // /api/retail/data-reset (183, owner order Nov 29; tick options
@@ -82,9 +85,35 @@ export async function POST(req: Request) {
 
   try {
     const outcome = await withTenant(session!.tenantId, async (client) => {
+      // One reset at a time per tenant: a second caller (the page
+      // retried, a second tab) is refused at once instead of
+      // queueing behind a minutes-long reset and running it again.
+      const locked = await tryDataResetLock(client, session!.tenantId);
+      if (!locked) {
+        return {
+          status: 409,
+          payload: { error: DATA_RESET_RUNNING_MESSAGE },
+        } as const;
+      }
       const approver = await verifySupervisorPin(client, parsed.pin);
       if (!approver || approver.roleName.toLowerCase() !== "owner") {
         return { status: 401, payload: { error: "Incorrect owner PIN" } } as const;
+      }
+      // Retry guard: an identical reset that already finished in
+      // the last few minutes (its page timed out, the server did
+      // not) returns its own result — it never runs twice.
+      const duplicate = await findRecentDuplicateReset(client, parsed);
+      if (duplicate) {
+        return {
+          status: 200,
+          payload: {
+            snapshotId: duplicate.snapshotId,
+            counts: duplicate.counts,
+            categoryCounts: duplicate.categoryCounts,
+            stockShortfall: duplicate.stockShortfall,
+            alreadyDone: true,
+          },
+        } as const;
       }
       const result = await runDataReset(client, session!, parsed);
       return {
