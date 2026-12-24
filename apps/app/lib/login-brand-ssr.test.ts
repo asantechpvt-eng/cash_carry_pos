@@ -1,0 +1,52 @@
+// Pin: the login page must be branded in the SERVER-rendered
+// first frame, never the generic ASAN page first (owner photo,
+// Dec 24, 2026 — cashcarry live par pehli dafa purana generic
+// login aa raha tha).
+//
+// The old shape resolved hostname branding in a client useEffect
+// after mount, so SSR + first paint were always the generic page.
+// The fix: app/login/page.tsx is a server component that resolves
+// branding from the Host header and seeds LoginClient with it;
+// LoginClient's branding state starts from that seed.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { getTenantBrandingByHostname } from "./tenant-branding";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const pageSrc = readFileSync(join(here, "../app/login/page.tsx"), "utf8");
+const clientSrc = readFileSync(
+  join(here, "../app/login/LoginClient.tsx"),
+  "utf8",
+);
+
+test("login page is a server component resolving branding from the Host header", () => {
+  assert.match(pageSrc, /from "next\/headers"/);
+  assert.match(pageSrc, /getTenantBrandingByHostname\(host\)/);
+  assert.match(pageSrc, /<LoginClient initialBranding=\{initialBranding\} \/>/);
+  assert.doesNotMatch(pageSrc, /"use client"/);
+});
+
+test("login client seeds branding state from the server prop, not null", () => {
+  assert.match(clientSrc, /useState<TenantBranding \| null>\(\s*initialBranding,?\s*\)/);
+  assert.doesNotMatch(
+    clientSrc,
+    /useState<TenantBranding \| null>\(\s*null,?\s*\)/,
+  );
+});
+
+test("every branded host resolves branding server-side", () => {
+  for (const host of [
+    "cashcarry.asanaipos.com",
+    "pos.akcc.pk",
+  ]) {
+    const b = getTenantBrandingByHostname(host);
+    assert.ok(b, host);
+    assert.equal(b?.displayName, "Alkareem Cash and Carry");
+  }
+  // Unbranded hosts stay exactly as before (generic page).
+  assert.equal(getTenantBrandingByHostname("pos.kkrrestaurant.com"), null);
+  assert.equal(getTenantBrandingByHostname(null), null);
+});
