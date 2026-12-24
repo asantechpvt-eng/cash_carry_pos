@@ -62,7 +62,7 @@ export function DataMovementReportSection() {
   }, []);
 
   return (
-    <Card>
+    <Card title="Data Movement Report">
       {onMainComputer === false ? (
         <EmptyNote>
           This report is recorded on the main computer. Open the
