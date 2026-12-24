@@ -57,10 +57,16 @@ function runCapture(cmd, args, { timeoutMs = 10_000 } = {}) {
 }
 
 // Async intezaar — main process ko block kiye baghair.
+// NOTE: timer unref NAHI karte — delay ka kaam hi intezaar
+// karwana hai; unref ho to jahan ye akela pending handle ho
+// (masalan Node 22 ke test runner mein, ya boot ke kisi
+// akelay await par) event loop pehle khaali ho jata hai aur
+// waada kabhi resolve nahi hota (CI run 237/120 mein delay
+// wala pin isi wajah se cancelled hua — Node 24 ka runner
+// loop ko zinda rakhta hai, is liye local par nazar nahi aaya).
 function delay(ms) {
   return new Promise((resolve) => {
-    const t = setTimeout(resolve, ms);
-    if (t.unref) t.unref();
+    setTimeout(resolve, ms);
   });
 }
 
