@@ -148,17 +148,17 @@ export function printViaAsanPrint(
   text: string,
   logoRasterBase64?: string | null,
   jobSalt?: string,
-  opts?: { cut?: boolean },
+  opts?: { cut?: boolean; rasterBase64?: string | null },
 ): Promise<AsanPrintResult> {
   // Exact-once: an identical job still in flight is shared, but a
   // finished job never suppresses a later reprint/copy (salt
   // distinguishes intended copies of the same slip).
-  const key = `${printer}\n${jobSalt ?? ""}\n${text}`;
+  const key = `${printer}\n${jobSalt ?? ""}\n${text}\n${opts?.rasterBase64 ? "raster" : ""}`;
   const existing = inflightJobs.get(key);
   if (existing) return existing;
   const jobId = `slip-${Date.now()}-${++jobSeq}-${jobSalt ?? "1"}`;
   const job = printQueue.then(async () => {
-    let result = await printViaAsanPrintOnce(printer, text, logoRasterBase64, jobId, opts?.cut);
+    let result = await printViaAsanPrintOnce(printer, text, logoRasterBase64, jobId, opts?.cut, opts?.rasterBase64);
     if (!result.ok && result.error === "unreachable") {
       // The embedded service may be mid-restart (app watchdog
       // self-heal, sleep/resume — owner Dec 22: printer band ho
@@ -172,7 +172,7 @@ export function printViaAsanPrint(
         if (await isAsanPrintRunning()) break;
         clearAsanPrintCache();
       }
-      result = await printViaAsanPrintOnce(printer, text, logoRasterBase64, jobId, opts?.cut);
+      result = await printViaAsanPrintOnce(printer, text, logoRasterBase64, jobId, opts?.cut, opts?.rasterBase64);
     }
     if (result.ok) { cachedRunning = true; cachedAt = Date.now(); }
     return result;
@@ -189,8 +189,9 @@ async function printViaAsanPrintOnce(
   logoRasterBase64?: string | null,
   jobId?: string,
   cut = true,
+  rasterBase64?: string | null,
 ): Promise<AsanPrintResult> {
-  if (!printer.trim() || !text) {
+  if (!printer.trim() || (!text && !rasterBase64)) {
     return { ok: false, error: "printer-and-text-required" };
   }
   const body = await fetchJson(
@@ -208,6 +209,10 @@ async function printViaAsanPrintOnce(
         ...(logoRasterBase64
           ? { logo_raster_base64: logoRasterBase64 }
           : {}),
+        // Full-slip raster (Dec 25, 2026): the slip as a 1-bit
+        // bitmap — the service prints ONLY the bitmap, exactly
+        // like the preview, never the native text.
+        ...(rasterBase64 ? { raster_base64: rasterBase64 } : {}),
       }),
     },
     PRINT_TIMEOUT_MS,

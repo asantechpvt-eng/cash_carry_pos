@@ -179,11 +179,17 @@ export function warmPrinter(env = process.env) {
   if (IS_WINDOWS && !env.OFFLINE_LP && !env.OFFLINE_PRINT_NO_WORKER) ensureRawWorker();
 }
 
-/** ESC/POS job: init, text, feeds, optional full cut. */
-export function buildPrintJob(text, cut = true, logoRasterBase64 = null) {
+/** ESC/POS job: init, text, feeds, optional full cut.
+ *  Full-slip raster (owner Dec 25, 2026): when `rasterBase64`
+ *  is present the job is ONLY the bitmap — the slip drawn as
+ *  pixels in the app, exactly like the preview. Native text
+ *  and the separate logo are ignored: a bitmap cannot
+ *  double-strike, overlap or inherit printer font state. */
+export function buildPrintJob(text, cut = true, logoRasterBase64 = null, rasterBase64 = null) {
   const head = Buffer.from([0x1b, 0x40]); // ESC @
-  const logo = logoRasterBase64 ? Buffer.from(String(logoRasterBase64), "base64") : Buffer.alloc(0);
-  const body = Buffer.concat([logo, Buffer.from(String(text), "utf8")]);
+  const raster = rasterBase64 ? Buffer.from(String(rasterBase64), "base64") : null;
+  const logo = !raster && logoRasterBase64 ? Buffer.from(String(logoRasterBase64), "base64") : Buffer.alloc(0);
+  const body = raster ?? Buffer.concat([logo, Buffer.from(String(text), "utf8")]);
   // Owner Dec 22 photo: footer agli slip ke TOP par tha —
   // 4 feeds cutter tak footer clear nahi karte thay. 8 feeds
   // footer ko cutter se aage le jate hain, phir cut.
@@ -206,6 +212,7 @@ export function buildPrintJob(text, cut = true, logoRasterBase64 = null) {
 let printQueue = Promise.resolve();
 const recentJobs = new Map();
 export function printText(printer, text, cut = true, env = process.env, opts = {}) {
+  // opts.rasterBase64: full-slip bitmap job (text ignored).
   const jobId = opts.jobId ? String(opts.jobId) : null;
   if (jobId && recentJobs.has(jobId)) return recentJobs.get(jobId);
   const job = printQueue.then(() => printTextOnce(printer, text, cut, env, opts));
@@ -247,7 +254,7 @@ async function printTextOnce(printer, text, cut, env, opts) {
     ? printer
     : pickRealPrinter(printer, known, await defaultPrinter(env));
   if (!used) { invalidatePrinterCache(); return { ok: false, error: "no-real-printer-found" }; }
-  const job = buildPrintJob(text, cut, opts.logoRasterBase64);
+  const job = buildPrintJob(text, cut, opts.logoRasterBase64, opts.rasterBase64);
   const spoolStartedAt = Date.now();
   const result = IS_WINDOWS && !env.OFFLINE_LP
     ? await printRawWindows(used, job, env)
@@ -537,10 +544,10 @@ export function startPrinter({ port = 8080, env = process.env, accessFile = null
         let raw = "";
         for await (const chunk of req) raw += chunk;
         const body = JSON.parse(raw || "{}");
-        if (!body.printer || !body.text) {
+        if (!body.printer || (!body.text && !body.raster_base64)) {
           return json(400, { ok: false, error: "printer-and-text-required" });
         }
-        const result = await printText(body.printer, body.text, body.cut !== false, env, { jobId: body.job_id, logoRasterBase64: body.logo_raster_base64 });
+        const result = await printText(body.printer, body.text ?? "", body.cut !== false, env, { jobId: body.job_id, logoRasterBase64: body.logo_raster_base64, rasterBase64: body.raster_base64 });
         return json(result.ok ? 200 : 500, result);
       }
       if (req.method === "GET" && url.pathname === "/") {

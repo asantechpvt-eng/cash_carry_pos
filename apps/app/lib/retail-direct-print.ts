@@ -38,6 +38,7 @@ import {
   type RetailPrinterSettings,
 } from "./retail-printer-settings";
 import { retailReceiptHtml } from "./retail-slip-html";
+import { retailSlipRasterBase64 } from "./retail-slip-raster";
 import type { ReceiptData } from "./client";
 
 export interface RetailPrinterNames {
@@ -222,12 +223,22 @@ async function sendOneBillCopy(input: {
       logo,
       settings,
     });
+    // Raster first (owner Dec 25, 2026: preview saaf, print
+    // kharab — print path hi masla hai). The slip is drawn as
+    // pixels, exactly like the preview, and printed as a
+    // bitmap: no native-text double-strike/overlap is possible.
+    // Bitmap na ban sake (purana browser) to hi text path.
+    const raster = await retailSlipRasterBase64({
+      text,
+      logo,
+      paperWidthMm: settings.paperWidthMm,
+    });
     const sent = await printViaAsanPrint(
       printer ?? "POS-80",
-      text,
-      logo ? alkareemLogoRasterBase64(settings.logoWidthMm) : null,
+      raster ? "" : text,
+      raster ? null : logo ? alkareemLogoRasterBase64(settings.logoWidthMm) : null,
       `copy-${input.copyIndex ?? 0}`,
-      { cut: settings.autoCut },
+      { cut: settings.autoCut, rasterBase64: raster },
     );
     if (sent.ok) return sent.printer || printer || "POS-80";
     // Timeout: spool state unknown — never QZ-fallback (duplicate).
@@ -662,12 +673,23 @@ export async function sendPrinterTestPrint(input: {
     );
   }
   try {
+    // The full sample slip goes through the SAME raster path
+    // as a real bill (Dec 25, 2026) — the test proves the
+    // exact path the owner's slips take, not a side path.
+    const raster =
+      kind === "full"
+        ? await retailSlipRasterBase64({
+            text,
+            logo: Boolean(logoRaster),
+            paperWidthMm: settings.paperWidthMm,
+          })
+        : null;
     const sent = await printViaAsanPrint(
       printer,
-      text,
-      logoRaster,
+      raster ? "" : text,
+      raster ? null : logoRaster,
       `test-${kind}-${Date.now()}`,
-      { cut: settings.autoCut },
+      { cut: settings.autoCut, rasterBase64: raster },
     );
     if (sent.ok) return { outcome: "sent" };
     if (sent.error !== "unreachable") {
