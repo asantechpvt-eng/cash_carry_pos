@@ -3068,6 +3068,10 @@ export interface RetailSaleSummary {
   cashier_name: string | null;
   /** (Bill Search, Nov 2026) The branch the bill belongs to. */
   branch_name: string | null;
+  /** (Owner Dec 24, 2026) Bill origin — "live" | "offline"
+   *  (invoice_series, migration 260): bill lists tag every row
+   *  Live/Offline so the two records never look mixed. */
+  invoice_series: string;
 }
 
 /**
@@ -3227,7 +3231,7 @@ export async function fetchRetailSaleSummaries(
             s.payment_method, s.split_legs, s.payment_status, s.amount_received_paisa,
             s.rate_type, s.salesperson_name,
             s.subtotal_paisa, s.discount_paisa, s.total_paisa,
-            s.returned_paisa, s.counter_no,
+            s.returned_paisa, s.counter_no, s.invoice_series,
             u.full_name AS cashier_name, b.name AS branch_name,
             (SELECT count(*)::int FROM retail_sale_items i WHERE i.sale_id = s.id) AS item_count,
             (SELECT COALESCE(sum(i.base_qty), 0) FROM retail_sale_items i WHERE i.sale_id = s.id) AS units,
@@ -3275,6 +3279,7 @@ export async function fetchRetailSaleSummaries(
       counter_no: num(r.counter_no),
       cashier_name: (r.cashier_name as string | null) ?? null,
       branch_name: (r.branch_name as string | null) ?? null,
+      invoice_series: (r.invoice_series as string | null) ?? "live",
     };
   });
 }

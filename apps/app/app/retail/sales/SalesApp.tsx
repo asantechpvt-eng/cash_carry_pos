@@ -53,6 +53,7 @@ import {
   trCls,
 } from "../../components/ui";
 import { ExportButtons, MonthlyChartSection, ReportPrintShell, monthRangeDefaults } from "../components/ReportSections";
+import { OriginTag } from "../components/OriginTag";
 import {
   FilterDateRange,
   FilterPicker,
@@ -315,7 +316,7 @@ export default function SalesApp() {
                   const voided = r.status === "void";
                   return (
                     <tr key={r.id} className={`border-t border-line ${trCls} ${voided ? "opacity-60" : ""}`}>
-                      <td className={`${tdCls} font-medium text-ink`}>{saleBillRef(r.id)}</td>
+                      <td className={`${tdCls} font-medium text-ink`}>{saleBillRef(r.id)}<OriginTag origin={r.invoice_series} /></td>
                       <td className={tdCls}>{r.sale_date}</td>
                       <td className={tdCls}>
                         {r.customer_name ?? "Walk-in"}

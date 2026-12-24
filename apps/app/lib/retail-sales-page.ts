@@ -65,6 +65,10 @@ export interface RetailSaleSummaryRow {
   cashier_name?: string | null;
   /** (Bill Search, Nov 2026) Branch the bill belongs to. */
   branch_name?: string | null;
+  /** (Owner Dec 24, 2026) Bill origin — "live" | "offline"
+   *  (invoice_series). Optional: older payloads / test rows may
+   *  lack it; lists tag the row Live/Offline from it. */
+  invoice_series?: string | null;
 }
 
 export interface SalePaidPending {

@@ -21,6 +21,7 @@ import { slipUnitSuffix } from "@/lib/retail-barcodes";
 import { todayInKarachi } from "@/lib/retail-sale";
 import { billPaymentLines } from "@/lib/retail-whatsapp";
 import { WhatsAppBillButton } from "../components/WhatsAppBillButton";
+import { OriginTag } from "../components/OriginTag";
 import {
   saleBillRef,
   saleMethodDisplay,
@@ -68,6 +69,9 @@ interface RecentBillDetail {
   tenant_name: string | null;
   customer_id: string | null;
   customer_phone: string | null;
+  /** (Owner Dec 24, 2026) Bill origin — "live" | "offline"
+   *  (invoice_series, SELECT * read carries it). */
+  invoice_series?: string | null;
   items: RecentBillItem[];
 }
 
@@ -394,7 +398,8 @@ export function RecentBillsScreen(props: {
                       <span className="min-w-0">
                         <span className="tnum font-semibold">
                           {saleBillRef(r.id)}
-                        </span>{" "}
+                        </span>
+                        <OriginTag origin={r.invoice_series} />{" "}
                         <span className="text-faint">
                           · {karachiTime(r.created_at)} · Counter{" "}
                           {r.counter_no ?? "—"}
@@ -450,7 +455,8 @@ export function RecentBillsScreen(props: {
                 <p className="text-xs text-ink2">
                   <span className="font-semibold text-ink">
                     Bill {saleBillRef(detail.id)}
-                  </span>{" "}
+                  </span>
+                  <OriginTag origin={detail.invoice_series} />{" "}
                   · {karachiTime(detail.created_at)} · Counter{" "}
                   {detail.counter_no} · {detail.customer_name ?? "Walk-in"} ·{" "}
                   {saleMethodDisplay(detail.payment_method, detail.split_legs, formatPaisa)}

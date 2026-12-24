@@ -67,6 +67,7 @@ import {
   trCls,
 } from "../../components/ui";
 import { ExportButtons } from "../components/ReportSections";
+import { OriginTag } from "../components/OriginTag";
 import DailySummaryButton from "../components/DailySummaryButton";
 import { currentShiftDate } from "@/lib/retail-shift-time";
 import { SessionCard } from "../day-close/EasyDayClose";
@@ -1602,7 +1603,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                         <tr key={x.id} className={trCls}>
                           <td className={td}>{x.business_date}</td>
                           <td className={td}>{x.branch_name ?? "—"}</td>
-                          <td className={`${td} font-bold text-ink`}>{tillLabel(x.counter_no)} <span className={`ml-1 rounded-full px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide ${x.origin === "offline" ? "bg-amber-100 text-amber-800" : "bg-sky-100 text-sky-800"}`}>{x.origin === "offline" ? "Offline" : "Live"}</span></td>
+                          <td className={`${td} font-bold text-ink`}>{tillLabel(x.counter_no)} <OriginTag origin={x.origin} /></td>
                           <td className={td}>{userIdentityLabel(x.opened_by_name, x.opened_by_username) || "—"}</td>
                           <td className={td}>
                             <Pill tone={x.status === "open" ? "green" : "neutral"}>{x.status === "open" ? "ON" : "Closed"}</Pill>

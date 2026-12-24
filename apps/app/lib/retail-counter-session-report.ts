@@ -11,6 +11,7 @@ import type {
 } from "./retail-counter-history.ts";
 import { tillLabel } from "./retail-device-counter.ts";
 import { buildCsv, paisaToRupeesText } from "./retail-csv.ts";
+import { originTagLabel } from "./retail-origin.ts";
 
 /** Filter key for one counter in one branch. */
 export function counterFilterKey(
@@ -147,6 +148,7 @@ export const COUNTER_SESSION_REPORT_HEADERS = [
   "Date",
   "Branch",
   "Counter",
+  "Origin",
   "Opened By",
   "Status",
   "Opening Float",
@@ -189,6 +191,7 @@ export function buildCounterSessionReportCsv(
     r.business_date,
     r.branch_name ?? "",
     counterLabelOf(r),
+    originTagLabel(r.origin),
     r.opened_by_name ?? "",
     r.status === "open" ? "Session ON" : "Closed",
     rs(r.opening_float_paisa),
@@ -218,6 +221,7 @@ export function buildCounterSessionReportCsv(
   const t = counterSessionReportTotals(rows);
   body.push([
     "Total",
+    "",
     "",
     "",
     "",

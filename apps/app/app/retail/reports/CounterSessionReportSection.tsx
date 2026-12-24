@@ -43,6 +43,7 @@ import {
   PremiumFilterBar,
 } from "../components/PremiumFilterBar";
 import { karachiToday, usePagedRows } from "../components/ReportSections";
+import { OriginTag } from "../components/OriginTag";
 
 interface CounterHistoryResponse {
   counter_history?: {
@@ -280,6 +281,7 @@ export function CounterSessionReportSection() {
                       <td className={tdCls}>{r.business_date}</td>
                       <td className={tdCls}>
                         <span className="font-medium text-ink">{labelOf(r)}</span>
+                        <OriginTag origin={r.origin} />
                         {r.branch_name && (
                           <span className="block text-xs text-muted">{r.branch_name}</span>
                         )}
