@@ -95,12 +95,13 @@ export const RETAIL_SETTINGS_SECTIONS: readonly {
   { id: "operations", label: "Stock & Pricing Operations", keywords: "stock pricing operations" },
   { id: "stock-truth", label: "Purchase Orders, Reorder & Markdown", keywords: "purchase orders reorder markdown" },
   { id: "phase4", label: "Branches, Department Tills & Roles", keywords: "branches tills roles departments" },
-  { id: "receipt", label: "Receipt — Logo, Thank You Note & Scan to Pay", keywords: "receipt logo thank you qr scan to pay" },
+  // "receipt" entry removed (owner Dec 24, 2026): the Receipt
+  // card left System Configuration on Dec 23 — logo, thank-you
+  // note and slip design live on the Printers page only.
   { id: "color-scheme", label: "Color Scheme — Light & Dark", keywords: "color scheme colour light dark theme appearance" },
   { id: "wave2", label: "Schemes, Blind Close, Loyalty & Recovery", keywords: "schemes blind close loyalty recovery" },
   { id: "counter-behaviour", label: "Counter Behaviour", keywords: "counter behaviour" },
   { id: "cash", label: "Cash Handling", keywords: "cash handling" },
-  { id: "printers", label: "Printers", keywords: "printers printer bill label report print asanprint" },
   { id: "shift-time", label: "Shift Time", keywords: "shift time start end" },
   { id: "bakery-dept", label: "Department Store — Transfers, Schemes & Loyalty", keywords: "department store transfers schemes loyalty" },
   { id: "store-hours", label: "Store Hours", keywords: "store hours opening times" },
