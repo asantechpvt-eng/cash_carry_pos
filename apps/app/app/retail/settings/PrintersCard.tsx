@@ -1,7 +1,12 @@
 "use client";
 
 // Printers — complete per-PC printer configuration (owner
-// Dec 22, 2026). Bill / Label / A4 printer select from this
+// Dec 22, 2026). EK HI JAGAH (owner Dec 24, 2026): ye card
+// sirf sidebar ki Printers page (/retail/printers) par hai —
+// System Configuration se Printers section hata diya gaya
+// hai. Slip design bhi yahi se set hota hai aur yahi saved
+// design har print path par apply hota hai.
+// Bill / Label / A4 printer select from this
 // PC's own printer list, printer service status, and a
 // "Slip design & space settings" popup: template
 // (10 professional templates), paper width, font size and
@@ -55,8 +60,6 @@ import {
   inputCls,
   selectCls,
 } from "../../components/ui";
-import { SettingsCard } from "./SettingsCard";
-
 type PrinterRoleKey = "billPrinter" | "labelPrinter" | "reportPrinter";
 
 const ROLES: {
@@ -128,13 +131,7 @@ function NumberDraftField({
   );
 }
 
-export default function PrintersCard({
-  inSettings = true,
-}: {
-  /** True inside System Configuration (owner), false on the
-   *  standalone Printers page a counter login opens. */
-  inSettings?: boolean;
-}) {
+export default function PrintersCard() {
   const [loaded, setLoaded] = useState(false);
   const [settings, setSettings] = useState<RetailPrinterSettings>(
     DEFAULT_PRINTER_SETTINGS,
@@ -954,25 +951,11 @@ export default function PrintersCard({
     </div>
   );
 
-  if (!inSettings) {
-    return (
-      <>
-        <div className="rounded-2xl border border-line bg-panel p-5 shadow-sm">
-          {body}
-        </div>
-        {popup}
-      </>
-    );
-  }
   return (
     <>
-      <SettingsCard
-        id="printers"
-        title="Printers"
-        summary="Bill, label and A4 printers, slip design and test prints — this PC"
-      >
+      <div className="rounded-2xl border border-line bg-panel p-5 shadow-sm">
         {body}
-      </SettingsCard>
+      </div>
       {popup}
     </>
   );

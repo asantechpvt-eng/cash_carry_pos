@@ -100,7 +100,6 @@ import {
   RESET_DEPENDENCIES,
   expandResetCategories,
 } from "@/lib/retail-data-reset";
-import PrintersCard from "./PrintersCard";
 import type { MonthSummary } from "@/lib/retail-month-close";
 
 /** Counter payment toggles (088, Xona parity Phase 2) — Card,
@@ -3632,8 +3631,10 @@ export default function RetailSettingsApp() {
       <Phase4Card />
       </div>
 
-      {/* Owner Dec 23: receipt/slip design ek hi jagah — Settings
-          Printers Slip design. Duplicate Receipt card hata diya. */}
+      {/* Owner Dec 23: receipt/slip design ek hi jagah.
+          Owner Dec 24: woh jagah sidebar ki Printers page hai
+          (/retail/printers) — yahan Receipt card bhi nahi aur
+          Printers section bhi nahi. */}
 
       <div id="settings-color-scheme" className="scroll-mt-24">
       <ColorSchemeCard />
@@ -3650,9 +3651,11 @@ export default function RetailSettingsApp() {
       <CashCard />
       </div>
 
-      <div id="settings-printers" className="scroll-mt-24">
-      <PrintersCard />
-      </div>
+      {/* Printers ek hi jagah (owner Dec 24, 2026): sidebar ki
+          Printers page (/retail/printers). System Configuration
+          se Printers section hata diya — slip design bhi wahi
+          page se set hota hai aur wahi se print par apply hota
+          hai. */}
 
       <div id="settings-shift-time" className="scroll-mt-24">
       <ShiftTimeCard />

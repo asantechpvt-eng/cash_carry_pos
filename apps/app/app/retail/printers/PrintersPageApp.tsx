@@ -1,11 +1,13 @@
 "use client";
 
-// Standalone Printers page — the same complete printer
-// configuration as System Configuration -> Printers, open to a
-// counter login holding the "Printer settings (this PC)" tick
-// so each counter sets its own printer without opening the
-// whole System Configuration. Settings save on this PC only;
-// shop default printer names stay owner-only.
+// Printers page — printer settings ki EK HI JAGAH (owner
+// Dec 24, 2026: sidebar mein Printers hai to Settings se hata
+// diya). Complete printer configuration aur slip design yahi
+// hai; System Configuration mein Printers section nahi raha.
+// Open to a counter login holding the "Printer settings
+// (this PC)" tick so each counter sets its own printer.
+// Settings save on this PC only; shop default printer names
+// stay owner-only.
 
 import { useEffect, useState } from "react";
 import { PageHeader } from "../../components/ui";
@@ -46,7 +48,7 @@ export default function PrintersPageApp() {
       {allowed === null ? (
         <p className="text-sm text-muted">Loading printer settings…</p>
       ) : allowed ? (
-        <PrintersCard inSettings={false} />
+        <PrintersCard />
       ) : (
         <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-sm text-amber-300">
           You do not have permission to change printer settings. Ask the owner
