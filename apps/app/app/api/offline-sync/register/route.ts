@@ -107,13 +107,18 @@ export async function POST(req: Request) {
   // re-register. Any other computer is refused until the owner
   // disconnects the first one — registration never silently
   // takes the connection over any more.
+  // The device_key_sha256 column comes from migration 262 only.
+  // NEVER run DDL from this route: the app connects as pos_app,
+  // which does not own the table, so an ALTER fails with "must be
+  // owner of table" — and a failed statement inside the tenant
+  // transaction aborts the whole transaction, so the SELECT below
+  // then died with 25P02 and the route returned a 500 HTML page.
+  // The desktop app could not read an error from that page and
+  // showed only "Could not connect. Please check the internet and
+  // try again." even with the correct password (owner Dec 24,
+  // 2026: connect failed at 22:54/22:55 PKT, server log 25P02 at
+  // the same seconds; reproduced as pos_app in psql).
   const lock = await withTenant(pinnedTenantId, async (client) => {
-    await client
-      .query(
-        `ALTER TABLE offline_sync_devices
-           ADD COLUMN IF NOT EXISTS device_key_sha256 text`,
-      )
-      .catch(() => {});
     const existing = await client.query(
       `SELECT device_key_sha256 FROM offline_sync_devices
         WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 1`,
