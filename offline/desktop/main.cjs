@@ -1468,7 +1468,12 @@ ipcMain.handle("offline:sync-status", async () => {
     }),
     lastError: status.ok === false && status.reason ? String(status.reason) : null,
     history,
-    progress: syncRunning ? progress : (progress?.phase === "done" ? progress : null),
+    // Owner Dec 24, 2026: the progress line must stay visible
+    // for the whole run and its result — the file is already
+    // freshness-gated above (10 minutes), so pass it through in
+    // every phase (starting / sending / receiving / done /
+    // error), not only while the running flag is up.
+    progress,
     disconnectReason: connected
       ? null
       : syncDisconnectReason({
@@ -2076,7 +2081,24 @@ function syncNow(manual, mode = "selected", opts = {}) {
   } catch { /* no config yet */ }
   // Owner Sync OFF (Dec 18, 2026): no sync at all until turned
   // back ON in the Sync popup — manual Sync Now included.
-  if (syncSettings().syncEnabled === false) { log("[sync] Sync is OFF by owner; skipping."); return; }
+  if (syncSettings().syncEnabled === false) {
+    log("[sync] Sync is OFF by owner; skipping.");
+    // A manual press must never look like "nothing happened"
+    // (owner Dec 24, 2026): stamp the reason where the popup
+    // reads it, so the owner sees Sync is OFF instead of a
+    // silent no-op with no progress line.
+    if (manual) {
+      try {
+        writeFileSync(join(DATA_DIR, "sync-progress.json"), JSON.stringify({
+          at: new Date().toISOString(),
+          phase: "error",
+          ok: false,
+          error: "Sync is OFF. Turn Sync ON in this popup, then press the button again.",
+        }, null, 2));
+      } catch { /* display only */ }
+    }
+    return;
+  }
   // Settings may have been changed from live since the timer
   // was set: honour fresh auto/interval on every auto run.
   if (!manual) {
@@ -2111,12 +2133,29 @@ function syncNow(manual, mode = "selected", opts = {}) {
     log("[sync] timed out after 15 minutes; stopping worker (import resumes next sync).");
     try { child.kill(); } catch { /* already gone */ }
   }, 15 * 60_000);
-  child.on("close", () => {
+  child.on("close", (code) => {
     clearTimeout(killTimer);
     syncRunning = false;
     lastSyncRunAt = Date.now();
     installMenu();
     log(`[sync] ${out.trim()}`);
+    // Owner Dec 24, 2026: a worker that died before finishing
+    // (bad exit, no result line) used to fail silently — the
+    // popup showed no progress line, no error, no movement, and
+    // the owner could not tell anything had been pressed. Stamp
+    // the failure into the progress file so the popup shows it.
+    let parsed = null;
+    try { parsed = JSON.parse(out.trim().split("\n").pop()); } catch { /* no result line */ }
+    if (!parsed || code !== 0) {
+      try {
+        writeFileSync(join(DATA_DIR, "sync-progress.json"), JSON.stringify({
+          at: new Date().toISOString(),
+          phase: "error",
+          ok: false,
+          error: "The sync worker stopped before finishing. Press the sync button again — nothing was lost, unsynced work stays on this computer.",
+        }, null, 2));
+      } catch { /* display only */ }
+    }
     if (manual) {
       let msg = "Sync complete.";
       try {

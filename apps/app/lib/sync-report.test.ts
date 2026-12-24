@@ -72,6 +72,52 @@ test("mode labels are the popup's own words", () => {
   assert.equal(syncModeLabel("full-everything"), "Full Everything (Both Ways)");
 });
 
+test("progress line is mandatory in every phase, with sent and left counts", () => {
+  // Owner Dec 24, 2026 (23:17 PKT): Upload par click ke baad
+  // koi progress line hi nahi dikhi — the bar must render from
+  // the first second and say how much went and how much is left.
+  const report = readFileSync(
+    new URL("../app/components/SyncReport.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(report, /phase === "starting"/);
+  assert.match(report, /phase === "error"/);
+  assert.match(report, /left`/);
+  assert.match(report, /const remaining = Math\.max\(0, queued - sent\)/);
+  // The old silent guard must stay gone: render whenever a
+  // progress record exists, not only while running/done.
+  assert.doesNotMatch(report, /if \(!running && progress\?\.phase !== "done"\) return null;/);
+  const main = readFileSync(
+    new URL("../../../offline/desktop/main.cjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(main, /progress,\n/);
+  assert.match(main, /phase: "error"/);
+});
+
+test("full movement report opens from a clear popup button", () => {
+  // Owner Dec 24, 2026 (23:21 PKT): popup mein saaf button ho
+  // jahan se poori movement report khulay, filters ke sath.
+  const report = readFileSync(
+    new URL("../app/components/SyncReport.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(report, /Open full data movement report/);
+  assert.match(report, /fullOpen \? 200 : 5/);
+});
+
+test("worker counts the progress total AFTER queueing, and stamps the run start", () => {
+  // `before.pending` is read before queueAllMasters runs, so a
+  // full upload's progress total was 0 while rows were moving.
+  const worker = readFileSync(
+    new URL("../../../offline/sync-worker.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(worker, /reporter\.start\(\)/);
+  assert.match(worker, /pendingCountForAllow\(client, allowUp\)/);
+  assert.doesNotMatch(worker, /reporter\.setQueuedTotal\(before\.pending \?\? 0\)/);
+});
+
 test("popup renders the report, filters, progress and connection card", () => {
   const shell = readFileSync(
     new URL("../app/components/AppShell.tsx", import.meta.url),

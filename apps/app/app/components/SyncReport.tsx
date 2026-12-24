@@ -39,6 +39,7 @@ export interface SyncProgressView {
   sentSoFar?: number;
   receivedSoFar?: number;
   ok?: boolean;
+  error?: string;
 }
 
 export interface SyncTestResult {
@@ -157,33 +158,54 @@ export function SyncProgressBar({
   progress?: SyncProgressView | null;
   pending?: number | null;
 }) {
-  if (!running && progress?.phase !== "done") return null;
+  // Owner Dec 24, 2026: the progress line is MANDATORY for the
+  // whole run — starting, sending, receiving, finished or
+  // stopped — with how much went and how much is left. Before,
+  // whole phases rendered nothing and the owner saw no line at
+  // all while an upload was (or was not) moving.
+  if (!running && !progress) return null;
   const queued = Math.max(0, progress?.queuedTotal ?? pending ?? 0);
   const sent = Math.max(0, progress?.sentSoFar ?? 0);
   const received = Math.max(0, progress?.receivedSoFar ?? 0);
   const phase = progress?.phase ?? "sending";
+  const remaining = Math.max(0, queued - sent);
   const pct =
     phase === "sending" && queued > 0
       ? Math.min(100, Math.round((sent / queued) * 100))
       : phase === "done"
         ? 100
         : null;
+  if (phase === "error") {
+    return (
+      <div className="rounded-xl bg-red-50 px-3 py-2 ring-1 ring-red-200">
+        <p className="text-xs font-black text-red-900">Sync stopped</p>
+        <p className="mt-0.5 text-xs font-semibold text-red-800">
+          {progress?.error ||
+            "The sync did not finish. Press the sync button again — nothing was lost."}
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="rounded-xl bg-white px-3 py-2 ring-1 ring-[#ead9b0]">
       <div className="flex items-baseline justify-between gap-2">
         <p className="text-xs font-black text-[#5d3a36]">
           {phase === "done"
             ? "Sync finished"
-            : phase === "receiving"
-              ? "Receiving from Live…"
-              : "Sending to Live…"}
+            : phase === "starting"
+              ? "Starting sync…"
+              : phase === "receiving"
+                ? "Receiving from Live…"
+                : "Sending to Live…"}
         </p>
         <p className="text-xs font-bold text-[#8a6d1f]">
           {phase === "sending" && queued > 0
-            ? `Sent ${sent.toLocaleString()} of ${queued.toLocaleString()}`
+            ? `Sent ${sent.toLocaleString()} of ${queued.toLocaleString()} — ${remaining.toLocaleString()} left`
             : phase === "receiving"
               ? `Received ${received.toLocaleString()} so far`
-              : ""}
+              : phase === "starting"
+                ? "Preparing…"
+                : ""}
         </p>
       </div>
       <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-[#eee4cd]">
@@ -210,6 +232,10 @@ export default function SyncReport({
   const [category, setCategory] = useState<string>("");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
+  // Owner Dec 24, 2026: a clear button in the popup must open
+  // the FULL movement report — every recorded run, not only
+  // the latest few — with the same filters.
+  const [fullOpen, setFullOpen] = useState(false);
   const report = useMemo(() => {
     const range = syncPeriodRange(period, new Date(), {
       from: customFrom,
@@ -238,6 +264,16 @@ export default function SyncReport({
           What moved, when, which way and how much — recorded from
           every real sync run on this computer.
         </p>
+        <button
+          type="button"
+          aria-expanded={fullOpen}
+          onClick={() => setFullOpen((v) => !v)}
+          className="mt-1.5 w-full rounded-xl bg-gradient-to-r from-[#7d423c] to-[#9c554d] px-3 py-2 text-[13px] font-black text-white shadow ring-1 ring-[#bfa06f]/70 transition hover:brightness-110"
+        >
+          {fullOpen
+            ? "Close full data movement report"
+            : "Open full data movement report (Offline ↔ Live)"}
+        </button>
       </div>
       <div className="flex flex-wrap gap-1.5">
         {SYNC_PERIOD_UI.map((p) => (
@@ -312,9 +348,15 @@ export default function SyncReport({
           </p>
         </div>
       </div>
+      {!fullOpen && report.rows.length > 5 ? (
+        <p className="text-[11px] font-semibold text-[#8a6d1f]">
+          Showing the latest 5 of {report.rows.length} runs — open
+          the full report above to see them all.
+        </p>
+      ) : null}
       {report.rows.length ? (
         <div className="divide-y divide-[#ead9b0]/70 rounded-2xl bg-white ring-1 ring-[#ead9b0]">
-          {report.rows.slice(0, 5).map((row, i) => (
+          {report.rows.slice(0, fullOpen ? 200 : 5).map((row, i) => (
             <div key={`${row.at}-${i}`} className="px-3 py-1.5">
               <p className="flex flex-wrap items-center gap-2 text-[13px] font-extrabold text-[#2b2624]">
                 {fmtTime(row.at)}

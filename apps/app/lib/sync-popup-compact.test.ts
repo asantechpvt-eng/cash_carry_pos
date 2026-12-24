@@ -45,6 +45,6 @@ test("category switches and rows are compact", () => {
 });
 
 test("movement report is compact and capped", () => {
-  assert.match(report, /slice\(0, 5\)/, "report shows the latest runs only");
+  assert.match(report, /fullOpen \? 200 : 5/, "report is compact by default and opens in full from its button (owner Dec 24)");
   assert.doesNotMatch(report, /rounded-2xl px-4 py-3\.5/, "no tall connection card");
 });
