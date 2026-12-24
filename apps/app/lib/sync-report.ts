@@ -130,6 +130,44 @@ function pickCategory(
 
 export interface SyncReportRow extends SyncHistoryEntry {}
 
+function csvCell(v: string | number): string {
+  const s = String(v ?? "");
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/**
+ * Download shape for the movement report (owner Dec 24, 2026):
+ * one line per run per category, so the file opens in Excel
+ * with the same figures the wide report shows — Time, Mode,
+ * Status, Category, Offline to Live, Live to Offline.
+ */
+export function buildSyncMovementCsv(
+  rows: { at: string; mode: string; ok: boolean; sent: Record<string, number>; received: Record<string, number>; error?: string | null }[],
+): string {
+  const head = "Time,Mode,Status,Category,Offline to Live,Live to Offline";
+  const lines = [head];
+  for (const row of rows) {
+    const cats = new Set([
+      ...Object.keys(row.sent ?? {}),
+      ...Object.keys(row.received ?? {}),
+    ]);
+    const at = new Date(row.at).toLocaleString();
+    const status = row.ok ? "OK" : `Needs attention${row.error ? `: ${row.error}` : ""}`;
+    if (cats.size === 0) {
+      lines.push([at, syncModeLabel(row.mode), status, "-", 0, 0].map(csvCell).join(","));
+      continue;
+    }
+    for (const cat of cats) {
+      lines.push(
+        [at, syncModeLabel(row.mode), status, cat, row.sent?.[cat] ?? 0, row.received?.[cat] ?? 0]
+          .map(csvCell)
+          .join(","),
+      );
+    }
+  }
+  return lines.join("\n") + "\n";
+}
+
 export function filterSyncHistory(
   entries: SyncHistoryEntry[] | null | undefined,
   opts: {

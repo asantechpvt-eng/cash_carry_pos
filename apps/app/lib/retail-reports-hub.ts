@@ -421,6 +421,13 @@ export const REPORT_GROUPS: ReportGroup[] = [
         roles: MANAGERS,
       },
       {
+        id: "data-movement",
+        title: "Data Movement Report",
+        description: "What data moved between the offline main computer and Live, which way and how much — every sync run with period, direction and category filters, download and print. Recorded on the main computer, so it is fullest in the offline app on the main computer.",
+        keywords: "sync data movement offline live upload import offline to online online to offline",
+        roles: MANAGERS,
+      },
+      {
         id: "z-reports",
         title: "Receipt Printer Reports (Z / X)",
         description: "Print the Z end-of-day or X mid-day drawer slip.",

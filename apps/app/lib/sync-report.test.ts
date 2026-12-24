@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  buildSyncMovementCsv,
   filterSyncHistory,
   syncModeLabel,
   syncPeriodRange,
@@ -103,7 +104,11 @@ test("full movement report opens from a clear popup button", () => {
     "utf8",
   );
   assert.match(report, /Open full data movement report/);
-  assert.match(report, /fullOpen \? 200 : 5/);
+  assert.match(report, /body\(200\)/);
+  assert.match(report, /max-w-6xl/);
+  assert.match(report, /Download CSV/);
+  assert.match(report, /window\.print\(\)/);
+  assert.match(report, /buildSyncMovementCsv/);
 });
 
 test("worker counts the progress total AFTER queueing, and stamps the run start", () => {
@@ -116,6 +121,59 @@ test("worker counts the progress total AFTER queueing, and stamps the run start"
   assert.match(worker, /reporter\.start\(\)/);
   assert.match(worker, /pendingCountForAllow\(client, allowUp\)/);
   assert.doesNotMatch(worker, /reporter\.setQueuedTotal\(before\.pending \?\? 0\)/);
+});
+
+test("movement CSV download carries the same figures, one line per category", () => {
+  const csv = buildSyncMovementCsv([
+    {
+      at: new Date(2026, 11, 24, 10).toISOString(),
+      mode: "upload-first",
+      ok: true,
+      sent: { products: 46884, sales: 3 },
+      received: {},
+      error: null,
+    },
+  ]);
+  assert.match(csv, /^Time,Mode,Status,Category,Offline to Live,Live to Offline/m);
+  assert.match(csv, /Upload All to Live \(Offline to Online\),OK,products,46884,0/);
+  assert.match(csv, /sales,3,0/);
+});
+
+test("every sync button name carries its direction and purpose", () => {
+  // Owner Dec 24, 2026 (23:24 PKT): naming theek karo — exact
+  // pata ho kis par click karna hai; progress line par bhi
+  // direction likha ho.
+  const report = readFileSync(
+    new URL("../app/components/SyncReport.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(report, /Sending — Offline → Live…/);
+  assert.match(report, /Receiving — Live → Offline…/);
+  assert.match(report, /Test Connection to Live Server/);
+  const shell = readFileSync(
+    new URL("../app/components/AppShell.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(shell, /Upload All to Live \(Offline to Online\)/);
+  assert.match(shell, /Import All from Live \(Live to Offline\)/);
+  assert.match(shell, /Disconnect This Computer \(Stop Sync\)/);
+  assert.match(shell, /Reconnect Main Computer \(Change Address \/ Sign In Again\)/);
+});
+
+test("the report also lives on the Reports page", () => {
+  // Owner Dec 24, 2026 (23:23 PKT): Sync page se report wide
+  // khulay, download/print ho, aur Reports page mein bhi ho.
+  const hub = readFileSync(
+    new URL("./retail-reports-hub.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(hub, /id: "data-movement"/);
+  assert.match(hub, /Data Movement Report/);
+  const reportsApp = readFileSync(
+    new URL("../app/retail/reports/ReportsApp.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(reportsApp, /"data-movement": \(\) => <DataMovementReportSection \/>/);
 });
 
 test("popup renders the report, filters, progress and connection card", () => {

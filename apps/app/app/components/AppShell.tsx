@@ -3709,7 +3709,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     type="button"
                     className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3 py-2 text-[13px] font-extrabold text-[#5d3a36] transition hover:bg-[#f1eadf]"
                     onClick={() => { setSyncMsg(null); setSyncReconnect(true); }}
-                  >Reconnect Main Computer</button>
+                  >Reconnect Main Computer (Change Address / Sign In Again)</button>
                   <button
                     type="button"
                     disabled={me?.role !== "owner"}
@@ -3726,7 +3726,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       });
                       setTimeout(() => void refreshSync(), 800);
                     }}
-                  >Disconnect This Computer</button>
+                  >Disconnect This Computer (Stop Sync)</button>
                   </div>
                 </div>
               )}

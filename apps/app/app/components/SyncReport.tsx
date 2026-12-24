@@ -24,6 +24,7 @@ import { useMemo, useState } from "react";
 import { SYNC_CATEGORY_UI } from "./SyncCategories";
 import {
   SYNC_PERIOD_UI,
+  buildSyncMovementCsv,
   filterSyncHistory,
   syncModeLabel,
   syncPeriodRange,
@@ -133,7 +134,7 @@ export function SyncConnectionCard({
             setTesting(false);
           }}
         >
-          {testing ? "Testing…" : "Test Connection"}
+          {testing ? "Testing…" : "Test Connection to Live Server"}
         </button>
         {result ? (
           <p className={`text-xs font-bold ${result.ok ? "text-emerald-800" : "text-red-800"}`}>
@@ -195,8 +196,8 @@ export function SyncProgressBar({
             : phase === "starting"
               ? "Starting sync…"
               : phase === "receiving"
-                ? "Receiving from Live…"
-                : "Sending to Live…"}
+                ? "Receiving — Live → Offline…"
+                : "Sending — Offline → Live…"}
         </p>
         <p className="text-xs font-bold text-[#8a6d1f]">
           {phase === "sending" && queued > 0
@@ -256,25 +257,19 @@ export default function SyncReport({
         : "bg-white text-[#5d3a36] ring-[#ddd3c4] hover:bg-[#f1eadf]"
     }`;
 
-  return (
-    <div className="space-y-2.5">
-      <div>
-        <h3 className="text-[13px] font-black text-[#5d3a36]">Data movement report</h3>
-        <p className="text-[11px] font-medium text-[#8a6d1f]">
-          What moved, when, which way and how much — recorded from
-          every real sync run on this computer.
-        </p>
-        <button
-          type="button"
-          aria-expanded={fullOpen}
-          onClick={() => setFullOpen((v) => !v)}
-          className="mt-1.5 w-full rounded-xl bg-gradient-to-r from-[#7d423c] to-[#9c554d] px-3 py-2 text-[13px] font-black text-white shadow ring-1 ring-[#bfa06f]/70 transition hover:brightness-110"
-        >
-          {fullOpen
-            ? "Close full data movement report"
-            : "Open full data movement report (Offline ↔ Live)"}
-        </button>
-      </div>
+  const downloadCsv = () => {
+    const csv = buildSyncMovementCsv(report.rows);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "data-movement-report.csv";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+
+  const body = (limit: number) => (
+    <>
       <div className="flex flex-wrap gap-1.5">
         {SYNC_PERIOD_UI.map((p) => (
           <button
@@ -348,15 +343,9 @@ export default function SyncReport({
           </p>
         </div>
       </div>
-      {!fullOpen && report.rows.length > 5 ? (
-        <p className="text-[11px] font-semibold text-[#8a6d1f]">
-          Showing the latest 5 of {report.rows.length} runs — open
-          the full report above to see them all.
-        </p>
-      ) : null}
       {report.rows.length ? (
         <div className="divide-y divide-[#ead9b0]/70 rounded-2xl bg-white ring-1 ring-[#ead9b0]">
-          {report.rows.slice(0, fullOpen ? 200 : 5).map((row, i) => (
+          {report.rows.slice(0, limit).map((row, i) => (
             <div key={`${row.at}-${i}`} className="px-3 py-1.5">
               <p className="flex flex-wrap items-center gap-2 text-[13px] font-extrabold text-[#2b2624]">
                 {fmtTime(row.at)}
@@ -399,6 +388,66 @@ export default function SyncReport({
           the movement will appear here.
         </p>
       )}
+    </>
+  );
+
+  return (
+    <div className="space-y-2.5">
+      <div>
+        <h3 className="text-[13px] font-black text-[#5d3a36]">Data movement report</h3>
+        <p className="text-[11px] font-medium text-[#8a6d1f]">
+          What moved, when, which way and how much — recorded from
+          every real sync run on this computer.
+        </p>
+        <button
+          type="button"
+          aria-expanded={fullOpen}
+          onClick={() => setFullOpen(true)}
+          className="mt-1.5 w-full rounded-xl bg-gradient-to-r from-[#7d423c] to-[#9c554d] px-3 py-2 text-[13px] font-black text-white shadow ring-1 ring-[#bfa06f]/70 transition hover:brightness-110"
+        >
+          Open full data movement report (Offline ↔ Live)
+        </button>
+      </div>
+      {body(5)}
+      {fullOpen ? (
+        <div className="fixed inset-0 z-[90] flex items-start justify-center overflow-y-auto bg-black/50 p-3 sm:p-6">
+          <style>{`@media print { body * { visibility: hidden !important; } #sync-movement-print, #sync-movement-print * { visibility: visible !important; } #sync-movement-print { position: absolute !important; inset: 0 !important; max-height: none !important; overflow: visible !important; box-shadow: none !important; } .sync-movement-noprint { display: none !important; } }`}</style>
+          <div
+            id="sync-movement-print"
+            className="w-full max-w-6xl space-y-2.5 rounded-2xl bg-[#fdfaf4] p-4 shadow-2xl ring-1 ring-[#bfa06f]/60"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base font-black text-[#5d3a36]">
+                Data Movement Report — Offline ↔ Live
+              </h3>
+              <div className="sync-movement-noprint ml-auto flex gap-2">
+                <button
+                  type="button"
+                  onClick={downloadCsv}
+                  className="rounded-lg bg-white px-3 py-1.5 text-xs font-extrabold text-[#5d3a36] ring-1 ring-[#d8c9a8] transition hover:bg-[#f1eadf]"
+                >
+                  Download CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="rounded-lg bg-white px-3 py-1.5 text-xs font-extrabold text-[#5d3a36] ring-1 ring-[#d8c9a8] transition hover:bg-[#f1eadf]"
+                >
+                  Print
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFullOpen(false)}
+                  className="rounded-lg bg-gradient-to-r from-[#7d423c] to-[#9c554d] px-3 py-1.5 text-xs font-extrabold text-white ring-1 ring-[#bfa06f]/70 transition hover:brightness-110"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+            {body(200)}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
