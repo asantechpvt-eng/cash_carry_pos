@@ -13,9 +13,11 @@
 //   4. cursor guard ka interval unref'd hai, window band
 //      honay par clear hota hai, aur us ka body sirf sasti
 //      Electron calls par hai (koi sync IO nahi).
-//   5. cursor scheme AB apply nahi hoti (applyCursorScheme
-//      mojood hi nahi) — sirf one-time legacy restore hai jo
-//      async spawn par hai, koi loop nahi.
+//   5. cursor scheme apply + watchdog (owner Dec 24 naya
+//      hukm: restart-proof permanent hal): saari reg/
+//      PowerShell calls async spawn hain, watchdog timer
+//      unref'd hai aur sirf 2 halki queries/60s karta hai,
+//      koi sync/blocking call nahi.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
@@ -56,8 +58,12 @@ test("cursor guard: interval unref'd, closed par clear, sync IO nahi", () => {
   assert.ok(!/readFileSync|writeFileSync|execSync|spawnSync/.test(block), "guard body mein koi sync IO nahi");
 });
 
-test("cursor scheme apply ka rasta band hai — sirf legacy restore", () => {
-  assert.ok(!mainSrc.includes("applyCursorScheme"), "applyCursorScheme kahin mojood nahi");
-  assert.match(mainSrc, /restoreLegacyCursorScheme\(\)/);
-  assert.ok(!mainSrc.includes("suppress-busy-cursor"), "scheme apply plan istemal nahi hota");
+test("cursor scheme: apply async spawn par, watchdog unref'd, sync IO nahi", () => {
+  assert.match(mainSrc, /initBusyCursorScheme\(\)/);
+  const start = mainSrc.indexOf("async function applyBusyCursorScheme");
+  assert.ok(start > 0, "applyBusyCursorScheme mojood ho");
+  const block = mainSrc.slice(start, mainSrc.indexOf("// Opt-out", start));
+  assert.ok(!/execSync|spawnSync/.test(block), "apply path mein koi sync/blocking process call nahi — reg/reload sab async spawn helpers se");
+  assert.match(mainSrc, /cursorWatchdogTimer\.unref\(\)/);
+  assert.match(mainSrc, /WATCHDOG_INTERVAL_MS/);
 });

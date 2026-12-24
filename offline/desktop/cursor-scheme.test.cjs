@@ -1,15 +1,16 @@
-// cursor-scheme.cjs pins (owner Dec 24, 2026, long-term
-// hukm): app AB system ki cursor scheme KABHI apply nahi
-// karti — circle app ke andar cursor-guard.cjs se handle hota
-// hai. Is module ka ek hi kaam bacha hai: purani build ke
-// backup se asal values EK dafa restore (legacy cleanup),
-// aur us restore ke liye session reload.
+// cursor-scheme.cjs pins (owner Dec 24, 2026, naya hukm):
+// manual Windows setting restart par reset ho jati hai, is
+// liye app har start par busy slots (AppStarting/Wait) khud
+// plain arrow par set karti hai + SPI_SETCURSORS reload +
+// watchdog — restart ke baad bhi barkarar. Opt-out par asal
+// values restore.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   ARROW_VALUE,
   BUSY_SLOTS,
   SPI_SETCURSORS,
+  WATCHDOG_INTERVAL_MS,
   cursorSchemePlan,
   regAddArgs,
   regQueryArgs,
@@ -17,25 +18,34 @@ const {
   cursorReloadScript,
   cursorReloadArgs,
   schemeApplied,
+  schemeNeedsApply,
 } = require("./cursor-scheme.cjs");
 
-test("app scheme KABHI apply nahi karti — backup ho ya na ho", () => {
+test("har start par apply: dono busy slots plain arrow par + watchdog ON", () => {
   for (const backupExists of [true, false]) {
     const plan = cursorSchemePlan({ platform: "win32", backupExists });
-    assert.equal(plan.apply, false);
-    assert.deepEqual(plan.entries, []);
+    assert.equal(plan.apply, true);
+    assert.equal(plan.restore, false);
+    assert.equal(plan.watchdog, true);
+    assert.deepEqual(plan.entries, [
+      { name: "AppStarting", value: ARROW_VALUE },
+      { name: "Wait", value: ARROW_VALUE },
+    ]);
   }
   assert.equal(ARROW_VALUE, "%SystemRoot%\\cursors\\aero_arrow.cur");
   assert.deepEqual(BUSY_SLOTS, ["AppStarting", "Wait"]);
+  assert.equal(WATCHDOG_INTERVAL_MS, 60_000);
 });
 
-test("restore sirf tab jab purani build ka backup mojood ho (legacy cleanup)", () => {
-  const plan = cursorSchemePlan({ platform: "win32", backupExists: true });
+test("opt-out: backup ho to asal values restore, apply/watchdog band", () => {
+  const plan = cursorSchemePlan({ platform: "win32", optOut: true, backupExists: true });
+  assert.equal(plan.apply, false);
   assert.equal(plan.restore, true);
-  assert.equal(plan.reason, "legacy-restore-once");
-  const none = cursorSchemePlan({ platform: "win32", backupExists: false });
+  assert.equal(plan.watchdog, false);
+  const none = cursorSchemePlan({ platform: "win32", optOut: true, backupExists: false });
+  assert.equal(none.apply, false);
   assert.equal(none.restore, false);
-  assert.equal(none.reason, "in-app-guard");
+  assert.equal(none.watchdog, false);
 });
 
 test("windows ke ilawa kuch nahi hota", () => {
@@ -43,7 +53,16 @@ test("windows ke ilawa kuch nahi hota", () => {
     const plan = cursorSchemePlan({ platform, backupExists: true });
     assert.equal(plan.apply, false);
     assert.equal(plan.restore, false);
+    assert.equal(plan.watchdog, false);
   }
+});
+
+test("schemeNeedsApply: reset ya verify-na-ho to dobara apply lazmi", () => {
+  assert.equal(schemeNeedsApply({ AppStarting: ARROW_VALUE, Wait: ARROW_VALUE }), false);
+  assert.equal(schemeNeedsApply({ AppStarting: "%SystemRoot%\\cursors\\aero_working.ani", Wait: ARROW_VALUE }), true);
+  assert.equal(schemeNeedsApply({ AppStarting: ARROW_VALUE, Wait: null }), true);
+  assert.equal(schemeNeedsApply({}), true);
+  assert.equal(schemeNeedsApply(null), true);
 });
 
 test("reg add arguments: HKCU cursors key, REG_EXPAND_SZ, force", () => {
