@@ -273,6 +273,64 @@ test("grid professional pass: flat 24px cells, min-height released, one-line pro
   );
 });
 
+test("header fields flat too: Supplier & Bill fields release the field-inset min-height, no inset shadow (owner Dec 24, 2026 laptop photo)", () => {
+  const css = read("../app/globals.css");
+  // The grid pass flattened only .grn-lines cells; the header
+  // fields still rendered at the shared .field-inset min-height
+  // (40px) — fat beige pills above a flat grid. The release must
+  // cover every field on this screen, with specificity that
+  // beats .retail-neat .field-inset (the root carries both
+  // classes, so the compound selector is the one that wins).
+  assert.ok(
+    /\.retail-neat\.grn-one-screen select \{\s*min-height: 0;\s*height: 30px;/.test(css),
+    "header inputs and selects on the GRN screen are a flat 30px with min-height released",
+  );
+  assert.ok(
+    /\.retail-neat\.grn-one-screen select \{[^}]*box-shadow: none;/.test(css),
+    "header fields carry no inset shadow — same flat surface as the grid",
+  );
+  // The flat header rule must sit BEFORE the .grn-lines rules so
+  // the grid's own 24px cells still win inside the grid.
+  const flatIdx = css.indexOf(".retail-neat.grn-one-screen input");
+  const gridIdx = css.indexOf(".grn-one-screen .grn-lines {");
+  assert.ok(flatIdx > -1 && gridIdx > flatIdx, "flat header rule precedes the lines-grid rules");
+  // Both purchase screens carry the supplier suggestion combobox
+  // — the laptop (offline) and the live screens are the same code.
+  assert.ok(receive.includes('role="combobox"'), "GRN Add Purchase supplier field is the suggestion combobox");
+  const counter = read("../app/retail/stock/purchase-counter/PurchaseCounterApp.tsx");
+  assert.ok(counter.includes('role="combobox"'), "Purchase Counter supplier field is the same suggestion combobox");
+});
+
+test("no overlap on a laptop: the panel scrolls vertically, sections keep natural height (owner Dec 24, 2026 laptop photo)", () => {
+  const css = read("../app/globals.css");
+  // The forced one-screen fit squeezed sections below their
+  // content on a shorter laptop screen, so an opened collapse
+  // painted over the next section. The Card panel is now the
+  // vertical scroll region…
+  assert.ok(
+    /\.grn-one-screen > div > section \{\s*overflow-y: auto;/.test(css),
+    "the Add Purchase panel scrolls vertically instead of squeezing its sections",
+  );
+  // …its body flows at natural height…
+  assert.ok(
+    /\.grn-one-screen \.card-body \{\s*flex: 0 0 auto;\s*min-height: auto;/.test(css),
+    "the panel body takes its natural height — content taller than the panel scrolls",
+  );
+  // …no section may shrink below its content (the overlap itself)…
+  assert.ok(
+    /\.grn-one-screen \.card-body > section \{\s*flex-shrink: 0;/.test(css),
+    "sections never shrink — an opened collapse pushes the rest down, never over it",
+  );
+  // …and the lines grid keeps a capped internal scroll so a long
+  // delivery does not become an endless page.
+  assert.ok(
+    /\.grn-one-screen \.grn-lines \{\s*max-height: 48dvh;/.test(css),
+    "the lines grid keeps its own scroll under a 48dvh cap",
+  );
+  // The action footer stays pinned OUTSIDE the scrolling panel.
+  assert.ok(receive.includes("flex shrink-0 flex-wrap items-center justify-end gap-2"), "the Confirm footer stays pinned below the panel");
+});
+
 test("grid columns never squeeze: fixed layout, min-width = sum of visible columns", () => {
   // (owner Dec 23, 2026) Turning the Comments column on broke
   // the grid layout — worse on a laptop: the w-full table

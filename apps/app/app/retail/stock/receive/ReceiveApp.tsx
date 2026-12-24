@@ -868,13 +868,16 @@ export default function ReceiveApp() {
           />
         }
       />
-      {/* One-screen fit (owner Dec 23, 2026, Candela-style): this
-          region does NOT scroll — it is a fixed-height flex column
-          inside the retail-fit root. Every section is compact and
-          always visible; only the lines grid's own box can scroll
-          internally when a delivery has many lines, and the action
-          row is pinned in the footer below, right-aligned so the
-          Asan FAB dock (bottom-left) can never cover it. */}
+      {/* Layout (owner Dec 24, 2026, laptop photo — supersedes
+          the Dec 23 one-screen fit): the forced fixed-height fit
+          squeezed the sections on a laptop's shorter screen and
+          an opened collapse painted OVER the next section. Now
+          the Add Purchase Card scrolls vertically (see
+          .grn-one-screen in globals.css), every section keeps
+          its natural height and never overlaps, the lines grid
+          keeps its own capped internal scroll, and the action
+          row stays pinned in the footer below, right-aligned so
+          the Asan FAB dock (bottom-left) can never cover it. */}
       <div className="flex min-h-0 flex-1 flex-col gap-2">
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {draftWarning && (
