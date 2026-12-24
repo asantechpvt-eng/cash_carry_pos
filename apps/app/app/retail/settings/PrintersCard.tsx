@@ -1,26 +1,30 @@
 "use client";
 
-// Printers — complete per-PC printer configuration (owner
+// Printers — per-PC printer configuration (owner
 // Dec 22, 2026). EK HI JAGAH (owner Dec 24, 2026): ye card
-// sirf sidebar ki Printers page (/retail/printers) par hai —
-// System Configuration se Printers section hata diya gaya
-// hai. Slip design bhi yahi se set hota hai aur yahi saved
-// design har print path par apply hota hai.
-// Bill / Label / A4 printer select from this
-// PC's own printer list, printer service status, and a
-// "Slip design & space settings" popup: template
-// (10 professional templates), paper width, font size and
-// weight, logo on/off and size, top/bottom/left/right space,
-// header/footer text, copies and auto cut — with a live slip
-// preview beside the controls.
+// sirf sidebar ki Printers page (/retail/printers) par hai.
+// Bill / Label / A4 printer select from this PC's own printer
+// list, printer service status, paper width, copies and auto
+// cut — with a live slip preview beside the controls.
+//
+// ONE STANDARD SLIP (owner Dec 25, 2026: "slip templates
+// khatam karo... ek professional tareeqa jis mein slip
+// hamesha perfect nikle"): there are NO templates and NO
+// design settings any more. Every bill prints the same fixed
+// Classic slip (lib/retail-printer-settings.ts
+// FIXED_SLIP_DESIGN) from every PC, counter and the offline
+// app, so a saved setting can never spoil a print again.
+// This page only chooses printers and machine facts (paper
+// width, copies, auto cut) plus the branch name/address/
+// phone that print on the slip.
 //
 // Saved on THIS PC only (localStorage): the main computer and
-// every counter keep their own printer and slip design, and
-// sync never overwrites them. The owner additionally saves
-// shop-wide default printer NAMES on the server; a PC that has
-// never saved its own settings starts from those names.
+// every counter keep their own printers, and sync never
+// overwrites them. The owner additionally saves shop-wide
+// default printer NAMES on the server; a PC that has never
+// saved its own settings starts from those names.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   asanPrintPrinters,
   clearAsanPrintCache,
@@ -29,27 +33,18 @@ import {
 import { qzAvailable } from "@/lib/qz-client";
 import {
   sampleReceiptData,
-  clearShopSlipDesignCache,
   sendPrinterTestPrint,
   type PrinterTestKind,
 } from "@/lib/retail-direct-print";
 import {
   DEFAULT_PRINTER_SETTINGS,
-  MAX_HEADER_LINES,
-  SLIP_TEMPLATES,
-  addHeaderLineDraft,
-  applySlipTemplate,
-  moveHeaderLineDraft,
   clearLocalPrinterSettings,
   normalizePrinterSettings,
   readLocalPrinterSettings,
   resolvePrinterSettings,
-  slipDesignOf,
-  withShopSlipDesign,
   writeLocalPrinterSettings,
   type PrinterNameDefaults,
   type RetailPrinterSettings,
-  type SlipTemplate,
 } from "@/lib/retail-printer-settings";
 import { retailReceiptHtml } from "@/lib/retail-slip-html";
 import {
@@ -87,8 +82,6 @@ const ROLES: {
     emptyLabel: "Not set",
   },
 ];
-
-const TEMPLATES = SLIP_TEMPLATES;
 
 /** Number input that keeps the typed draft (owner Dec 22:
  *  "margin minus mein deni ho to de sakun"). A controlled
@@ -149,11 +142,6 @@ export default function PrintersCard() {
   const [pcPrinters, setPcPrinters] = useState<string[] | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
   const [popupOpen, setPopupOpen] = useState(false);
-  // Header lines being edited. The draft keeps a new EMPTY line
-  // (and typed spaces) on screen; settings.headerLines is the
-  // cleaned copy used for preview/save, where empties drop out.
-  // Without the draft, "+ Add header line" added "" and the
-  // normalize filter removed it at once — the button looked dead.
   // Branch name/address/phone printed on the slip — editable
   // right here in the slip popup (owner Dec 22, 2026: "yaha
   // setting do"). Save writes the branch record, so the slip,
@@ -166,16 +154,6 @@ export default function PrintersCard() {
     phone: string;
   } | null>(null);
   const [branchDirty, setBranchDirty] = useState(false);
-  const [headerDraft, setHeaderDraft] = useState<string[] | null>(null);
-  const headerInputRefs = useRef<(HTMLInputElement | null)[]>([]);
-  const [focusHeaderLine, setFocusHeaderLine] = useState<number | null>(null);
-  const headerLines = headerDraft ?? settings.headerLines;
-
-  useEffect(() => {
-    if (focusHeaderLine === null) return;
-    headerInputRefs.current[focusHeaderLine]?.focus();
-    setFocusHeaderLine(null);
-  }, [focusHeaderLine, headerLines.length]);
 
   const checkStatus = useCallback(async () => {
     clearAsanPrintCache();
@@ -194,7 +172,6 @@ export default function PrintersCard() {
       const local = readLocalPrinterSettings();
       setHasLocal(local !== null);
       let defaults: PrinterNameDefaults = {};
-      let shopDesign: unknown = null;
       try {
         const res = await fetch("/api/settings/printers");
         if (res.ok) {
@@ -204,9 +181,7 @@ export default function PrintersCard() {
               label_printer?: string | null;
               report_printer?: string | null;
             };
-            slipDesign?: unknown;
           };
-          shopDesign = data.slipDesign ?? null;
           defaults = {
             bill: data.printers?.invoice_printer ?? null,
             label: data.printers?.label_printer ?? null,
@@ -259,7 +234,7 @@ export default function PrintersCard() {
       } catch {
         // Branch fields are optional; sample values stay in preview.
       }
-      setSettings(withShopSlipDesign(resolvePrinterSettings(local, defaults), shopDesign));
+      setSettings(resolvePrinterSettings(local, defaults));
       setLoaded(true);
       void checkStatus();
     })();
@@ -273,11 +248,6 @@ export default function PrintersCard() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [popupOpen]);
-
-  const setHeaderLines = (next: string[]) => {
-    setHeaderDraft(next);
-    update({ headerLines: next });
-  };
 
   const update = (patch: Partial<RetailPrinterSettings>) => {
     setSettings((prev) => normalizePrinterSettings({ ...prev, ...patch }));
@@ -328,9 +298,6 @@ export default function PrintersCard() {
             invoicePrinter: saved.billPrinter,
             labelPrinter: saved.labelPrinter,
             reportPrinter: saved.reportPrinter,
-            // Shop-wide design: the selected template prints the
-            // same from every PC, counter and the offline app.
-            slipDesign: slipDesignOf(saved),
           }),
         });
         const data = (await res.json().catch(() => ({}))) as {
@@ -342,14 +309,13 @@ export default function PrintersCard() {
               "Saved on this PC, but the shop default printer names could not be saved.",
           );
         }
-        clearShopSlipDesignCache();
         setServerNames({
           bill: saved.billPrinter || null,
           label: saved.labelPrinter || null,
           report: saved.reportPrinter || null,
         });
         setNotice(
-          "Printer settings saved. The slip design now applies on every PC, counter and the offline app; printer names are shop defaults for PCs that have not set their own.",
+          "Printer settings saved. Every PC prints the same standard slip; these printer names are the shop defaults for PCs that have not set their own.",
         );
       } else {
         setNotice(
@@ -368,7 +334,6 @@ export default function PrintersCard() {
   }
 
   function onResetThisPc() {
-    setHeaderDraft(null);
     clearLocalPrinterSettings();
     setHasLocal(false);
     setDirty(false);
@@ -376,17 +341,6 @@ export default function PrintersCard() {
     setNotice(
       "This PC is back to the shop default printers and the standard slip design. Press Save to keep your own settings on this PC again.",
     );
-  }
-
-  function onResetDesign() {
-    setHeaderDraft(null);
-    update({
-      ...DEFAULT_PRINTER_SETTINGS,
-      billPrinter: settings.billPrinter,
-      labelPrinter: settings.labelPrinter,
-      reportPrinter: settings.reportPrinter,
-    });
-    setNotice("Slip design is back to the standard design. Press Save to keep it.");
   }
 
   async function onTest(
@@ -488,8 +442,9 @@ export default function PrintersCard() {
     <div className="space-y-5">
       <p className="text-sm leading-relaxed text-muted">
         These settings are for <strong className="text-ink2">this PC only</strong> —
-        the main computer and every counter keep their own printer and slip
-        design, and sync never changes them.
+        the main computer and every counter keep their own printers, and sync
+        never changes them. The slip itself is one standard design everywhere —
+        there are no templates to choose, so it always prints the same clean slip.
         {isOwner
           ? " Saving also stores the printer names as the shop defaults for a PC that has not set its own."
           : " Shop default printer names are set by the owner."}
@@ -535,20 +490,16 @@ export default function PrintersCard() {
 
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-inset/50 px-3.5 py-3">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-ink2">Slip design &amp; space</p>
+          <p className="text-sm font-medium text-ink2">Slip &amp; printer settings</p>
           <p className="text-sm font-semibold text-ink">
-            Active slip template:{" "}
-            {TEMPLATES.find((t) => t.key === settings.template)?.label ??
-              settings.template}
+            Standard slip — one fixed design
           </p>
           <p className="text-xs text-muted">
-            Template, paper width, font, logo, top/bottom/left/right space,
-            header/footer text, copies and auto cut — with a live slip preview.
-            Now: {settings.template}, {settings.paperWidthMm}mm,{" "}
-            {settings.fontSize} {settings.fontWeight} ({settings.fontWeightValue}) font, logo{" "}
-            {settings.logo ? settings.logoSize : "off"}, {settings.copies}{" "}
-            {settings.copies === 1 ? "copy" : "copies"}, auto cut{" "}
-            {settings.autoCut ? "on" : "off"}.
+            Every bill prints the same clean boxed slip with the shop logo —
+            on this PC, every counter and the offline app. There are no
+            templates or design settings to change. Here you only set the
+            paper width, copies, auto cut and the branch details printed
+            on the slip, with a live slip preview.
           </p>
         </div>
         <button
@@ -556,7 +507,7 @@ export default function PrintersCard() {
           className={btnCls}
           onClick={() => setPopupOpen(true)}
         >
-          Open slip design settings
+          Open slip settings
         </button>
       </div>
 
@@ -612,7 +563,7 @@ export default function PrintersCard() {
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3"
       role="dialog"
       aria-modal="true"
-      aria-label="Slip design and space settings"
+      aria-label="Slip and printer settings"
       onClick={() => setPopupOpen(false)}
     >
       <div
@@ -622,17 +573,18 @@ export default function PrintersCard() {
         <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
           <div>
             <h2 className="text-base font-semibold text-ink">
-              Slip design &amp; space settings
+              Slip &amp; printer settings
             </h2>
             <p className="text-xs text-muted">
-              This PC only. The preview updates live as you change a setting.
+              One standard slip design — it always prints the same clean
+              slip. Only paper, copies, cutting and branch details are set here.
             </p>
           </div>
           <button
             type="button"
             className={btnGhostCls}
             onClick={() => setPopupOpen(false)}
-            aria-label="Close slip design settings"
+            aria-label="Close slip settings"
           >
             Close
           </button>
@@ -641,37 +593,7 @@ export default function PrintersCard() {
         <div className="grid min-h-0 flex-1 gap-0 lg:grid-cols-[minmax(0,1fr)_430px]">
           <div className="min-h-0 space-y-6 overflow-y-auto px-5 py-4">
             <section>
-              <h3 className="mb-2 text-sm font-semibold text-ink">Slip template</h3>
-              <div className="grid gap-2 sm:grid-cols-3">
-                {TEMPLATES.map((t) => (
-                  <button
-                    key={t.key}
-                    type="button"
-                    aria-pressed={settings.template === t.key}
-                    onClick={() => {
-                      setDirty(true);
-                      setNotice(null);
-                      setSettings((prev) => applySlipTemplate(prev, t.key));
-                    }}
-                    className={`rounded-xl border px-3 py-2.5 text-left transition ${
-                      settings.template === t.key
-                        ? "border-emerald-500/60 bg-emerald-500/10"
-                        : "border-line bg-inset/50 hover:border-line2"
-                    }`}
-                  >
-                    <span className="block text-sm font-semibold text-ink2">{t.label}</span>
-                    <span className="mt-0.5 block text-xs text-muted">{t.hint}</span>
-                  </button>
-                ))}
-              </div>
-              <p className="mt-1.5 text-xs text-muted">
-                Choosing a template sets the font, logo and space below — you
-                can still change every setting after that.
-              </p>
-            </section>
-
-            <section>
-              <h3 className="mb-2 text-sm font-semibold text-ink">Paper &amp; font</h3>
+              <h3 className="mb-2 text-sm font-semibold text-ink">Paper</h3>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Paper width" hint="80mm is the standard counter slip. Choose 58mm only for a small 58mm printer.">
                   <select
@@ -686,90 +608,12 @@ export default function PrintersCard() {
                     <option value={58}>58mm (small)</option>
                   </select>
                 </Field>
-                {numberField("Font size (type your own)", "Type any size 8 to 20. 13 is the standard slip. The printer uses the closest size it can print.", settings.fontSizePt, (n) => ({ fontSizePt: n }), 8, 20, 0.5)}
-                <Field label="Font family" hint="Letter style on the slip preview and A4. The thermal printer uses its closest built-in font.">
-                  <select value={settings.fontFamily} onChange={(e) => update({ fontFamily: e.target.value as RetailPrinterSettings["fontFamily"] })} className={selectCls} aria-label="Font family">
-                    <option value="sans">Standard Sans</option>
-                    <option value="modern">Modern</option>
-                    <option value="clean">Clean</option>
-                    <option value="narrow">Narrow</option>
-                    <option value="geometric">Geometric</option>
-                    <option value="rounded">Rounded</option>
-                    <option value="serif">Serif</option>
-                    <option value="classic-serif">Classic Serif</option>
-                    <option value="slab">Slab</option>
-                    <option value="mono">Mono</option>
-                    <option value="typewriter">Typewriter</option>
-                  </select>
-                </Field>
-                <Field label="Font weight preset" hint="Quick choice — or type your own exact weight below.">
-                  <select value={settings.fontWeight} onChange={(e) => update({ fontWeight: e.target.value as RetailPrinterSettings["fontWeight"], fontWeightValue: e.target.value === "light" ? 300 : e.target.value === "medium" ? 500 : e.target.value === "semibold" ? 600 : e.target.value === "bold" ? 700 : e.target.value === "extrabold" ? 800 : 400 })} className={selectCls} aria-label="Font weight preset">
-                    <option value="light">Light (300)</option>
-                    <option value="normal">Normal (400, headings bold)</option>
-                    <option value="medium">Medium (500)</option>
-                    <option value="semibold">Semi-bold (600)</option>
-                    <option value="bold">Bold (700, whole slip)</option>
-                    <option value="extrabold">Extra bold (800)</option>
-                  </select>
-                </Field>
-                {numberField("Font weight (type your own)", "Type any weight 100 to 900. 400 is normal, 700 is bold. Preview and A4 use the exact weight; POS-80 prints bold from 600.", settings.fontWeightValue, (n) => ({ fontWeightValue: n }), 100, 900, 10)}
-                {numberField("Line spacing (type your own)", "Space between lines. 1.45 is standard — smaller is tighter, bigger is more open.", settings.lineSpacingValue, (n) => ({ lineSpacingValue: n }), 1, 2.2, 0.05)}
               </div>
-            </section>
-
-            <section>
-              <h3 className="mb-2 text-sm font-semibold text-ink">Logo</h3>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="flex items-start gap-2 text-sm text-ink2">
-                  <input
-                    type="checkbox"
-                    className="mt-0.5"
-                    checked={settings.logo}
-                    onChange={(e) => update({ logo: e.target.checked })}
-                  />
-                  <span>
-                    Print logo on the slip
-                    <span className="block text-xs text-muted">
-                      Off prints the shop name instead of the logo.
-                    </span>
-                  </span>
-                </label>
-                {numberField("Logo width (mm, type your own)", "Make the logo smaller or bigger. 20mm is standard.", settings.logoWidthMm, (n) => ({ logoWidthMm: n }), 10, 70, 1)}
-              </div>
-            </section>
-
-            <section>
-              <h3 className="mb-2 text-sm font-semibold text-ink">Space (margins)</h3>
-              <div className="grid gap-4 sm:grid-cols-2">
-                {numberField(
-                  "Top space (blank lines)",
-                  "Blank lines before the slip text. Minus gives less space, as much minus as you want. With a logo, this space sits under the logo.",
-                  settings.topFeedLines,
-                  (n) => ({ topFeedLines: n }),
-                  -9999, 9999, 1,
-                )}
-                {numberField(
-                  "Bottom space (blank lines)",
-                  "Extra blank lines after the footer. Minus gives less space, as much minus as you want. 0 already feeds the footer fully past the cutter.",
-                  settings.bottomFeedLines,
-                  (n) => ({ bottomFeedLines: n }),
-                  -9999, 9999, 1,
-                )}
-                {numberField(
-                  "Left margin (mm)",
-                  "Space on the left edge. Minus widens the slip, plus narrows it.",
-                  settings.leftMarginMm,
-                  (n) => ({ leftMarginMm: n }),
-                  -6, 10, 0.5,
-                )}
-                {numberField(
-                  "Right margin (mm)",
-                  "Space on the right edge. Minus widens the slip, plus narrows it.",
-                  settings.rightMarginMm,
-                  (n) => ({ rightMarginMm: n }),
-                  -6, 10, 0.5,
-                )}
-              </div>
+              <p className="mt-1.5 text-xs text-muted">
+                The slip design itself is fixed: standard font, standard
+                spacing, logo on — the same on every bill, so it always
+                prints clean.
+              </p>
             </section>
 
             <section>
@@ -796,54 +640,6 @@ export default function PrintersCard() {
                 ) : (
                   <p className="text-xs text-muted">Branch details could not be loaded.</p>
                 )}
-                <div className="space-y-2">
-                  <p className="text-sm font-medium text-ink2">Extra lines in this section</p>
-                  <p className="text-xs text-muted">Add more lines under Branch, address and phone — for example another phone, timing or offer. Add, remove, move up/down, and set them separate, two columns or inline below.</p>
-                  {headerLines.map((line, i) => (
-                    <div key={i} className="flex items-center gap-1.5">
-                      <input value={line} maxLength={80} aria-label={`Header line ${i + 1}`} className={inputCls}
-                        ref={(el) => { headerInputRefs.current[i] = el; }}
-                        placeholder="Type the header line"
-                        onChange={(e) => { const next=[...headerLines]; next[i]=e.target.value; setHeaderLines(next); }} />
-                      <button type="button" className={btnGhostCls} aria-label="Move line up" disabled={i===0}
-                        onClick={() => setHeaderLines(moveHeaderLineDraft(headerLines, i, -1))}>↑</button>
-                      <button type="button" className={btnGhostCls} aria-label="Move line down" disabled={i===headerLines.length-1}
-                        onClick={() => setHeaderLines(moveHeaderLineDraft(headerLines, i, 1))}>↓</button>
-                      <button type="button" className={btnGhostCls} aria-label="Remove line"
-                        onClick={() => setHeaderLines(headerLines.filter((_,x)=>x!==i))}>Remove</button>
-                    </div>
-                  ))}
-                  {headerLines.length < MAX_HEADER_LINES && (
-                    <button type="button" className={btnGhostCls} onClick={() => { setHeaderLines(addHeaderLineDraft(headerLines)); setFocusHeaderLine(headerLines.length); }}>+ Add header line</button>
-                  )}
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Header lines layout" hint="Separate lines, two columns side by side, or all inline on one line.">
-                      <select value={settings.headerLayout} onChange={(e) => update({ headerLayout: e.target.value as RetailPrinterSettings["headerLayout"] })} className={selectCls} aria-label="Header lines layout">
-                        <option value="one">Separate lines</option>
-                        <option value="two">Two columns</option>
-                        <option value="inline">Inline (same line)</option>
-                      </select>
-                    </Field>
-                    <Field label="Header lines alignment" hint="Left, centre or right.">
-                      <select value={settings.headerAlign} onChange={(e) => update({ headerAlign: e.target.value as RetailPrinterSettings["headerAlign"] })} className={selectCls} aria-label="Header lines alignment">
-                        <option value="left">Left</option>
-                        <option value="center">Centre</option>
-                        <option value="right">Right</option>
-                      </select>
-                    </Field>
-                  </div>
-                </div>
-                <Field label="Footer text" hint="Extra line printed above the Powered by line at the bottom. Leave empty for the standard footer only.">
-                  <textarea
-                    value={settings.footerText}
-                    onChange={(e) => update({ footerText: e.target.value })}
-                    className={inputCls}
-                    rows={2}
-                    maxLength={240}
-                    placeholder="e.g. Thank you for shopping with us"
-                    aria-label="Footer text"
-                  />
-                </Field>
               </div>
             </section>
 
@@ -900,7 +696,7 @@ export default function PrintersCard() {
                 ))}
               </div>
               <p className="mt-1.5 text-xs text-muted">
-                Test prints use the settings on this screen, even before saving.
+                Test prints use the same standard slip as a real bill.
               </p>
             </section>
           </div>
@@ -912,7 +708,7 @@ export default function PrintersCard() {
                 title="Live slip preview"
                 srcDoc={previewHtml}
                 scrolling="no"
-                style={{ height: Math.max(220, 640 + Math.max(-210, Math.min(50, settings.bottomFeedLines)) * 2) }}
+                style={{ height: 640 }}
                 className="mx-auto block w-[384px] max-w-full border-0 bg-white transition-[height] duration-150"
               />
             </div>
@@ -931,9 +727,6 @@ export default function PrintersCard() {
             onClick={() => void onSave()}
           >
             {busy ? "Saving…" : dirty ? "Save settings *" : "Save settings"}
-          </button>
-          <button type="button" className={btnGhostCls} onClick={onResetDesign}>
-            Reset to default design
           </button>
           <button
             type="button"

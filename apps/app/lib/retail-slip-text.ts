@@ -517,20 +517,27 @@ export function retailReceiptText(
   // template ya haath ki spacing overlap nahi kar sakti.
   // Settings na hon to 28 (printer default ke qareeb, aaj
   // ki slip).
-  const spacing = settings ? effectiveLineSpacingDots(settings) : 28;
+  const spacing = settings ? effectiveLineSpacingDots(settings) : 30;
   // Minimal commands (smooth feed round 3): the job already
   // starts with ESC @ (printer service), so Font A / normal
   // size are the printer defaults — only what differs is
   // sent. ESC a 0 always: the logo raster centres itself,
   // and slip text must never inherit centre mode.
-  // ESC 3 only when the spacing differs from the 1.45 default
-  // (28 dots) — fontSize large par hamesha (54, upar dekho);
-  // ESC M sirf small par. Poori slip par GS ! kabhi nahi —
-  // double-height sirf NET AMOUNT line par hai.
+  // ESC 3 line spacing HAR slip par hamesha bhejo (owner
+  // Dec 25, 2026 — one fixed design): fixed profile par ye
+  // hamesha 30 dots hai (Font A glyph 24 + saans), jo puranay
+  // software ki saaf slip wali pitch hai. Pehle spacing 28 par
+  // ESC 3 bheja hi nahi jata tha — pitch printer ki bachi hui
+  // state par reh jati thi, aur wahi state agli slip ko
+  // overlap/ghost kar sakti thi. Ab har job apni pitch khud
+  // set karta hai, kisi purani state par bharosa nahi.
+  // ESC M sirf small par (fixed design par kabhi nahi).
+  // Poori slip par GS ! kabhi nahi — double-width sirf NET
+  // AMOUNT line par hai.
   const boldPrefix =
     `\x1ba\x00\x1dL${String.fromCharCode(leftDots)}\x00` +
     (settings?.fontSize === "small" ? "\x1bM\x01" : "") +
-    (spacing !== 28 ? `\x1b3${String.fromCharCode(spacing)}` : "");
+    `\x1b3${String.fromCharCode(spacing)}`;
   const topFeed =
     settings && settings.topFeedLines > 0
       ? `\x1bd${String.fromCharCode(Math.min(50, settings.topFeedLines))}`
@@ -543,9 +550,13 @@ export function retailReceiptText(
   // peeche jaane se footer cutter se peeche reh kar kat
   // jata tha aur agli slip ke upar print hota tha. Negative
   // value ab 0 feed hai, builder kabhi ESC e nahi bhejta.
+  // Fixed design (owner Dec 25, 2026): settings hon ya na hon,
+  // bottom feed hamesha fixed profile ki 5 lines — default slip
+  // aur set slip byte-for-byte ek hi hain.
+  const bottomFeedLines = settings ? settings.bottomFeedLines : 5;
   const bottomFeed =
-    settings && settings.bottomFeedLines > 0
-      ? `\x1bd${String.fromCharCode(Math.min(50, settings.bottomFeedLines))}`
+    bottomFeedLines > 0
+      ? `\x1bd${String.fromCharCode(Math.min(50, bottomFeedLines))}`
       : "";
   // No blank tail (owner Dec 15 16:00: design theek, sirf bottom
   // space khatam). One newline ends the footer line; the agent's

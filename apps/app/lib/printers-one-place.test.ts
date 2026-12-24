@@ -41,13 +41,17 @@ test("the standalone Printers page is the one place that mounts the card", () =>
   assert.doesNotMatch(printersCard, /SettingsCard/);
 });
 
-test("slip design saved on the Printers page is what print paths apply", () => {
-  // Save side: the card writes through the one shared store.
+test("one fixed slip design: Printers page saves printers only, print paths use the fixed design", () => {
+  // Save side: the card writes this PC's printers through the
+  // one shared store — and NO design any more (owner Dec 25,
+  // 2026: templates khatam, ek hi fixed slip).
   assert.match(printersCard, /writeLocalPrinterSettings/);
-  assert.match(printersCard, /withShopSlipDesign/);
+  assert.doesNotMatch(printersCard, /slipDesign:/);
+  assert.doesNotMatch(printersCard, /SLIP_TEMPLATES/);
   // Print side: direct print and the on-screen receipt both
-  // resolve the design from that same shared store — no
-  // second copy of the design anywhere.
+  // resolve settings from that same shared store, whose
+  // normalize pins the one fixed design — no second copy of
+  // the design anywhere.
   assert.match(directPrint, /resolvePrinterSettings/);
   assert.match(receipt, /slipDesignOf|resolvePrinterSettings/);
 });

@@ -98,7 +98,7 @@ test("HTML slip: item rows par koi dotted border nahi, har template par", () => 
   }
 });
 
-test("template apply: har template ka printer payload Classic se mukhtalif", () => {
+test("templates khatam (Dec 25): har template naam par ek hi Classic payload", () => {
   const payloads = new Map<string, string>();
   for (const t of SLIP_TEMPLATES) {
     const settings = applySlipTemplate(DEFAULT_PRINTER_SETTINGS, t.key);
@@ -106,16 +106,13 @@ test("template apply: har template ka printer payload Classic se mukhtalif", () 
   }
   const classic = payloads.get("classic")!;
   for (const t of SLIP_TEMPLATES) {
-    if (t.key === "classic") continue;
-    assert.notEqual(payloads.get(t.key), classic, `${t.key}: payload Classic jaisa hai — template print par apply nahi ho raha`);
+    assert.equal(payloads.get(t.key), classic, `${t.key}: payload fixed Classic se alag hai — template phir se asar kar raha hai`);
   }
-  // Aur saare payloads aapas mein bhi mukhtalif hon — koi
-  // template chupke se dusre par fall back nahi karta.
   const unique = new Set(payloads.values());
-  assert.equal(unique.size, SLIP_TEMPLATES.length, "har template ka apna payload");
+  assert.equal(unique.size, 1, "saare template naam — ek hi payload");
 });
 
-test("template apply: HTML title band har template ka apna style", () => {
+test("templates khatam (Dec 25): HTML title band har template naam par Classic hi", () => {
   const bands = new Map<string, string>();
   for (const t of SLIP_TEMPLATES) {
     const settings = applySlipTemplate(DEFAULT_PRINTER_SETTINGS, t.key);
@@ -125,5 +122,5 @@ test("template apply: HTML title band har template ka apna style", () => {
     bands.set(t.key, html.slice(Math.max(0, (m.index ?? 0) - 400), m.index));
   }
   const unique = new Set(bands.values());
-  assert.equal(unique.size, SLIP_TEMPLATES.length, "har template ka apna title band style");
+  assert.equal(unique.size, 1, "har template naam par wahi Classic title band");
 });

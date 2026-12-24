@@ -112,7 +112,10 @@ test("text slip clean (owner Dec 14 photo): nested name once, no MOP/REFERENCE/U
   assert.match(text, /NET AMOUNT\s+Rs 1,350/);
   assert.match(text, /CASH PAID \(Cash\+\)\s+1,350/);
   assert.match(text, /YOU HAVE SAVED Rs\. 50/);
-  assert.ok(text.endsWith("Powered by asanaipos.com\n") && !text.endsWith("\n\n"), "no blank tail (owner Dec 15 16:00 bottom space khatam)");
+  // Fixed design (owner Dec 25, 2026): default slip par bhi
+  // fixed bottom feed 5 (ESC d 5) — settings wali slip se
+  // byte-for-byte ek hi tail.
+  assert.ok(text.endsWith("Powered by asanaipos.com\n\x1bd\x05") && !text.endsWith("\n\n"), "fixed bottom feed 5, no blank tail");
   // Amounts complete at the right edge, never cut (Dec 15:
   // CASH PAID 220 printed "20" at 48 chars).
   const cashLine = text.split("\n").find((l) => l.includes("CASH PAID")) ?? "";

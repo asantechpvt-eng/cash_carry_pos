@@ -51,30 +51,29 @@ function sale(): RawRetailSale {
   } as RawRetailSale;
 }
 
-test("bill slip large: double-height sirf NET AMOUNT par, spacing >= 54", () => {
+test("bill slip: font size large kaha jaye to bhi fixed design (Dec 25 templates khatam)", () => {
   const data = retailReceiptToReceiptData(shapeRetailReceipt(sale()));
   const text = retailReceiptText(data, {
     bill: false,
     settings: normalizePrinterSettings({ fontSize: "large" }),
   });
-  // Poori slip wala GS ! \x01 kahin nahi (NET reset \x1d!\x00
-  // hai, NET khud \x1d!\x11 — \x01 sirf unhi ke sath aata to
-  // ghalat hota; prefix check sab se pakka hai).
+  // Fixed design: "large" naam ki koi setting printer tak
+  // jaati hi nahi — slip hamesha normal-height Font A hai,
+  // NET AMOUNT sirf double-WIDTH (\x1d!\x10), spacing
+  // hamesha ESC 3 30. Overlap ka rasta hi band.
   assert.ok(
     text.startsWith("\x1ba\x00\x1dL"),
     "prefix mein koi GS ! nahi — slip normal height se shuru hoti hai",
   );
-  assert.match(text, /\x1d!\x11NET AMOUNT/, "NET AMOUNT double width+height");
+  assert.match(text, /\x1d!\x10NET AMOUNT/, "NET AMOUNT double width only");
+  assert.ok(!text.includes("\x1d!\x11"), "double-height kahin nahi");
   assert.match(text, /NET AMOUNT[\s\S]*?\x1d!\x00/, "NET ke baad size reset");
   const esc3 = text.indexOf("\x1b3");
-  assert.ok(esc3 >= 0, "large par ESC 3 lazmi jaye");
-  assert.ok(
-    text.charCodeAt(esc3 + 2) >= 54,
-    `large par spacing >= 54 dots (mila ${text.charCodeAt(esc3 + 2)})`,
-  );
+  assert.ok(esc3 >= 0, "ESC 3 hamesha jaye");
+  assert.equal(text.charCodeAt(esc3 + 2), 30, "fixed spacing 30 dots");
 });
 
-test("bill slip large + typed spacing 2.2 (48 dots) par bhi spacing >= 54", () => {
+test("bill slip: typed spacing 2.2 par bhi fixed spacing 30 hi jata hai", () => {
   const data = retailReceiptToReceiptData(shapeRetailReceipt(sale()));
   const text = retailReceiptText(data, {
     bill: false,
@@ -84,22 +83,23 @@ test("bill slip large + typed spacing 2.2 (48 dots) par bhi spacing >= 54", () =
     }),
   });
   const esc3 = text.indexOf("\x1b3");
-  assert.ok(esc3 >= 0 && text.charCodeAt(esc3 + 2) >= 54);
+  assert.ok(esc3 >= 0 && text.charCodeAt(esc3 + 2) === 30);
 });
 
-test("bill slip: negative bottom feed par ESC e kabhi nahi, feed clamp 0", () => {
+test("bill slip: negative bottom feed bhi fixed feed 5 deta hai, ESC e kabhi nahi", () => {
   const data = retailReceiptToReceiptData(shapeRetailReceipt(sale()));
   const text = retailReceiptText(data, {
     bill: false,
     settings: normalizePrinterSettings({ bottomFeedLines: -30 }),
   });
   assert.ok(!text.includes("\x1be"), "reverse feed (ESC e) band");
-  assert.ok(!text.includes("\x1bd"), "negative par koi bottom feed nahi");
+  assert.ok(text.endsWith("\x1bd\x05"), "fixed bottom feed 5 hamesha");
   const ok = retailReceiptText(data, {
     bill: false,
     settings: normalizePrinterSettings({ bottomFeedLines: 5 }),
   });
   assert.ok(ok.endsWith("\x1bd\x05"), "positive bottom feed pehle ki tarah");
+  assert.equal(ok, text, "negative aur positive — ek hi fixed slip");
 });
 
 test("payment slip builder: large par bhi GS ! \\x00, ESC e kabhi nahi", () => {
@@ -110,6 +110,7 @@ test("payment slip builder: large par bhi GS ! \\x00, ESC e kabhi nahi", () => {
   assert.ok(large.includes("\x1d!\x00"), "GS ! reset hi jaye");
   assert.ok(!large.includes("\x1d!\x01"), "double-height poori slip par nahi");
   assert.ok(!large.includes("\x1be"), "reverse feed band");
+  assert.ok(large.includes("\x1bd\x05"), "fixed bottom feed 5 (negative bhi pinned)");
   const pos = slipTextWithSettings(
     "Supplier Payment\nAmount 500",
     normalizePrinterSettings({ bottomFeedLines: 5 }),
@@ -128,10 +129,12 @@ test("test print saved design fresh fetch karta hai (source pin)", () => {
   assert.match(body, /withShopSlipDesign\(/, "test print design merge kare");
 });
 
-test("Printers screen par active template ka naam saaf dikhta hai (source pin)", () => {
+test("Printers screen: templates khatam — standard slip saaf likha hai (source pin)", () => {
   const card = readFileSync(
     new URL("../app/retail/settings/PrintersCard.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(card, /Active slip template:/);
+  assert.match(card, /Standard slip — one fixed design/);
+  assert.doesNotMatch(card, /Active slip template:/);
+  assert.doesNotMatch(card, /SLIP_TEMPLATES/);
 });

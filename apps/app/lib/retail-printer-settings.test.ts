@@ -79,11 +79,11 @@ test("defaults match today's slip: 80mm Font A normal, logo on, 1 copy, cut on",
     logo: true,
     settings: d,
   });
-  assert.equal(withDefaults, plain + "\x1bd\x05", "default settings = today's slip + bottom space 5");
+  assert.equal(withDefaults, plain, "default settings = fixed slip, byte-for-byte (Dec 25: default bhi wahi fixed design)");
   assert.doesNotMatch(plain, /Piece/);
 });
 
-test("normalize clamps every field to a safe range", () => {
+test("normalize: machine fields clamp, design fields hamesha fixed (Dec 25 templates khatam)", () => {
   const s = normalizePrinterSettings({
     copies: 99,
     bottomFeedLines: -4,
@@ -95,15 +95,21 @@ test("normalize clamps every field to a safe range", () => {
     template: "fancy",
     headerText: "  Hello  \n\n World ",
   });
+  // Machine facts ab bhi is PC ke apne/clamped hain.
   assert.equal(s.copies, 5);
-  assert.equal(s.bottomFeedLines, -4);
-  assert.equal(s.topFeedLines, 50);
-  assert.equal(s.leftMarginMm, 10);
-  assert.equal(s.rightMarginMm, 1.5);
   assert.equal(s.paperWidthMm, 80);
-  assert.equal(s.fontSize, "normal");
+  // Design fields saved value se nahi — hamesha fixed profile.
   assert.equal(s.template, "classic");
-  assert.equal(s.headerText, "Hello\nWorld");
+  assert.equal(s.fontSize, "normal");
+  assert.equal(s.bottomFeedLines, 5);
+  assert.equal(s.topFeedLines, 0);
+  assert.equal(s.leftMarginMm, 1.5);
+  assert.equal(s.rightMarginMm, 1.5);
+  assert.equal(s.lineSpacingValue, 1.5);
+  assert.equal(s.headerText, "");
+  assert.deepEqual(s.headerLines, []);
+  assert.equal(s.logo, true);
+  assert.equal(s.logoWidthMm, 20);
 });
 
 test("this PC wins over shop defaults; no local save uses shop names", () => {
@@ -120,28 +126,21 @@ test("this PC wins over shop defaults; no local save uses shop names", () => {
   assert.equal(fresh.reportPrinter, "HP LaserJet");
 });
 
-test("templates apply presets without touching printer names or copies", () => {
+test("templates khatam (Dec 25): applySlipTemplate har naam par fixed design, names/copies barkarar", () => {
   const base = normalizePrinterSettings({
     billPrinter: "POS-80",
     copies: 2,
-    headerText: "Offer",
   });
-  const premium = applySlipTemplate(base, "premium");
-  assert.equal(premium.fontWeight, "bold");
-  assert.equal(premium.logoSize, "large");
-  assert.equal(premium.billPrinter, "POS-80");
-  assert.equal(premium.copies, 2);
-  assert.equal(premium.headerText, "Offer");
-  const compact = applySlipTemplate(base, "compact");
-  assert.equal(compact.fontSize, "small");
-  assert.equal(compact.lineSpacing, "tight");
-  assert.ok(charsPerLine(compact) > 46, "compact fits more per line");
-  const classic = applySlipTemplate(premium, "classic");
-  assert.equal(classic.fontWeight, "normal");
-  assert.equal(classic.logoSize, "normal");
+  for (const t of ["classic", "premium", "compact", "modern", "minimal", "boxed", "elegant", "bold", "narrow", "ledger"] as const) {
+    const applied = applySlipTemplate(base, t);
+    assert.deepEqual(applied, base, `${t}: settings badal gayi`);
+    assert.equal(applied.template, "classic");
+    assert.equal(applied.billPrinter, "POS-80");
+    assert.equal(applied.copies, 2);
+  }
 });
 
-test("text slip: margins, font, spacing, top/bottom feed, header/footer", () => {
+test("text slip: saved margins/font/spacing kuch bhi hon, bytes fixed profile ke (Dec 25)", () => {
   const data = receiptData();
   const settings = normalizePrinterSettings({
     leftMarginMm: 4,
@@ -154,13 +153,15 @@ test("text slip: margins, font, spacing, top/bottom feed, header/footer", () => 
     footerText: "Thank you for shopping",
   });
   const text = retailReceiptText(data, { bill: false, logo: true, settings });
-  assert.ok(text.startsWith("\x1ba\x00\x1dL\x20\x00\x1bM\x01"), "alignment reset + left margin + Font B");
-  assert.ok(text.includes("\x1b3\x24"), "loose line spacing 36");
-  assert.ok(text.includes("\x1bd\x02"), "top feed 2");
-  assert.ok(text.endsWith("\x1bd\x03"), "bottom feed 3");
-  assert.match(text, /Home delivery available/);
-  assert.match(text, /Thank you for shopping/);
+  // Fixed prefix: ESC a 0 + GS L 12 (1.5mm) + ESC 3 30 — koi
+  // Font B (ESC M 1) nahi, koi custom header/footer line nahi.
+  assert.ok(text.startsWith("\x1ba\x00\x1dL\x0c\x00\x1b3\x1e"), "fixed prefix: margin 12 + spacing 30");
+  assert.ok(!text.includes("\x1bM\x01"), "Font B kabhi nahi");
+  assert.ok(text.endsWith("\x1bd\x05"), "fixed bottom feed 5");
+  assert.doesNotMatch(text, /Home delivery available/);
+  assert.doesNotMatch(text, /Thank you for shopping/);
   const width = charsPerLine(settings);
+  assert.equal(width, 46);
   const printable = text
     .replace(/\x1b[EM3d]./g, "")
     .replace(/\x1d[L!].{0,2}/g, "");
@@ -169,27 +170,29 @@ test("text slip: margins, font, spacing, top/bottom feed, header/footer", () => 
   }
 });
 
-test("text slip: bold weight prints single-strike (Dec 24), large font, 58mm, templates differ", () => {
+test("text slip: bold/large/template — sab par wahi fixed single-strike slip (Dec 24 + Dec 25)", () => {
   const data = receiptData();
+  const plain = retailReceiptText(data, {
+    bill: false,
+    settings: normalizePrinterSettings({}),
+  });
   const bold = retailReceiptText(data, {
     bill: false,
     settings: normalizePrinterSettings({ fontWeight: "bold" }),
   });
-  // Dec 24: koi font weight ESC E nahi bhejta — double-strike
-  // har line ko double print karta tha (owner photo).
-  assert.ok(bold.startsWith("\x1ba\x00") && !bold.includes("\x1bE"), "bold weight: no ESC E double-strike anywhere");
+  assert.equal(bold, plain, "bold weight par bhi wahi fixed slip");
+  assert.ok(!bold.includes("\x1bE"), "no ESC E double-strike anywhere");
   const large = retailReceiptText(data, {
     bill: false,
     settings: normalizePrinterSettings({ fontSize: "large" }),
   });
-  // Dec 24 overlap fix: large par double-height SIRF NET
-  // AMOUNT line par (\x1d!\x11), poori slip par \x1d!\x01
-  // kabhi nahi — wohi purana prefix har line ko agli par
-  // charhata tha. Aur ESC 3 spacing >= 54 dots lazmi.
-  assert.ok(!large.includes("\x1d!\x01"), "large: no whole-slip double height");
-  assert.ok(large.includes("\x1d!\x11"), "large: NET AMOUNT double width+height");
+  assert.equal(large, plain, "large naam par bhi wahi fixed slip");
+  assert.ok(!large.includes("\x1d!\x01"), "no whole-slip double height");
+  assert.ok(!large.includes("\x1d!\x11"), "no double height at all — NET sirf double width");
+  assert.ok(large.includes("\x1d!\x10"), "NET AMOUNT double width");
   const esc3 = large.indexOf("\x1b3");
-  assert.ok(esc3 >= 0 && large.charCodeAt(esc3 + 2) >= 54, "large: ESC 3 spacing >= 54 dots");
+  assert.ok(esc3 >= 0 && large.charCodeAt(esc3 + 2) === 30, "fixed ESC 3 30");
+  // Paper width machine fact hai — 58mm par grid 30 chars.
   const small58 = retailReceiptText(data, {
     bill: false,
     settings: normalizePrinterSettings({ paperWidthMm: 58 }),
@@ -199,21 +202,22 @@ test("text slip: bold weight prints single-strike (Dec 24), large font, 58mm, te
     bill: false,
     settings: applySlipTemplate(DEFAULT_PRINTER_SETTINGS, "premium"),
   });
-  assert.ok(premium.includes("# ".repeat(23).trimEnd()), "premium spaced title rule");
+  assert.equal(premium, plain, "premium naam par bhi fixed Classic");
   const compact = retailReceiptText(data, {
     bill: false,
     settings: applySlipTemplate(DEFAULT_PRINTER_SETTINGS, "compact"),
   });
-  assert.doesNotMatch(compact, /\|ITEM NAME/, "compact has no box frame");
+  assert.equal(compact, plain, "compact naam par bhi fixed Classic");
+  assert.match(compact, /\|ITEM NAME/, "box frame hamesha hai");
 });
 
-test("HTML slip + preview: logo on/off/size, header/footer, font, width", () => {
+test("HTML slip + preview: design hamesha fixed — logo on 20mm, custom lines nahi (Dec 25)", () => {
   const data = receiptData();
   const on = retailReceiptHtml(data, {
     bill: false,
     settings: normalizePrinterSettings({ logoSize: "large" }),
   });
-  assert.match(on, /width:216px/, "large logo in preview/HTML");
+  assert.match(on, /width:160px/, "fixed logo 20mm = 160px in preview/HTML");
   const off = retailReceiptHtml(data, {
     bill: false,
     settings: normalizePrinterSettings({
@@ -224,10 +228,9 @@ test("HTML slip + preview: logo on/off/size, header/footer, font, width", () => 
       paperWidthMm: 58,
     }),
   });
-  assert.doesNotMatch(off, /<img/, "logo off = no logo image");
-  assert.match(off, /Alkareem Cash and Carry/, "shop name prints instead");
-  assert.match(off, /Header line/);
-  assert.match(off, /Footer line/);
+  assert.match(off, /<img/, "logo off kaha jaye to bhi fixed design mein logo on hai");
+  assert.doesNotMatch(off, /Header line/, "custom header line print nahi hoti");
+  assert.doesNotMatch(off, /Footer line/, "custom footer line print nahi hoti");
   assert.match(off, /width:260px/, "58mm HTML width");
 });
 
@@ -266,13 +269,16 @@ test("permission: owner always, counter with tick, nobody without", () => {
 
 test("wiring: popup, per-PC save, sync exclusion, all print paths", () => {
   const card = read("../app/retail/settings/PrintersCard.tsx");
-  assert.match(card, /Open slip design settings/);
+  assert.match(card, /Open slip settings/);
   assert.match(card, /Live slip preview/);
-  assert.match(card, /SLIP_TEMPLATES/);
-  assert.equal(SLIP_TEMPLATES.length, 10);
-  assert.deepEqual(SLIP_TEMPLATES.map((t) => t.label), ["Classic","Premium","Compact","Modern","Minimal","Boxed","Elegant","Bold","Narrow","Ledger"]);
+  // Templates khatam (Dec 25): card mein koi template picker
+  // ya design control nahi.
+  assert.doesNotMatch(card, /SLIP_TEMPLATES/);
+  assert.doesNotMatch(card, /applySlipTemplate/);
+  assert.doesNotMatch(card, /Active slip template:/);
+  assert.match(card, /Standard slip — one fixed design/);
   assert.match(card, /writeLocalPrinterSettings/);
-  assert.match(card, /Reset to default design/);
+  assert.doesNotMatch(card, /Reset to default design/);
   assert.match(card, /Test full slip/);
   assert.match(card, /lg:grid-cols-\[minmax\(0,1fr\)_430px\]/, "controls left, preview right");
   const direct = read("./retail-direct-print.ts");
@@ -291,7 +297,7 @@ test("wiring: popup, per-PC save, sync exclusion, all print paths", () => {
   assert.match(route, /requireRole\(session, \["owner"\]\)/, "shop defaults owner-only");
 });
 
-test("owner Dec 22: manual font/logo/spacing, minus margin, header lines layouts", () => {
+test("owner Dec 25: manual font/logo/spacing/margin/header lines — sab pinned fixed (templates khatam)", () => {
   const s = normalizePrinterSettings({
     fontWeight: "extrabold", fontFamily: "serif", fontSizePt: 17,
     logoWidthMm: 42, lineSpacingValue: 1.9,
@@ -299,99 +305,91 @@ test("owner Dec 22: manual font/logo/spacing, minus margin, header lines layouts
     headerLines: ["Timing 9-11", "0300-1234567", "Home delivery"],
     headerLayout: "inline", headerAlign: "left",
   });
-  assert.equal(s.fontWeight, "extrabold");
-  assert.equal(s.fontFamily, "serif");
-  assert.equal(s.fontSize, "large");
-  assert.equal(s.logoWidthMm, 42);
-  assert.equal(s.leftMarginMm, -2);
-  assert.equal(s.headerLayout, "inline");
-  assert.equal(s.headerText, "Timing 9-11\n0300-1234567\nHome delivery");
-  assert.ok(charsPerLine(s) > charsPerLine(normalizePrinterSettings({})));
+  assert.equal(s.fontWeight, "normal");
+  assert.equal(s.fontWeightValue, 400);
+  assert.equal(s.fontFamily, "sans");
+  assert.equal(s.fontSize, "normal");
+  assert.equal(s.fontSizePt, 13);
+  assert.equal(s.logoWidthMm, 20);
+  assert.equal(s.lineSpacingValue, 1.5);
+  assert.equal(s.leftMarginMm, 1.5);
+  assert.equal(s.rightMarginMm, 1.5);
+  assert.equal(s.headerLayout, "one");
+  assert.equal(s.headerAlign, "center");
+  assert.equal(s.headerText, "");
+  assert.deepEqual(s.headerLines, []);
+  assert.equal(charsPerLine(s), 46);
 });
 
-test("owner Dec 22: Add header line keeps the new empty line while editing", () => {
-  // The button looked dead: update() normalized [...lines, ""]
-  // and the empty line was filtered out before it ever showed.
-  // The editing draft must keep it; only preview/save clean it.
+test("header line draft helpers (Dec 22) ab bhi saaf hain — lekin settings mein lines pinned khaali (Dec 25)", () => {
   assert.deepEqual(addHeaderLineDraft([]), [""]);
   assert.deepEqual(addHeaderLineDraft(["Timing 9-11"]), ["Timing 9-11", ""]);
   const full = Array.from({ length: MAX_HEADER_LINES }, (_, i) => `L${i}`);
   assert.equal(addHeaderLineDraft(full).length, MAX_HEADER_LINES);
   assert.deepEqual(moveHeaderLineDraft(["a", "", "b"], 1, 1), ["a", "b", ""]);
   assert.deepEqual(moveHeaderLineDraft(["a", "b"], 0, -1), ["a", "b"]);
-  // Cleaned copy for preview/save still drops empties/spaces.
+  // Fixed design: saved header lines slip par jaati hi nahi.
   const s = normalizePrinterSettings({ headerLines: [" Timing 9-11 ", "", "  "] });
-  assert.deepEqual(s.headerLines, ["Timing 9-11"]);
-  // Wiring: the card edits the draft, not the cleaned settings.
+  assert.deepEqual(s.headerLines, []);
+  assert.equal(s.headerText, "");
+  // Card ab header lines edit hi nahi karta.
   const card = read("../app/retail/settings/PrintersCard.tsx");
-  assert.match(card, /addHeaderLineDraft\(headerLines\)/);
-  assert.match(card, /headerDraft \?\? settings\.headerLines/);
-  assert.doesNotMatch(card, /headerLines: \[\.\.\.settings\.headerLines, ""\]/);
+  assert.doesNotMatch(card, /addHeaderLineDraft/);
+  assert.doesNotMatch(card, /Extra lines in this section/);
 });
 
-test("owner Dec 22: margin minus mein de sakun — all four sides", () => {
+test("owner Dec 25: minus margins/feeds bhi pinned fixed — slip kabhi sikudti/phailti nahi", () => {
   const s = normalizePrinterSettings({
     leftMarginMm: -6, rightMarginMm: -3.5,
     topFeedLines: -50, bottomFeedLines: -50,
   });
-  assert.equal(s.leftMarginMm, -6);
-  assert.equal(s.rightMarginMm, -3.5);
-  assert.equal(s.topFeedLines, -50);
-  assert.equal(s.bottomFeedLines, -50);
-  // Beyond the safe range clamps, never breaks the slip.
+  assert.equal(s.leftMarginMm, 1.5);
+  assert.equal(s.rightMarginMm, 1.5);
+  assert.equal(s.topFeedLines, 0);
+  assert.equal(s.bottomFeedLines, 5);
   const over = normalizePrinterSettings({
     leftMarginMm: -99, rightMarginMm: 99,
     topFeedLines: -999, bottomFeedLines: -9999,
   });
-  assert.equal(over.leftMarginMm, -6);
-  assert.equal(over.rightMarginMm, 10);
-  assert.equal(over.topFeedLines, -999);
-  assert.equal(over.bottomFeedLines, -9999);
-  // Minus margins widen the printed grid.
-  assert.ok(charsPerLine(s) > charsPerLine(normalizePrinterSettings({})));
-  // The popup field must keep the typed "-" draft, not snap back.
+  assert.deepEqual(
+    { l: over.leftMarginMm, r: over.rightMarginMm, t: over.topFeedLines, b: over.bottomFeedLines },
+    { l: 1.5, r: 1.5, t: 0, b: 5 },
+  );
+  assert.equal(charsPerLine(s), charsPerLine(normalizePrinterSettings({})));
+  // Copies wala number field ab bhi draft-friendly hai.
   const card = read("../app/retail/settings/PrintersCard.tsx");
   assert.match(card, /NumberDraftField/);
   assert.match(card, /draft \?\? String\(value\)/);
-  assert.match(card, /-9999, 9999/);
-  assert.match(card, /bottomFeedLines\)\) \* 2/);
 });
 
-test("owner Dec 22: manual font weight 100-900, more families, clean 1.45", () => {
+test("owner Dec 25: manual font weight/family/spacing — sab pinned fixed", () => {
   const s = normalizePrinterSettings({ fontWeightValue: 650, fontFamily: "geometric", lineSpacingValue: 1.4500000000000002 });
-  assert.equal(s.fontWeightValue, 650);
-  assert.equal(s.fontWeight, "semibold");
-  assert.equal(s.fontFamily, "geometric");
-  assert.equal(String(s.lineSpacingValue), "1.45");
-  assert.equal(normalizePrinterSettings({ fontWeightValue: 50 }).fontWeightValue, 100);
-  assert.equal(normalizePrinterSettings({ fontWeightValue: 1200 }).fontWeightValue, 900);
-  assert.equal(normalizePrinterSettings({ fontWeight: "bold" }).fontWeightValue, 700);
+  assert.equal(s.fontWeightValue, 400);
+  assert.equal(s.fontWeight, "normal");
+  assert.equal(s.fontFamily, "sans");
+  assert.equal(String(s.lineSpacingValue), "1.5");
+  assert.equal(normalizePrinterSettings({ fontWeightValue: 50 }).fontWeightValue, 400);
+  assert.equal(normalizePrinterSettings({ fontWeightValue: 1200 }).fontWeightValue, 400);
+  assert.equal(normalizePrinterSettings({ fontWeight: "bold" }).fontWeightValue, 400);
   for (const f of ["modern", "clean", "narrow", "geometric", "classic-serif", "slab", "typewriter"] as const) {
-    assert.equal(normalizePrinterSettings({ fontFamily: f }).fontFamily, f);
+    assert.equal(normalizePrinterSettings({ fontFamily: f }).fontFamily, "sans");
     assert.ok(fontFamilyCss(f).length > 5);
   }
   const card = read("../app/retail/settings/PrintersCard.tsx");
-  assert.match(card, /Font weight \(type your own\)/);
-  assert.match(card, /100 to 900/);
-  assert.match(card, /Classic Serif/);
-  assert.match(card, /Typewriter/);
+  assert.doesNotMatch(card, /Font weight \(type your own\)/);
+  assert.doesNotMatch(card, /Classic Serif/);
 });
 
-test("owner Dec 22: shop-wide design applies on a PC that never picked it", () => {
-  // Owner picks Premium on live; a counter PC still has Classic
-  // saved locally (or nothing). The shop design must win for the
-  // design fields while the counter keeps its own printer name.
+test("owner Dec 25: shop-wide design ab print par asar nahi karta — har PC par wahi fixed slip", () => {
   const ownerPc = applySlipTemplate(normalizePrinterSettings({}), "premium");
   const design = slipDesignOf(ownerPc);
+  assert.equal(design.template, "classic", "design payload khud fixed hai");
   const counterPc = normalizePrinterSettings({ billPrinter: "POS-80", copies: 2, template: "classic" });
   const applied = withShopSlipDesign(counterPc, design);
-  assert.equal(applied.template, "premium");
-  assert.equal(applied.fontWeightValue, 700);
+  assert.deepEqual(applied, counterPc, "shop design apply hi nahi hota");
   assert.equal(applied.billPrinter, "POS-80");
   assert.equal(applied.copies, 2);
-  // No shop design saved yet -> this PC's design stands.
   assert.equal(withShopSlipDesign(counterPc, null).template, "classic");
-  // Payload proof: the printed text slip changes with the design.
   const receipt = {
     tenant_name: "Alkareem Cash and Carry", branch_name: "Branch 1",
     branch_address: "Chona wala Road, Hasilpur, 62F", branch_phone: "03218852041",
@@ -409,12 +407,12 @@ test("owner Dec 22: shop-wide design applies on a PC that never picked it", () =
     change_paisa: 0, fbr: null, copies: 1,
   } as never;
   const classicText = retailReceiptText(receipt, { bill: true, settings: counterPc });
-  const premiumText = retailReceiptText(receipt, { bill: true, settings: applied });
-  assert.notEqual(premiumText, classicText);
-  assert.match(premiumText, /(# ){10,}/);
-  // Wiring pins: save writes the design shop-wide, print reads it.
+  const appliedText = retailReceiptText(receipt, { bill: true, settings: applied });
+  assert.equal(appliedText, classicText, "ek hi fixed slip har haal mein");
+  // Wiring pins: card ab design save hi nahi karta; print path
+  // design ko ignore karta hai (withShopSlipDesign no-op).
   const card = read("../app/retail/settings/PrintersCard.tsx");
-  assert.match(card, /slipDesign: slipDesignOf\(saved\)/);
+  assert.doesNotMatch(card, /slipDesign:/);
   const direct = read("./retail-direct-print.ts");
   assert.match(direct, /fetchShopSlipDesign/);
   assert.match(direct, /withShopSlipDesign\(/);
@@ -431,5 +429,5 @@ test("owner Dec 23: counter without tick still reads shop design, save not PIN-b
   assert.match(direct, /TEST PRINT - SAMPLE SLIP/);
   assert.match(direct, /clearShopSlipDesignCache/);
   const card = read("../app/retail/settings/PrintersCard.tsx");
-  assert.match(card, /clearShopSlipDesignCache\(\)/);
+  assert.doesNotMatch(card, /clearShopSlipDesignCache/, "Dec 25: card design save/cache hi nahi karta");
 });

@@ -129,7 +129,7 @@ export const DEFAULT_PRINTER_SETTINGS: RetailPrinterSettings = {
   leftMarginMm: 1.5,
   rightMarginMm: 1.5,
   lineSpacing: "normal",
-  lineSpacingValue: 1.45,
+  lineSpacingValue: 1.5,
   headerLines: [],
   headerLayout: "one",
   headerAlign: "center",
@@ -191,16 +191,56 @@ export function fontWeightPresetValue(w: PrinterFontWeight): number {
     : w === "bold" ? 700 : w === "extrabold" ? 800 : 400;
 }
 
+/** THE ONE SLIP DESIGN (owner Dec 25, 2026: "slip templates
+ *  khatam karo... ek professional tareeqa jis mein slip hamesha
+ *  perfect nikle"). The template system is GONE: there is exactly
+ *  one slip — the Classic boxed ACC-style slip — and every design
+ *  field is pinned to this verified profile in
+ *  normalizePrinterSettings, no matter what any PC, counter or
+ *  server has saved. Font A normal, spacing 1.5 (= ESC 3 30 dots,
+ *  the old software's clean pitch), 1.5mm margins, logo on at
+ *  20mm, bottom feed 5, no extra header/footer lines. A saved
+ *  template, font, spacing or margin can never reach the printer
+ *  again, so the slip cannot come out doubled, overlapped or
+ *  stretched by a setting. Only machine facts stay per-PC:
+ *  printer names, paper width (58/80), copies and auto cut. */
+export const FIXED_SLIP_DESIGN: SlipDesign = {
+  paperWidthMm: 80,
+  template: "classic",
+  fontWeight: "normal",
+  fontWeightValue: 400,
+  fontFamily: "sans",
+  fontSizePt: 13,
+  fontSize: "normal",
+  logo: true,
+  logoSize: "normal",
+  logoWidthMm: 20,
+  headerText: "",
+  footerText: "",
+  bottomFeedLines: 5,
+  topFeedLines: 0,
+  leftMarginMm: 1.5,
+  rightMarginMm: 1.5,
+  lineSpacing: "normal",
+  lineSpacingValue: 1.5,
+  headerLines: [],
+  headerLayout: "one",
+  headerAlign: "center",
+};
+
 /** Any stored / typed value -> a complete, safe settings object.
  *  Unknown or out-of-range fields fall back to the defaults, so
- *  a damaged slot can never break printing. */
+ *  a damaged slot can never break printing. Design fields are
+ *  ALWAYS the one fixed slip design (FIXED_SLIP_DESIGN) — saved
+ *  templates/fonts/spacings are ignored on purpose (owner
+ *  Dec 25, 2026: templates khatam). */
 export function normalizePrinterSettings(
   raw: unknown,
 ): RetailPrinterSettings {
   const d = DEFAULT_PRINTER_SETTINGS;
   if (!raw || typeof raw !== "object") return { ...d };
   const r = raw as Record<string, unknown>;
-  return {
+  const parsed: RetailPrinterSettings = {
     billPrinter: cleanName(r.billPrinter),
     labelPrinter: cleanName(r.labelPrinter),
     reportPrinter: cleanName(r.reportPrinter),
@@ -232,6 +272,11 @@ export function normalizePrinterSettings(
     headerLayout: oneOf(r.headerLayout, ["one", "two", "inline"], d.headerLayout),
     headerAlign: oneOf(r.headerAlign, ["left", "center", "right"], d.headerAlign),
   };
+  // One fixed slip design (owner Dec 25, 2026): every design
+  // field is pinned to FIXED_SLIP_DESIGN. Paper width stays
+  // this PC's own (58mm is a hardware fact, not a design).
+  const { paperWidthMm: _fixedPaper, ...fixedDesign } = FIXED_SLIP_DESIGN;
+  return { ...parsed, ...fixedDesign };
 }
 
 /** Extra header lines while EDITING (owner Dec 22, 2026: the
@@ -444,32 +489,15 @@ export function canEditPrinterSettings(
     : (permissions as ReadonlySet<string>).has("printer_settings");
 }
 
-/** The preset a template applies when it is chosen. Printer
- *  names, paper width, copies, cut and header/footer text are
- *  never touched by a template change. */
+/** Templates are GONE (owner Dec 25, 2026). This stays only so
+ *  old callers keep compiling: whatever template is asked for,
+ *  the answer is the one fixed slip design. */
 export function applySlipTemplate(
   settings: RetailPrinterSettings,
   template: SlipTemplate,
 ): RetailPrinterSettings {
-  const s = normalizePrinterSettings(settings);
-  const presets: Record<SlipTemplate, Partial<RetailPrinterSettings>> = {
-    classic: { fontFamily: "sans", fontWeightValue: 400, fontSizePt: 13, logo: true, logoWidthMm: 20, lineSpacingValue: 1.45, leftMarginMm: 1.5, rightMarginMm: 1.5, bottomFeedLines: 5 },
-    premium: { fontFamily: "geometric", fontWeightValue: 700, fontSizePt: 13, logo: true, logoWidthMm: 27, lineSpacingValue: 1.45, leftMarginMm: 1.5, rightMarginMm: 1.5, bottomFeedLines: 5 },
-    compact: { fontFamily: "clean", fontWeightValue: 400, fontSizePt: 11, logo: true, logoWidthMm: 14, lineSpacingValue: 1.25, leftMarginMm: 1, rightMarginMm: 1, bottomFeedLines: 5 },
-    modern: { fontFamily: "modern", fontWeightValue: 500, fontSizePt: 13, logo: true, logoWidthMm: 22, lineSpacingValue: 1.6, leftMarginMm: 2, rightMarginMm: 2, bottomFeedLines: 5 },
-    minimal: { fontFamily: "clean", fontWeightValue: 300, fontSizePt: 12, logo: false, logoWidthMm: 16, lineSpacingValue: 1.5, leftMarginMm: 2.5, rightMarginMm: 2.5, bottomFeedLines: 5 },
-    boxed: { fontFamily: "sans", fontWeightValue: 600, fontSizePt: 13, logo: true, logoWidthMm: 20, lineSpacingValue: 1.4, leftMarginMm: 1, rightMarginMm: 1, bottomFeedLines: 5 },
-    elegant: { fontFamily: "serif", fontWeightValue: 500, fontSizePt: 13, logo: true, logoWidthMm: 24, lineSpacingValue: 1.65, leftMarginMm: 2.5, rightMarginMm: 2.5, bottomFeedLines: 5 },
-    bold: { fontFamily: "sans", fontWeightValue: 800, fontSizePt: 14, logo: true, logoWidthMm: 24, lineSpacingValue: 1.5, leftMarginMm: 1.5, rightMarginMm: 1.5, bottomFeedLines: 5 },
-    narrow: { fontFamily: "narrow", fontWeightValue: 500, fontSizePt: 12, logo: true, logoWidthMm: 16, lineSpacingValue: 1.3, leftMarginMm: 0.5, rightMarginMm: 0.5, bottomFeedLines: 5 },
-    ledger: { fontFamily: "mono", fontWeightValue: 600, fontSizePt: 12, logo: false, logoWidthMm: 16, lineSpacingValue: 1.35, leftMarginMm: 1, rightMarginMm: 1, bottomFeedLines: 5 },
-  };
-  const preset = presets[template];
-  return normalizePrinterSettings({
-    ...s, ...preset, template, topFeedLines: 0,
-    fontWeight: fontWeightName(preset.fontWeightValue ?? 400),
-    logoSize: (preset.logoWidthMm ?? 20) <= 14 ? "small" : (preset.logoWidthMm ?? 20) >= 27 ? "large" : "normal",
-  });
+  void template;
+  return normalizePrinterSettings(settings);
 }
 
 // ---------------------------------------------------------------------------
@@ -520,14 +548,15 @@ export function slipDesignOf(settings: RetailPrinterSettings): SlipDesign {
   };
 }
 
-/** This PC's settings with the shop-wide design applied over the
- *  design fields. Printer names, copies and auto-cut stay this
- *  PC's own. A missing/invalid shop design changes nothing. */
+/** Templates/shop designs are GONE (owner Dec 25, 2026): a
+ *  saved shop design can no longer change any print. This stays
+ *  so old callers keep compiling — it simply returns this PC's
+ *  settings normalized, which already pins the one fixed slip
+ *  design. The saved design value is ignored on purpose. */
 export function withShopSlipDesign(
   settings: RetailPrinterSettings,
   design: unknown,
 ): RetailPrinterSettings {
-  if (!design || typeof design !== "object") return normalizePrinterSettings(settings);
-  const clean = slipDesignOf(normalizePrinterSettings(design));
-  return normalizePrinterSettings({ ...settings, ...clean });
+  void design;
+  return normalizePrinterSettings(settings);
 }
