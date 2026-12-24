@@ -272,25 +272,29 @@ export function RetailReceipt({
             </tr>
           </thead>
           <tbody>
+            {/* No dotted line under item rows (owner Dec 24:
+                the lines between item names made the slip look
+                bakwas — rows separate by spacing alone, same as
+                the printed text/HTML slips). */}
             {receipt.lines.map((line, i) => (
               <tr key={i}>
-                <td className="break-words border-b border-dotted border-neutral-500 py-1.5 pr-1 align-top font-bold">
+                <td className="break-words py-1.5 pr-1 align-top font-bold">
                   {line.name}
                   {slipUnitSuffix(line.name, line.unitName)}
                   {/* (188, Candela D3/I3) The line's own SP Code —
                       the same [CODE] the QZ direct print shows. */}
                   {line.salespersonCode ? ` [${line.salespersonCode}]` : ""}
                 </td>
-                <td className="border-b border-dotted border-neutral-500 py-1.5 pr-2 text-right align-top">
+                <td className="py-1.5 pr-2 text-right align-top">
                   {formatPaisa(line.unitPricePaisa, "")}
                 </td>
-                <td className="border-b border-dotted border-neutral-500 py-1.5 pr-2 text-right align-top">
+                <td className="py-1.5 pr-2 text-right align-top">
                   {retailSlipQty(line.qty)}
                 </td>
-                <td className="border-b border-dotted border-neutral-500 py-1.5 pr-2 text-right align-top">
+                <td className="py-1.5 pr-2 text-right align-top">
                   {formatPaisa(line.discountPaisa, "")}
                 </td>
-                <td className="border-b border-dotted border-neutral-500 py-1.5 text-right align-top">
+                <td className="py-1.5 text-right align-top">
                   {formatPaisa(line.lineTotalPaisa, "")}
                 </td>
               </tr>
@@ -299,22 +303,22 @@ export function RetailReceipt({
                 amounts, the return slip's convention. */}
             {receipt.returnLines.map((line, i) => (
               <tr key={`ret-${i}`}>
-                <td className="break-words border-b border-dotted border-neutral-500 py-1.5 pr-1 align-top font-bold">
+                <td className="break-words py-1.5 pr-1 align-top font-bold">
                   {line.name}
                   {slipUnitSuffix(line.name, line.unitName)}
                   {line.salespersonCode ? ` [${line.salespersonCode}]` : ""}
                   {" (Return)"}
                 </td>
-                <td className="border-b border-dotted border-neutral-500 py-1.5 pr-2 text-right align-top">
+                <td className="py-1.5 pr-2 text-right align-top">
                   {formatPaisa(line.unitPricePaisa, "")}
                 </td>
-                <td className="border-b border-dotted border-neutral-500 py-1.5 pr-2 text-right align-top">
+                <td className="py-1.5 pr-2 text-right align-top">
                   {retailSlipQty(line.qty)}
                 </td>
-                <td className="border-b border-dotted border-neutral-500 py-1.5 pr-2 text-right align-top">
+                <td className="py-1.5 pr-2 text-right align-top">
                   {formatPaisa(line.discountPaisa, "")}
                 </td>
-                <td className="border-b border-dotted border-neutral-500 py-1.5 text-right align-top">
+                <td className="py-1.5 text-right align-top">
                   {formatPaisa(line.lineTotalPaisa, "")}
                 </td>
               </tr>
