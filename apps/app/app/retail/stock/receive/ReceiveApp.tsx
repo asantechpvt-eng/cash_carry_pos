@@ -43,6 +43,7 @@ import {
   filterRetailProductSearch,
   retailProductDisplayName,
 } from "@/lib/retail-product-search";
+import { supplierSuggestions } from "@/lib/retail-supplier-search";
 import { formatPaisa, paisaToRupeesInput, rupeesToPaisa } from "@/lib/money";
 import {
   defaultDiscountValueFromPayload,
@@ -121,7 +122,7 @@ function netRetailPaisa(p: {
       );
 }
 
-interface SupplierRow { id: string; name: string }
+interface SupplierRow { id: string; name: string; phone?: string | null; address?: string | null }
 interface BranchRowLite { id: string; name: string }
 interface PurchaseOrderRow { id: string; po_no: string; supplier_name: string; status: string }
 
@@ -268,6 +269,22 @@ export default function ReceiveApp() {
   const [supplierName, setSupplierName] = useState("");
   const [supplierId, setSupplierId] = useState<string | null>(null);
   const [suppliers, setSuppliers] = useState<SupplierRow[]>([]);
+  // Supplier suggestions (owner Dec 24, 2026) — same combobox as
+  // the Purchase Counter: typing drops the matching existing
+  // suppliers under the field; click, Enter or ArrowUp/Down picks
+  // one. Free text still works for a new supplier.
+  const [supOpen, setSupOpen] = useState(false);
+  const [supHighlight, setSupHighlight] = useState(0);
+  const supListRef = useRef<HTMLDivElement>(null);
+  const supplierMatches = useMemo(
+    () => (supplierId ? [] : supplierSuggestions(suppliers, supplierName)),
+    [suppliers, supplierName, supplierId],
+  );
+  const selectSupplier = (s: SupplierRow) => {
+    setSupplierName(s.name);
+    setSupplierId(s.id);
+    setSupOpen(false);
+  };
   const [branchId, setBranchId] = useState("");
   const [branches, setBranches] = useState<BranchRowLite[]>([]);
   const [cols, setCols] = useState<Record<ColKey, boolean>>(DEFAULT_COLS);
@@ -878,24 +895,90 @@ export default function ReceiveApp() {
         <GrnSection title="Supplier & Bill">
         <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
           <Field label="Supplier">
-            <input className={inputCls} value={supplierName} onChange={(e) => { setSupplierName(e.target.value); setSupplierId(null); }} placeholder="e.g. Metro Cash & Carry" />
-          </Field>
-          {suppliers.length > 0 && (
-            <Field label="Or select an existing supplier">
-              <select
-                className={selectCls}
-                value={supplierId ?? ""}
+            <div className="relative">
+              <input
+                className={inputCls}
+                value={supplierName}
                 onChange={(e) => {
-                  const s = suppliers.find((x) => x.id === e.target.value);
-                  setSupplierId(s ? s.id : null);
-                  if (s) setSupplierName(s.name);
+                  setSupplierName(e.target.value);
+                  setSupplierId(null);
+                  setSupHighlight(0);
+                  setSupOpen(true);
                 }}
-              >
-                <option value="">Select a supplier</option>
-                {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
-            </Field>
-          )}
+                onFocus={() => setSupOpen(true)}
+                onBlur={() => setSupOpen(false)}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!supOpen) {
+                      setSupOpen(true);
+                      return;
+                    }
+                    if (supplierMatches.length === 0) return;
+                    setSupHighlight((h) => {
+                      const next =
+                        e.key === "ArrowDown"
+                          ? Math.min(h + 1, supplierMatches.length - 1)
+                          : Math.max(h - 1, 0);
+                      supListRef.current
+                        ?.querySelector(`[data-supplier-idx="${next}"]`)
+                        ?.scrollIntoView({ block: "nearest" });
+                      return next;
+                    });
+                  } else if (e.key === "Enter") {
+                    if (supOpen && supplierMatches.length > 0) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const pick = supplierMatches[supHighlight] ?? supplierMatches[0];
+                      if (pick) selectSupplier(pick);
+                    }
+                  } else if (e.key === "Escape") {
+                    setSupOpen(false);
+                  }
+                }}
+                placeholder="Type a supplier name"
+                aria-label="Supplier name"
+                role="combobox"
+                aria-expanded={supOpen && supplierMatches.length > 0}
+                aria-controls="add-purchase-supplier-list"
+              />
+              {supOpen && supplierMatches.length > 0 && (
+                <div
+                  ref={supListRef}
+                  id="add-purchase-supplier-list"
+                  className="absolute inset-x-0 top-full z-30 mt-1.5 max-h-56 overflow-y-auto rounded-xl border border-line bg-panel shadow-xl"
+                >
+                  {supplierMatches.map((s, idx) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      data-supplier-idx={idx}
+                      aria-selected={idx === supHighlight}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        selectSupplier(s);
+                      }}
+                      onMouseEnter={() => setSupHighlight(idx)}
+                      className={`flex w-full items-center px-3 py-2 text-left transition ${
+                        idx === supHighlight ? "bg-inset" : "hover:bg-inset/60"
+                      }`}
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-[13px] font-semibold leading-snug text-ink">
+                          {s.name}
+                        </span>
+                        <span className="block truncate text-[11px] leading-snug text-muted">
+                          {s.phone ? s.phone : "No phone"}
+                          {s.address ? ` · ${s.address}` : ""}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </Field>
           {branches.length > 0 && (
             <Field label="Branch (optional)">
               <select className={selectCls} value={branchId} onChange={(e) => setBranchId(e.target.value)}>

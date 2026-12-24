@@ -26,6 +26,7 @@ import { apiGet, apiPost } from "@/lib/client";
 import { formatPaisa, paisaToRupeesInput, rupeesToPaisa } from "@/lib/money";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { fetchProductsByCodes } from "../../components/usePagedProducts";
+import { supplierSuggestions } from "@/lib/retail-supplier-search";
 import {
   Card,
   DialogCloseButton,
@@ -35,7 +36,6 @@ import {
   btnCls,
   btnGhostCls,
   inputCls,
-  selectCls,
 } from "../../../components/ui";
 
 interface ProductRow {
@@ -51,6 +51,8 @@ interface ProductRow {
 interface SupplierRow {
   id: string;
   name: string;
+  phone?: string | null;
+  address?: string | null;
 }
 interface BranchRowLite {
   id: string;
@@ -92,6 +94,23 @@ export default function PurchaseCounterApp() {
   const [supplierName, setSupplierName] = useState("");
   const [supplierId, setSupplierId] = useState<string | null>(null);
   const [suppliers, setSuppliers] = useState<SupplierRow[]>([]);
+  // Supplier suggestions (owner Dec 24, 2026): typing in the
+  // supplier field drops the matching existing suppliers under it
+  // — click, Enter or ArrowUp/Down picks one, like the Receiving
+  // customer picker. Free text still works for a new supplier.
+  const [supOpen, setSupOpen] = useState(false);
+  const [supHighlight, setSupHighlight] = useState(0);
+  const supListRef = useRef<HTMLDivElement>(null);
+  const supplierMatches = useMemo(
+    () => (supplierId ? [] : supplierSuggestions(suppliers, supplierName)),
+    [suppliers, supplierName, supplierId],
+  );
+  const selectSupplier = (s: SupplierRow) => {
+    setSupplierName(s.name);
+    setSupplierId(s.id);
+    setSupOpen(false);
+    searchRef.current?.focus();
+  };
   const [branchId, setBranchId] = useState("");
   const [branches, setBranches] = useState<BranchRowLite[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -464,40 +483,93 @@ export default function PurchaseCounterApp() {
             </div>
           )}
         </div>
-        <label className="flex items-center gap-2 text-sm text-muted">
-          Supplier
-          <input
-            className={inputCls}
-            style={{ marginTop: 0, width: 200 }}
-            value={supplierName}
-            onChange={(e) => {
-              setSupplierName(e.target.value);
-              setSupplierId(null);
-            }}
-            placeholder="e.g. Metro Cash & Carry"
-            aria-label="Supplier name"
-          />
-        </label>
-        {suppliers.length > 0 && (
-          <select
-            className={selectCls}
-            style={{ marginTop: 0, width: 200 }}
-            value={supplierId ?? ""}
-            onChange={(e) => {
-              const s = suppliers.find((x) => x.id === e.target.value);
-              setSupplierId(s ? s.id : null);
-              if (s) setSupplierName(s.name);
-            }}
-            aria-label="Select an existing supplier"
-          >
-            <option value="">Select a supplier</option>
-            {suppliers.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        )}
+        <div className="flex items-center gap-2 text-sm text-muted">
+          <span>Supplier</span>
+          <div className="relative" style={{ width: 220 }}>
+            <input
+              className={inputCls}
+              style={{ marginTop: 0, width: "100%" }}
+              value={supplierName}
+              onChange={(e) => {
+                setSupplierName(e.target.value);
+                setSupplierId(null);
+                setSupHighlight(0);
+                setSupOpen(true);
+              }}
+              onFocus={() => setSupOpen(true)}
+              onBlur={() => setSupOpen(false)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (!supOpen) {
+                    setSupOpen(true);
+                    return;
+                  }
+                  if (supplierMatches.length === 0) return;
+                  setSupHighlight((h) => {
+                    const next =
+                      e.key === "ArrowDown"
+                        ? Math.min(h + 1, supplierMatches.length - 1)
+                        : Math.max(h - 1, 0);
+                    supListRef.current
+                      ?.querySelector(`[data-supplier-idx="${next}"]`)
+                      ?.scrollIntoView({ block: "nearest" });
+                    return next;
+                  });
+                } else if (e.key === "Enter") {
+                  if (supOpen && supplierMatches.length > 0) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const pick = supplierMatches[supHighlight] ?? supplierMatches[0];
+                    if (pick) selectSupplier(pick);
+                  }
+                } else if (e.key === "Escape") {
+                  setSupOpen(false);
+                }
+              }}
+              placeholder="Type a supplier name"
+              aria-label="Supplier name"
+              role="combobox"
+              aria-expanded={supOpen && supplierMatches.length > 0}
+              aria-controls="purchase-counter-supplier-list"
+            />
+            {supOpen && supplierMatches.length > 0 && (
+              <div
+                ref={supListRef}
+                id="purchase-counter-supplier-list"
+                className="absolute inset-x-0 top-full z-30 mt-1.5 max-h-56 overflow-y-auto rounded-xl border border-line bg-panel shadow-xl"
+              >
+                {supplierMatches.map((s, idx) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    data-supplier-idx={idx}
+                    aria-selected={idx === supHighlight}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      selectSupplier(s);
+                    }}
+                    onMouseEnter={() => setSupHighlight(idx)}
+                    className={`flex w-full items-center px-3 py-2 text-left transition ${
+                      idx === supHighlight ? "bg-inset" : "hover:bg-inset/60"
+                    }`}
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-[13px] font-semibold leading-snug text-ink">
+                        {s.name}
+                      </span>
+                      <span className="block truncate text-[11px] leading-snug text-muted">
+                        {s.phone ? s.phone : "No phone"}
+                        {s.address ? ` · ${s.address}` : ""}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
         {branches.length > 0 && (
           <label className="flex items-center gap-2 text-sm text-muted">
             Branch
