@@ -45,14 +45,18 @@ test("virtual PDF printers are refused — slip seedha real printer (owner Dec 1
   );
 });
 
-test("print job: ESC @ head, text, feeds + GS V 0 cut tail", () => {
+test("print job: ESC @ head, text, fixed-dot feed + GS V 0 cut tail", () => {
   const job = buildPrintJob("HELLO", true);
   assert.equal(job[0], 0x1b);
   assert.equal(job[1], 0x40);
   assert.ok(job.includes(Buffer.from("HELLO")));
-  assert.deepEqual([...job.subarray(-7)], [0x1b, 0x64, 10, 0x1d, 0x56, 66, 0]); // Dec 23: feed+cut, footer kata nahi
+  // Dec 24: tail feed ESC J fixed dots (255+45=300) hai, ESC d
+  // lines nahi — slip ki line spacing feed ko kha nahi sakti,
+  // footer hamesha cutter se aage, kata nahi.
+  assert.deepEqual([...job.subarray(-10)], [0x1b, 0x4a, 255, 0x1b, 0x4a, 45, 0x1d, 0x56, 66, 0]);
   const noCut = buildPrintJob("HELLO", false);
   assert.ok(!noCut.includes(Buffer.from([0x1d, 0x56, 0x00])));
+  assert.deepEqual([...noCut.subarray(-3)], [0x1b, 0x4a, 180]);
 });
 
 test("smooth print (owner Dec 20): one job buffer, logo right after ESC @, timing log line", () => {
@@ -65,8 +69,8 @@ test("smooth print (owner Dec 20): one job buffer, logo right after ESC @, timin
   assert.deepEqual([...job.subarray(0, 2)], [0x1b, 0x40]);
   assert.deepEqual([...job.subarray(2, 2 + logo.length)], [...logo]);
   assert.equal(job.subarray(2 + logo.length, 2 + logo.length + 6).toString(), "HELLO\n");
-  assert.deepEqual([...job.subarray(-7)], [0x1b, 0x64, 10, 0x1d, 0x56, 66, 0]); // Dec 23: feed+cut, footer kata nahi
-  assert.equal(job.length, 2 + logo.length + 6 + 7);
+  assert.deepEqual([...job.subarray(-10)], [0x1b, 0x4a, 255, 0x1b, 0x4a, 45, 0x1d, 0x56, 66, 0]); // Dec 24: fixed-dot feed+cut, footer kata nahi
+  assert.equal(job.length, 2 + logo.length + 6 + 10);
   // Timing/size log line format (saboot, andaza nahi).
   assert.equal(
     printJobLogLine({ printer: "POS-80", bytes: 3925, logoBytes: 1925, ms: 42, ok: true }),

@@ -106,7 +106,15 @@ export function retailReceiptText(
   // Font A, the rules and the GS ! double-width NET line.
   // The HTML/QZ preview path keeps its CSS bold untouched.
   const large = settings?.fontSize === "large";
-  const sizeReset = large ? "\x01" : "\x00";
+  // Overlap fix (owner Dec 24 test-print photo): fontSize
+  // "large" pehle POORI slip ko GS ! double-height kar deta
+  // tha, lekin line spacing waisi hi chhoti rehti thi — 48-dot
+  // unche akshar ~28-dot pitch par har line agli par charhi
+  // hui print hoti thi. Ab double-height SIRF NET AMOUNT line
+  // par hai (sizeDoubleWidth neeche); baaki slip normal-height
+  // Font A par rehti hai, aur jab large ho to ESC 3 spacing
+  // bhi glyph height se match lazmi hai (neeche spacing).
+  const sizeReset = "\x00";
   const sizeDoubleWidth = large ? "\x11" : "\x10";
   // Owner Dec 22 printed photo vs puranay software ki slip:
   // Font B (9-dot) patli-lambi stretched aati thi, right edge
@@ -502,18 +510,25 @@ export function retailReceiptText(
   // from cut. NO ESC E in the prefix at any font weight
   // (Dec 24 double-strike rule, see the title note).
   const leftDots = settings ? Math.max(0, marginDots(settings.leftMarginMm)) : 12;
-  const spacing = settings ? lineSpacingDots(settings.lineSpacingValue) : 28;
+  const rawSpacing = settings ? lineSpacingDots(settings.lineSpacingValue) : 28;
+  // Double-height glyph 48 dots uncha hota hai: fontSize
+  // large par NET AMOUNT double-height print hota hai, to
+  // line spacing kam az kam 54 dots lazmi hai — warna NET ke
+  // baad wali line us par charh jayegi (Dec 24 overlap photo).
+  // 54 > 28 hai, is liye large par ESC 3 hamesha jayega.
+  const spacing = large ? Math.max(54, rawSpacing) : rawSpacing;
   // Minimal commands (smooth feed round 3): the job already
   // starts with ESC @ (printer service), so Font A / normal
   // size are the printer defaults — only what differs is
   // sent. ESC a 0 always: the logo raster centres itself,
   // and slip text must never inherit centre mode.
-  // ESC 3 only when the owner changed line spacing from the
-  // 1.45 default (28 dots); ESC M / GS ! only for small/large.
+  // ESC 3 only when the spacing differs from the 1.45 default
+  // (28 dots) — fontSize large par hamesha (54, upar dekho);
+  // ESC M sirf small par. Poori slip par GS ! kabhi nahi —
+  // double-height sirf NET AMOUNT line par hai.
   const boldPrefix =
     `\x1ba\x00\x1dL${String.fromCharCode(leftDots)}\x00` +
     (settings?.fontSize === "small" ? "\x1bM\x01" : "") +
-    (large ? `\x1d!${sizeReset}` : "") +
     (spacing !== 28 ? `\x1b3${String.fromCharCode(spacing)}` : "");
   const topFeed =
     settings && settings.topFeedLines > 0
@@ -522,12 +537,15 @@ export function retailReceiptText(
   // Bottom feed: ESC d feeds extra blank lines after the
   // footer. Default 0 = the agent's standard full feed alone
   // clears the cutter/tear bar, exactly as today.
+  // Reverse feed (ESC e) HAMESHA band (owner Dec 24 photo):
+  // negative bottomFeedLines pehle ESC e bhejta tha — kagaz
+  // peeche jaane se footer cutter se peeche reh kar kat
+  // jata tha aur agli slip ke upar print hota tha. Negative
+  // value ab 0 feed hai, builder kabhi ESC e nahi bhejta.
   const bottomFeed =
     settings && settings.bottomFeedLines > 0
       ? `\x1bd${String.fromCharCode(Math.min(50, settings.bottomFeedLines))}`
-      : settings && settings.bottomFeedLines < 0
-        ? `\x1be${String.fromCharCode(Math.min(8, Math.ceil(Math.abs(settings.bottomFeedLines) / 6)))}`
-        : "";
+      : "";
   // No blank tail (owner Dec 15 16:00: design theek, sirf bottom
   // space khatam). One newline ends the footer line; the agent's
   // own ESC d 3 feed alone clears the cutter/tear bar.

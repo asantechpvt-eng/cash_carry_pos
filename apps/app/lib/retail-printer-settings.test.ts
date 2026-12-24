@@ -182,7 +182,14 @@ test("text slip: bold weight prints single-strike (Dec 24), large font, 58mm, te
     bill: false,
     settings: normalizePrinterSettings({ fontSize: "large" }),
   });
-  assert.ok(large.includes("\x1d!\x01"), "large = double height");
+  // Dec 24 overlap fix: large par double-height SIRF NET
+  // AMOUNT line par (\x1d!\x11), poori slip par \x1d!\x01
+  // kabhi nahi — wohi purana prefix har line ko agli par
+  // charhata tha. Aur ESC 3 spacing >= 54 dots lazmi.
+  assert.ok(!large.includes("\x1d!\x01"), "large: no whole-slip double height");
+  assert.ok(large.includes("\x1d!\x11"), "large: NET AMOUNT double width+height");
+  const esc3 = large.indexOf("\x1b3");
+  assert.ok(esc3 >= 0 && large.charCodeAt(esc3 + 2) >= 54, "large: ESC 3 spacing >= 54 dots");
   const small58 = retailReceiptText(data, {
     bill: false,
     settings: normalizePrinterSettings({ paperWidthMm: 58 }),

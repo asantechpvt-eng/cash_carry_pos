@@ -536,6 +536,11 @@ export default function PrintersCard() {
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-inset/50 px-3.5 py-3">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-ink2">Slip design &amp; space</p>
+          <p className="text-sm font-semibold text-ink">
+            Active slip template:{" "}
+            {TEMPLATES.find((t) => t.key === settings.template)?.label ??
+              settings.template}
+          </p>
           <p className="text-xs text-muted">
             Template, paper width, font, logo, top/bottom/left/right space,
             header/footer text, copies and auto cut — with a live slip preview.

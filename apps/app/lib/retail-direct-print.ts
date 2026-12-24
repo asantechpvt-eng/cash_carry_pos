@@ -395,21 +395,30 @@ export function slipTextWithSettings(
   // GRN slip printed doubled/ghosted. The owner's font-weight
   // choice still applies on the HTML/QZ path; the text path
   // prints single-strike Font A/B exactly as designed.
+  // GS ! hamesha \x00 (overlap fix, owner Dec 24 test-print
+  // photo): fontSize "large" pehle is builder mein bhi poori
+  // slip ko double-height kar deta tha, lekin line spacing
+  // waisi hi chhoti rehti thi — 48-dot akshar ~28-dot pitch
+  // par har line agli par charhi hui. Double-height ab sirf
+  // bill builder ki NET AMOUNT line par hai (wahan spacing
+  // bhi 54 dots se match hai); ye builder hamesha
+  // normal-height print karta hai.
   const prefix =
     `\x1dL${String.fromCharCode(Math.max(0, marginDots(settings.leftMarginMm)))}\x00` +
     `\x1bM${settings.fontSize === "small" ? "\x01" : "\x00"}` +
-    `\x1d!${settings.fontSize === "large" ? "\x01" : "\x00"}` +
+    `\x1d!\x00` +
     `\x1b3${String.fromCharCode(lineSpacingDots(settings.lineSpacingValue))}`;
   const top =
     settings.topFeedLines > 0
       ? `\x1bd${String.fromCharCode(Math.min(50, settings.topFeedLines))}`
       : "";
+  // Reverse feed (ESC e) HAMESHA band (owner Dec 24 photo):
+  // negative bottomFeedLines ab 0 feed hai — kagaz peeche
+  // jaane se footer kat kar agli slip ke upar print hota tha.
   const bottom =
     settings.bottomFeedLines > 0
       ? `\x1bd${String.fromCharCode(Math.min(50, settings.bottomFeedLines))}`
-      : settings.bottomFeedLines < 0
-        ? `\x1be${String.fromCharCode(Math.min(8, Math.ceil(Math.abs(settings.bottomFeedLines) / 6)))}`
-        : "";
+      : "";
   return (
     prefix + top +
     text.split("\n").map((line) => alignLine(line).trimEnd()).join("\n") + "\n" +
@@ -573,7 +582,15 @@ export async function sendPrinterTestPrint(input: {
 }): Promise<{ outcome: "sent" | "not-connected" | "failed"; reason?: string }> {
   const printer = input.printer.trim();
   if (!printer) return { outcome: "failed", reason: "No printer name is set." };
-  const settings = input.settings ?? effectivePrinterSettings(printer);
+  // Test print = asal print (owner Dec 24 photo): bill path
+  // ki tarah saved shop design pehle fresh fetch karke merge
+  // karo. Sirf is screen ki loaded state par print karne se
+  // PC ki purani local setting paper par jaati thi aur owner
+  // ka saved template apply hi nahi hota tha.
+  const settings = withShopSlipDesign(
+    input.settings ?? effectivePrinterSettings(printer),
+    await fetchShopSlipDesign(),
+  );
   const kind = input.kind ?? "full";
   const logo = isAlkareemShopName(input.shopName ?? "");
   const width = charsPerLine(settings);

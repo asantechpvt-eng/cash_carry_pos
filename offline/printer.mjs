@@ -188,12 +188,16 @@ export function buildPrintJob(text, cut = true, logoRasterBase64 = null) {
   // 4 feeds cutter tak footer clear nahi karte thay. 8 feeds
   // footer ko cutter se aage le jate hain, phir cut.
   // Owner Dec 23 photo: slip neeche se cut, footer kata hua.
-  // ESC d 10 feed phir GS V 66 0 (feed + cut) — footer cutter
-  // se poora aage, phir cut. No-cut par bhi ESC d 6 taake
-  // footer tear bar se bahar aaye, agli slip par na jaye.
+  // Owner Dec 24 photo: footer phir kata + agli slip ke upar —
+  // ESC d LINES mein feed karta hai, aur slip ki apni line
+  // spacing (ESC 3) ya reverse feed us feed ko kha jaati thi.
+  // Ab tail feed FIXED DOTS (ESC J) mein hai: 300 dots
+  // (~37mm, purane ESC d 10 ke barabar) phir GS V 66 0 cut —
+  // spacing kuch bhi ho, footer hamesha cutter se aage.
+  // No-cut par 180 dots taake footer tear bar se bahar aaye.
   const tail = cut
-    ? Buffer.from([0x1b, 0x64, 10, 0x1d, 0x56, 66, 0])
-    : Buffer.from([0x1b, 0x64, 6]);
+    ? Buffer.from([0x1b, 0x4a, 255, 0x1b, 0x4a, 45, 0x1d, 0x56, 66, 0])
+    : Buffer.from([0x1b, 0x4a, 180]);
   return Buffer.concat([head, body, tail]);
 }
 
