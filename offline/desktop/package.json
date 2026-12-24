@@ -140,7 +140,7 @@
     "dist": "electron-builder --win nsis --x64",
     "dist:linux": "electron-builder --linux AppImage deb --x64"
   },
-  "version": "1.1.157",
+  "version": "1.1.158",
   "dependencies": {
     "electron-updater": "6.3.9"
   },

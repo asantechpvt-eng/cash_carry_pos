@@ -40,7 +40,7 @@ const { GPU_FLAG_FILE, bootFlagPlan, decideGpuMode, nextBlankStreak, shouldFallb
 const { SYNC_SERVER_FILE, normalizeSyncServerUrl, planSyncServerChange, pickRegisteredServerUrl, isRetiredSyncServerUrl, planRetiredSyncCleanup, firstSyncPendingLive } = require("./sync-server.cjs");
 const { BUSY_CURSOR_CSS, busyCursorSuppressed } = require("./cursor-mode.cjs");
 const { WATCH_POLL_MS, WATCH_DEBOUNCE_MS, pendingChanged, watcherGateOpen, deltaDue } = require("./sync-watcher.cjs");
-const { planSyncProbe, resolveSyncConnected, probeCacheFresh } = require("./sync-connection.cjs");
+const { planSyncProbe, resolveSyncConnected, probeCacheFresh, classifySyncPing, syncDisconnectReason } = require("./sync-connection.cjs");
 const { BUSY_SLOTS, cursorSchemePlan, regAddArgs, regQueryArgs, parseRegValue, cursorReloadArgs, schemeApplied } = require("./cursor-scheme.cjs");
 const { REASSERT_INTERVAL_MS, cursorReassertPoint } = require("./cursor-guard.cjs");
 const {
@@ -1362,6 +1362,20 @@ ipcMain.handle("offline:sync-status", async () => {
     cloudProbeOk,
     mainProbeOk,
   });
+  // Data movement report (owner Dec 24, 2026): the worker's
+  // per-run history + in-flight progress, read raw — the popup
+  // filters and renders them. Missing files mean "no sync has
+  // run yet", never an error.
+  let history = [];
+  try {
+    const parsed = JSON.parse(readFileSync(join(DATA_DIR, "sync-history.json"), "utf8"));
+    if (Array.isArray(parsed)) history = parsed.slice(0, 200);
+  } catch { /* no history yet */ }
+  let progress = null;
+  try {
+    const p = JSON.parse(readFileSync(join(DATA_DIR, "sync-progress.json"), "utf8"));
+    if (p && Date.now() - new Date(p.at).getTime() < 10 * 60_000) progress = p;
+  } catch { /* no run in flight */ }
   return {
     ...settingsNow,
     role: currentRole,
@@ -1401,7 +1415,59 @@ ipcMain.handle("offline:sync-status", async () => {
       statusFirstSyncPending: status.firstSyncPending ?? null,
     }),
     lastError: status.ok === false && status.reason ? String(status.reason) : null,
+    history,
+    progress: syncRunning ? progress : (progress?.phase === "done" ? progress : null),
+    disconnectReason: connected
+      ? null
+      : syncDisconnectReason({
+          role: currentRole,
+          configured,
+          syncEnabled: settingsNow.syncEnabled,
+          probeOk: currentRole === "counter" ? mainProbeOk : cloudProbeOk,
+          lastError: status.ok === false && status.reason ? String(status.reason) : null,
+        }),
   };
+});
+// Test Connection (owner Dec 24, 2026): an explicit, FRESH
+// check from the popup — never the cached probe. Configured
+// main computers test with their device token; before sign-in
+// the typed address is tested on its own so the owner knows
+// the address is a real sync server before typing a password.
+ipcMain.handle("offline:sync-test", async (event, typedServer) => {
+  if (!localAppSenderOk(event)) return { ok: false, reachable: false, message: "Open Sync from the offline POS on the main computer." };
+  if (currentRole === "counter") {
+    const ok = await probeSyncMain();
+    return ok
+      ? { ok: true, reachable: true, message: "Connected — the main computer answered." }
+      : { ok: false, reachable: false, message: "Not connected — the main computer is not reachable from this counter right now." };
+  }
+  let cfg = null;
+  try { cfg = JSON.parse(readFileSync(join(DATA_DIR, "sync-config.json"), "utf8")); } catch { /* not registered */ }
+  const configured = Boolean(cfg?.serverUrl && cfg?.deviceToken) && !isRetiredSyncServerUrl(cfg.serverUrl);
+  let serverUrl = configured ? cfg.serverUrl : null;
+  let withToken = configured;
+  if (!configured && typeof typedServer === "string" && typedServer.trim()) {
+    const norm = normalizeSyncServerUrl(typedServer);
+    if (!norm.ok) return { ok: false, reachable: false, message: norm.error };
+    serverUrl = norm.serverUrl;
+    withToken = false;
+  }
+  if (!serverUrl) {
+    return { ok: false, reachable: false, message: "Enter the sync server address first (for example pos.akcc.pk)." };
+  }
+  const started = Date.now();
+  try {
+    const res = await fetch(`${serverUrl}/api/offline-sync/ping`, {
+      headers: withToken ? { Authorization: `Bearer ${cfg.deviceToken}` } : {},
+      signal: AbortSignal.timeout(8_000),
+    });
+    await res.text().catch(() => "");
+    const verdict = classifySyncPing({ status: res.status, withToken });
+    return { ...verdict, serverUrl, ms: Date.now() - started };
+  } catch {
+    const verdict = classifySyncPing({ networkError: true, withToken });
+    return { ...verdict, serverUrl, ms: Date.now() - started };
+  }
 });
 ipcMain.handle("offline:sync-now", (event, quiet, mode) => {
   // Popup actions only from the local/LAN app (the UI itself is
@@ -1417,6 +1483,28 @@ ipcMain.handle("offline:sync-now", (event, quiet, mode) => {
   syncNow(quiet !== true, m);
   return true;
 });
+/** This computer's persistent sync device key (owner Dec 24,
+ *  2026): created once, kept in the data folder, presented at
+ *  register time so the server can hold the one-main-computer
+ *  lock — the same computer may always reconnect, a different
+ *  computer is refused until this one is disconnected. The
+ *  key never leaves this computer except inside the register
+ *  call over HTTPS, and only its hash is stored server-side. */
+function syncDeviceKey() {
+  const file = join(DATA_DIR, "sync-device-id.json");
+  try {
+    const stored = JSON.parse(readFileSync(file, "utf8"));
+    if (typeof stored?.deviceKey === "string" && /^[A-Za-z0-9-]{16,128}$/.test(stored.deviceKey)) {
+      return stored.deviceKey;
+    }
+  } catch { /* first connect on this computer */ }
+  const deviceKey = randomUUID();
+  try {
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(file, JSON.stringify({ deviceKey }, null, 2), { mode: 0o600 });
+  } catch { /* register will retry next time */ }
+  return deviceKey;
+}
 ipcMain.handle("offline:sync-register", async (event, username, password, serverInput) => {
   if (!localAppSenderOk(event)) return { ok: false, error: "Open Sync from the offline POS on the main computer." };
   if (currentRole !== "main") return { ok: false, error: "Sync is set up on the main computer only." };
@@ -1442,7 +1530,12 @@ ipcMain.handle("offline:sync-register", async (event, username, password, server
     const res = await fetch(`${targetUrl}/api/offline-sync/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: username.trim(), password, deviceName: "Main Computer" }),
+      body: JSON.stringify({
+        username: username.trim(),
+        password,
+        deviceName: "Main Computer",
+        deviceKey: syncDeviceKey(),
+      }),
       signal: AbortSignal.timeout(30_000),
     });
     const body = await res.json().catch(() => ({}));
@@ -1479,6 +1572,42 @@ ipcMain.handle("offline:sync-register", async (event, username, password, server
   } catch {
     return { ok: false, error: "Could not connect. Please check the internet and the sync server address, and try again." };
   }
+});
+/** Disconnect this main computer (owner Dec 24, 2026): tells
+ *  the sync server to release the one-main-computer lock (best
+ *  effort — if the server is unreachable the local disconnect
+ *  still happens and the owner can release the lock from
+ *  Live), then removes this computer's registration. The saved
+ *  sync server address is kept so reconnecting later is one
+ *  sign-in. Unsynced work is NOT deleted: the outbox stays on
+ *  this computer and syncs if it ever connects again. */
+ipcMain.handle("offline:sync-disconnect", async (event) => {
+  if (!localAppSenderOk(event)) return { ok: false, error: "Open Sync from the offline POS on the main computer." };
+  if (currentRole !== "main") return { ok: false, error: "Sync is set up on the main computer only." };
+  let cfg = null;
+  try { cfg = JSON.parse(readFileSync(join(DATA_DIR, "sync-config.json"), "utf8")); } catch { /* not registered */ }
+  let serverReleased = false;
+  if (cfg?.serverUrl && cfg?.deviceToken && !isRetiredSyncServerUrl(cfg.serverUrl)) {
+    try {
+      const res = await fetch(`${cfg.serverUrl}/api/offline-sync/disconnect`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${cfg.deviceToken}` },
+        signal: AbortSignal.timeout(10_000),
+      });
+      serverReleased = res.ok;
+    } catch { /* released locally; owner can release on Live too */ }
+  }
+  // Moved aside, never deleted (same rule as the retired-host
+  // cleanup): a mistaken disconnect can be undone by hand and
+  // the file itself holds no shop data beyond the token.
+  try {
+    renameSync(
+      join(DATA_DIR, "sync-config.json"),
+      join(DATA_DIR, `sync-config.disconnected-${Date.now()}.json`),
+    );
+  } catch { /* already gone */ }
+  log(`[sync] Disconnected this main computer (server lock ${serverReleased ? "released" : "not confirmed — release it from Live if needed"}).`);
+  return { ok: true, serverReleased };
 });
 ipcMain.handle("offline:sync-settings", (event, next) => {
   if (!localAppSenderOk(event) || currentRole !== "main") return syncSettings();

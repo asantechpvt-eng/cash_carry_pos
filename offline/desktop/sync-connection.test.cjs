@@ -11,6 +11,8 @@ const {
   planSyncProbe,
   resolveSyncConnected,
   probeCacheFresh,
+  classifySyncPing,
+  syncDisconnectReason,
 } = require("./sync-connection.cjs");
 
 test("main computer probes the sync server only when registered and Sync is ON", () => {
@@ -60,6 +62,39 @@ test("probe cache reuses only fresh boolean results", () => {
   assert.equal(probeCacheFresh({ at: now - 1, ok: "yes" }, now), false);
   assert.equal(probeCacheFresh(null, now), false);
   assert.equal(probeCacheFresh({ at: now + 5, ok: true }, now), false);
+});
+
+test("test-connection verdicts are plain and honest", () => {
+  assert.equal(classifySyncPing({ status: 200, withToken: true }).ok, true);
+  const noToken200 = classifySyncPing({ status: 200, withToken: false });
+  assert.equal(noToken200.ok, false);
+  const preSignIn = classifySyncPing({ status: 401, withToken: false });
+  assert.equal(preSignIn.reachable, true);
+  assert.match(preSignIn.message, /reachable/);
+  const staleToken = classifySyncPing({ status: 401, withToken: true });
+  assert.equal(staleToken.ok, false);
+  assert.match(staleToken.message, /Reconnect/);
+  const down = classifySyncPing({ networkError: true, withToken: true });
+  assert.equal(down.reachable, false);
+});
+
+test("disconnect reason names the first real cause", () => {
+  assert.match(
+    syncDisconnectReason({ role: "main", configured: false, syncEnabled: true }),
+    /not signed in/,
+  );
+  assert.match(
+    syncDisconnectReason({ role: "main", configured: true, syncEnabled: false }),
+    /Sync is OFF/,
+  );
+  assert.equal(
+    syncDisconnectReason({ role: "main", configured: true, syncEnabled: true, probeOk: true }),
+    null,
+  );
+  assert.match(
+    syncDisconnectReason({ role: "counter", probeOk: false }),
+    /main computer is not reachable/,
+  );
 });
 
 test("shell wires the probe into sync-status and ships the module", () => {

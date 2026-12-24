@@ -96,6 +96,37 @@ export async function GET() {
   );
 }
 
+// Disconnect Main Computer (owner Dec 24, 2026): the sync
+// connection is locked to ONE main computer. The owner can
+// release that lock here on Live — the connected device row is
+// deleted, its token stops working at once, and only then can
+// a different main computer connect from its Sync popup. This
+// is also the recovery path when the old main computer is
+// gone or broken.
+export async function DELETE() {
+  const { session, denied } = await gate();
+  if (denied) return denied;
+  const removed = await withTenant(session!.tenantId, async (client) => {
+    const res = await client.query(
+      `DELETE FROM offline_sync_devices WHERE tenant_id = $1`,
+      [session!.tenantId],
+    );
+    await audit(
+      client,
+      session!,
+      "offline_sync_device_disconnected",
+      "offline_sync_device",
+      null,
+      { via: "live_sync_popup" },
+    ).catch(() => {});
+    return (res.rowCount ?? 0) > 0;
+  });
+  return NextResponse.json(
+    { ok: true, disconnected: removed },
+    { headers: NO_STORE },
+  );
+}
+
 export async function PUT(req: Request) {
   const { session, denied } = await gate();
   if (denied) return denied;

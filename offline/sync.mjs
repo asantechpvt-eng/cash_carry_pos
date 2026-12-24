@@ -256,6 +256,12 @@ export async function pushOutbox(client, send, limit = 100, opts = {}) {
         );
         pushed++;
         progress++;
+        // Movement tally (owner Dec 24, 2026): the worker
+        // counts every row that really left this computer, by
+        // category, for the Sync popup's data movement report.
+        if (typeof opts.onPushed === "function") {
+          try { opts.onPushed(row, pushed); } catch { /* tally never blocks a push */ }
+        }
         continue;
       }
       const reason = result?.error || "rejected";

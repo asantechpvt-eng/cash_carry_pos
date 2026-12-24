@@ -5,7 +5,9 @@ import { authLookup, withTenant } from "@asantech/db";
 import { audit } from "@/lib/api";
 import { resolveUserRole } from "@/lib/auth";
 import {
+  SYNC_DEVICE_LOCKED_ERROR,
   canRegisterOfflineSyncDevice,
+  decideSyncDeviceLock,
   parseOfflineSyncRegistration,
 } from "@/lib/offline-sync-registration";
 
@@ -97,14 +99,47 @@ export async function POST(req: Request) {
 
   const deviceToken = randomBytes(32).toString("base64url");
   const tokenSha256 = createHash("sha256").update(deviceToken).digest("hex");
+  const presentedKeySha256 = parsed.deviceKey
+    ? createHash("sha256").update(parsed.deviceKey).digest("hex")
+    : null;
+  // One-main-computer lock (owner Dec 24, 2026): while a device
+  // row exists, only the SAME computer (same device key) may
+  // re-register. Any other computer is refused until the owner
+  // disconnects the first one — registration never silently
+  // takes the connection over any more.
+  const lock = await withTenant(pinnedTenantId, async (client) => {
+    await client
+      .query(
+        `ALTER TABLE offline_sync_devices
+           ADD COLUMN IF NOT EXISTS device_key_sha256 text`,
+      )
+      .catch(() => {});
+    const existing = await client.query(
+      `SELECT device_key_sha256 FROM offline_sync_devices
+        WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 1`,
+      [pinnedTenantId],
+    );
+    return decideSyncDeviceLock({
+      hasExistingDevice: existing.rows.length > 0,
+      existingDeviceKeySha256:
+        (existing.rows[0]?.device_key_sha256 as string | null) ?? null,
+      presentedDeviceKeySha256: presentedKeySha256,
+    });
+  });
+  if (lock === "refuse") {
+    return NextResponse.json(
+      { ok: false, error: SYNC_DEVICE_LOCKED_ERROR },
+      { status: 409, headers: NO_STORE },
+    );
+  }
   const shopName = await withTenant(pinnedTenantId, async (client) => {
     await client.query("DELETE FROM offline_sync_devices WHERE tenant_id = $1", [
       pinnedTenantId,
     ]);
     await client.query(
-      `INSERT INTO offline_sync_devices (tenant_id, name, token_sha256, last_seen_at)
-       VALUES ($1, $2, $3, now())`,
-      [pinnedTenantId, parsed.deviceName, tokenSha256],
+      `INSERT INTO offline_sync_devices (tenant_id, name, token_sha256, last_seen_at, device_key_sha256)
+       VALUES ($1, $2, $3, now(), $4)`,
+      [pinnedTenantId, parsed.deviceName, tokenSha256, presentedKeySha256],
     );
     await audit(
       client,

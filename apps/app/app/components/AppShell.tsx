@@ -29,6 +29,10 @@ import SyncCategories, {
   type SyncCategorySettings,
   type SyncConflictView,
 } from "./SyncCategories";
+import SyncReport, {
+  SyncConnectionCard,
+  SyncProgressBar,
+} from "./SyncReport";
 import { NAV_PERMISSIONS } from "@/lib/nav-permissions";
 import {
   classifyUnreachable,
@@ -1172,6 +1176,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     pendingByCategory?: Record<string, number> | null;
     categoryPullAt?: Record<string, string> | null;
     conflicts?: SyncConflictView[] | null;
+    disconnectReason?: string | null;
+    history?: import("@/lib/sync-report").SyncHistoryEntry[] | null;
+    progress?: import("./SyncReport").SyncProgressView | null;
   } | null>(null);
   const refreshSync = useCallback(async () => {
     const bridge = (window as unknown as {
@@ -3437,8 +3444,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-2xl bg-white px-2 py-3 ring-1 ring-[#ead9b0]">
                   <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Connection</p>
-                  <p className={`mt-1 text-sm font-extrabold ${syncInfo.configured ? "text-[#92600a]" : "text-red-700"}`}>
-                    {syncInfo.configured ? "Connected" : "Not connected"}
+                  <p className={`mt-1 text-sm font-extrabold ${syncInfo.connected ? "text-emerald-700" : "text-red-700"}`}>
+                    {syncInfo.connected ? "Connected" : "Not connected"}
                   </p>
                 </div>
                 <div className="rounded-2xl bg-white px-2 py-3 ring-1 ring-[#ead9b0]">
@@ -3454,6 +3461,28 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   </p>
                 </div>
               </div>
+
+              <SyncConnectionCard
+                connected={syncInfo.connected ?? null}
+                configured={syncInfo.configured}
+                serverUrl={syncInfo.serverUrl}
+                lastSyncAt={syncInfo.lastSyncAt}
+                disconnectReason={syncInfo.disconnectReason}
+                onTest={async () => {
+                  const bridge = (window as unknown as {
+                    offlineApp?: { syncTest?: (s?: string) => Promise<{ ok: boolean; reachable?: boolean; message: string; ms?: number }> };
+                  }).offlineApp;
+                  if (!bridge?.syncTest) {
+                    return { ok: false, message: "The test is available in the offline app on the main computer." };
+                  }
+                  return bridge.syncTest(syncServer);
+                }}
+              />
+              <SyncProgressBar
+                running={syncInfo.running}
+                progress={syncInfo.progress}
+                pending={syncInfo.pending}
+              />
 
               {syncInfo.role === "counter" ? (
                 <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 ring-1 ring-amber-200">
@@ -3487,6 +3516,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     Sign in once with the <strong>live owner account</strong>.
                     {syncInfo.configured ? " This reconnects the main computer safely." : ""}{" "}
                     No token is needed.
+                  </p>
+                  <p className="rounded-xl bg-amber-50 px-3 py-2 text-[13px] font-bold text-amber-900 ring-1 ring-amber-200">
+                    This connection can only be made from the main
+                    computer — one main computer per shop. Signing in
+                    here makes THIS computer the shop&apos;s one sync
+                    connection; counters connect through it, never to
+                    the sync server themselves.
                   </p>
                   <label className="block">
                     <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-[#8a6d1f]">Sync server address</span>
@@ -3656,11 +3692,29 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     }}
                   />
                   <SyncConflictLog conflicts={syncInfo.conflicts} />
+                  <SyncReport history={syncInfo.history} />
                   <button
                     type="button"
                     className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3 py-2.5 text-sm font-extrabold text-[#5d3a36] transition hover:bg-[#f1eadf]"
                     onClick={() => { setSyncMsg(null); setSyncReconnect(true); }}
                   >Reconnect Main Computer</button>
+                  <button
+                    type="button"
+                    disabled={me?.role !== "owner"}
+                    className="w-full rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm font-extrabold text-red-800 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+                    onClick={async () => {
+                      if (!window.confirm("Disconnect this main computer? Sync will stop until a main computer connects again. Unsynced work stays safe on this computer — nothing is deleted.")) return;
+                      const bridge = (window as unknown as { offlineApp?: { syncDisconnect?: () => Promise<{ ok: boolean; serverReleased?: boolean }> } }).offlineApp;
+                      const r = await bridge?.syncDisconnect?.().catch(() => null);
+                      setSyncMsg({
+                        ok: true,
+                        text: r?.serverReleased
+                          ? "Disconnected. This computer no longer holds the sync connection — another main computer can connect now."
+                          : "Disconnected on this computer. If the sync server still shows a connection, release it from Live: Sync → Disconnect Main Computer.",
+                      });
+                      setTimeout(() => void refreshSync(), 800);
+                    }}
+                  >Disconnect This Computer</button>
                 </div>
               )}
 
@@ -3709,8 +3763,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-2xl bg-white px-2 py-3 ring-1 ring-[#ead9b0]">
                   <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Offline main</p>
-                  <p className={`mt-1 text-sm font-extrabold ${liveSync.configured ? "text-[#92600a]" : "text-red-700"}`}>
-                    {liveSync.configured ? (liveSync.deviceName || "Connected") : "Not connected"}
+                  <p className={`mt-1 text-sm font-extrabold ${liveSync.connected ? "text-emerald-700" : "text-red-700"}`}>
+                    {liveSync.connected ? (liveSync.deviceName || "Connected") : "Not connected"}
                   </p>
                 </div>
                 <div className="rounded-2xl bg-white px-2 py-3 ring-1 ring-[#ead9b0]">
@@ -3727,9 +3781,21 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 </div>
               </div>
               <p className="rounded-2xl bg-[#f6f1e9] px-4 py-3 text-sm font-semibold text-[#6f5b3e] ring-1 ring-[#bfa06f]/50">
-                {liveSync.configured
-                  ? "Settings saved here reach the offline main computer on the next sync. The newer change wins — settings changed on the offline main will show here after it syncs. Waiting-work counts are shown on the offline main computer's Sync popup."
-                  : "The offline main computer is not connected yet. Connect it from its header Sync popup; settings saved here will apply when it first syncs."}
+                {liveSync.connected
+                  ? "The offline main computer is connected — it contacted this server just now. Settings saved here reach it on the next sync. The newer change wins — settings changed on the offline main will show here after it syncs."
+                  : liveSync.configured
+                    ? "The offline main computer is registered but has NOT contacted this server recently, so it is not connected right now. Settings saved here will reach it when it connects again."
+                    : "The offline main computer is not connected yet. Connect it from its header Sync popup; settings saved here will apply when it first syncs."}
+              </p>
+              <p className="rounded-2xl bg-white px-4 py-3 text-sm font-semibold text-[#6f5b3e] ring-1 ring-[#ead9b0]">
+                Sync connects only from the main computer — one main
+                computer per shop. Counters never connect to the sync
+                server themselves; they work through the main
+                computer. The detailed data movement report (what
+                moved, when, which way, how much — with date,
+                direction and category filters) is in the Sync popup
+                on the offline main computer, where the movement
+                happens.
               </p>
               <button
                 type="button"
@@ -3799,6 +3865,23 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 onChange={(next) => void saveLiveSync({ ...liveSync.settings, categories: next })}
               />
               <SyncConflictLog conflicts={liveSync.conflicts} />
+              {liveSync.configured ? (
+                <button
+                  type="button"
+                  className="w-full rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm font-extrabold text-red-800 transition hover:bg-red-100"
+                  onClick={async () => {
+                    if (!window.confirm("Disconnect the main computer? Its sync sign-in stops working at once and sync pauses until a main computer connects again. No shop data is deleted.")) return;
+                    try {
+                      const res = await fetch("/api/retail/settings/offline-sync", { method: "DELETE" });
+                      if (!res.ok) throw new Error("disconnect failed");
+                      setLiveSyncMsg("Main computer disconnected. A different main computer can now connect from its Sync popup.");
+                      void refreshLiveSync();
+                    } catch {
+                      setLiveSyncMsg("Could not disconnect. Please check the internet and try again.");
+                    }
+                  }}
+                >Disconnect Main Computer</button>
+              ) : null}
               {liveSyncMsg ? (
                 <p className="rounded-2xl bg-[#f6f1e9] px-4 py-3 text-sm font-bold text-[#6f5b3e] ring-1 ring-[#bfa06f]/50">
                   {liveSyncMsg}

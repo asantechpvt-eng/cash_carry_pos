@@ -42,9 +42,86 @@ import { queueLocalMoney } from "./money-queue.mjs";
 
 export { queueLocalMoney };
 import { importLiveData } from "./live-import.mjs";
+import {
+  SYNC_HISTORY_FILE,
+  SYNC_PROGRESS_FILE,
+  appendSyncHistory,
+  buildSyncHistoryEntry,
+  categoryForPushedRow,
+  parseSyncHistory,
+  pullCountsByCategory,
+} from "./sync-history.mjs";
 
 export { loadSyncConfig } from "./sync-config.mjs";
 import { loadSyncConfig } from "./sync-config.mjs";
+
+/** Data movement report plumbing (owner Dec 24, 2026): tally
+ *  what a run really sent, and persist one history entry per
+ *  completed run to sync-history.json. The progress file is
+ *  rewritten (throttled) while a run is in flight so the Sync
+ *  popup's progress bar shows real counts, never a fake
+ *  animation. All writes are best-effort — reporting must
+ *  never break syncing. */
+function makeRunReporter(dataDir, log) {
+  const sent = {};
+  let queuedTotal = 0;
+  let lastProgressWrite = 0;
+  const writeProgress = (phase, extra = {}, force = false) => {
+    const now = Date.now();
+    if (!force && now - lastProgressWrite < 1500) return;
+    lastProgressWrite = now;
+    try {
+      writeFileSync(
+        join(dataDir, SYNC_PROGRESS_FILE),
+        JSON.stringify({
+          at: new Date().toISOString(),
+          phase,
+          queuedTotal,
+          sentSoFar: Object.values(sent).reduce((a, b) => a + b, 0),
+          sent: { ...sent },
+          ...extra,
+        }, null, 2),
+      );
+    } catch { /* progress is display only */ }
+  };
+  return {
+    setQueuedTotal(n) {
+      queuedTotal = Math.max(0, Math.floor(Number(n) || 0));
+      writeProgress("sending", {}, true);
+    },
+    onPushed(row) {
+      const cat = categoryForPushedRow(row) ?? "settings";
+      sent[cat] = (sent[cat] ?? 0) + 1;
+      writeProgress("sending");
+    },
+    receiving(receivedSoFar) {
+      writeProgress("receiving", { receivedSoFar: Math.max(0, Math.floor(Number(receivedSoFar) || 0)) }, true);
+    },
+    finish({ mode, ok, receivedCounts, pendingAfter, error }) {
+      writeProgress("done", { ok: ok !== false }, true);
+      try {
+        const entry = buildSyncHistoryEntry({
+          mode,
+          ok,
+          sent,
+          received: pullCountsByCategory(receivedCounts),
+          pendingAfter,
+          error,
+        });
+        let list = [];
+        try {
+          list = parseSyncHistory(readFileSync(join(dataDir, SYNC_HISTORY_FILE), "utf8"));
+        } catch { /* first run */ }
+        writeFileSync(
+          join(dataDir, SYNC_HISTORY_FILE),
+          JSON.stringify(appendSyncHistory(list, entry), null, 2),
+        );
+      } catch (e) {
+        log(`[sync] history write failed: ${e.message}`);
+      }
+    },
+  };
+}
 
 export async function syncStatus(adminUrl) {
   const client = new pg.Client({ connectionString: adminUrl });
@@ -209,6 +286,7 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
   // is everything ON both ways.
   let settings = loadSyncSettings(dataDir);
   let categories = settings.categories;
+  const reporter = makeRunReporter(dataDir, log);
   const base = cfg.serverUrl.replace(/\/$/, "");
   const client = new pg.Client({ connectionString: adminUrl });
   await client.connect();
@@ -467,7 +545,11 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
         log(`[sync] master refresh: ${e.message}`),
       );
       const allowUp = (row) => pushEnabled(categories, row.entity, row.payload);
-      const pushedUp = await pushOutbox(client, send, 100, { allow: allowUp });
+      reporter.setQueuedTotal(before.pending ?? 0);
+      const pushedUp = await pushOutbox(client, send, 100, {
+        allow: allowUp,
+        onPushed: (row) => reporter.onPushed(row),
+      });
       // Drain = every row this run was ALLOWED to push is gone
       // (GAP-A3: push-OFF category rows stay queued by design
       // and must not block the stamp forever), no push error,
@@ -512,6 +594,13 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
         join(dataDir, "sync-status.json"),
         JSON.stringify({ ...upStatus, lastRunAt: new Date().toISOString(), ...upResult }, null, 2),
       );
+      reporter.finish({
+        mode: runMode,
+        ok: drained,
+        receivedCounts: null,
+        pendingAfter: upResult.pending,
+        error: drained ? null : (pushedUp.error ?? "upload-incomplete"),
+      });
       log(drained
         ? "[sync] first upload complete — this server now holds this computer's data; nothing was imported"
         : `[sync] first upload part-done: ${remainingAllowed} row(s) still queued${parkedNow.parked ? `, ${parkedNow.parked} parked` : ""} — press Upload First Time again to resume`);
@@ -547,9 +636,12 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
     await refreshMasterPayloads(client, log).catch((e) =>
       log(`[sync] master refresh: ${e.message}`),
     );
+    reporter.setQueuedTotal(before.pending ?? 0);
     const pushed = await pushOutbox(client, send, 100, {
       allow: (row) => pushEnabled(categories, row.entity, row.payload),
+      onPushed: (row) => reporter.onPushed(row),
     });
+    reporter.receiving(imported?.imported ?? 0);
     // Pull guards per category (owner Dec 22): pending offline
     // work protects its own surfaces without blocking the rest.
     // Stock quantities wait while sales/purchases/stock work is
@@ -630,6 +722,13 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       join(dataDir, "sync-status.json"),
       JSON.stringify({ ...status, lastRunAt: new Date().toISOString(), ...result }, null, 2),
     );
+    reporter.finish({
+      mode: runMode,
+      ok: result.ok,
+      receivedCounts: imported?.counts ?? null,
+      pendingAfter: result.pending,
+      error: result.ok ? null : (result.lastError ?? result.reason ?? "sync-incomplete"),
+    });
     return result;
   } finally {
     await client.end();
