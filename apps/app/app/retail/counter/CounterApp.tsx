@@ -309,6 +309,10 @@ import {
   shouldPayOnCashPaidEnd,
 } from "@/lib/retail-classic-print";
 import {
+  classifyActiveElement,
+  shouldReclaimEntryFocus,
+} from "@/lib/retail-entry-focus";
+import {
   btnCls,
   btnGhostCls,
   DialogCloseButton,
@@ -3384,6 +3388,33 @@ export default function CounterApp() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [minusSignal]);
+  // Search focus guard (Cards twin of the Classic guard,
+  // owner Dec 25, 2026): focus body par gir jaye aur koi
+  // popup/gate/lock screen par na ho to cursor khud search
+  // box par wapas; kisi asal field/button se kabhi nahi
+  // ladhta. Faisla lib/retail-entry-focus mein pin hai.
+  useEffect(() => {
+    if (isClassic) return;
+    const onFocusOut = () => {
+      requestAnimationFrame(() => {
+        if (!searchRef.current) return;
+        if (
+          shouldReclaimEntryFocus({
+            activeKind: classifyActiveElement(
+              document.activeElement,
+              searchRef.current,
+            ),
+            popupOpen: openCounterPopupLabels().length > 0,
+            gateBlocking: sessionBlocking || locked,
+          })
+        ) {
+          searchRef.current.focus();
+        }
+      });
+    };
+    window.addEventListener("focusout", onFocusOut);
+    return () => window.removeEventListener("focusout", onFocusOut);
+  }, [isClassic, sessionBlocking, locked]);
   // Plus (Cards, Dec 3 ~18:22): Cards has no entry QTY field —
   // Plus focuses the search bar (and never increments; the
   // line qty is typed in the cart rows).
