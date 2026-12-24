@@ -92,7 +92,7 @@ export function SettingsCard({
             onClick={() => setOpenId(null)}
             className="absolute inset-0 bg-black/55 backdrop-blur-[2px]"
           />
-          <div className="panel-sheen relative flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl border border-line bg-panel shadow-2xl sm:rounded-3xl">
+          <div className="panel-sheen relative flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl border border-line bg-panel shadow-2xl sm:rounded-3xl">
             <div className="flex items-center gap-3 border-b border-line px-5 py-4">
               <span
                 aria-hidden
@@ -109,7 +109,9 @@ export function SettingsCard({
                 Close
               </button>
             </div>
-            <div className="overflow-y-auto px-5 py-5">{children}</div>
+            <div className="overflow-y-auto overflow-x-hidden px-5 py-5">
+              <div className="min-w-0">{children}</div>
+            </div>
           </div>
         </div>
       ) : null}

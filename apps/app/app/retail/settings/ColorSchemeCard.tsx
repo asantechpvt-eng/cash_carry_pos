@@ -34,7 +34,6 @@ import {
   btnCls,
   btnGhostCls,
   ErrorBox,
-  inputCls,
 } from "../../components/ui";
 import { SettingsCard } from "./SettingsCard";
 
@@ -126,7 +125,7 @@ function ColorField({
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   return (
-    <div className="rounded-xl border border-line bg-inset px-3 py-2.5">
+    <div className="min-w-0 rounded-xl border border-line bg-inset px-3 py-2.5">
       <div className="text-sm font-semibold text-ink">{label}</div>
       <div className="mt-0.5 text-xs leading-snug text-muted">{hint}</div>
       <div className="mt-2 flex items-center gap-2">
@@ -147,11 +146,11 @@ function ColorField({
             setText(next);
             if (isHex(next)) onChange(next.toLowerCase());
           }}
-          className={`${inputCls} w-24 shrink-0 px-2 py-1.5 font-mono text-sm uppercase`}
+          className="w-24 shrink-0 rounded-xl border border-line bg-panel px-2 py-1.5 font-mono text-sm uppercase text-ink outline-none transition duration-200 placeholder:text-faint hover:border-line2 focus:ring-2"
         />
         <span
           aria-hidden="true"
-          className="h-6 flex-1 rounded-md border border-line"
+          className="h-6 min-w-0 flex-1 rounded-md border border-line"
           style={{ backgroundColor: value }}
         />
       </div>
@@ -398,7 +397,7 @@ export default function ColorSchemeCard() {
                 {COLOR_SCHEME_PRESETS.length} themes — click one to try it
               </span>
             </div>
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 [&>*]:min-w-0">
               {COLOR_SCHEME_PRESETS.map((preset) => {
                 const selected = activePreset?.id === preset.id;
                 const light = preset.scheme.light;
@@ -534,7 +533,7 @@ export default function ColorSchemeCard() {
                   <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
                     {group.title}
                   </div>
-                  <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="grid gap-2 sm:grid-cols-2 [&>*]:min-w-0">
                     {group.fields.map(({ field, label, hint }) => (
                       <ColorField
                         key={`${mode}-${field}`}
@@ -554,7 +553,7 @@ export default function ColorSchemeCard() {
             <h3 className="mb-2 text-sm font-bold text-ink">
               3. Live preview
             </h3>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2 [&>*]:min-w-0">
               <ModePreview title="Light mode" mode="light" draft={draft} />
               <ModePreview title="Dark mode" mode="dark" draft={draft} />
             </div>
