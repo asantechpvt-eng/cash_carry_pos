@@ -18,7 +18,7 @@ import { retailSlipDate, retailSlipQty } from "./retail-slip-html.ts";
 import { slipUnitSuffix } from "./retail-barcodes.ts";
 import {
   charsPerLine,
-  lineSpacingDots,
+  effectiveLineSpacingDots,
   marginDots,
   normalizePrinterSettings,
   type RetailPrinterSettings,
@@ -510,13 +510,14 @@ export function retailReceiptText(
   // from cut. NO ESC E in the prefix at any font weight
   // (Dec 24 double-strike rule, see the title note).
   const leftDots = settings ? Math.max(0, marginDots(settings.leftMarginMm)) : 12;
-  const rawSpacing = settings ? lineSpacingDots(settings.lineSpacingValue) : 28;
-  // Double-height glyph 48 dots uncha hota hai: fontSize
-  // large par NET AMOUNT double-height print hota hai, to
-  // line spacing kam az kam 54 dots lazmi hai — warna NET ke
-  // baad wali line us par charh jayegi (Dec 24 overlap photo).
-  // 54 > 28 hai, is liye large par ESC 3 hamesha jayega.
-  const spacing = large ? Math.max(54, rawSpacing) : rawSpacing;
+  // Spacing hamesha glyph height se match (Dec 24 doosri
+  // audit): effectiveLineSpacingDots Font A par kam az kam
+  // 26, Font B par 20, aur large par NET AMOUNT double-height
+  // (48) ki wajah se kam az kam 54 dots deta hai — koi bhi
+  // template ya haath ki spacing overlap nahi kar sakti.
+  // Settings na hon to 28 (printer default ke qareeb, aaj
+  // ki slip).
+  const spacing = settings ? effectiveLineSpacingDots(settings) : 28;
   // Minimal commands (smooth feed round 3): the job already
   // starts with ESC @ (printer service), so Font A / normal
   // size are the printer defaults — only what differs is

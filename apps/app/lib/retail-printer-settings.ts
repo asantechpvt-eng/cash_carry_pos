@@ -370,6 +370,27 @@ export function lineSpacingDots(spacing: PrinterLineSpacing | number): number {
   if (typeof spacing === "number") return Math.round(Math.min(48, Math.max(20, spacing * 32 - 18.4)));
   return spacing === "tight" ? 24 : spacing === "loose" ? 36 : 28;
 }
+
+/** The ESC 3 spacing a slip may actually print with: kabhi bhi
+ *  akshar ki unchai se kam nahi (owner Dec 24 doosri slip
+ *  audit). Font A ka glyph 24 dots uncha hai — us se kam pitch
+ *  par har line agli par charhti hai (overlap). Narrow preset
+ *  (Font A + 1.3 = 23 dots) aur haath se likhi 1.0–1.3 spacing
+ *  Font A par yehi karti thi. Floor: Font A 26 (glyph + saans),
+ *  Font B (small) 20 (glyph 17), large 54 (NET AMOUNT
+ *  double-height 48 + saans — poori slip ki spacing global
+ *  hoti hai). Default 1.45 = 28 dots bilkul nahi badalta;
+ *  floor sirf un settings ko rokta hai jo overlap pakka
+ *  karti hain. Dono text builders yehi use karte hain. */
+export function effectiveLineSpacingDots(
+  settings: RetailPrinterSettings,
+): number {
+  const s = normalizePrinterSettings(settings);
+  const raw = lineSpacingDots(s.lineSpacingValue);
+  if (s.fontSize === "large") return Math.max(54, raw);
+  if (s.fontSize === "small") return Math.max(20, raw);
+  return Math.max(26, raw);
+}
 export function fontWeightCss(w: PrinterFontWeight | number): number {
   return typeof w === "number" ? clampNumber(w, 400, 100, 900, 10) : fontWeightPresetValue(w);
 }

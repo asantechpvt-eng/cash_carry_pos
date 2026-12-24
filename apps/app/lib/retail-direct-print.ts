@@ -30,7 +30,7 @@ import {
 import {
   charsPerLine,
   effectiveCopies,
-  lineSpacingDots,
+  effectiveLineSpacingDots,
   marginDots,
   readLocalPrinterSettings,
   resolvePrinterSettings,
@@ -407,7 +407,7 @@ export function slipTextWithSettings(
     `\x1dL${String.fromCharCode(Math.max(0, marginDots(settings.leftMarginMm)))}\x00` +
     `\x1bM${settings.fontSize === "small" ? "\x01" : "\x00"}` +
     `\x1d!\x00` +
-    `\x1b3${String.fromCharCode(lineSpacingDots(settings.lineSpacingValue))}`;
+    `\x1b3${String.fromCharCode(effectiveLineSpacingDots(settings))}`;
   const top =
     settings.topFeedLines > 0
       ? `\x1bd${String.fromCharCode(Math.min(50, settings.topFeedLines))}`
@@ -511,10 +511,6 @@ export async function sendRetailHtmlDirect(input: {
   return null;
 }
 
-function centerTestLine(line: string, width: number): string {
-  return line.length >= width ? line.slice(0, width) : " ".repeat(Math.floor((width - line.length) / 2)) + line;
-}
-
 export type PrinterTestKind = "normal" | "bold" | "logo" | "full" | "sections";
 
 /** A sample receipt for the full-slip test print and the
@@ -609,7 +605,13 @@ export async function sendPrinterTestPrint(input: {
     });
     // Owner Dec 23 photo: sample slip asal bill lagi. Test slip
     // par saaf likha ho ke ye sample hai, template check ke liye.
-    text = centerTestLine("*** TEST PRINT - SAMPLE SLIP ***", width) + "\n" + text;
+    // Ye line slip ke ESC prefix se PEHLE nahi jaati (Dec 24
+    // doosri audit): prefix se pehle wali line pichle state /
+    // bina margin-spacing ke print hoti thi. Ab line apne
+    // centre mode (ESC a 1) ke sath jaati hai aur asal slip
+    // us ke baad apne saaf prefix (ESC a 0 + margin + spacing)
+    // se shuru hoti hai — test print bilkul asal print jaisa.
+    text = "\x1ba\x01*** TEST PRINT - SAMPLE SLIP ***\n" + text;
     logoRaster = showLogo ? alkareemLogoRasterBase64(settings.logoWidthMm) : null;
   } else if (kind === "sections") {
     // One labelled smooth-feed test (owner Dec 23: slip abhi
