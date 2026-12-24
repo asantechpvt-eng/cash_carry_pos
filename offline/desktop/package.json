@@ -19,6 +19,7 @@
       "cursor-mode.cjs",
       "cursor-scheme.cjs",
       "cursor-guard.cjs",
+      "process-run.cjs",
       "role-config.cjs",
       "firewall.cjs",
       "license.cjs",

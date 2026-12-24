@@ -43,6 +43,7 @@ const { WATCH_POLL_MS, WATCH_DEBOUNCE_MS, pendingChanged, watcherGateOpen, delta
 const { planSyncProbe, resolveSyncConnected, probeCacheFresh, classifySyncPing, syncDisconnectReason } = require("./sync-connection.cjs");
 const { ARROW_VALUE, BUSY_SLOTS, WATCHDOG_INTERVAL_MS, cursorSchemePlan, regAddArgs, regQueryArgs, parseRegValue, cursorReloadArgs, schemeApplied, schemeNeedsApply } = require("./cursor-scheme.cjs");
 const { REASSERT_INTERVAL_MS, cursorReassertPoint } = require("./cursor-guard.cjs");
+const { tasklistShowsPos, runCapture, delay } = require("./process-run.cjs");
 const {
   LAN_UPDATE_PORT, compareVersions, storeUpdatePackage, servablePackage,
   createLanUpdateServer, checkLanUpdate, downloadLanUpdate,
@@ -151,6 +152,61 @@ function killLauncherOnly(pid) {
   }
   try { process.kill(pid, "SIGTERM"); return true; }
   catch { return false; }
+}
+
+// Async wale kill helpers (cold-start ki jad wala fix, owner
+// Dec 24): upar wale sync versions sirf app BAND honay
+// (stopAll/quit) par chalte hain jahan UI thread block hona
+// be-maani hai. Boot/heal ke raste par yehi kaam async spawn
+// se hota hai — spawnSync wahan main process ko seconds tak
+// freeze kar deta tha, window jawab nahi deti thi aur
+// Windows busy (loading) circle dikhata tha. Kaam bilkul
+// wahi hai: pehchan verify, phir kill; sirf intezaar async
+// hai taake window hamesha responsive rahe.
+async function killProcessTreeAsync(pid, { verifyIdentity = false } = {}) {
+  if (!pid || pid === process.pid) return false;
+  if (IS_WINDOWS) {
+    await runCommand("taskkill", ["/PID", String(pid), "/T", "/F"], 15_000);
+    return true;
+  }
+  try { process.kill(pid, 0); } catch { return false; }
+  if (verifyIdentity && !linuxPidIsOurs(pid)) {
+    log(`Stale launcher pid ${pid} now belongs to another program; not stopping it.`);
+    return false;
+  }
+  for (const signal of ["SIGTERM", "SIGKILL"]) {
+    try { process.kill(-pid, signal); } catch {
+      try { process.kill(pid, signal); } catch { /* already gone */ }
+    }
+    if (signal === "SIGTERM") {
+      const until = Date.now() + 3_000;
+      while (Date.now() < until) {
+        try { process.kill(pid, 0); } catch { return true; }
+        await delay(200);
+      }
+    }
+  }
+  return true;
+}
+
+async function killLauncherOnlyAsync(pid) {
+  if (!pid || pid === process.pid) return false;
+  if (IS_WINDOWS) {
+    await runCommand("taskkill", ["/PID", String(pid), "/F"], 15_000);
+    return true;
+  }
+  try { process.kill(pid, "SIGTERM"); return true; }
+  catch { return false; }
+}
+
+// Windows par pid ki pehchan async: tasklist spawnSync se
+// main process rukta tha (slow PC par 4s tak) — ab
+// runCapture (async spawn) se wahi CSV pehchan, baghair
+// freeze ke.
+async function pidBelongsToPosAsync(pid) {
+  const check = await runCapture("tasklist",
+    ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { timeoutMs: 4_000 });
+  return tasklistShowsPos(check.stdout);
 }
 
 const DATA_DIR = join(app.getPath("appData"), "CashCarryOfflinePOS");
@@ -587,21 +643,23 @@ function rotateLog() {
 // app + database running in the background eating CPU/RAM, and the
 // next start then fights them for the ports (owner Dec 15: system
 // slow, duplicate processes). Kill exactly the recorded stale tree.
-function killRecordedApp() {
+async function killRecordedApp() {
   let pid = 0;
   try { pid = Number(readFileSync(join(DATA_DIR, "app.pid"), "utf8").trim()); } catch { return; }
   if (!pid || pid === process.pid) return;
   try { process.kill(pid, 0); } catch { return; }
   if (IS_WINDOWS) {
-    const check = spawnSync("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"],
-      { windowsHide: true, timeout: 4_000, encoding: "utf8" });
-    if (!/Cash|Carry|Offline POS|electron/i.test(String(check.stdout || ""))) return;
+    // Pehchan async tasklist se (process-run.cjs): spawnSync
+    // wala purana rasta cold start par main process ko 4s
+    // tak freeze kar deta tha — wahi freeze Windows ko busy
+    // circle dikhane par majboor karta tha (jad wala fix).
+    if (!(await pidBelongsToPosAsync(pid))) return;
   }
   log(`Stopping stale POS app process (pid ${pid}); database stays running.`);
-  killProcessTree(pid, { verifyIdentity: IS_LINUX });
+  await killProcessTreeAsync(pid, { verifyIdentity: IS_LINUX });
   try { rmSync(join(DATA_DIR, "app.pid"), { force: true }); } catch { /* best effort */ }
 }
-function killStaleLauncher({ preserveDatabase = false } = {}) {
+async function killStaleLauncher({ preserveDatabase = false } = {}) {
   let pid = 0;
   try { pid = Number(readFileSync(LAUNCHER_PID_FILE, "utf8").trim()); } catch { return; }
   if (!pid || pid === process.pid) return;
@@ -611,22 +669,22 @@ function killStaleLauncher({ preserveDatabase = false } = {}) {
     // aur splash "Starting database" par atka lagta tha (owner
     // Dec 17, 70s). tasklist wahi pehchan (image name) foran deta
     // hai; pid reuse par doosra program kabhi band nahi hoga.
-    const check = spawnSync("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"],
-      { windowsHide: true, timeout: 4_000, encoding: "utf8" });
-    const cmd = String(check.stdout || "");
-    if (!/Cash|Carry|Offline POS|electron/i.test(cmd)) {
+    // Pehchan ab ASYNC hai (process-run.cjs): spawnSync se main
+    // process freeze hota tha aur Windows busy circle dikhata
+    // tha — cold start ki asal jad yahi thi (Dec 24 jad fix).
+    if (!(await pidBelongsToPosAsync(pid))) {
       log(`Stale launcher pid ${pid} now belongs to another program; not stopping it.`);
       try { rmSync(LAUNCHER_PID_FILE, { force: true }); } catch { /* best effort */ }
       return;
     }
   }
   if (preserveDatabase) {
-    killRecordedApp();
+    await killRecordedApp();
     log(`Stopping stale POS launcher only (pid ${pid}); healthy database stays running.`);
-    killLauncherOnly(pid);
+    await killLauncherOnlyAsync(pid);
   } else {
     log(`Stopping stale POS process tree from a previous run (pid ${pid}).`);
-    killProcessTree(pid, { verifyIdentity: IS_LINUX });
+    await killProcessTreeAsync(pid, { verifyIdentity: IS_LINUX });
   }
   try { rmSync(LAUNCHER_PID_FILE, { force: true }); } catch { /* best effort */ }
 }
@@ -806,14 +864,14 @@ async function healStartupProcesses(reason) {
   // supervised separately and slips must keep printing.
   startCounterPrinter();
   if (launcher && launcher.pid) {
-    if (plan.stopDatabase) killProcessTree(launcher.pid);
+    if (plan.stopDatabase) await killProcessTreeAsync(launcher.pid);
     else {
-      killRecordedApp();
-      killLauncherOnly(launcher.pid);
+      await killRecordedApp();
+      await killLauncherOnlyAsync(launcher.pid);
     }
     launcher = null;
   }
-  killStaleLauncher({ preserveDatabase: !plan.stopDatabase });
+  await killStaleLauncher({ preserveDatabase: !plan.stopDatabase });
   for (let i = 0; i < 30; i++) {
     const appBusy = await portOpen(INTERNAL_APP_PORT);
     const dbBusy = plan.stopDatabase ? await portOpen(activePgPort()) : false;
@@ -956,7 +1014,7 @@ async function supervisePrinter() {
   try {
     if (counterPrinter && counterPrinter.pid) {
       log("Printer service is not answering; restarting it inside this app.");
-      killProcessTree(counterPrinter.pid);
+      await killProcessTreeAsync(counterPrinter.pid);
       counterPrinter = null;
       await new Promise((r) => setTimeout(r, 800));
     }
@@ -3235,6 +3293,24 @@ async function ensureMainFirewall() {
 // chala deta tha — do splash, launcher/port ki larai, heal loop.
 // Ab doosra click sirf maujooda window samne lata hai.
 let bootInFlight = false;
+// Cursor scheme apply ab boot ke BAAD hota hai (jad wala
+// fix, Dec 24): pehle ye process start hotay hi chalti thi —
+// reg spawns + PowerShell cold start (slow PC par seconds
+// ki CPU) bilkul usi doran jab window, database aur POS app
+// bhi start ho rahe thay. Woh bojh cold start ko bhaari
+// karta tha aur renderer ko CPU se mehroom karke Windows
+// ke busy circle ki wajah banta tha. Ab pehle window khulta
+// hai aur POS ready hota hai; scheme apply 5s baad peeche
+// hota hai (watchdog phir bhi hamesha rehta hai). Boot ke
+// doran wali hifazat in-app suppression CSS + cursor guard
+// pehle se maujood hai.
+let cursorSchemeDeferredStarted = false;
+function scheduleCursorSchemeAfterBoot() {
+  if (cursorSchemeDeferredStarted) return;
+  cursorSchemeDeferredStarted = true;
+  const t = setTimeout(() => { void initBusyCursorScheme(); }, 5_000);
+  if (t.unref) t.unref();
+}
 async function boot() {
   if (bootInFlight) {
     log("POS is already opening; bringing its window to the front.");
@@ -3247,6 +3323,7 @@ async function boot() {
   } finally {
     bootInFlight = false;
   }
+  scheduleCursorSchemeAfterBoot();
 }
 
 async function bootInner() {
@@ -3360,7 +3437,7 @@ async function bootInner() {
         // only the stale launcher/app are replaced. Killing the
         // whole tree forced WAL recovery every cold open.
         const dbPortOpen = await portOpen(activePgPort());
-        killStaleLauncher({ preserveDatabase: dbPortOpen });
+        await killStaleLauncher({ preserveDatabase: dbPortOpen });
         startLauncher();
       }
       log(`Startup benchmark: launcher phase at ${Date.now() - BOOT_STARTED_AT}ms (alreadyRunning=${alreadyRunning}).`);
@@ -3549,13 +3626,19 @@ if (gpuModeState === "software") app.disableHardwareAcceleration();
 // circle cold-start ka OS cursor hai jahan in-app guard
 // (mouseMove reassert) pohanch hi nahi sakta, aur ek-dafa ki
 // setting logon par theme/scheme reapply se reset ho jati
-// hai. Pakka hal: app HAR start par, pehli window se pehle,
-// busy slots (AppStarting/Wait) plain arrow par set karti
+// hai. Pakka hal: app HAR start par — lekin boot mukammal
+// honay ke BAAD, peeche (jad wala fix: is ka PowerShell/reg
+// bojh cold start ki race mein nahi parta) — busy slots
+// (AppStarting/Wait) plain arrow par set karti
 // hai + SPI_SETCURSORS session reload + registry se verify,
 // aur phir watchdog (60s) reset pakre to dobara apply kar
 // deta hai — restart ho ya mid-session reset, circle wapas
 // aa hi nahi sakta. Kisi ke system par haath se setting
 // karne ki zaroorat nahi: app har system par khud karti hai.
+// Asal jad ka hal is ke sath wala cold-start halka karna
+// hai (process-run.cjs): main process boot par freeze hi
+// na ho to Windows ko busy circle dikhane ki wajah hi
+// nahi banti.
 // Hifazat: sirf 2 busy slots; asal values pehli apply se
 // pehle EK dafa backup hoti hain (kabhi overwrite nahi;
 // purani build ka .restored.json backup bhi asal maan kar
@@ -3739,7 +3822,10 @@ if (!app.requestSingleInstanceLock()) {
   app.on("second-instance", reopenFromShortcut);
   // Linux dock / macOS icon click bhi wahi reopen hai.
   app.on("activate", reopenFromShortcut);
-  void initBusyCursorScheme();
+  // Cursor scheme apply yahan NAHI: woh boot mukammal honay
+  // ke baad peeche hota hai (scheduleCursorSchemeAfterBoot)
+  // taake us ka PowerShell/reg bojh cold start ki race mein
+  // na pare — startup halka rahe, yahi jad wala hal hai.
   app.whenReady().then(() => boot()).catch((e) => {
     log(`Boot failed: ${e.message}`);
     scheduleAutoHeal(e.message);
