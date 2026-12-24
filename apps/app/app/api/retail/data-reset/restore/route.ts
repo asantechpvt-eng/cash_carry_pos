@@ -12,7 +12,11 @@ import { requireRetailModule } from "@/lib/retail-roles";
 import { verifySupervisorPin } from "@/lib/pin";
 import { pgErrorResponse } from "@/lib/pg-errors";
 import { DATA_RESET_ROLES } from "@/lib/retail-data-reset";
-import { restoreLastReset } from "@/lib/retail-data-reset-store";
+import {
+  DATA_RESET_RUNNING_MESSAGE,
+  restoreLastReset,
+  tryDataResetLock,
+} from "@/lib/retail-data-reset-store";
 
 // POST /api/retail/data-reset/restore (183) — restore the LAST
 // data reset from its snapshot. Owner only + owner PIN, like the
@@ -36,6 +40,15 @@ export async function POST(req: Request) {
 
   try {
     const outcome = await withTenant(session.tenantId, async (client) => {
+      // Same one-at-a-time lock as the reset itself, so a restore
+      // can never overlap a reset (or a second restore).
+      const locked = await tryDataResetLock(client, session.tenantId);
+      if (!locked) {
+        return {
+          status: 409,
+          payload: { error: DATA_RESET_RUNNING_MESSAGE },
+        } as const;
+      }
       const approver = await verifySupervisorPin(client, pin);
       if (!approver || approver.roleName.toLowerCase() !== "owner") {
         return { status: 401, payload: { error: "Incorrect owner PIN" } } as const;

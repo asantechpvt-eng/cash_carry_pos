@@ -3,7 +3,7 @@
 // as a plain literal (owner Dec 15: D: install "psql failed").
 import test from "node:test";
 import assert from "node:assert/strict";
-import { prepareMigrationSql, isAlreadyExistsError, healDecision, pgBinNeedsRuntimeCopy, initdbArgs, readyStateMatches } from "./launcher.mjs";
+import { prepareMigrationSql, isAlreadyExistsError, healDecision, incompletePgdataDecision, pgdataClusterMarkers, pgBinNeedsRuntimeCopy, initdbArgs, readyStateMatches, UPDATE_PROTECTED_TABLES, recordCountDrops, countsShowRealShop, backupListingLooksValid } from "./launcher.mjs";
 
 test("strips psql meta-commands and substitutes password", () => {
   const sql = [
@@ -37,10 +37,54 @@ test("already-exists errors trigger self-heal check", () => {
   assert.equal(isAlreadyExistsError(new Error("boom")), false);
 });
 
-test("self-heal only with no real shop data", () => {
-  assert.equal(healDecision({ nonDemoTenants: 0, salesRows: 0 }), true);
-  assert.equal(healDecision({ nonDemoTenants: 1, salesRows: 0 }), false);
-  assert.equal(healDecision({ nonDemoTenants: 0, salesRows: 3 }), false);
+const EMPTY_DB = {
+  tenants: 0, users: 0, branches: 0, products: 0,
+  customers: 0, suppliers: 0, salesRows: 0, cashCounts: 0,
+};
+
+test("self-heal only when the database never finished first setup", () => {
+  assert.equal(healDecision(EMPTY_DB), true);
+  assert.equal(healDecision({ ...EMPTY_DB, salesRows: 3 }), false);
+});
+
+// Dec 24, 2026 pin (owner order: never again on any update): the
+// old test excluded the shop tenant's own slug 'cashcarry' from
+// the tenant count, so a real shop with 0 local sales — exactly a
+// counter PC, whose sales live on the main computer — passed the
+// heal test and its database was renamed aside with a fresh seed
+// on top (v1.1.157 counter report). Any shop BUSINESS record
+// (products, customers, suppliers, sales, cash counts) must block
+// the heal; seed identity alone (tenant/users/branches from an
+// unfinished first setup) must not, or the build-14 partial
+// database bricks the PC on every start.
+test("self-heal never touches a database that holds shop business data", () => {
+  // Every single kind of business record blocks the heal on its
+  // own — above all a working counter's synced products, even
+  // with 0 local sales (its sales live on the main computer).
+  for (const key of ["products", "customers", "suppliers", "salesRows", "cashCounts"]) {
+    assert.equal(healDecision({ ...EMPTY_DB, [key]: 1 }), false, `heal must not fire when ${key} is present`);
+  }
+  assert.equal(healDecision({ ...EMPTY_DB, tenants: 1, products: 5 }), false);
+});
+
+test("self-heal still repairs a seed-only partial first setup", () => {
+  // The build-14 / Actions smoke case: schema applied and the
+  // seed shop created, but the applied-files record is gone and
+  // no business was ever recorded. Without the heal this PC
+  // fails every start forever; the seed-only database is moved
+  // aside as a backup (never deleted) and setup completes.
+  assert.equal(healDecision({ ...EMPTY_DB, tenants: 1, users: 3, branches: 1 }), true);
+});
+
+// Dec 24, 2026 pin: the pgdata rename-aside path only ever fires
+// for a failed first initdb. A folder that holds real cluster
+// folders is a real (possibly damaged) shop database and must
+// never be moved aside as "incomplete".
+test("pgdata move-aside only for a folder with no cluster content", () => {
+  assert.equal(incompletePgdataDecision(["postgresql.auto.conf", "PG_VERSION.bak"]), true);
+  assert.equal(incompletePgdataDecision(["base", "global", "pg_wal"]), false);
+  assert.equal(incompletePgdataDecision(["postgresql.conf"]), false);
+  assert.deepEqual(pgdataClusterMarkers(["base", "random.txt"]), ["base"]);
 });
 
 // Owner other laptop first install in Program Files: the "&" in
@@ -98,4 +142,58 @@ test("cached ready state only for same version, migrations, shop and seed", () =
   assert.equal(readyStateMatches(state, { ...facts, tenantSlug: "offline-demo" }), false);
   assert.equal(readyStateMatches(state, { ...facts, seedChecked: false }), false);
   assert.equal(readyStateMatches(null, facts), false);
+});
+
+// Update safety (owner Dec 24, 2026: update se koi file ya record
+// kharab na ho). The first boot after a version change takes a
+// verified pg_dump backup BEFORE any database file runs and
+// compares protected record counts before/after; these pins lock
+// the comparison rules the launcher acts on.
+const SHOP_COUNTS = {
+  tenants: 1, users: 4, branches: 2, products: 46884, customers: 120,
+  suppliers: 55, retail_sales: 900, retail_line_items: 4000,
+  retail_sale_returns: 12, retail_cash_counts: 30, retail_cash_movements: 250,
+};
+
+test("update safety: equal or grown counts pass, any drop is named", () => {
+  assert.deepEqual(recordCountDrops(SHOP_COUNTS, SHOP_COUNTS), []);
+  assert.deepEqual(recordCountDrops(SHOP_COUNTS, { ...SHOP_COUNTS, retail_sales: 905, products: 46900 }), []);
+  assert.deepEqual(
+    recordCountDrops(SHOP_COUNTS, { ...SHOP_COUNTS, products: 46800 }),
+    [{ table: "products", before: 46884, after: 46800 }]);
+  // A table missing after the update counts as dropped to zero.
+  const afterMissing = { ...SHOP_COUNTS };
+  delete afterMissing.retail_sales;
+  assert.deepEqual(recordCountDrops(SHOP_COUNTS, afterMissing),
+    [{ table: "retail_sales", before: 900, after: 0 }]);
+  // Every protected table is watched, including the counter case:
+  // a counter legitimately has 0 sales but real products/customers.
+  for (const table of UPDATE_PROTECTED_TABLES) {
+    assert.deepEqual(
+      recordCountDrops({ ...SHOP_COUNTS, [table]: 7 }, { ...SHOP_COUNTS, [table]: 6 }),
+      [{ table, before: 7, after: 6 }], `drop in ${table} must be caught`);
+  }
+});
+
+test("update safety: backup only required when a real shop exists", () => {
+  assert.equal(countsShowRealShop(SHOP_COUNTS), true);
+  assert.equal(countsShowRealShop({ ...SHOP_COUNTS, retail_sales: 0, retail_line_items: 0 }), true);
+  const empty = Object.fromEntries(UPDATE_PROTECTED_TABLES.map((t) => [t, 0]));
+  assert.equal(countsShowRealShop(empty), false);
+  assert.equal(countsShowRealShop(null), false);
+  assert.equal(countsShowRealShop(undefined), false);
+});
+
+test("update safety: backup integrity needs real table data in the listing", () => {
+  const listing = [
+    "; Archive created at 2026-12-24",
+    "210; 1259 16391 TABLE public products postgres",
+    "3541; 0 16391 TABLE DATA public products postgres",
+    "3542; 0 16392 TABLE DATA public retail_sales postgres",
+  ].join("\n");
+  assert.equal(backupListingLooksValid(listing), true);
+  // Header-only listing (no table data) is not a restorable backup.
+  assert.equal(backupListingLooksValid("210; 1259 16391 TABLE public products postgres\n"), false);
+  assert.equal(backupListingLooksValid(""), false);
+  assert.equal(backupListingLooksValid(null), false);
 });

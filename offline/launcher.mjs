@@ -17,7 +17,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync,
-  rmSync, writeFileSync, chmodSync,
+  rmSync, statSync, writeFileSync, chmodSync,
 } from "node:fs";
 import { connect } from "node:net";
 import http from "node:http";
@@ -476,15 +476,54 @@ async function pgClient(db, opts = {}) {
 // every start retries file 001, hits "relation tenants already
 // exists", rolls back, same start error forever. Permanent fix:
 // self-heal. When a file fails with an already-exists error and the
-// database holds no real shop data (never finished first setup:
-// no non-demo tenant, no sales), rename the broken database aside
-// as a timestamped backup (nothing is deleted) and rebuild clean.
+// database provably never finished first setup, rename the broken
+// database aside as a timestamped backup (nothing is deleted) and
+// rebuild clean.
+//
+// Dec 24, 2026 hardening (owner order: this must never happen again
+// on any update): the old test counted tenants whose slug was NOT
+// 'cashcarry' — but the real shop tenant's own slug IS 'cashcarry',
+// so that count was 0 even on a full shop, and the only real guard
+// left was "no sales". A counter PC legitimately has 0 local sales
+// (its sales live on the main computer), so the heal could rename
+// a real shop database aside and seed a fresh empty one — the
+// counter then opened like a brand-new shop (v1.1.157 report).
+// The heal now requires every sign of shop BUSINESS data to be
+// absent: no products, no customers, no suppliers, no sales and
+// no cash counts. Any one of them present means the shop has real
+// records and the database is NEVER renamed or rebuilt
+// automatically; the original error surfaces instead so the shop
+// keeps its data. The seed identity alone (tenant, users,
+// branches — created by first setup itself, before any business
+// exists) does not block the heal: a database holding only the
+// seed is a first setup that never finished (the build-14 partial
+// database: schema applied, applied-files record gone, seed in
+// place), and without the heal that PC fails every start forever.
+// Even then the old database is only renamed aside as a
+// timestamped backup — nothing is ever deleted.
 const ALREADY_EXISTS_CODES = new Set(["42P07", "42710", "42P06", "42701"]);
 export function isAlreadyExistsError(e) {
   return !!e && ALREADY_EXISTS_CODES.has(e.code);
 }
-export function healDecision({ nonDemoTenants, salesRows }) {
-  return nonDemoTenants === 0 && salesRows === 0;
+export function healDecision(facts) {
+  const businessSigns = [
+    facts.products, facts.customers, facts.suppliers,
+    facts.salesRows, facts.cashCounts,
+  ];
+  return businessSigns.every((n) => n === 0);
+}
+
+// Folders/files that only exist inside a real PostgreSQL cluster.
+// A failed first initdb leaves at most a few config files behind;
+// it never creates these. If any is present, the folder is (or
+// was) a real database and must never be moved aside as
+// "incomplete first setup".
+const PGDATA_CLUSTER_MARKERS = ["base", "global", "pg_wal", "pg_xact", "pg_multixact", "postgresql.conf"];
+export function pgdataClusterMarkers(entries) {
+  return entries.filter((name) => PGDATA_CLUSTER_MARKERS.includes(name));
+}
+export function incompletePgdataDecision(entries) {
+  return pgdataClusterMarkers(entries).length === 0;
 }
 
 async function countIfTable(client, table, where = "") {
@@ -501,8 +540,14 @@ async function healPartialDatabase() {
   let facts;
   try {
     facts = {
-      nonDemoTenants: await countIfTable(probe, "tenants", "WHERE slug NOT IN ('offline-demo', 'cashcarry')"),
+      tenants: await countIfTable(probe, "tenants"),
+      users: await countIfTable(probe, "users"),
+      branches: await countIfTable(probe, "branches"),
+      products: await countIfTable(probe, "products"),
+      customers: await countIfTable(probe, "customers"),
+      suppliers: await countIfTable(probe, "suppliers"),
       salesRows: await countIfTable(probe, "retail_sales"),
+      cashCounts: await countIfTable(probe, "retail_cash_counts"),
     };
   } finally {
     await probe.end().catch(() => {});
@@ -525,6 +570,188 @@ async function healPartialDatabase() {
   }
   log(`Self-heal: incomplete first-setup database moved aside as ${backupName} (nothing deleted); rebuilding clean.`);
   return true;
+}
+
+// ----------------------------------------------------------------
+// Update safety (owner Dec 24, 2026: "professional kam krna h,
+// update krny sy file ni khrb honi chahye koi b, na e record koi
+// khrb hona chahaye"). Every update route — electron-updater on
+// the main computer, the LAN package on counters, a manual
+// installer — ends with this launcher starting the new version
+// against the shop's existing database, so this first boot after
+// a version change is the one chokepoint that can protect every
+// route at once:
+//
+//   1. BEFORE any database file runs: if this boot follows a
+//      version change and a real shop exists, take a full
+//      pg_dump backup into Backup/PreUpdate/ and PROVE it is a
+//      good backup — non-empty file AND pg_restore --list can
+//      read its table data back. If the backup cannot be made or
+//      cannot be verified, the update stops here with a clear
+//      message and no database file runs at all (fail closed).
+//   2. BEFORE the update: snapshot the record counts of every
+//      protected shop table into update-safety.json.
+//   3. AFTER the database files run: count again. Any protected
+//      table with FEWER records than before the update stops the
+//      POS from opening, with the verified backup path in the
+//      message — an update must never silently lose a record.
+//      Counts that stayed the same or grew pass, and the result
+//      is written back into update-safety.json.
+//
+// A normal same-version start skips all of this (the cached-ready
+// fast path already proved the shop), so daily opening is not
+// slowed down.
+export const UPDATE_PROTECTED_TABLES = [
+  "tenants", "users", "branches", "products", "customers",
+  "suppliers", "retail_sales", "retail_line_items",
+  "retail_sale_returns", "retail_cash_counts", "retail_cash_movements",
+];
+
+export function recordCountDrops(before, after) {
+  const drops = [];
+  for (const table of UPDATE_PROTECTED_TABLES) {
+    const b = Number(before?.[table] ?? 0);
+    const a = Number(after?.[table] ?? 0);
+    if (a < b) drops.push({ table, before: b, after: a });
+  }
+  return drops;
+}
+
+export function countsShowRealShop(counts) {
+  return UPDATE_PROTECTED_TABLES.some((t) => Number(counts?.[t] ?? 0) > 0);
+}
+
+// pg_restore --list output carries one "TABLE DATA" line per
+// table whose rows are inside the dump. A listing with none of
+// those is a header-only or corrupt file — not a backup anyone
+// could restore the shop from.
+export function backupListingLooksValid(listingText) {
+  return typeof listingText === "string" && /;\s*\d+\s+\d+\s+TABLE DATA\s/.test(listingText);
+}
+
+function updateSafetyFile() { return join(HOME_DIR, "update-safety.json"); }
+
+function writeUpdateSafety(record) {
+  try {
+    const file = updateSafetyFile();
+    const tmp = `${file}.tmp`;
+    writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n");
+    renameSync(tmp, file);
+  } catch { /* the log lines still carry the outcome */ }
+}
+
+async function snapshotRecordCounts() {
+  let client;
+  try {
+    client = await pgClient(DB_NAME, { retryUntilReadyMs: 180_000 });
+  } catch (e) {
+    if (e.code === "3D000") return null; // database does not exist yet: fresh install
+    throw e;
+  }
+  try {
+    const counts = {};
+    for (const table of UPDATE_PROTECTED_TABLES) {
+      counts[table] = await countIfTable(client, table);
+    }
+    return counts;
+  } finally {
+    await client.end().catch(() => {});
+  }
+}
+
+function runVerifiedPgDump(binDir, outFile) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(join(binDir, `pg_dump${EXE}`), [
+      "-h", "127.0.0.1", "-p", String(PG_PORT), "-U", "postgres",
+      "-Fc", "-f", outFile, DB_NAME,
+    ], { windowsHide: true });
+    let err = "";
+    child.stderr.on("data", (d) => { err += d; });
+    const timer = setTimeout(() => {
+      try { child.kill(); } catch { /* already gone */ }
+      reject(new Error("The pre-update backup timed out."));
+    }, 10 * 60 * 1000);
+    child.on("error", (e) => { clearTimeout(timer); reject(e); });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve();
+      else reject(new Error(`The pre-update backup failed: ${err.slice(-500)}`));
+    });
+  });
+}
+
+function verifyBackupFile(binDir, file) {
+  let size = 0;
+  try { size = statSync(file).size; } catch { /* missing file */ }
+  if (!size) return { ok: false, reason: "the backup file is empty" };
+  const listed = spawnSync(join(binDir, `pg_restore${EXE}`), ["--list", file], {
+    encoding: "utf8", windowsHide: true, timeout: 120_000,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (listed.status !== 0) {
+    return { ok: false, reason: `pg_restore could not read the backup (${String(listed.stderr || "").slice(-300)})` };
+  }
+  if (!backupListingLooksValid(listed.stdout)) {
+    return { ok: false, reason: "the backup holds no table data" };
+  }
+  return { ok: true, sizeBytes: size };
+}
+
+async function prepareUpdateSafety(binDir) {
+  const toVersion = process.env.OFFLINE_VERSION || "dev";
+  const prev = readReadyState();
+  const fromVersion = prev?.version || null;
+  if (!fromVersion || fromVersion === toVersion) return null;
+  const countsBefore = await snapshotRecordCounts();
+  if (!countsBefore || !countsShowRealShop(countsBefore)) return null;
+  log(`Update detected (${fromVersion} -> ${toVersion}): taking a verified backup of the shop database before any database file runs...`);
+  const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+  const dir = join(backupRoot(HOME_DIR), "PreUpdate");
+  mkdirSync(dir, { recursive: true });
+  const backupPath = join(dir, `shop-before-update-${stamp}.dump`);
+  const tmpPath = `${backupPath}.part-${process.pid}`;
+  try {
+    await runVerifiedPgDump(binDir, tmpPath);
+    renameSync(tmpPath, backupPath);
+  } catch (e) {
+    try { rmSync(tmpPath, { force: true }); } catch { /* best effort */ }
+    throw new Error(
+      `The update stopped before changing anything: ${e.message} ` +
+      "Your shop data was not touched. Please free some disk space, restart the computer and open the POS again.");
+  }
+  const check = verifyBackupFile(binDir, backupPath);
+  if (!check.ok) {
+    throw new Error(
+      `The update stopped before changing anything: the safety backup could not be verified (${check.reason}). ` +
+      "Your shop data was not touched. Please restart the computer and open the POS again; if this repeats, contact support.");
+  }
+  const safety = {
+    status: "backup-verified",
+    fromVersion, toVersion,
+    at: new Date().toISOString(),
+    backupPath, backupSizeBytes: check.sizeBytes,
+    countsBefore,
+  };
+  writeUpdateSafety(safety);
+  log(`Pre-update backup verified: ${backupPath} (${check.sizeBytes} bytes). Record counts noted; the update can now run.`);
+  return safety;
+}
+
+async function verifyUpdateSafety(safety) {
+  const countsAfter = await snapshotRecordCounts();
+  const drops = recordCountDrops(safety.countsBefore, countsAfter || {});
+  if (drops.length) {
+    writeUpdateSafety({ ...safety, status: "FAILED-record-count-drop", countsAfter, drops, failedAt: new Date().toISOString() });
+    const detail = drops.map((d) => `${d.table}: ${d.before} -> ${d.after}`).join(", ");
+    log(`Update safety check FAILED: records dropped (${detail}). Verified pre-update backup: ${safety.backupPath}`);
+    throw new Error(
+      `The update check found fewer records than before the update (${detail}). ` +
+      "The POS stopped to protect your data — nothing was deleted by this check. " +
+      `A verified backup taken just before the update is saved at ${safety.backupPath}. ` +
+      "Please contact support and share this message before using this computer.");
+  }
+  writeUpdateSafety({ ...safety, status: "verified", countsAfter, verifiedAt: new Date().toISOString() });
+  log("Update safety check passed: backup verified before the update and every record count is safe — no record lost.");
 }
 
 async function verifyCachedReadyState() {
@@ -703,8 +930,22 @@ export async function setupDatabase() {
     // A failed first initdb can leave a non-empty pgdata with no
     // PG_VERSION; initdb then refuses every retry ("directory
     // exists but is not empty") forever. Move the incomplete
-    // folder aside (nothing deleted) and create clean.
+    // folder aside (nothing deleted) and create clean — but ONLY
+    // when nothing in the folder looks like a real database
+    // cluster. Dec 24, 2026 hardening: a real cluster always has
+    // PG_VERSION, so a folder with cluster folders (base, global,
+    // pg_wal, ...) but no PG_VERSION is a damaged real shop
+    // database, never a failed first setup; renaming it aside and
+    // seeding fresh would hide the shop's whole data. In that
+    // case stop with a clear message and touch nothing.
     if (existsSync(PGDATA) && readdirSync(PGDATA).length > 0) {
+      const entries = readdirSync(PGDATA);
+      if (!incompletePgdataDecision(entries)) {
+        throw new Error(
+          "The local database folder looks like a real shop database but its version file is missing. " +
+          "The POS stopped to protect your data: nothing was moved, renamed or changed. " +
+          "Please contact support and share this message.");
+      }
       const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
       const aside = `${PGDATA}-incomplete-${stamp}`;
       renameSync(PGDATA, aside);
@@ -826,7 +1067,13 @@ export async function setupDatabase() {
     return { binDir, env, readyCached: true };
   }
   log("Checking database files...");
+  // Update safety (owner Dec 24): on the first boot after a
+  // version change, a verified backup + record counts come
+  // BEFORE any database file runs, and the counts are verified
+  // again after — an update can never cost a file or a record.
+  const updateSafety = await prepareUpdateSafety(binDir);
   await applyMigrations(env);
+  if (updateSafety) await verifyUpdateSafety(updateSafety);
   logPhase("migrations", migPhaseAt);
   log("Database check complete.");
   return { binDir, env, readyCached: false };
