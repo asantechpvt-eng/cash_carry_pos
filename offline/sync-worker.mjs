@@ -603,7 +603,7 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       });
       log(drained
         ? "[sync] first upload complete — this server now holds this computer's data; nothing was imported"
-        : `[sync] first upload part-done: ${remainingAllowed} row(s) still queued${parkedNow.parked ? `, ${parkedNow.parked} parked` : ""} — press Upload First Time again to resume`);
+        : `[sync] first upload part-done: ${remainingAllowed} row(s) still queued${parkedNow.parked ? `, ${parkedNow.parked} parked` : ""} — press Upload All to Live again to resume`);
       return upResult;
     }
     const forceFull = runMode === "import-all" || runMode === "full-everything";

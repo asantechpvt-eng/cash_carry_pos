@@ -2122,11 +2122,11 @@ function syncNow(manual, mode = "selected", opts = {}) {
       try {
         const r = JSON.parse(out.trim().split("\n").pop());
         msg = r.ok && r.importMode === "upload-first"
-          ? "First upload complete — this computer's data is now on the sync server. Nothing was imported."
+          ? "Upload complete — this computer's data is now on the live server (Offline to Online). Nothing was imported."
           : r.ok
           ? `Sync complete (${r.importMode || "delta"}). Imported/updated: ${r.pulled ?? 0}. Pending bills: ${r.pending ?? 0}.`
           : r.reason === "upload-incomplete"
-            ? `First upload part-done: ${r.pending ?? 0} item(s) still waiting — press Upload First Time again to finish. Nothing was imported.`
+            ? `Upload part-done: ${r.pending ?? 0} item(s) still waiting — press Upload All to Live (Offline to Online) again to finish. Nothing was imported.`
           : r.reason === "bills-pending" || r.reason === "stock-waiting-for-pending"
             ? `Sync done. Stock quantities will refresh after the pending bills/work (${r.pending ?? 0}) sync. Nothing is lost.`
             : r.reason === "waiting-import-choice"

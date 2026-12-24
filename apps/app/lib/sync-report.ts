@@ -45,15 +45,15 @@ export const SYNC_PERIOD_UI: { id: SyncPeriodPreset; label: string }[] = [
 export function syncModeLabel(mode: string): string {
   switch (mode) {
     case "import-all":
-      return "Import All from Live";
+      return "Import All from Live (Live to Offline)";
     case "full-everything":
-      return "Full Everything";
+      return "Full Everything (Both Ways)";
     case "upload-first":
-      return "Upload First Time";
+      return "Upload All to Live (Offline to Online)";
     case "auto":
       return "Auto Sync";
     default:
-      return "Sync Now";
+      return "Sync Now (Both Ways)";
   }
 }
 

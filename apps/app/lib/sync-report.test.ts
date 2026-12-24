@@ -66,10 +66,10 @@ test("filter: period + direction + category all apply", () => {
 });
 
 test("mode labels are the popup's own words", () => {
-  assert.equal(syncModeLabel("selected"), "Sync Now");
-  assert.equal(syncModeLabel("import-all"), "Import All from Live");
-  assert.equal(syncModeLabel("upload-first"), "Upload First Time");
-  assert.equal(syncModeLabel("full-everything"), "Full Everything");
+  assert.equal(syncModeLabel("selected"), "Sync Now (Both Ways)");
+  assert.equal(syncModeLabel("import-all"), "Import All from Live (Live to Offline)");
+  assert.equal(syncModeLabel("upload-first"), "Upload All to Live (Offline to Online)");
+  assert.equal(syncModeLabel("full-everything"), "Full Everything (Both Ways)");
 });
 
 test("popup renders the report, filters, progress and connection card", () => {

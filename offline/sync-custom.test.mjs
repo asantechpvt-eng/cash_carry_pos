@@ -537,7 +537,7 @@ test("first sync is per-server and Upload First Time is manual-only (owner Dec 2
   assert.ok(worker.includes('runMode === "upload-first"'), "worker has the upload-first branch");
   assert.ok(worker.includes("queueAllMasters"), "upload-first queues every master row");
   const shell = read("../apps/app/app/components/AppShell.tsx");
-  assert.ok(shell.includes("Upload First Time"), "popup offers Upload First Time");
+  assert.ok(shell.includes("Upload All to Live (Offline to Online)"), "popup offers the full upload with its direction in the name");
 });
 
 test("GAP-B: manual Sync Now upgrades to a fresh bigger live request; handled only in its mode", async () => {

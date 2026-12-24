@@ -3505,7 +3505,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     if (result?.ok) {
                       setSyncPassword("");
                       setSyncReconnect(false);
-                      setSyncMsg({ ok: true, text: "Connected. Nothing is imported yet — choose Sync Now, Import All, Full Everything, or Upload First Time below." });
+                      setSyncMsg({ ok: true, text: "Connected. Nothing is imported yet — choose Sync Now, Import All from Live, Full Everything, or Upload All to Live below." });
                       setTimeout(() => void refreshSync(), 1200);
                     } else {
                       setSyncMsg({ ok: false, text: result?.error || "Could not connect. Please try again." });
@@ -3612,19 +3612,20 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       Sync actions — nothing starts by itself
                     </p>
                     {([
-                      ["selected", "Sync Now", "Ticked categories only, both ways."],
-                      ["import-all", "Import All from Live", "Full live data import into this computer."],
-                      ["full-everything", "Full Everything", "Every category, both ways, one time."],
+                      ["selected", "Sync Now (Both Ways)", "Ticked categories only: Offline to Online and Live to Offline."],
+                      ["import-all", "Import All from Live (Live to Offline)", "Full live data import into this computer. Nothing is uploaded."],
+                      ["full-everything", "Full Everything (Both Ways)", "Every category: Offline to Online and Live to Offline, one time."],
                       // Full offline -> online upload is ALWAYS offered
                       // (owner Dec 24, 2026): after a live reset the
                       // server can be empty while this computer's local
                       // first-sync stamp says "done" — the owner must
-                      // still be able to send all data up. The label is
-                      // "Upload First Time" only while this server has
-                      // not received the first upload yet.
+                      // still be able to send all data up. The button
+                      // name itself carries the direction (owner
+                      // Dec 24, 23:15 PKT: the old "Upload First Time"
+                      // name did not say which way the data goes).
                       ...((!syncInfo.fullImportCompletedAt || syncInfo.firstSyncPending)
-                        ? [["upload-first", "Upload First Time", "First time on a new server: send this computer's data up. Nothing is imported."] as const]
-                        : [["upload-first", "Upload All Data to Live", "Send all of this computer's data to the live server. Nothing is imported."] as const]),
+                        ? [["upload-first", "Upload All to Live (Offline to Online)", "First time on this server: send all of this computer's data up. Nothing is imported."] as const]
+                        : [["upload-first", "Upload All to Live (Offline to Online)", "Send all of this computer's data to the live server. Nothing is imported."] as const]),
                     ] as const).map(([mode, label, hint]) => (
                       <button
                         key={mode}
@@ -3873,9 +3874,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   Sync actions — nothing starts by itself
                 </p>
                 {([
-                  ["selected", "Sync Now", "Ticked categories, both ways, on the main computer's next sync."],
-                  ["import-all", "Import All from Live", "Full live data import into the main computer."],
-                  ["full-everything", "Full Everything", "Every category, both ways, one time."],
+                  ["selected", "Sync Now (Both Ways)", "Ticked categories, both ways, on the main computer's next sync."],
+                  ["import-all", "Import All from Live (Live to Offline)", "Full live data import into the main computer."],
+                  ["full-everything", "Full Everything (Both Ways)", "Every category, both ways, one time."],
                 ] as const).map(([mode, label, hint]) => (
                   <button
                     key={mode}
