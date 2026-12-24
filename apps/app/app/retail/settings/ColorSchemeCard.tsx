@@ -6,6 +6,11 @@
 // + hex input per field, a live preview of both modes, Save and
 // Reset to default. Colours only; no fonts, no layout.
 //
+// Owner order, 24 Dec 2026: the page must look professional and be
+// easy — ready-theme cards with no overlapping badges, and every
+// colour field carrying a clear label that says what the colour is
+// used for, grouped by job (brand, buttons, screens, status).
+//
 // Storage: GET/PATCH /api/retail/settings/color-scheme (owner
 // only; tenant_settings.color_scheme, schema 200). The card edits
 // a full resolved scheme (defaults filled by the GET); Save stores
@@ -17,7 +22,6 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { apiGet, apiPatch } from "@/lib/client";
 import {
   COLOR_SCHEME_CHANGED_EVENT,
-  COLOR_SCHEME_FIELDS,
   COLOR_SCHEME_PRESETS,
   DEFAULT_COLOR_SCHEME,
   resolveColorSchemeDefaults,
@@ -34,23 +38,80 @@ import {
 } from "../../components/ui";
 import { SettingsCard } from "./SettingsCard";
 
-const FIELD_LABELS: Record<ColorSchemeField, { label: string; hint: string }> =
+/** Every colour, grouped by the job it does, each with a plain
+ *  label and a "used for" line so nothing is a mystery hex. */
+const FIELD_GROUPS: {
+  title: string;
+  fields: { field: ColorSchemeField; label: string; hint: string }[];
+}[] = [
   {
-    primary: { label: "Primary", hint: "Main brand color" },
-    buttonBg: { label: "Button background", hint: "Primary buttons" },
-    buttonText: { label: "Button text", hint: "Text on primary buttons" },
-    accent: { label: "Accent", hint: "Highlights and links" },
-    success: { label: "Success", hint: "Paid badges and success" },
-    background: { label: "Background", hint: "Page background" },
-    surface: { label: "Surface", hint: "Cards and panels" },
-    text: { label: "Text", hint: "Main text" },
-  };
+    title: "Brand colours",
+    fields: [
+      {
+        field: "primary",
+        label: "Main brand colour",
+        hint: "Sidebar, headings and the selected menu item",
+      },
+      {
+        field: "accent",
+        label: "Accent colour",
+        hint: "Links, icons and small highlights",
+      },
+    ],
+  },
+  {
+    title: "Buttons",
+    fields: [
+      {
+        field: "buttonBg",
+        label: "Button colour",
+        hint: "Main buttons such as Save and Add",
+      },
+      {
+        field: "buttonText",
+        label: "Button text colour",
+        hint: "The words written on the main buttons",
+      },
+    ],
+  },
+  {
+    title: "Screens",
+    fields: [
+      {
+        field: "background",
+        label: "Page background",
+        hint: "The empty area behind every screen",
+      },
+      {
+        field: "surface",
+        label: "Card colour",
+        hint: "Boxes, cards, tables and popups",
+      },
+      {
+        field: "text",
+        label: "Text colour",
+        hint: "The main writing on every screen",
+      },
+    ],
+  },
+  {
+    title: "Status",
+    fields: [
+      {
+        field: "success",
+        label: "Cash+ / success colour",
+        hint: "Cash+ amounts, Paid badges and success messages",
+      },
+    ],
+  },
+];
 
 function isHex(value: string): value is `#${string}` {
   return /^#[0-9a-fA-F]{6}$/.test(value);
 }
 
-/** One colour row: a swatch picker + a hex text field. */
+/** One labelled colour editor: the label and its job on top, the
+ *  swatch picker and the hex box under it. Nothing unlabelled. */
 function ColorField({
   label,
   hint,
@@ -65,37 +126,41 @@ function ColorField({
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   return (
-    <label className="flex items-center gap-2 rounded-lg border border-line bg-inset px-2 py-1.5">
-      <input
-        type="color"
-        aria-label={label}
-        value={value}
-        onChange={(e) => onChange(e.target.value.toLowerCase())}
-        className="h-8 w-9 shrink-0 cursor-pointer rounded border border-line bg-panel p-0.5"
-      />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium text-ink">
-          {label}
-        </span>
-        <span className="block truncate text-xs text-muted">{hint}</span>
-      </span>
-      <input
-        type="text"
-        aria-label={`${label} hex value`}
-        value={text}
-        spellCheck={false}
-        onChange={(e) => {
-          const next = e.target.value.trim();
-          setText(next);
-          if (isHex(next)) onChange(next.toLowerCase());
-        }}
-        className={`${inputCls} w-20 shrink-0 px-2 py-1 font-mono text-sm uppercase`}
-      />
-    </label>
+    <div className="rounded-xl border border-line bg-inset px-3 py-2.5">
+      <div className="text-sm font-semibold text-ink">{label}</div>
+      <div className="mt-0.5 text-xs leading-snug text-muted">{hint}</div>
+      <div className="mt-2 flex items-center gap-2">
+        <input
+          type="color"
+          aria-label={`${label} picker`}
+          value={value}
+          onChange={(e) => onChange(e.target.value.toLowerCase())}
+          className="h-9 w-12 shrink-0 cursor-pointer rounded-lg border border-line bg-panel p-0.5"
+        />
+        <input
+          type="text"
+          aria-label={`${label} hex value`}
+          value={text}
+          spellCheck={false}
+          onChange={(e) => {
+            const next = e.target.value.trim();
+            setText(next);
+            if (isHex(next)) onChange(next.toLowerCase());
+          }}
+          className={`${inputCls} w-24 shrink-0 px-2 py-1.5 font-mono text-sm uppercase`}
+        />
+        <span
+          aria-hidden="true"
+          className="h-6 flex-1 rounded-md border border-line"
+          style={{ backgroundColor: value }}
+        />
+      </div>
+    </div>
   );
 }
 
-/** Live preview of one mode, painted with the draft scheme. */
+/** Live preview of one mode, painted with the draft scheme: a mini
+ *  screen with a sidebar strip, a card, a button and money lines. */
 function ModePreview({
   title,
   mode,
@@ -123,36 +188,60 @@ function ModePreview({
       <div className="border-b border-line px-3 py-1.5 text-xs font-semibold uppercase tracking-wide opacity-70">
         {title}
       </div>
-      <div className="space-y-2.5 p-3">
+      <div className="flex">
         <div
-          className="rounded-lg border p-3"
-          style={{
-            backgroundColor: "var(--color-panel)",
-            borderColor: "var(--color-line)",
-          }}
+          aria-hidden="true"
+          className="flex w-10 shrink-0 flex-col items-center gap-1.5 py-3"
+          style={{ backgroundColor: draft[mode].primary }}
         >
-          <div className="text-sm font-semibold">Sample card</div>
-          <div className="text-xs opacity-70">
-            Card text follows the scheme.
-          </div>
-          <div className="mt-1 text-xs font-medium" style={{ color: "var(--color-accent)" }}>
-            Accent text and links
-          </div>
+          <span className="h-2 w-6 rounded-full bg-white/85" />
+          <span className="h-2 w-6 rounded-full bg-white/40" />
+          <span className="h-2 w-6 rounded-full bg-white/40" />
+          <span className="h-2 w-6 rounded-full bg-white/40" />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="bg-grad-primary rounded-lg px-3 py-1.5 text-sm font-semibold shadow-sm">
-            Save
-          </span>
-          <span
-            className="rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset"
+        <div className="min-w-0 flex-1 space-y-2.5 p-3">
+          <div
+            className="rounded-lg border p-3"
             style={{
-              backgroundColor:
-                "color-mix(in oklab, var(--color-success) 12%, transparent)",
-              color: "var(--color-success-text)",
+              backgroundColor: "var(--color-panel)",
+              borderColor: "var(--color-line)",
             }}
           >
-            Paid
-          </span>
+            <div className="text-sm font-semibold">Sample bill</div>
+            <div className="text-xs opacity-70">
+              Card text follows the scheme.
+            </div>
+            <div
+              className="mt-1.5 text-xs font-semibold"
+              style={{ color: "var(--color-success-text)" }}
+            >
+              Cash+ Rs 1,000
+            </div>
+            <div className="text-xs font-semibold text-red-500">
+              Cash- Rs 200
+            </div>
+            <div
+              className="mt-1 text-xs font-medium"
+              style={{ color: "var(--color-accent)" }}
+            >
+              Accent text and links
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="bg-grad-primary rounded-lg px-3 py-1.5 text-sm font-semibold shadow-sm">
+              Save
+            </span>
+            <span
+              className="rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset"
+              style={{
+                backgroundColor:
+                  "color-mix(in oklab, var(--color-success) 12%, transparent)",
+                color: "var(--color-success-text)",
+              }}
+            >
+              Paid
+            </span>
+          </div>
         </div>
       </div>
     </div>
@@ -203,6 +292,15 @@ export default function ColorSchemeCard() {
       [mode]: { ...prev[mode], [field]: value },
     }));
     setNotice(null);
+    setError(null);
+  }
+
+  function copyMode(from: ColorSchemeMode) {
+    const to: ColorSchemeMode = from === "light" ? "dark" : "light";
+    setDraft((prev) => ({ ...prev, [to]: { ...prev[from] } }));
+    setNotice(
+      `The ${from} mode colours were copied to ${to} mode. Press Save theme to keep them.`,
+    );
     setError(null);
   }
 
@@ -265,19 +363,19 @@ export default function ColorSchemeCard() {
       {!loaded ? (
         <p className="text-sm text-muted">Loading color scheme…</p>
       ) : (
-        <div className="space-y-4">
-          <p className="text-sm text-muted">
-            Pick a soft theme below, then press Save theme. Only the
-            owner can change the theme. It applies to every screen —
-            sidebar, till, dashboard, reports and login. Light mode
-            keeps black text; the moon icon in the top bar switches
-            your own screen to the same theme in soft dark mode.
+        <div className="space-y-6">
+          <p className="max-w-3xl text-sm leading-relaxed text-muted">
+            Three easy steps: pick a ready theme or set your own
+            colours below, check the live preview, then press{" "}
+            <span className="font-semibold text-ink">Save theme</span>.
+            Only the owner can change the theme. It applies to every
+            screen — sidebar, till, dashboard, reports and login.
           </p>
           {error ? (
             <ErrorBox error={error} onDismiss={() => setError(null)} />
           ) : null}
           {notice ? (
-            <p className="mt-3 flex items-start justify-between gap-2 text-sm text-emerald-300">
+            <p className="flex items-start justify-between gap-2 rounded-lg bg-emerald-500/10 px-3 py-2 text-sm text-emerald-600 dark:text-emerald-300">
               <span className="min-w-0 flex-1">{notice}</span>
               <button
                 type="button"
@@ -291,11 +389,16 @@ export default function ColorSchemeCard() {
             </p>
           ) : null}
 
-          <div>
-            <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
-              Themes ({COLOR_SCHEME_PRESETS.length})
+          <section>
+            <div className="mb-2 flex items-baseline justify-between gap-2">
+              <h3 className="text-sm font-bold text-ink">
+                1. Ready themes
+              </h3>
+              <span className="text-xs text-muted">
+                {COLOR_SCHEME_PRESETS.length} themes — click one to try it
+              </span>
             </div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
               {COLOR_SCHEME_PRESETS.map((preset) => {
                 const selected = activePreset?.id === preset.id;
                 const light = preset.scheme.light;
@@ -309,123 +412,164 @@ export default function ColorSchemeCard() {
                       setNotice(null);
                       setError(null);
                     }}
-                    className={`overflow-hidden rounded-xl border text-left ${
+                    className={`overflow-hidden rounded-xl border bg-panel text-left shadow-sm transition ${
                       selected
                         ? "border-transparent ring-2 ring-[var(--brand-solid)]"
-                        : "border-line hover:border-line2"
+                        : "border-line hover:border-line2 hover:shadow"
                     }`}
-                    style={{ backgroundColor: light.background }}
                   >
-                    <span className="flex h-14">
+                    <span
+                      className="block p-2"
+                      style={{ backgroundColor: light.background }}
+                    >
                       <span
-                        className="w-4 shrink-0"
-                        style={{ backgroundColor: light.primary }}
-                      />
-                      <span className="min-w-0 flex-1 p-1.5">
+                        className="block rounded-lg border px-2 py-1.5"
+                        style={{
+                          backgroundColor: light.surface,
+                          borderColor: light.accent,
+                        }}
+                      >
                         <span
-                          className="block rounded-md border px-1.5 py-1"
-                          style={{
-                            backgroundColor: light.surface,
-                            borderColor: light.accent,
-                          }}
+                          className="block truncate text-[11px] font-bold"
+                          style={{ color: light.text }}
                         >
-                          <span
-                            className="block truncate text-[11px] font-bold"
-                            style={{ color: light.text }}
-                          >
-                            Sample bill
-                          </span>
-                          <span
-                            className="block text-[10px] font-semibold"
-                            style={{ color: light.text }}
-                          >
-                            Cash+ Rs 1,000
-                          </span>
+                          Sample bill
                         </span>
                         <span
-                          className="mt-1 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold"
+                          className="block text-[10px] font-semibold"
+                          style={{ color: light.success }}
+                        >
+                          Cash+ Rs 1,000
+                        </span>
+                        <span
+                          className="mt-1.5 inline-block rounded-md px-2 py-0.5 text-[10px] font-bold"
                           style={{
                             backgroundColor: light.buttonBg,
                             color: light.buttonText,
                           }}
                         >
-                          Save
+                          Button
                         </span>
                       </span>
                     </span>
-                    <span
-                      className="flex items-center justify-between gap-1 px-2 py-1.5 text-xs font-semibold"
-                      style={{ color: light.text }}
-                    >
-                      <span className="truncate">{preset.label}</span>
-                      {selected ? <span aria-hidden="true">✓</span> : null}
+                    <span className="flex items-center justify-between gap-1.5 border-t border-line px-2.5 py-2">
+                      <span className="min-w-0 truncate text-xs font-semibold text-ink">
+                        {preset.label}
+                      </span>
+                      {selected ? (
+                        <span className="shrink-0 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                          Selected
+                        </span>
+                      ) : (
+                        <span
+                          aria-hidden="true"
+                          className="flex shrink-0 items-center gap-1"
+                        >
+                          <span
+                            className="h-3 w-3 rounded-full border border-line"
+                            style={{ backgroundColor: light.primary }}
+                          />
+                          <span
+                            className="h-3 w-3 rounded-full border border-line"
+                            style={{ backgroundColor: light.accent }}
+                          />
+                          <span
+                            className="h-3 w-3 rounded-full border border-line"
+                            style={{ backgroundColor: light.success }}
+                          />
+                        </span>
+                      )}
                     </span>
                   </button>
                 );
               })}
             </div>
-          </div>
+          </section>
 
-          <div>
-            <div className="mb-1.5 flex items-center gap-2">
-              <div
-                className="flex rounded-lg border border-line bg-inset p-0.5"
-                role="tablist"
-                aria-label="Color mode"
-              >
-                {(["light", "dark"] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    role="tab"
-                    aria-selected={mode === m}
-                    onClick={() => setMode(m)}
-                    className={`rounded-md px-3 py-1 text-sm font-medium capitalize ${
-                      mode === m
-                        ? "bg-grad-primary shadow-sm"
-                        : "text-ink2 hover:text-ink"
-                    }`}
-                  >
-                    {m} mode
-                  </button>
-                ))}
+          <section>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-ink">
+                2. Your own colours
+              </h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <div
+                  className="flex rounded-lg border border-line bg-inset p-0.5"
+                  role="tablist"
+                  aria-label="Color mode"
+                >
+                  {(["light", "dark"] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      role="tab"
+                      aria-selected={mode === m}
+                      onClick={() => setMode(m)}
+                      className={`rounded-md px-3 py-1 text-sm font-medium capitalize ${
+                        mode === m
+                          ? "bg-grad-primary shadow-sm"
+                          : "text-ink2 hover:text-ink"
+                      }`}
+                    >
+                      {m} mode
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => copyMode(mode)}
+                  className={btnGhostCls}
+                >
+                  Copy {mode} colours to {mode === "light" ? "dark" : "light"}
+                </button>
               </div>
-              <span className="text-xs text-muted">
-                Editing {mode} mode — the other mode is untouched.
-              </span>
             </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {COLOR_SCHEME_FIELDS.map((field) => (
-                <ColorField
-                  key={`${mode}-${field}`}
-                  label={FIELD_LABELS[field].label}
-                  hint={FIELD_LABELS[field].hint}
-                  value={draft[mode][field]}
-                  onChange={(value) => setField(field, value)}
-                />
+            <p className="mb-3 text-xs text-muted">
+              Editing the {mode} mode colours — the other mode stays
+              as it is. Every colour can be picked from the colour box
+              or typed as a hex value.
+            </p>
+            <div className="space-y-4">
+              {FIELD_GROUPS.map((group) => (
+                <div key={group.title}>
+                  <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
+                    {group.title}
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {group.fields.map(({ field, label, hint }) => (
+                      <ColorField
+                        key={`${mode}-${field}`}
+                        label={label}
+                        hint={hint}
+                        value={draft[mode][field]}
+                        onChange={(value) => setField(field, value)}
+                      />
+                    ))}
+                  </div>
+                </div>
               ))}
             </div>
-          </div>
+          </section>
 
-          <div>
-            <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
-              Live preview
-            </div>
+          <section>
+            <h3 className="mb-2 text-sm font-bold text-ink">
+              3. Live preview
+            </h3>
             <div className="grid gap-3 sm:grid-cols-2">
               <ModePreview title="Light mode" mode="light" draft={draft} />
               <ModePreview title="Dark mode" mode="dark" draft={draft} />
             </div>
-          </div>
+          </section>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={save}
-              disabled={busy || !dirty}
-              className={btnCls}
-            >
-              {busy ? "Saving…" : "Save theme"}
-            </button>
+          <div className="sticky bottom-2 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-panel px-3 py-2.5 shadow-lg">
+            <span className="min-w-0 flex-1 text-xs text-muted">
+              {dirty
+                ? "You have unsaved changes — press Save theme to use them on every screen."
+                : activePreset
+                  ? `Current theme: ${activePreset.label}.`
+                  : savedCustom
+                    ? "Your own theme is saved."
+                    : "Using the default Alkareem Soft theme."}
+            </span>
             <button
               type="button"
               onClick={reset}
@@ -434,15 +578,14 @@ export default function ColorSchemeCard() {
             >
               Reset to default
             </button>
-            {savedCustom ? (
-              <span className="text-xs text-muted">
-                A theme is saved.
-              </span>
-            ) : (
-              <span className="text-xs text-muted">
-                Using the default Alkareem Soft theme.
-              </span>
-            )}
+            <button
+              type="button"
+              onClick={save}
+              disabled={busy || !dirty}
+              className={btnCls}
+            >
+              {busy ? "Saving…" : "Save theme"}
+            </button>
           </div>
         </div>
       )}
