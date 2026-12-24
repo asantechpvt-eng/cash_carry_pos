@@ -1491,6 +1491,71 @@ html[data-theme="light"] .counter-entry-focus:focus {
 .retail-shell .grn-one-screen table td {
   padding: 4px 8px;
 }
+/* (owner Dec 24, 2026, laptop photo) The professional pass
+   below flattened only the lines-grid cells; the Supplier &
+   Bill header fields still carried the shared .field-inset
+   min-height (40px under .retail-neat), which beats the 28px
+   height above — so the header stayed fat beige pills with a
+   heavy inset shadow while the grid went flat, and the screen
+   read as two different designs (and the laptop's older build
+   still showed the pre-combobox dropdown). Same release, now
+   for every field on this screen outside the lines grid:
+   min-height released, inset shadow gone, flat hairline
+   border, 30px tall, accent ring on focus — one flat
+   professional surface, header and grid together. Placed
+   before the .grn-lines rules so the grid's own 24px cells
+   (later, equal specificity) still win inside the grid. */
+.retail-shell .retail-neat.grn-one-screen input:not([type="checkbox"]),
+.retail-shell .retail-neat.grn-one-screen select {
+  min-height: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  background: var(--color-panel);
+  box-shadow: none;
+  font-size: 13px;
+  transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease;
+}
+.retail-shell .retail-neat.grn-one-screen input:not([type="checkbox"]):hover,
+.retail-shell .retail-neat.grn-one-screen select:hover {
+  border-color: var(--color-line2);
+}
+.retail-shell .retail-neat.grn-one-screen input:not([type="checkbox"]):focus,
+.retail-shell .retail-neat.grn-one-screen select:focus {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 25%, transparent);
+  outline: none;
+}
+/* (owner Dec 24, 2026, laptop photo) The forced one-screen fit
+   squeezed the sections on a laptop's shorter screen: when a
+   collapsed section (Landed-cost / Supplier benefit) opened,
+   the fixed-height flex column had no room to give, sections
+   shrank below their content and painted OVER each other —
+   the layout got worse the more was opened. Owner's rule now:
+   the panel scrolls vertically instead; sections always keep
+   their natural height and never overlap, on the laptop just
+   like on the big LCD. So the Add Purchase Card itself is the
+   vertical scroll region (the action footer stays pinned
+   below it, outside the Card), its body flows at natural
+   height, no section may shrink, and the lines grid keeps its
+   own internal scroll under a height cap so a long delivery
+   does not turn into an endless page. */
+.retail-shell .grn-one-screen > div > section {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.retail-shell .grn-one-screen .card-body {
+  flex: 0 0 auto;
+  min-height: auto;
+}
+.retail-shell .grn-one-screen .card-body > section {
+  flex-shrink: 0;
+}
+.retail-shell .grn-one-screen .grn-lines {
+  max-height: 48dvh;
+}
 .retail-shell .grn-one-screen .grn-lines {
   flex: 1 1 auto;
   min-height: 0;
