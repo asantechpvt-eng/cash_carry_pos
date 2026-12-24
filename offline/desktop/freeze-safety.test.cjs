@@ -21,7 +21,9 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 
-const mainSrc = readFileSync(join(__dirname, "main.cjs"), "utf8");
+// Windows checkout par CRLF ho sakta hai — pehle normalize
+// karo taake \n wale pins dono platforms par ek jaise chalein.
+const mainSrc = readFileSync(join(__dirname, "main.cjs"), "utf8").replace(/\r\n/g, "\n");
 
 test("sync hamesha alag child process mein, kill timer ke sath", () => {
   assert.match(mainSrc, /sync-worker\.mjs/);
