@@ -3,7 +3,7 @@
 // as a plain literal (owner Dec 15: D: install "psql failed").
 import test from "node:test";
 import assert from "node:assert/strict";
-import { prepareMigrationSql, isAlreadyExistsError, healDecision, incompletePgdataDecision, pgdataClusterMarkers, pgBinNeedsRuntimeCopy, initdbArgs, readyStateMatches } from "./launcher.mjs";
+import { prepareMigrationSql, isAlreadyExistsError, healDecision, incompletePgdataDecision, pgdataClusterMarkers, pgBinNeedsRuntimeCopy, initdbArgs, readyStateMatches, UPDATE_PROTECTED_TABLES, recordCountDrops, countsShowRealShop, backupListingLooksValid } from "./launcher.mjs";
 
 test("strips psql meta-commands and substitutes password", () => {
   const sql = [
@@ -129,4 +129,58 @@ test("cached ready state only for same version, migrations, shop and seed", () =
   assert.equal(readyStateMatches(state, { ...facts, tenantSlug: "offline-demo" }), false);
   assert.equal(readyStateMatches(state, { ...facts, seedChecked: false }), false);
   assert.equal(readyStateMatches(null, facts), false);
+});
+
+// Update safety (owner Dec 24, 2026: update se koi file ya record
+// kharab na ho). The first boot after a version change takes a
+// verified pg_dump backup BEFORE any database file runs and
+// compares protected record counts before/after; these pins lock
+// the comparison rules the launcher acts on.
+const SHOP_COUNTS = {
+  tenants: 1, users: 4, branches: 2, products: 46884, customers: 120,
+  suppliers: 55, retail_sales: 900, retail_line_items: 4000,
+  retail_sale_returns: 12, retail_cash_counts: 30, retail_cash_movements: 250,
+};
+
+test("update safety: equal or grown counts pass, any drop is named", () => {
+  assert.deepEqual(recordCountDrops(SHOP_COUNTS, SHOP_COUNTS), []);
+  assert.deepEqual(recordCountDrops(SHOP_COUNTS, { ...SHOP_COUNTS, retail_sales: 905, products: 46900 }), []);
+  assert.deepEqual(
+    recordCountDrops(SHOP_COUNTS, { ...SHOP_COUNTS, products: 46800 }),
+    [{ table: "products", before: 46884, after: 46800 }]);
+  // A table missing after the update counts as dropped to zero.
+  const afterMissing = { ...SHOP_COUNTS };
+  delete afterMissing.retail_sales;
+  assert.deepEqual(recordCountDrops(SHOP_COUNTS, afterMissing),
+    [{ table: "retail_sales", before: 900, after: 0 }]);
+  // Every protected table is watched, including the counter case:
+  // a counter legitimately has 0 sales but real products/customers.
+  for (const table of UPDATE_PROTECTED_TABLES) {
+    assert.deepEqual(
+      recordCountDrops({ ...SHOP_COUNTS, [table]: 7 }, { ...SHOP_COUNTS, [table]: 6 }),
+      [{ table, before: 7, after: 6 }], `drop in ${table} must be caught`);
+  }
+});
+
+test("update safety: backup only required when a real shop exists", () => {
+  assert.equal(countsShowRealShop(SHOP_COUNTS), true);
+  assert.equal(countsShowRealShop({ ...SHOP_COUNTS, retail_sales: 0, retail_line_items: 0 }), true);
+  const empty = Object.fromEntries(UPDATE_PROTECTED_TABLES.map((t) => [t, 0]));
+  assert.equal(countsShowRealShop(empty), false);
+  assert.equal(countsShowRealShop(null), false);
+  assert.equal(countsShowRealShop(undefined), false);
+});
+
+test("update safety: backup integrity needs real table data in the listing", () => {
+  const listing = [
+    "; Archive created at 2026-12-24",
+    "210; 1259 16391 TABLE public products postgres",
+    "3541; 0 16391 TABLE DATA public products postgres",
+    "3542; 0 16392 TABLE DATA public retail_sales postgres",
+  ].join("\n");
+  assert.equal(backupListingLooksValid(listing), true);
+  // Header-only listing (no table data) is not a restorable backup.
+  assert.equal(backupListingLooksValid("210; 1259 16391 TABLE public products postgres\n"), false);
+  assert.equal(backupListingLooksValid(""), false);
+  assert.equal(backupListingLooksValid(null), false);
 });
