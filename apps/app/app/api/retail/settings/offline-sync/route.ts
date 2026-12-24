@@ -7,7 +7,10 @@ import {
   requireSession,
   unauthorized,
 } from "@/lib/api";
-import { normalizeOfflineSyncSettings } from "@/lib/offline-sync-settings";
+import {
+  normalizeOfflineSyncSettings,
+  offlineDeviceConnected,
+} from "@/lib/offline-sync-settings";
 
 // Live header Sync popup (owner Dec 22, 2026): the same sync
 // categories/directions/auto/interval as the offline main
@@ -60,11 +63,24 @@ export async function GET() {
       conflicts: conflicts.rows,
     };
   });
+  const liveSettings = normalizeOfflineSyncSettings(
+    data.settings?.settings ?? {},
+  );
   return NextResponse.json(
     {
-      settings: normalizeOfflineSyncSettings(data.settings?.settings ?? {}),
+      settings: liveSettings,
       settingsUpdatedAt: data.settings?.updated_at ?? null,
       configured: Boolean(data.device),
+      // Header Sync dot (owner Dec 24, 2026): "connected" is the
+      // REAL state — the device actually contacted this server
+      // recently (last_seen_at is stamped only by authenticated
+      // device calls). A device that registered once and never
+      // came back is configured but NOT connected (red dot).
+      connected: offlineDeviceConnected({
+        lastSeenAt: data.device?.last_seen_at ?? null,
+        syncEnabled: liveSettings.syncEnabled,
+        intervalMinutes: liveSettings.intervalMinutes,
+      }),
       deviceName: data.device?.name ?? null,
       lastSyncAt: data.device?.last_seen_at ?? null,
       conflicts: data.conflicts.map((c) => ({

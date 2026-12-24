@@ -15,6 +15,7 @@
       "gpu-mode.cjs",
       "sync-server.cjs",
       "sync-watcher.cjs",
+      "sync-connection.cjs",
       "cursor-mode.cjs",
       "cursor-scheme.cjs",
       "cursor-guard.cjs",
@@ -139,7 +140,7 @@
     "dist": "electron-builder --win nsis --x64",
     "dist:linux": "electron-builder --linux AppImage deb --x64"
   },
-  "version": "1.1.156",
+  "version": "1.1.157",
   "dependencies": {
     "electron-updater": "6.3.9"
   },

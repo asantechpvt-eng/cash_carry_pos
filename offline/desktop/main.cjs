@@ -40,6 +40,7 @@ const { GPU_FLAG_FILE, bootFlagPlan, decideGpuMode, nextBlankStreak, shouldFallb
 const { SYNC_SERVER_FILE, normalizeSyncServerUrl, planSyncServerChange, pickRegisteredServerUrl, isRetiredSyncServerUrl, planRetiredSyncCleanup, firstSyncPendingLive } = require("./sync-server.cjs");
 const { BUSY_CURSOR_CSS, busyCursorSuppressed } = require("./cursor-mode.cjs");
 const { WATCH_POLL_MS, WATCH_DEBOUNCE_MS, pendingChanged, watcherGateOpen, deltaDue } = require("./sync-watcher.cjs");
+const { planSyncProbe, resolveSyncConnected, probeCacheFresh } = require("./sync-connection.cjs");
 const { BUSY_SLOTS, cursorSchemePlan, regAddArgs, regQueryArgs, parseRegValue, cursorReloadArgs, schemeApplied } = require("./cursor-scheme.cjs");
 const { REASSERT_INTERVAL_MS, cursorReassertPoint } = require("./cursor-guard.cjs");
 const {
@@ -1290,11 +1291,45 @@ function retireLegacySyncServer() {
   } catch (e) { log(`[sync] Could not retire the old sync server files: ${e.message}`); }
   return plan;
 }
-ipcMain.handle("offline:sync-status", () => {
+// Header Sync dot real connection probe (owner Dec 24, 2026):
+// the dot is green only when a probe just proved the connection
+// (sync-connection.cjs) — a stored registration alone proves
+// nothing. Results are cached per target so the header's status
+// polls (15 s, 2 s with the popup open) never hammer the sync
+// server or the LAN.
+const syncProbeCache = new Map();
+async function probeSyncCloud(serverUrl, deviceToken) {
+  const key = `cloud:${serverUrl}`;
+  const cached = syncProbeCache.get(key);
+  if (probeCacheFresh(cached, Date.now())) return cached.ok;
+  let ok = false;
+  try {
+    const res = await fetch(`${serverUrl}/api/offline-sync/ping`, {
+      headers: { Authorization: `Bearer ${deviceToken}` },
+      signal: AbortSignal.timeout(4_000),
+    });
+    ok = res.ok;
+  } catch { ok = false; }
+  syncProbeCache.set(key, { at: Date.now(), ok });
+  return ok;
+}
+async function probeSyncMain() {
+  const cached = syncProbeCache.get("main");
+  if (probeCacheFresh(cached, Date.now())) return cached.ok;
+  let ok = false;
+  try {
+    const cfg = readRoleConfig();
+    if (cfg?.mainHost) ok = await probeMain(cfg.mainHost, APP_PORT);
+  } catch { ok = false; }
+  syncProbeCache.set("main", { at: Date.now(), ok });
+  return ok;
+}
+ipcMain.handle("offline:sync-status", async () => {
   let status = {};
   try { status = JSON.parse(readFileSync(join(DATA_DIR, "sync-status.json"), "utf8")); } catch { /* never synced */ }
   let configured = false;
   let configuredServerUrl = null;
+  let configuredDeviceToken = null;
   try {
     const cfg = JSON.parse(readFileSync(join(DATA_DIR, "sync-config.json"), "utf8"));
     // A stored registration on the retired host counts as NOT
@@ -1302,13 +1337,40 @@ ipcMain.handle("offline:sync-status", () => {
     // boot cleanup moves the file aside; this filter also covers
     // a file restored while the app is already running.
     configured = Boolean(cfg.serverUrl && cfg.deviceToken) && !isRetiredSyncServerUrl(cfg.serverUrl);
-    if (configured) configuredServerUrl = cfg.serverUrl;
+    if (configured) {
+      configuredServerUrl = cfg.serverUrl;
+      configuredDeviceToken = cfg.deviceToken;
+    }
   } catch { /* not connected yet */ }
+  const settingsNow = syncSettings();
+  const probeKind = planSyncProbe({
+    role: currentRole,
+    configured,
+    syncEnabled: settingsNow.syncEnabled,
+  });
+  let cloudProbeOk;
+  let mainProbeOk;
+  if (probeKind === "cloud" && configuredServerUrl && configuredDeviceToken) {
+    cloudProbeOk = await probeSyncCloud(configuredServerUrl, configuredDeviceToken);
+  } else if (probeKind === "main") {
+    mainProbeOk = await probeSyncMain();
+  }
+  const connected = resolveSyncConnected({
+    role: currentRole,
+    configured,
+    syncEnabled: settingsNow.syncEnabled,
+    cloudProbeOk,
+    mainProbeOk,
+  });
   return {
-    ...syncSettings(),
+    ...settingsNow,
     role: currentRole,
     running: syncRunning,
     configured,
+    // Real connection state for the header Sync dot (owner
+    // Dec 24, 2026): probe-proven just now, never inferred from
+    // the mere presence of a stored registration.
+    connected,
     // Sync server address (owner Dec 24, 2026): the popup shows
     // which address this main computer syncs with and prefills the
     // connect form with it — the active config address first, else

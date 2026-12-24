@@ -22,6 +22,7 @@ import {
 } from "@/lib/boot-identity";
 import { cacheCurrentDocument } from "@/lib/page-cache";
 import { canOpenSyncPopup } from "@/lib/retail-permissions-core";
+import { syncDotConnected } from "@/lib/sync-dot";
 import SyncCategories, {
   SyncConflictLog,
   defaultSyncCategories,
@@ -1161,7 +1162,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [syncMsg, setSyncMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [syncInfo, setSyncInfo] = useState<{
     syncEnabled?: boolean; autoSync: boolean; intervalMinutes: number; running: boolean;
-    configured: boolean; lastSyncAt: string | null; pending: number | null;
+    configured: boolean; connected?: boolean | null; lastSyncAt: string | null; pending: number | null;
     serverUrl?: string | null;
     role?: string; pulled?: number | null; importMode?: string | null;
     fullImportCompletedAt?: string | null; lastError?: string | null;
@@ -1312,6 +1313,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     };
     settingsUpdatedAt: string | null;
     configured: boolean;
+    connected?: boolean | null;
     deviceName: string | null;
     lastSyncAt: string | null;
     conflicts?: SyncConflictView[] | null;
@@ -2601,6 +2603,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       : dedupeSidebarItems([...visibleNavItems, ...sidebarInnerEntries]);
   const searchedNavItems = filterSidebarItems(searchableNavItems, navQuery);
 
+  // Header Sync dot (owner Dec 24, 2026): green only on a REAL
+  // connection, red otherwise. The bridge / live API report the
+  // real state in `connected` (authenticated probe / device
+  // last-seen); "configured" alone (registered once) no longer
+  // paints the dot green.
+  const syncConnected = syncDotConnected(syncInfo);
+  const liveSyncConnected = syncDotConnected(liveSync);
+
   // "retail-shell" (Xona clone, Nov 2026; extended to the whole
   // retail family Nov 2026 — owner rule 10 Nov 2026: the bakery
   // sidebar must look AND behave exactly like retail's): every
@@ -3147,48 +3157,49 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       connection popup" for them in Users. */}
                   {syncInfo && (isCounterSystem ? (
                     <span
-                      title={syncInfo.configured ? "Connected to main computer" : "Main computer not connected"}
-                      aria-label={syncInfo.configured ? "Connected to main computer" : "Main computer not connected"}
+                      title={syncConnected ? "Connected to main computer" : "Main computer not connected"}
+                      aria-label={syncConnected ? "Connected to main computer" : "Main computer not connected"}
                       className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#ddd3c4] bg-white shadow-sm"
                     >
                       <span
                         aria-hidden="true"
-                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${syncInfo.configured ? "bg-[#22c55e]" : "bg-[#bfa06f]"}`}
+                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${syncConnected ? "bg-[#22c55e]" : "bg-[#dc2626]"}`}
                       />
                     </span>
                   ) : syncPopupAllowed ? (
                     <button
                       type="button"
-                      title={syncInfo.configured ? (syncInfo.lastSyncAt ? `Sync — Connected · Last sync: ${new Date(syncInfo.lastSyncAt).toLocaleString()}` : "Sync — Connected") : "Sync — Not connected"}
+                      title={syncConnected ? (syncInfo.lastSyncAt ? `Sync — Connected · Last sync: ${new Date(syncInfo.lastSyncAt).toLocaleString()}` : "Sync — Connected") : "Sync — Not connected"}
                       aria-label="Sync"
                       className="flex h-7 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#7d423c] to-[#9c554d] px-2 text-[11px] font-extrabold leading-none text-white shadow-sm ring-1 ring-[#bfa06f]/70 transition hover:brightness-110"
                       onClick={() => { setSyncMsg(null); setSyncReconnect(false); setSyncOpen(true); void refreshSync(); }}
                     >
                       <IconRefresh className={`h-3 w-3 text-[#f5c542]${syncInfo.running ? " animate-spin" : ""}`} />
                       <span>Sync</span>
-                      {/* Dot only (owner Dec 16): green = connected,
-                          default gold dot = not connected. No word. */}
+                      {/* Dot only (owner Dec 16; colour rule Dec 24):
+                          green = actually connected, red = not
+                          connected. No word. */}
                       <span
                         aria-hidden="true"
-                        className={`h-2 w-2 shrink-0 rounded-full ring-1 ring-white/40 ${syncInfo.configured ? "bg-[#34d399]" : "bg-[#f5c542]"}`}
+                        className={`h-2 w-2 shrink-0 rounded-full ring-1 ring-white/40 ${syncConnected ? "bg-[#34d399]" : "bg-[#ef4444]"}`}
                       />
                     </button>
                   ) : (
                     <span
-                      title={syncInfo.configured ? "Connected" : "Not connected"}
-                      aria-label={syncInfo.configured ? "Connected" : "Not connected"}
+                      title={syncConnected ? "Connected" : "Not connected"}
+                      aria-label={syncConnected ? "Connected" : "Not connected"}
                       className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#ddd3c4] bg-white shadow-sm"
                     >
                       <span
                         aria-hidden="true"
-                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${syncInfo.configured ? "bg-[#22c55e]" : "bg-[#bfa06f]"}`}
+                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${syncConnected ? "bg-[#22c55e]" : "bg-[#dc2626]"}`}
                       />
                     </span>
                   ))}
                   {isLiveOwnerSync && liveSync && (
                     <button
                       type="button"
-                      title={liveSync.configured ? (liveSync.lastSyncAt ? `Sync — Offline main connected · Last sync: ${new Date(liveSync.lastSyncAt).toLocaleString()}` : "Sync — Offline main connected") : "Sync — Offline main not connected yet"}
+                      title={liveSyncConnected ? (liveSync.lastSyncAt ? `Sync — Offline main connected · Last sync: ${new Date(liveSync.lastSyncAt).toLocaleString()}` : "Sync — Offline main connected") : "Sync — Offline main not connected"}
                       aria-label="Sync"
                       className="flex h-7 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#7d423c] to-[#9c554d] px-2 text-[11px] font-extrabold leading-none text-white shadow-sm ring-1 ring-[#bfa06f]/70 transition hover:brightness-110"
                       onClick={() => { setLiveSyncMsg(null); setLiveSyncOpen(true); void refreshLiveSync(); }}
@@ -3197,7 +3208,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       <span>Sync</span>
                       <span
                         aria-hidden="true"
-                        className={`h-2 w-2 shrink-0 rounded-full ring-1 ring-white/40 ${liveSync.configured ? "bg-[#34d399]" : "bg-[#f5c542]"}`}
+                        className={`h-2 w-2 shrink-0 rounded-full ring-1 ring-white/40 ${liveSyncConnected ? "bg-[#34d399]" : "bg-[#ef4444]"}`}
                       />
                     </button>
                   )}
