@@ -3433,7 +3433,7 @@ export default function RetailSettingsApp() {
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
         title="System Configuration"
-        subtitle="AsanTech Retail POS — tax treatment and FBR readiness, plus receipt customisation, for this shop."
+        subtitle="Every shop setting in one place — pick a setting to open it. Printer and slip settings live on the Printers page."
         back="sidebar"
         tone="light"
       />
@@ -3447,6 +3447,11 @@ export default function RetailSettingsApp() {
       )}
       <ErrorBox error={error} onDismiss={() => setError(null)} />
 
+      {/* Settings home grid (owner Dec 24, 2026): one clean
+          screen of setting tiles — a tile click opens that one
+          setting as a popup (see SettingsCard), the rest stay
+          closed. */}
+      <div className="grid items-stretch gap-3 sm:grid-cols-2 xl:grid-cols-3">
       <div id="settings-branch-change" className="scroll-mt-24">
       <BranchChangeCard />
       </div>
@@ -3699,6 +3704,7 @@ export default function RetailSettingsApp() {
 
       <div id="settings-month-closing" className="scroll-mt-24">
       <MonthClosingCard />
+      </div>
       </div>
       </div>
     </div>
