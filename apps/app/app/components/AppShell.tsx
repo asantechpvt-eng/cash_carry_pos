@@ -3512,88 +3512,89 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     }
                   }}
                 >
-                  <p className="text-sm leading-relaxed text-[#5c4633]">
-                    Sign in once with the <strong>live owner account</strong>.
-                    {syncInfo.configured ? " This reconnects the main computer safely." : ""}{" "}
-                    No token is needed.
-                  </p>
-                  <p className="rounded-xl bg-amber-50 px-3 py-2 text-[13px] font-bold text-amber-900 ring-1 ring-amber-200">
-                    This connection can only be made from the main
-                    computer — one main computer per shop. Signing in
-                    here makes THIS computer the shop&apos;s one sync
-                    connection; counters connect through it, never to
-                    the sync server themselves.
-                  </p>
-                  <label className="block">
-                    <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-[#8a6d1f]">Sync server address</span>
-                    <input
-                      value={syncServer}
-                      onChange={(e) => setSyncServer(e.target.value)}
-                      autoComplete="off"
-                      spellCheck={false}
-                      className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3.5 py-3 text-[15px] font-semibold outline-none focus:border-[#9c554d] focus:ring-2 focus:ring-[#bfa06f]/40"
-                      placeholder="pos.akcc.pk"
-                    />
-                    <span className="mt-1 block text-xs font-semibold text-[#8a6d1f]">
-                      Your shop&apos;s own sync address. Changing it takes effect only after this sign-in succeeds — sync keeps working on the old address until then.
-                    </span>
-                  </label>
-                  <label className="block">
-                    <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-[#8a6d1f]">Live owner username</span>
-                    <input
-                      value={syncUsername}
-                      onChange={(e) => setSyncUsername(e.target.value)}
-                      autoComplete="username"
-                      className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3.5 py-3 text-[15px] font-semibold outline-none focus:border-[#9c554d] focus:ring-2 focus:ring-[#bfa06f]/40"
-                      placeholder="Username"
-                      autoFocus
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-[#8a6d1f]">Live owner password</span>
-                    <input
-                      type="password"
-                      value={syncPassword}
-                      onChange={(e) => setSyncPassword(e.target.value)}
-                      autoComplete="current-password"
-                      className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3.5 py-3 text-[15px] font-semibold outline-none focus:border-[#9c554d] focus:ring-2 focus:ring-[#bfa06f]/40"
-                      placeholder="Password"
-                    />
-                  </label>
-                  <button
-                    type="submit"
-                    disabled={syncBusy || !syncUsername.trim() || !syncPassword || !syncServer.trim()}
-                    className="w-full rounded-2xl bg-gradient-to-r from-[#7d423c] to-[#9c554d] px-4 py-3.5 text-base font-black text-white shadow ring-1 ring-[#bfa06f]/70 transition hover:brightness-110 disabled:opacity-50"
-                  >
-                    {syncBusy ? "Connecting…" : syncInfo.configured ? "Reconnect Main Computer" : "Connect Main Computer"}
-                  </button>
-                  {syncInfo.configured ? (
+                  <div className="space-y-3 rounded-3xl bg-white p-4 ring-2 ring-[#9c554d]/60">
+                    <p className="text-base font-black text-[#5d3a36]">
+                      {syncInfo.configured ? "Reconnect this main computer" : "Connect this main computer"}
+                    </p>
+                    <label className="block">
+                      <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-[#8a6d1f]">Step 1 · Sync server address</span>
+                      <input
+                        value={syncServer}
+                        onChange={(e) => setSyncServer(e.target.value)}
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="w-full rounded-xl border-2 border-[#9c554d]/50 bg-[#faf8f5] px-3.5 py-3.5 text-lg font-extrabold text-[#5d3a36] outline-none focus:border-[#9c554d] focus:ring-2 focus:ring-[#bfa06f]/40"
+                        placeholder="pos.akcc.pk"
+                        autoFocus
+                      />
+                      <span className="mt-1 block text-xs font-semibold text-[#8a6d1f]">
+                        The address of your live site — the same address you open in the browser.
+                      </span>
+                    </label>
+                    <p className="text-xs font-bold uppercase tracking-wide text-[#8a6d1f]">Step 2 · Sign in with the live owner account</p>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="block">
+                        <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-[#8a6d1f]">Live owner username</span>
+                        <input
+                          value={syncUsername}
+                          onChange={(e) => setSyncUsername(e.target.value)}
+                          autoComplete="username"
+                          className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3.5 py-3 text-[15px] font-semibold outline-none focus:border-[#9c554d] focus:ring-2 focus:ring-[#bfa06f]/40"
+                          placeholder="Username"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-[#8a6d1f]">Live owner password</span>
+                        <input
+                          type="password"
+                          value={syncPassword}
+                          onChange={(e) => setSyncPassword(e.target.value)}
+                          autoComplete="current-password"
+                          className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3.5 py-3 text-[15px] font-semibold outline-none focus:border-[#9c554d] focus:ring-2 focus:ring-[#bfa06f]/40"
+                          placeholder="Password"
+                        />
+                      </label>
+                    </div>
                     <button
-                      type="button"
-                      className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3 py-2.5 text-sm font-extrabold text-[#5d3a36] transition hover:bg-[#f1eadf]"
-                      onClick={() => setSyncReconnect(false)}
-                    >Cancel</button>
-                  ) : null}
+                      type="submit"
+                      disabled={syncBusy || !syncUsername.trim() || !syncPassword || !syncServer.trim()}
+                      className="w-full rounded-2xl bg-gradient-to-r from-[#7d423c] to-[#9c554d] px-4 py-3.5 text-base font-black text-white shadow ring-1 ring-[#bfa06f]/70 transition hover:brightness-110 disabled:opacity-50"
+                    >
+                      {syncBusy ? "Connecting…" : syncInfo.configured ? "Reconnect Main Computer" : "Connect Main Computer"}
+                    </button>
+                    {syncInfo.configured ? (
+                      <button
+                        type="button"
+                        className="w-full rounded-xl border border-[#ddd3c4] bg-white px-3 py-2.5 text-sm font-extrabold text-[#5d3a36] transition hover:bg-[#f1eadf]"
+                        onClick={() => setSyncReconnect(false)}
+                      >Cancel</button>
+                    ) : null}
+                    <p className="text-center text-xs font-semibold text-[#8a6d1f]">
+                      Only the main computer connects — one per shop. Counters work through it.
+                    </p>
+                  </div>
                 </form>
               ) : (
                 <div className="space-y-3">
                   {syncInfo.serverUrl ? (
-                    <p className="rounded-2xl bg-white px-4 py-3 text-sm font-semibold text-[#6f5b3e] ring-1 ring-[#ead9b0]">
-                      Sync server:{" "}
-                      <span className="font-extrabold text-[#5d3a36]">
+                    <div className="rounded-2xl bg-white px-4 py-3 ring-2 ring-[#9c554d]/40">
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Sync server:</p>
+                      <p className="mt-0.5 text-lg font-black leading-tight text-[#5d3a36]">
                         {syncInfo.serverUrl.replace(/^https?:\/\//, "").replace(/\/$/, "")}
-                      </span>
-                      {" "}— to change it, use Reconnect below and enter the new address.
-                    </p>
+                      </p>
+                      <p className="mt-0.5 text-xs font-semibold text-[#8a6d1f]">
+                        To change the address, use Reconnect below.
+                      </p>
+                    </div>
                   ) : null}
                   <p className="rounded-2xl bg-[#f6f1e9] px-4 py-3 text-sm font-semibold text-[#6f5b3e] ring-1 ring-[#bfa06f]/50">
                     {syncInfo.syncEnabled === false
-                      ? "Sync is OFF. Turn Sync ON below to start syncing again."
+                      ? "Sync is OFF — turn it ON below."
                       : syncInfo.running
-                      ? "Sync is running in the background. Punching will not slow down."
+                      ? "Syncing now in the background."
                       : syncInfo.fullImportCompletedAt
-                        ? "Live shop data is imported. Only changed data syncs now."
-                        : "Connected. Nothing imports by itself — press Sync Now, Import All, Full Everything, or Upload First Time when you are ready."}
+                        ? "Connected. Only changed data syncs now."
+                        : "Connected. Nothing imports by itself — choose an action below."}
                   </p>
                   {syncInfo.lastError ? (
                     <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-bold text-red-800 ring-1 ring-red-200">
@@ -3607,14 +3608,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   ) : null}
                   <div className="space-y-2">
                     <p className="text-xs font-bold uppercase tracking-wide text-[#8a6d1f]">
-                      Choose what to sync — nothing starts by itself
+                      Sync actions — nothing starts by itself
                     </p>
                     {([
-                      ["selected", "Sync Now", "Ticked categories only, both ways. Live changes come here, offline work goes live."],
-                      ["import-all", "Import All from Live", "Full live data import into this computer for the ticked categories."],
-                      ["full-everything", "Full Everything", "Every category, both ways, one time. Live and offline become the same."],
+                      ["selected", "Sync Now", "Ticked categories only, both ways."],
+                      ["import-all", "Import All from Live", "Full live data import into this computer."],
+                      ["full-everything", "Full Everything", "Every category, both ways, one time."],
                       ...((!syncInfo.fullImportCompletedAt || syncInfo.firstSyncPending)
-                        ? [["upload-first", "Upload First Time", "First time on a new sync server: send THIS computer's data up to the server. Nothing is imported."] as const]
+                        ? [["upload-first", "Upload First Time", "First time on a new server: send this computer's data up. Nothing is imported."] as const]
                         : []),
                     ] as const).map(([mode, label, hint]) => (
                       <button
@@ -3760,43 +3761,67 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               >×</button>
             </div>
             <div className="space-y-4 px-5 py-5">
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-2xl bg-white px-2 py-3 ring-1 ring-[#ead9b0]">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Offline main</p>
-                  <p className={`mt-1 text-sm font-extrabold ${liveSync.connected ? "text-emerald-700" : "text-red-700"}`}>
-                    {liveSync.connected ? (liveSync.deviceName || "Connected") : "Not connected"}
+              <div className={`rounded-2xl px-4 py-3.5 ring-1 ${liveSync.connected ? "bg-emerald-50 ring-emerald-300" : "bg-white ring-[#ead9b0]"}`}>
+                <div className="flex items-center gap-2.5">
+                  <span className={`h-3.5 w-3.5 shrink-0 rounded-full ${liveSync.connected ? "bg-emerald-500" : liveSync.configured ? "bg-red-500" : "bg-[#bfa06f]"}`} />
+                  <p className={`text-base font-black ${liveSync.connected ? "text-emerald-900" : "text-[#5d3a36]"}`}>
+                    {liveSync.connected
+                      ? "Main computer is connected"
+                      : liveSync.configured
+                        ? "Main computer is not connected right now"
+                        : "No main computer connected yet"}
                   </p>
                 </div>
-                <div className="rounded-2xl bg-white px-2 py-3 ring-1 ring-[#ead9b0]">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Last sync</p>
-                  <p className="mt-1 truncate text-sm font-extrabold">
-                    {liveSync.lastSyncAt
-                      ? new Date(liveSync.lastSyncAt).toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
-                      : "Not yet"}
+                {liveSync.configured ? (
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    <div className="rounded-xl bg-white/80 px-3 py-2 ring-1 ring-[#ead9b0]">
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Computer</p>
+                      <p className="mt-0.5 truncate text-sm font-extrabold text-[#5d3a36]">
+                        {liveSync.deviceName || "Main Computer"}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white/80 px-3 py-2 ring-1 ring-[#ead9b0]">
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Connected to</p>
+                      <p className="mt-0.5 truncate text-sm font-extrabold text-[#5d3a36]">
+                        {typeof window !== "undefined" ? window.location.host : ""}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white/80 px-3 py-2 ring-1 ring-[#ead9b0]">
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Last sync</p>
+                      <p className="mt-0.5 truncate text-sm font-extrabold text-[#5d3a36]">
+                        {liveSync.lastSyncAt
+                          ? new Date(liveSync.lastSyncAt).toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
+                          : "Not yet"}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="mt-1 text-[13px] font-semibold text-[#6f5b3e]">
+                    Connect it from the main computer — the address is below.
                   </p>
-                </div>
-                <div className="rounded-2xl bg-white px-2 py-3 ring-1 ring-[#ead9b0]">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Waiting work</p>
-                  <p className="mt-1 text-sm font-extrabold">On offline main</p>
-                </div>
+                )}
               </div>
-              <p className="rounded-2xl bg-[#f6f1e9] px-4 py-3 text-sm font-semibold text-[#6f5b3e] ring-1 ring-[#bfa06f]/50">
-                {liveSync.connected
-                  ? "The offline main computer is connected — it contacted this server just now. Settings saved here reach it on the next sync. The newer change wins — settings changed on the offline main will show here after it syncs."
-                  : liveSync.configured
-                    ? "The offline main computer is registered but has NOT contacted this server recently, so it is not connected right now. Settings saved here will reach it when it connects again."
-                    : "The offline main computer is not connected yet. Connect it from its header Sync popup; settings saved here will apply when it first syncs."}
-              </p>
-              <p className="rounded-2xl bg-white px-4 py-3 text-sm font-semibold text-[#6f5b3e] ring-1 ring-[#ead9b0]">
-                Sync connects only from the main computer — one main
-                computer per shop. Counters never connect to the sync
-                server themselves; they work through the main
-                computer. The detailed data movement report (what
-                moved, when, which way, how much — with date,
-                direction and category filters) is in the Sync popup
-                on the offline main computer, where the movement
-                happens.
-              </p>
+              <div className="rounded-2xl bg-white px-4 py-3.5 ring-2 ring-[#9c554d]/50">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-[#8a6d1f]">Sync server address</p>
+                <p className="mt-0.5 text-lg font-black leading-tight text-[#5d3a36]">
+                  {typeof window !== "undefined" ? window.location.host : ""}
+                </p>
+                <p className="mt-1 text-[13px] font-semibold leading-relaxed text-[#6f5b3e]">
+                  To connect the shop: on the <strong>main computer</strong>, open the
+                  offline app, tap <strong>Sync</strong> in the top bar, type this address
+                  in <strong>“Sync server address”</strong> and sign in with the live
+                  owner account. Sync connects only from the main computer —
+                  counters work through it. The data movement report is in that
+                  same Sync popup on the main computer.
+                </p>
+              </div>
+              {liveSync.configured ? (
+                <p className="rounded-2xl bg-[#f6f1e9] px-4 py-3 text-sm font-semibold text-[#6f5b3e] ring-1 ring-[#bfa06f]/50">
+                  {liveSync.connected
+                    ? "Settings saved here reach the main computer on its next sync."
+                    : "Settings saved here apply when the main computer connects again."}
+                </p>
+              ) : null}
               <button
                 type="button"
                 className={`w-full rounded-xl px-3 py-2.5 text-sm font-extrabold ring-1 transition ${liveSync.settings.syncEnabled === false ? "bg-red-50 text-red-800 ring-red-200 hover:bg-red-100" : "bg-[#f6f1e9] text-[#6f5b3e] ring-[#bfa06f]/50 hover:bg-[#f1eadf]"}`}
@@ -3806,8 +3831,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               </button>
               {liveSync.settings.syncEnabled === false ? (
                 <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 ring-1 ring-amber-200">
-                  Sync OFF applies on the offline main at its next sync. After
-                  that, turn Sync back ON from the offline main computer.
+                  Applies on the main computer at its next sync.
                 </p>
               ) : null}
               <div className="flex items-center gap-2">
@@ -3833,12 +3857,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               </div>
               <div className="space-y-2">
                 <p className="text-xs font-bold uppercase tracking-wide text-[#8a6d1f]">
-                  Choose what to sync — nothing starts by itself
+                  Sync actions — nothing starts by itself
                 </p>
                 {([
-                  ["selected", "Sync Now", "Ticked categories only, both ways, on the offline main's next sync."],
-                  ["import-all", "Import All from Live", "Full live data import into the offline main for the ticked categories."],
-                  ["full-everything", "Full Everything", "Every category, both ways, one time. Live and offline become the same."],
+                  ["selected", "Sync Now", "Ticked categories, both ways, on the main computer's next sync."],
+                  ["import-all", "Import All from Live", "Full live data import into the main computer."],
+                  ["full-everything", "Full Everything", "Every category, both ways, one time."],
                 ] as const).map(([mode, label, hint]) => (
                   <button
                     key={mode}

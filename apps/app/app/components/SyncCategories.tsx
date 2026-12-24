@@ -94,8 +94,7 @@ export default function SyncCategories({
         <div>
           <h3 className="text-sm font-black text-[#5d3a36]">What syncs</h3>
           <p className="text-xs font-medium text-[#8a6d1f]">
-            Choose each category and direction. OFF never loses data —
-            waiting work syncs exact when turned back ON.
+            OFF never loses data — it syncs when turned back ON.
           </p>
         </div>
         <div className="flex shrink-0 gap-4 text-[10px] font-black uppercase tracking-wide text-[#8a6d1f]">
@@ -150,10 +149,9 @@ export default function SyncCategories({
         })}
       </div>
       <p className="px-1 text-xs font-medium text-[#8a6d1f]">
-        Shop and branches always sync so data never mixes. Printer and
-        this computer&apos;s device settings never sync. When the same
-        record changes on both sides, the newer change wins and the
-        older one is kept in the conflict log below.
+        Printer settings never sync. If the same record changes on both
+        sides, the newer change wins; the older one stays in the
+        conflict log below.
       </p>
     </div>
   );
