@@ -3615,9 +3615,16 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       ["selected", "Sync Now", "Ticked categories only, both ways."],
                       ["import-all", "Import All from Live", "Full live data import into this computer."],
                       ["full-everything", "Full Everything", "Every category, both ways, one time."],
+                      // Full offline -> online upload is ALWAYS offered
+                      // (owner Dec 24, 2026): after a live reset the
+                      // server can be empty while this computer's local
+                      // first-sync stamp says "done" — the owner must
+                      // still be able to send all data up. The label is
+                      // "Upload First Time" only while this server has
+                      // not received the first upload yet.
                       ...((!syncInfo.fullImportCompletedAt || syncInfo.firstSyncPending)
                         ? [["upload-first", "Upload First Time", "First time on a new server: send this computer's data up. Nothing is imported."] as const]
-                        : []),
+                        : [["upload-first", "Upload All Data to Live", "Send all of this computer's data to the live server. Nothing is imported."] as const]),
                     ] as const).map(([mode, label, hint]) => (
                       <button
                         key={mode}
