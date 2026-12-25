@@ -692,6 +692,40 @@ export default function PrintersCard() {
             </section>
 
             <section>
+              <h3 className="mb-2 text-sm font-semibold text-ink">Slip margins</h3>
+              <div className="grid gap-4 sm:grid-cols-2">
+                {numberField(
+                  "Top margin (mm)",
+                  "Blank space before the slip starts. 0 starts the slip right away.",
+                  settings.topMarginMm,
+                  (n) => ({ topMarginMm: n }),
+                  0, 30, 0.5,
+                )}
+                {numberField(
+                  "Bottom margin (mm)",
+                  "Extra blank space after the footer, before the cut. 0 is the standard slip.",
+                  settings.bottomMarginMm,
+                  (n) => ({ bottomMarginMm: n }),
+                  0, 30, 0.5,
+                )}
+                {numberField(
+                  "Left margin (mm)",
+                  "Blank space on the left edge of the slip. A minus value widens the slip.",
+                  settings.leftMarginMm,
+                  (n) => ({ leftMarginMm: n }),
+                  -6, 10, 0.5,
+                )}
+                {numberField(
+                  "Right margin (mm)",
+                  "Blank space on the right edge of the slip. A minus value widens the slip.",
+                  settings.rightMarginMm,
+                  (n) => ({ rightMarginMm: n }),
+                  -6, 10, 0.5,
+                )}
+              </div>
+            </section>
+
+            <section>
               <h3 className="mb-2 text-sm font-semibold text-ink">Branch, address &amp; phone</h3>
               <div className="grid gap-4">
                 {branch ? (

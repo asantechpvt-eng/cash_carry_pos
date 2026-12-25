@@ -32,6 +32,7 @@ import {
   effectiveCopies,
   effectiveLineSpacingDots,
   marginDots,
+  marginFeedDots,
   readLocalPrinterSettings,
   resolvePrinterSettings,
   withShopSlipDesign,
@@ -232,6 +233,9 @@ async function sendOneBillCopy(input: {
       paperWidthMm: settings.paperWidthMm,
       fontFamily: settings.fontFamily,
       fontWeightValue: settings.fontWeightValue,
+      leftMarginMm: settings.leftMarginMm,
+      topMarginMm: settings.topMarginMm,
+      bottomMarginMm: settings.bottomMarginMm,
     });
     const sent = await printViaAsanPrint(
       printer ?? "POS-80",
@@ -428,6 +432,12 @@ export function slipTextWithSettings(
     settings.topFeedLines > 0
       ? `\x1bd${String.fromCharCode(Math.min(50, settings.topFeedLines))}`
       : "";
+  // Top/bottom margins (owner Dec 25, 2026: chaaron margins
+  // adjustable): ESC J exact-dot feeds, 0 = nothing emitted.
+  const topMargin =
+    settings.topMarginMm > 0
+      ? `\x1bJ${String.fromCharCode(marginFeedDots(settings.topMarginMm))}`
+      : "";
   // Reverse feed (ESC e) HAMESHA band (owner Dec 24 photo):
   // negative bottomFeedLines ab 0 feed hai — kagaz peeche
   // jaane se footer kat kar agli slip ke upar print hota tha.
@@ -435,10 +445,14 @@ export function slipTextWithSettings(
     settings.bottomFeedLines > 0
       ? `\x1bd${String.fromCharCode(Math.min(50, settings.bottomFeedLines))}`
       : "";
+  const bottomMargin =
+    settings.bottomMarginMm > 0
+      ? `\x1bJ${String.fromCharCode(marginFeedDots(settings.bottomMarginMm))}`
+      : "";
   return (
-    prefix + top +
+    prefix + topMargin + top +
     text.split("\n").map((line) => alignLine(line).trimEnd()).join("\n") + "\n" +
-    extra(settings.footerText) + "\x1b2\n" + bottom
+    extra(settings.footerText) + "\x1b2\n" + bottom + bottomMargin
   );
 }
 
@@ -689,6 +703,9 @@ export async function sendPrinterTestPrint(input: {
             paperWidthMm: settings.paperWidthMm,
             fontFamily: settings.fontFamily,
             fontWeightValue: settings.fontWeightValue,
+            leftMarginMm: settings.leftMarginMm,
+            topMarginMm: settings.topMarginMm,
+            bottomMarginMm: settings.bottomMarginMm,
           })
         : null;
     const sent = await printViaAsanPrint(

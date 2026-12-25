@@ -103,6 +103,17 @@ export interface RetailPrinterSettings {
   topFeedLines: number;
   leftMarginMm: number;
   rightMarginMm: number;
+  /** Blank space before the slip starts, in mm (owner
+   *  Dec 25, 2026: "top, left, right, bottom chaaron margins
+   *  set karne ke options"). 0 = the slip starts right away,
+   *  as the fixed design does. One of the owner-adjustable
+   *  slip fields — see FIXED_SLIP_DESIGN. */
+  topMarginMm: number;
+  /** Extra blank space after the footer, before the cut, in
+   *  mm — on top of the standard bottom feed that clears the
+   *  cutter (owner Dec 25, 2026: chaaron margins). 0 = the
+   *  standard slip exactly. Owner-adjustable, see above. */
+  bottomMarginMm: number;
   lineSpacing: PrinterLineSpacing;
   /** Manual line spacing typed by owner (1.0-2.2). */
   lineSpacingValue: number;
@@ -135,6 +146,8 @@ export const DEFAULT_PRINTER_SETTINGS: RetailPrinterSettings = {
   topFeedLines: 0,
   leftMarginMm: 1.5,
   rightMarginMm: 1.5,
+  topMarginMm: 0,
+  bottomMarginMm: 0,
   lineSpacing: "normal",
   lineSpacingValue: 1.5,
   headerLines: [],
@@ -218,9 +231,14 @@ export function fontWeightPresetValue(w: PrinterFontWeight): number {
  *  "headings ke liye bold normal choose karne ka option").
  *  They change only which face / how dark the letters are —
  *  never the layout, pitch or width — so they cannot bring
- *  back the overlap/double faults. normalizePrinterSettings
- *  preserves exactly these (validated + clamped) and pins
- *  everything else. */
+ *  back the overlap/double faults. The FOUR SLIP MARGINS
+ *  (top, left, right, bottom — owner Dec 25, 2026: "chaaron
+ *  margins set karne ke options slip settings mein hon,
+ *  fixed design waisa hi rahe, sirf margins adjustable hon")
+ *  are adjustable the same way: they move the fixed layout
+ *  on the paper, never the layout itself, its pitch or its
+ *  columns. normalizePrinterSettings preserves exactly these
+ *  (validated + clamped) and pins everything else. */
 export const FIXED_SLIP_DESIGN: SlipDesign = {
   paperWidthMm: 80,
   template: "classic",
@@ -239,6 +257,8 @@ export const FIXED_SLIP_DESIGN: SlipDesign = {
   topFeedLines: 0,
   leftMarginMm: 1.5,
   rightMarginMm: 1.5,
+  topMarginMm: 0,
+  bottomMarginMm: 0,
   lineSpacing: "normal",
   lineSpacingValue: 1.5,
   headerLines: [],
@@ -252,8 +272,9 @@ export const FIXED_SLIP_DESIGN: SlipDesign = {
  *  pinned to the one fixed slip design (FIXED_SLIP_DESIGN) —
  *  saved templates/spacings are ignored on purpose (owner
  *  Dec 25, 2026: templates khatam). Only font family, font
- *  weight and headings bold/normal survive, because the owner
- *  asked for those three options by name the same day. */
+ *  weight, headings bold/normal and the four slip margins
+ *  survive, because the owner asked for those options by
+ *  name the same day. */
 export function normalizePrinterSettings(
   raw: unknown,
 ): RetailPrinterSettings {
@@ -285,6 +306,8 @@ export function normalizePrinterSettings(
     topFeedLines: Math.round(clampNumber(r.topFeedLines, d.topFeedLines, -9999, 9999)),
     leftMarginMm: clampNumber(r.leftMarginMm, d.leftMarginMm, -6, 10, 0.5),
     rightMarginMm: clampNumber(r.rightMarginMm, d.rightMarginMm, -6, 10, 0.5),
+    topMarginMm: clampNumber(r.topMarginMm, d.topMarginMm, 0, 30, 0.5),
+    bottomMarginMm: clampNumber(r.bottomMarginMm, d.bottomMarginMm, 0, 30, 0.5),
     lineSpacing: (() => { const v = clampNumber(r.lineSpacingValue, r.lineSpacing === "tight" ? 1.25 : r.lineSpacing === "loose" ? 1.7 : 1.45, 1, 2.2, 0.05); return v <= 1.32 ? "tight" : v >= 1.6 ? "loose" : "normal"; })(),
     lineSpacingValue: clampNumber(r.lineSpacingValue, r.lineSpacing === "tight" ? 1.25 : r.lineSpacing === "loose" ? 1.7 : 1.45, 1, 2.2, 0.05),
     headerLines: (Array.isArray(r.headerLines) ? r.headerLines : cleanText(r.headerText).split("\n"))
@@ -296,9 +319,9 @@ export function normalizePrinterSettings(
   // One fixed slip design (owner Dec 25, 2026): every design
   // field is pinned to FIXED_SLIP_DESIGN. Paper width stays
   // this PC's own (58mm is a hardware fact, not a design).
-  // The three owner-adjustable exceptions (font family, font
-  // weight, headings bold/normal — owner Dec 25, 2026) keep
-  // this PC's validated choice.
+  // The owner-adjustable exceptions (font family, font weight,
+  // headings bold/normal, and the four slip margins — owner
+  // Dec 25, 2026) keep this PC's validated choice.
   const { paperWidthMm: _fixedPaper, ...fixedDesign } = FIXED_SLIP_DESIGN;
   return {
     ...parsed,
@@ -307,6 +330,10 @@ export function normalizePrinterSettings(
     fontWeight: parsed.fontWeight,
     fontWeightValue: parsed.fontWeightValue,
     headingsBold: parsed.headingsBold,
+    leftMarginMm: parsed.leftMarginMm,
+    rightMarginMm: parsed.rightMarginMm,
+    topMarginMm: parsed.topMarginMm,
+    bottomMarginMm: parsed.bottomMarginMm,
   };
 }
 
@@ -462,6 +489,15 @@ export function marginDots(marginMm: number): number {
   return Math.round(clampNumber(marginMm, 1.5, -6, 10, 0.5) * 8);
 }
 
+/** Feed dots for a top/bottom slip margin (owner Dec 25,
+ *  2026: chaaron margins). 203 dpi = 8 dots per mm; the
+ *  margin is clamped to its settings range (0–30mm) first,
+ *  so the result is 0–240 dots — always inside one ESC J
+ *  feed byte and one raster blank band. */
+export function marginFeedDots(marginMm: number): number {
+  return Math.round(clampNumber(marginMm, 0, 0, 30, 0.5) * 8);
+}
+
 /** Characters that fit on one line with these settings.
  *  Defaults: 80mm Font A, 12-dot margins -> 46 (today's slip);
  *  58mm -> 30. Wider margins or a bigger font shrink the grid
@@ -593,7 +629,8 @@ export type SlipDesign = Pick<
   | "paperWidthMm" | "template" | "fontWeight" | "fontWeightValue"
   | "fontFamily" | "headingsBold" | "fontSizePt" | "fontSize" | "logo" | "logoSize"
   | "logoWidthMm" | "headerText" | "footerText" | "bottomFeedLines"
-  | "topFeedLines" | "leftMarginMm" | "rightMarginMm" | "lineSpacing"
+  | "topFeedLines" | "leftMarginMm" | "rightMarginMm" | "topMarginMm"
+  | "bottomMarginMm" | "lineSpacing"
   | "lineSpacingValue" | "headerLines" | "headerLayout" | "headerAlign"
 >;
 
@@ -617,6 +654,8 @@ export function slipDesignOf(settings: RetailPrinterSettings): SlipDesign {
     topFeedLines: s.topFeedLines,
     leftMarginMm: s.leftMarginMm,
     rightMarginMm: s.rightMarginMm,
+    topMarginMm: s.topMarginMm,
+    bottomMarginMm: s.bottomMarginMm,
     lineSpacing: s.lineSpacing,
     lineSpacingValue: s.lineSpacingValue,
     headerLines: s.headerLines,

@@ -104,7 +104,9 @@ test("normalize: machine fields clamp, design fields hamesha fixed (Dec 25 templ
   assert.equal(s.fontSize, "normal");
   assert.equal(s.bottomFeedLines, 5);
   assert.equal(s.topFeedLines, 0);
-  assert.equal(s.leftMarginMm, 1.5);
+  // Margins owner-adjustable hain (Dec 25, baad mein usi din):
+  // 99 clamp hokar 10, 1.3 step par 1.5.
+  assert.equal(s.leftMarginMm, 10);
   assert.equal(s.rightMarginMm, 1.5);
   assert.equal(s.lineSpacingValue, 1.5);
   assert.equal(s.headerText, "");
@@ -157,7 +159,7 @@ test("templates khatam (Dec 25): applySlipTemplate har naam par fixed design, na
   }
 });
 
-test("text slip: saved margins/font/spacing kuch bhi hon, bytes fixed profile ke (Dec 25)", () => {
+test("text slip: font/spacing fixed profile ke, margins owner ke (Dec 25)", () => {
   const data = receiptData();
   const settings = normalizePrinterSettings({
     leftMarginMm: 4,
@@ -170,15 +172,16 @@ test("text slip: saved margins/font/spacing kuch bhi hon, bytes fixed profile ke
     footerText: "Thank you for shopping",
   });
   const text = retailReceiptText(data, { bill: false, logo: true, settings });
-  // Fixed prefix: ESC a 0 + GS L 12 (1.5mm) + ESC 3 30 — koi
-  // Font B (ESC M 1) nahi, koi custom header/footer line nahi.
-  assert.ok(text.startsWith("\x1ba\x00\x1dL\x0c\x00\x1b3\x1e"), "fixed prefix: margin 12 + spacing 30");
+  // Prefix: ESC a 0 + GS L 32 (owner ka left margin 4mm) +
+  // ESC 3 30 (spacing fixed) — koi Font B (ESC M 1) nahi, koi
+  // custom header/footer line nahi.
+  assert.ok(text.startsWith("\x1ba\x00\x1dL\x20\x00\x1b3\x1e"), "prefix: margin 32 + spacing 30");
   assert.ok(!text.includes("\x1bM\x01"), "Font B kabhi nahi");
   assert.ok(text.endsWith("\x1bd\x05"), "fixed bottom feed 5");
   assert.doesNotMatch(text, /Home delivery available/);
   assert.doesNotMatch(text, /Thank you for shopping/);
   const width = charsPerLine(settings);
-  assert.equal(width, 46);
+  assert.equal(width, 42);
   const printable = text
     .replace(/\x1b[EM3d]./g, "")
     .replace(/\x1d[L!].{0,2}/g, "");
@@ -314,7 +317,7 @@ test("wiring: popup, per-PC save, sync exclusion, all print paths", () => {
   assert.match(route, /requireRole\(session, \["owner"\]\)/, "shop defaults owner-only");
 });
 
-test("owner Dec 25: logo/spacing/margin/header lines pinned fixed — font family/weight owner ke option se adjustable", () => {
+test("owner Dec 25: logo/spacing/header lines pinned fixed — font family/weight aur margins owner ke options se adjustable", () => {
   const s = normalizePrinterSettings({
     fontWeight: "extrabold", fontFamily: "serif", fontSizePt: 17,
     logoWidthMm: 42, lineSpacingValue: 1.9,
@@ -322,9 +325,9 @@ test("owner Dec 25: logo/spacing/margin/header lines pinned fixed — font famil
     headerLines: ["Timing 9-11", "0300-1234567", "Home delivery"],
     headerLayout: "inline", headerAlign: "left",
   });
-  // Font family + weight: owner ne Dec 25 ko hi in ke options
-  // maange thay — ye do (aur headings bold/normal) adjustable
-  // hain, baaki design pinned fixed hai.
+  // Font family + weight + margins: owner ne Dec 25 ko hi in
+  // ke options maange thay — ye adjustable hain, baaki design
+  // pinned fixed hai.
   assert.equal(s.fontWeight, "extrabold");
   assert.equal(s.fontWeightValue, 800);
   assert.equal(s.fontFamily, "serif");
@@ -332,13 +335,14 @@ test("owner Dec 25: logo/spacing/margin/header lines pinned fixed — font famil
   assert.equal(s.fontSizePt, 13);
   assert.equal(s.logoWidthMm, 20);
   assert.equal(s.lineSpacingValue, 1.5);
-  assert.equal(s.leftMarginMm, 1.5);
-  assert.equal(s.rightMarginMm, 1.5);
+  // Minus margins barkarar (slip widen hoti hai): grid 50.
+  assert.equal(s.leftMarginMm, -2);
+  assert.equal(s.rightMarginMm, -1);
   assert.equal(s.headerLayout, "one");
   assert.equal(s.headerAlign, "center");
   assert.equal(s.headerText, "");
   assert.deepEqual(s.headerLines, []);
-  assert.equal(charsPerLine(s), 46);
+  assert.equal(charsPerLine(s), 50);
 });
 
 test("header line draft helpers (Dec 22) ab bhi saaf hain — lekin settings mein lines pinned khaali (Dec 25)", () => {
@@ -358,13 +362,16 @@ test("header line draft helpers (Dec 22) ab bhi saaf hain — lekin settings mei
   assert.doesNotMatch(card, /Extra lines in this section/);
 });
 
-test("owner Dec 25: minus margins/feeds bhi pinned fixed — slip kabhi sikudti/phailti nahi", () => {
+test("owner Dec 25: minus margins owner ke clamp par barkarar, feeds pinned fixed", () => {
   const s = normalizePrinterSettings({
     leftMarginMm: -6, rightMarginMm: -3.5,
     topFeedLines: -50, bottomFeedLines: -50,
   });
-  assert.equal(s.leftMarginMm, 1.5);
-  assert.equal(s.rightMarginMm, 1.5);
+  // Margins adjustable hain (Dec 25 wala order): range ke
+  // andar wali value waisi ki waisi rehti hai.
+  assert.equal(s.leftMarginMm, -6);
+  assert.equal(s.rightMarginMm, -3.5);
+  // Feeds ab bhi fixed profile par pinned hain.
   assert.equal(s.topFeedLines, 0);
   assert.equal(s.bottomFeedLines, 5);
   const over = normalizePrinterSettings({
@@ -373,9 +380,10 @@ test("owner Dec 25: minus margins/feeds bhi pinned fixed — slip kabhi sikudti/
   });
   assert.deepEqual(
     { l: over.leftMarginMm, r: over.rightMarginMm, t: over.topFeedLines, b: over.bottomFeedLines },
-    { l: 1.5, r: 1.5, t: 0, b: 5 },
+    { l: -6, r: 10, t: 0, b: 5 },
   );
-  assert.equal(charsPerLine(s), charsPerLine(normalizePrinterSettings({})));
+  // Default margins par grid wahi purani 46 hai.
+  assert.equal(charsPerLine(normalizePrinterSettings({})), 46);
   // Copies wala number field ab bhi draft-friendly hai.
   const card = read("../app/retail/settings/PrintersCard.tsx");
   assert.match(card, /NumberDraftField/);

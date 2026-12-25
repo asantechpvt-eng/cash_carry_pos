@@ -1,10 +1,13 @@
 // One fixed slip design (owner Dec 25, 2026: "slip templates
 // khatam karo... ek professional tareeqa jis mein slip hamesha
 // perfect nikle"). The template system is gone: whatever any PC
-// or server has saved — template, font, spacing, margins, logo
-// size, header/footer lines — the printed slip bytes are ALWAYS
+// or server has saved — template, spacing, logo size,
+// header/footer lines — the printed slip bytes are ALWAYS
 // the one verified Classic profile. These pins fail if any
-// saved design value can reach the printer again.
+// saved design value can reach the printer again. (Font
+// family/weight, headings bold/normal and the four margins
+// are the owner's own adjustable options from later the same
+// day — they are pinned in their own test files, not here.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { retailReceiptText } from "./retail-slip-text.ts";
@@ -27,7 +30,7 @@ const receipt = sampleReceiptData("Alkareem Cash and Carry", {
 const JUNK_SETTINGS: Record<string, unknown>[] = [
   { template: "minimal", lineSpacingValue: 2.2, fontSizePt: 11.5, logoWidthMm: 16, logo: false },
   { template: "premium", fontWeightValue: 700, fontSizePt: 14, lineSpacingValue: 1.25 },
-  { template: "compact", fontSizePt: 11, lineSpacingValue: 1.0, leftMarginMm: -6, rightMarginMm: 10 },
+  { template: "compact", fontSizePt: 11, lineSpacingValue: 1.0 },
   { template: "bold", fontWeightValue: 800, fontSizePt: 16, lineSpacingValue: 2.2, bottomFeedLines: -30 },
   { template: "narrow", fontSizePt: 12, lineSpacingValue: 1.3, headerLines: ["EXTRA LINE"], footerText: "EXTRA FOOTER" },
   { template: "ledger", fontWeightValue: 600, logo: false, topFeedLines: 9 },

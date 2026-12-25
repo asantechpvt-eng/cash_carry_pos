@@ -20,6 +20,7 @@ import {
   charsPerLine,
   effectiveLineSpacingDots,
   marginDots,
+  marginFeedDots,
   normalizePrinterSettings,
   type RetailPrinterSettings,
 } from "./retail-printer-settings.ts";
@@ -542,6 +543,21 @@ export function retailReceiptText(
     settings && settings.topFeedLines > 0
       ? `\x1bd${String.fromCharCode(Math.min(50, settings.topFeedLines))}`
       : "";
+  // Top margin (owner Dec 25, 2026: chaaron margins adjustable):
+  // ESC J feeds the exact dots of blank space before the slip
+  // starts. 0 (the fixed default) emits nothing — the standard
+  // slip stays byte-for-byte the same.
+  const topMarginFeed =
+    settings && settings.topMarginMm > 0
+      ? `\x1bJ${String.fromCharCode(marginFeedDots(settings.topMarginMm))}`
+      : "";
+  // Bottom margin: extra blank space after the footer, on top
+  // of the standard bottom feed that clears the cutter. ESC J
+  // again — never ESC e (reverse feed stays banned).
+  const bottomMarginFeed =
+    settings && settings.bottomMarginMm > 0
+      ? `\x1bJ${String.fromCharCode(marginFeedDots(settings.bottomMarginMm))}`
+      : "";
   // Bottom feed: ESC d feeds extra blank lines after the
   // footer. Default 0 = the agent's standard full feed alone
   // clears the cutter/tear bar, exactly as today.
@@ -568,8 +584,8 @@ export function retailReceiptText(
   // No bold-off / line-spacing reset tail: the next job's
   // ESC @ resets everything (round 3 minimal commands).
   return (
-    boldPrefix + topFeed +
+    boldPrefix + topMarginFeed + topFeed +
     out.map((line) => line.trimEnd()).join("\n") +
-    "\n" + bottomFeed
+    "\n" + bottomFeed + bottomMarginFeed
   );
 }

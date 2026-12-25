@@ -109,6 +109,8 @@ const FONT_STACK = `"Courier New", Courier, monospace`;
 
 import {
   fontFamilyCss,
+  marginDots,
+  marginFeedDots,
   type PrinterFontFamily,
 } from "./retail-printer-settings.ts";
 
@@ -144,23 +146,39 @@ export async function retailSlipRasterBase64(input: {
    *  slip exactly as before (Courier, normal weight). */
   fontFamily?: PrinterFontFamily;
   fontWeightValue?: number;
+  /** Owner-adjustable slip margins (owner Dec 25, 2026:
+   *  chaaron margins). Absent = the standard slip exactly as
+   *  before (12-dot left margin, no top/bottom blank space).
+   *  The text lines already carry the right margin — their
+   *  grid was built narrower by charsPerLine — so the raster
+   *  only shifts the drawing right and adds blank bands. */
+  leftMarginMm?: number;
+  topMarginMm?: number;
+  bottomMarginMm?: number;
 }): Promise<string | null> {
   try {
     if (typeof document === "undefined") return null;
     const { lines, netIndex } = slipTextToRasterLines(input.text);
     if (lines.length === 0) return null;
     const widthDots = input.paperWidthMm === 58 ? 384 : 576;
-    const margin = 12;
+    const margin =
+      input.leftMarginMm == null
+        ? 12
+        : Math.max(0, marginDots(input.leftMarginMm));
+    const topMarginDots = marginFeedDots(input.topMarginMm ?? 0);
+    const bottomMarginDots = marginFeedDots(input.bottomMarginMm ?? 0);
     const linePitch = 30;
     const netPitch = 44;
     const logoH = input.logo ? 118 : 0;
     const height =
+      topMarginDots +
       logoH +
       lines.reduce(
         (sum, _l, idx) => sum + (idx === netIndex ? netPitch : linePitch),
         0,
       ) +
-      8;
+      8 +
+      bottomMarginDots;
     const canvas = document.createElement("canvas");
     canvas.width = widthDots;
     canvas.height = height;
@@ -171,13 +189,13 @@ export async function retailSlipRasterBase64(input: {
     ctx.fillStyle = "#000000";
     ctx.textBaseline = "top";
 
-    let y = 0;
+    let y = topMarginDots;
     if (input.logo) {
       const img = await loadLogoImage();
       if (img) {
         const w = 160;
         const h = Math.round((img.height / img.width) * w);
-        ctx.drawImage(img, Math.round((widthDots - w) / 2), 2, w, h);
+        ctx.drawImage(img, Math.round((widthDots - w) / 2), y + 2, w, h);
       }
       y += logoH;
     }
