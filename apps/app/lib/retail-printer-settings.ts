@@ -311,12 +311,26 @@ export interface PrinterNameDefaults {
 /** The settings this PC prints with: this PC's saved settings
  *  when it has any; otherwise the defaults with the owner's
  *  shop-wide printer names filled in. A saved PC is NEVER
- *  overwritten by the shop defaults or by sync. */
+ *  overwritten by the shop defaults or by sync — a name this PC
+ *  actually chose always wins. But a name this PC never set
+ *  (empty) falls back to the shop default (owner Dec 25, 2026:
+ *  live par Bill printer "Not configured" aa raha tha jab ke
+ *  server par POS-80 save tha — is PC ke puranay local save mein
+ *  billPrinter khaali tha aur wohi khaali value server ke naam
+ *  ko rok rahi thi, print bhi ruk gaya). */
 export function resolvePrinterSettings(
   local: RetailPrinterSettings | null,
   defaults?: PrinterNameDefaults | null,
 ): RetailPrinterSettings {
-  if (local) return normalizePrinterSettings(local);
+  if (local) {
+    const own = normalizePrinterSettings(local);
+    return normalizePrinterSettings({
+      ...own,
+      billPrinter: own.billPrinter || defaults?.bill || "",
+      labelPrinter: own.labelPrinter || defaults?.label || "",
+      reportPrinter: own.reportPrinter || defaults?.report || "",
+    });
+  }
   return normalizePrinterSettings({
     ...DEFAULT_PRINTER_SETTINGS,
     billPrinter: defaults?.bill ?? "",

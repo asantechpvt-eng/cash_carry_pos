@@ -2837,18 +2837,19 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
             .catch(() => null),
           isAsanPrintRunning().catch(() => false),
         ]);
-        // This PC's saved printers win over the shop defaults.
+        // This PC's saved printers win over the shop defaults —
+        // per name: a name this PC never set (empty local value)
+        // falls back to the shop default, it never hides it
+        // (owner Dec 25, 2026: live par Bill printer "Not
+        // configured" jab ke server par POS-80 save tha).
         const local = readLocalPrinterSettings();
         setPrinterInfo({
-          invoice: local
-            ? local.billPrinter || null
-            : (d?.printers?.invoice_printer ?? invoicePrinter ?? null),
-          label: local
-            ? local.labelPrinter || null
-            : (d?.printers?.label_printer ?? labelPrinter ?? null),
-          report: local
-            ? local.reportPrinter || null
-            : (d?.printers?.report_printer ?? reportPrinter ?? null),
+          invoice:
+            local?.billPrinter || d?.printers?.invoice_printer || invoicePrinter || null,
+          label:
+            local?.labelPrinter || d?.printers?.label_printer || labelPrinter || null,
+          report:
+            local?.reportPrinter || d?.printers?.report_printer || reportPrinter || null,
           asanPrint,
         });
       } finally {

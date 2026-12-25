@@ -194,36 +194,62 @@ async function printViaAsanPrintOnce(
   if (!printer.trim() || (!text && !rasterBase64)) {
     return { ok: false, error: "printer-and-text-required" };
   }
-  const body = await fetchJson(
-    "/print",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        printer,
-        text,
-        cut,
-        ...(jobId ? { job_id: jobId } : {}),
-        // ESC/POS raster logo printed before the text (agent
-        // v1.2.0+; older agents ignore the field).
-        ...(logoRasterBase64
-          ? { logo_raster_base64: logoRasterBase64 }
-          : {}),
-        // Full-slip raster (Dec 25, 2026): the slip as a 1-bit
-        // bitmap — the service prints ONLY the bitmap, exactly
-        // like the preview, never the native text.
-        ...(rasterBase64 ? { raster_base64: rasterBase64 } : {}),
-      }),
-    },
-    PRINT_TIMEOUT_MS,
-  );
-  if (body?.ok === true)
+  const attempt = async (
+    payloadText: string,
+    payloadRaster: string | null | undefined,
+    payloadLogo: string | null | undefined,
+  ): Promise<AsanPrintResult> => {
+    const body = await fetchJson(
+      "/print",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          printer,
+          text: payloadText,
+          cut,
+          ...(jobId ? { job_id: jobId } : {}),
+          // ESC/POS raster logo printed before the text (agent
+          // v1.2.0+; older agents ignore the field).
+          ...(payloadLogo
+            ? { logo_raster_base64: payloadLogo }
+            : {}),
+          // Full-slip raster (Dec 25, 2026): the slip as a 1-bit
+          // bitmap — the service prints ONLY the bitmap, exactly
+          // like the preview, never the native text.
+          ...(payloadRaster ? { raster_base64: payloadRaster } : {}),
+        }),
+      },
+      PRINT_TIMEOUT_MS,
+    );
+    if (body?.ok === true)
+      return {
+        ok: true,
+        printer: typeof body.printer === "string" ? body.printer : undefined,
+      };
     return {
-      ok: true,
-      printer: typeof body.printer === "string" ? body.printer : undefined,
+      ok: false,
+      error: typeof body?.error === "string" ? body.error : body ? "print-failed" : "unreachable",
     };
-  return {
-    ok: false,
-    error: typeof body?.error === "string" ? body.error : body ? "print-failed" : "unreachable",
   };
+  const first = await attempt(
+    rasterBase64 ? "" : text,
+    rasterBase64,
+    rasterBase64 ? null : logoRasterBase64,
+  );
+  if (first.ok || !rasterBase64 || !text) return first;
+  // Old standalone AsanPrint (every version up to v2.2.7) knows
+  // ONLY {printer, text, cut}: it rejects a raster job BEFORE
+  // printing with "text is required" (owner Dec 25, 2026: live
+  // par printer laga hua, AsanPrint running, phir bhi har bill
+  // "Printer not connected — slip not printed"). That rejection
+  // happens before a single dot prints, so resending the SAME
+  // job_id as plain text can never double-print — it is the
+  // only way a live-web slip reaches a PC whose print bridge
+  // predates the raster path. A timeout is NEVER retried here
+  // (the spool state is unknown; a retry could duplicate).
+  if (!/text is required|printer-and-text-required/i.test(first.error ?? "")) {
+    return first;
+  }
+  return attempt(text, null, logoRasterBase64);
 }

@@ -103,8 +103,14 @@ test("wiring: raster attempted before the text path", async (t) => {
   });
 
   await t.test("client forwards raster_base64 and allows empty text with raster", () => {
-    assert.ok(client.includes("raster_base64: rasterBase64"));
+    assert.ok(client.includes("raster_base64: payloadRaster"));
     assert.ok(client.includes("(!text && !rasterBase64)"));
+    // Raster pehli koshish mein text khaali jata hai (service
+    // sirf bitmap print karta hai); purana standalone AsanPrint
+    // usay "text is required" par reject kare to wohi job text
+    // ki surat mein dobara jata hai (Dec 25 live print fix).
+    assert.ok(client.includes('rasterBase64 ? "" : text'));
+    assert.ok(client.includes("return attempt(text, null, logoRasterBase64)"));
   });
 
   await t.test("service accepts raster-only jobs", () => {

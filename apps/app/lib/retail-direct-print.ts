@@ -84,19 +84,17 @@ export async function fetchRetailPrinterNames(
     };
     const p = data.printers ?? {};
     // This PC's saved printers win over the shop defaults —
-    // sync / server names never overwrite a counter's own PC.
+    // sync / server names never overwrite a name this PC chose.
+    // A name this PC never set (empty in its local save) falls
+    // back to the shop default (owner Dec 25, 2026: live par
+    // Bill printer "Not configured" jab ke server par POS-80
+    // save tha — khaali local value naam ko rok rahi thi).
     const local = readLocalPrinterSettings();
-    cachedNames = local
-      ? {
-          bill: local.billPrinter || null,
-          label: local.labelPrinter || null,
-          report: local.reportPrinter || null,
-        }
-      : {
-          bill: p.invoice_printer?.trim() || null,
-          label: p.label_printer?.trim() || null,
-          report: p.report_printer?.trim() || null,
-        };
+    cachedNames = {
+      bill: local?.billPrinter?.trim() || p.invoice_printer?.trim() || null,
+      label: local?.labelPrinter?.trim() || p.label_printer?.trim() || null,
+      report: local?.reportPrinter?.trim() || p.report_printer?.trim() || null,
+    };
     cachedAt = now;
     return cachedNames;
   } catch {
@@ -235,8 +233,13 @@ async function sendOneBillCopy(input: {
     });
     const sent = await printViaAsanPrint(
       printer ?? "POS-80",
-      raster ? "" : text,
-      raster ? null : logo ? alkareemLogoRasterBase64(settings.logoWidthMm) : null,
+      // The text rides along even with a raster: a print bridge
+      // that predates the raster path (standalone AsanPrint)
+      // rejects the bitmap job before printing, and the client
+      // then resends this same text — the slip still prints
+      // (owner Dec 25, 2026: live par "slip not printed").
+      text,
+      logo ? alkareemLogoRasterBase64(settings.logoWidthMm) : null,
       `copy-${input.copyIndex ?? 0}`,
       { cut: settings.autoCut, rasterBase64: raster },
     );
@@ -686,8 +689,11 @@ export async function sendPrinterTestPrint(input: {
         : null;
     const sent = await printViaAsanPrint(
       printer,
-      raster ? "" : text,
-      raster ? null : logoRaster,
+      // Text rides along with the raster (same reason as the
+      // bill path): an older print bridge rejects the bitmap
+      // job before printing and the client resends this text.
+      text,
+      logoRaster,
       `test-${kind}-${Date.now()}`,
       { cut: settings.autoCut, rasterBase64: raster },
     );

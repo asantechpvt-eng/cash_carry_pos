@@ -126,6 +126,22 @@ test("this PC wins over shop defaults; no local save uses shop names", () => {
   assert.equal(fresh.reportPrinter, "HP LaserJet");
 });
 
+test("empty local naam shop default ko NAHI rokta (owner Dec 25: live par Not configured jab server par POS-80 save tha)", () => {
+  // Is PC ka purana local save hai lekin bill printer kabhi
+  // set nahi hua (khaali) — server ka save kiya naam hi lagega.
+  const local = normalizePrinterSettings({ billPrinter: "", copies: 2 });
+  const resolved = resolvePrinterSettings(local, { bill: "POS-80" });
+  assert.equal(resolved.billPrinter, "POS-80");
+  // Baaki local choices barkarar — sirf khaali naam bhara gaya.
+  assert.equal(resolved.copies, 2);
+  // Jo naam PC ne khud set kiya wohi jeetay ga, default nahi.
+  const own = resolvePrinterSettings(
+    normalizePrinterSettings({ billPrinter: "Counter POS-80" }),
+    { bill: "POS-80" },
+  );
+  assert.equal(own.billPrinter, "Counter POS-80");
+});
+
 test("templates khatam (Dec 25): applySlipTemplate har naam par fixed design, names/copies barkarar", () => {
   const base = normalizePrinterSettings({
     billPrinter: "POS-80",
