@@ -96,6 +96,58 @@ export function packEscPosRasterBands(
   return Uint8Array.from(out);
 }
 
+/** Spread every ink dot one dot to the right (owner Dec 26,
+ *  2026: "bold ki wajah se slip atak atak kar nikalti hai aur
+ *  bohat zyada light text karne se text read nahi hota").
+ *  Canvas text at slip size has 1-dot strokes: at normal or
+ *  light font weights those strokes print pale and broken —
+ *  the owner had to pick Bold to read the slip at all, and a
+ *  fully bold slip is so dense the printer head strobes
+ *  through it (the jerky feed). Spreading makes every stroke
+ *  a solid 2 dots wide at ANY weight: dark and readable
+ *  without bold's ink load, and the right edge moves by at
+ *  most one dot (0.125mm — the column grid does not shift). */
+export function spreadInkRowRight(
+  row: Uint8Array,
+  widthBytes: number,
+): Uint8Array {
+  const out = new Uint8Array(widthBytes);
+  let carry = 0;
+  for (let b = 0; b < widthBytes; b++) {
+    const v = row[b] ?? 0;
+    out[b] = v | (v >> 1) | carry;
+    carry = v & 1 ? 0x80 : 0;
+  }
+  return out;
+}
+
+/** Threshold canvas pixels into packed 1-bit rows. Rows at or
+ *  below `spreadFromY` (the text region — everything under
+ *  the logo) get the ink spread above; logo rows are left
+ *  exactly as drawn (the logo is already dense — spreading it
+ *  would only add to the printer's strobe load). Pure and
+ *  unit tested; the canvas shell feeds it getImageData. */
+export function rasterRowsFromPixels(
+  data: Uint8ClampedArray,
+  widthDots: number,
+  height: number,
+  spreadFromY: number,
+): Uint8Array[] {
+  const widthBytes = Math.ceil(widthDots / 8);
+  const rows: Uint8Array[] = [];
+  for (let rowY = 0; rowY < height; rowY++) {
+    const row = new Uint8Array(widthBytes);
+    for (let x = 0; x < widthDots; x++) {
+      const p = (rowY * widthDots + x) * 4;
+      const lum =
+        data[p] * 0.299 + data[p + 1] * 0.587 + data[p + 2] * 0.114;
+      if (lum < 170) row[x >> 3] |= 1 << (7 - (x & 7));
+    }
+    rows.push(rowY >= spreadFromY ? spreadInkRowRight(row, widthBytes) : row);
+  }
+  return rows;
+}
+
 export function bytesToBase64(bytes: Uint8Array): string {
   let bin = "";
   const CHUNK = 0x8000;
@@ -234,7 +286,27 @@ export async function retailSlipRasterBase64(input: {
         ctx.font = `${weight} 18px ${stack}`;
         for (let c = 0; c < line.length; c++) {
           const ch = line[c];
-          if (ch !== " ") ctx.fillText(ch, margin + c * cell, y + 5);
+          if (ch === " ") continue;
+          // A bold glyph is WIDER than its 12-dot cell: drawn
+          // as-is, neighbouring bold letters merge into near-
+          // solid ink bars — the densest rows a thermal head
+          // can meet, and the rows it strobes/pauses on (owner
+          // Dec 26, 2026: bold slip atak atak kar nikalti hai).
+          // A glyph wider than its cell is squeezed to fit the
+          // cell instead: still bold strokes, but the spaces
+          // between letters stay open, peak row density drops
+          // and the feed runs smooth. Narrow glyphs draw
+          // exactly as before.
+          const gw = ctx.measureText(ch).width;
+          if (gw > cell) {
+            ctx.save();
+            ctx.translate(margin + c * cell, y + 5);
+            ctx.scale(cell / gw, 1);
+            ctx.fillText(ch, 0, 0);
+            ctx.restore();
+          } else {
+            ctx.fillText(ch, margin + c * cell, y + 5);
+          }
         }
         y += linePitch;
       } else {
@@ -250,19 +322,16 @@ export async function retailSlipRasterBase64(input: {
 
     const image = ctx.getImageData(0, 0, widthDots, height);
     const widthBytes = Math.ceil(widthDots / 8);
-    const rows: Uint8Array[] = [];
-    for (let rowY = 0; rowY < height; rowY++) {
-      const row = new Uint8Array(widthBytes);
-      for (let x = 0; x < widthDots; x++) {
-        const p = (rowY * widthDots + x) * 4;
-        const lum =
-          image.data[p] * 0.299 +
-          image.data[p + 1] * 0.587 +
-          image.data[p + 2] * 0.114;
-        if (lum < 170) row[x >> 3] |= 1 << (7 - (x & 7));
-      }
-      rows.push(row);
-    }
+    // Ink spread starts where the text starts (under the
+    // logo): text strokes print solid dark at any font weight,
+    // logo rows stay exactly as drawn.
+    const spreadFromY = topMarginDots + (input.logo ? logoH : 0);
+    const rows = rasterRowsFromPixels(
+      image.data,
+      widthDots,
+      height,
+      spreadFromY,
+    );
     return bytesToBase64(packEscPosRasterBands(rows, widthBytes));
   } catch {
     return null;

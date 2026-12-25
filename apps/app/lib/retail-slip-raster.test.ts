@@ -14,6 +14,8 @@ import { sampleReceiptData } from "./retail-direct-print.ts";
 import {
   bytesToBase64,
   packEscPosRasterBands,
+  rasterRowsFromPixels,
+  spreadInkRowRight,
   slipTextToRasterLines,
 } from "./retail-slip-raster.ts";
 const printer = await import("../../../offline/printer.mjs");
@@ -65,6 +67,68 @@ test("ESC/POS raster band packing", async (t) => {
     const packed = packEscPosRasterBands(rows, 3);
     const back = Buffer.from(bytesToBase64(packed), "base64");
     assert.deepEqual([...back], [...packed]);
+  });
+});
+
+test("ink spread — dark readable text without bold (owner Dec 26, 2026)", async (t) => {
+  await t.test("a 1-dot stroke becomes a solid 2-dot stroke", () => {
+    // one ink dot at x=3 in a 16-dot row
+    const row = new Uint8Array([0b00010000, 0]);
+    const out = spreadInkRowRight(row, 2);
+    assert.deepEqual([...out], [0b00011000, 0]);
+  });
+
+  await t.test("the spread carries across the byte boundary", () => {
+    // ink on the last dot of byte 0 spreads onto the first dot of byte 1
+    const row = new Uint8Array([0b00000001, 0]);
+    const out = spreadInkRowRight(row, 2);
+    assert.deepEqual([...out], [0b00000001, 0b10000000]);
+  });
+
+  await t.test("blank stays blank and solid stays solid", () => {
+    assert.deepEqual([...spreadInkRowRight(new Uint8Array([0, 0]), 2)], [0, 0]);
+    assert.deepEqual(
+      [...spreadInkRowRight(new Uint8Array([0xff, 0xff]), 2)],
+      [0xff, 0xff],
+    );
+  });
+
+  await t.test("text rows get the spread, logo rows stay exact", () => {
+    // 16 dots wide, 4 rows tall; a single dark pixel in row 0
+    // (logo region) and row 3 (text region, spreadFromY = 2).
+    const width = 16;
+    const height = 4;
+    const data = new Uint8ClampedArray(width * height * 4).fill(255);
+    const setDark = (x: number, y: number) => {
+      const p = (y * width + x) * 4;
+      data[p] = data[p + 1] = data[p + 2] = 0;
+    };
+    setDark(3, 0);
+    setDark(3, 3);
+    const rows = rasterRowsFromPixels(data, width, height, 2);
+    assert.deepEqual([...rows[0]], [0b00010000, 0]); // logo row: 1 dot, no spread
+    assert.deepEqual([...rows[3]], [0b00011000, 0]); // text row: spread to 2 dots
+  });
+
+  await t.test("a pale anti-aliased stroke core still lands as ink", () => {
+    // lum 160 grey (< 170 threshold) is ink; with the spread a
+    // light-weight glyph's thin core prints as a solid stroke.
+    const width = 8;
+    const data = new Uint8ClampedArray(width * 4).fill(255);
+    data[0] = data[1] = data[2] = 160;
+    const rows = rasterRowsFromPixels(data, width, 1, 0);
+    assert.deepEqual([...rows[0]], [0b11000000]);
+  });
+});
+
+test("bold glyphs fit their cell — no merged ink bars (owner Dec 26, 2026)", async (t) => {
+  await t.test("the rasterizer squeezes over-wide glyphs into the cell", () => {
+    const src = readFileSync(
+      new URL("./retail-slip-raster.ts", import.meta.url),
+      "utf8",
+    );
+    assert.ok(src.includes("gw > cell"));
+    assert.ok(src.includes("ctx.scale(cell / gw, 1)"));
   });
 });
 
