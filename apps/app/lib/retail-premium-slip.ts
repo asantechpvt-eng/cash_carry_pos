@@ -35,12 +35,15 @@ export function escPremium(value: string): string {
 /** The centred title band every premium slip carries under the
  *  shop header — e.g. "SALES INVOICE", "GOODS RECEIVED NOTE",
  *  "CUSTOMER LEDGER". Double rules top + bottom, bold,
- *  letter-spaced, so the document type reads at a glance. */
-export function premiumSlipTitleHtml(title: string): string {
+ *  letter-spaced, so the document type reads at a glance.
+ *  `headingWeight` (owner Dec 25, 2026: headings bold ya
+ *  normal ka option) replaces the 800 when the caller passes
+ *  the slip settings' heading weight; absent = 800 as today. */
+export function premiumSlipTitleHtml(title: string, headingWeight?: number): string {
   return (
     `<div style="text-align:center;border-top:2px solid #111;border-bottom:2px solid #111;` +
     `margin:10px 0 0;padding:6px 0;` +
-    `font-size:15px;font-weight:800;letter-spacing:2.5px;">` +
+    `font-size:15px;font-weight:${headingWeight ?? 800};letter-spacing:2.5px;">` +
     `${escPremium(title)}</div>`
   );
 }
@@ -59,16 +62,21 @@ export function premiumSlipHeaderHtml(input: {
    *  the slip template. Absent = today's header exactly. */
   logo?: boolean;
   logoWidthPx?: number;
+  /** Headings bold/normal option (owner Dec 25, 2026): the CSS
+   *  weight for the shop name + title band. Absent = today's
+   *  bold headings. */
+  headingWeight?: number;
   template?: "classic" | "premium" | "compact" | "modern" | "minimal" | "boxed" | "elegant" | "bold" | "narrow" | "ledger";
 }): string {
   const nameSize = input.shopNameSmall ? 13 : 17;
+  const hw = input.headingWeight;
   // Owner Dec 15: Alkareem logo at the top instead of the shop
   // name (cropped, big, B/W); branch/address/phones below it.
   // Logo off in Printer settings brings the shop name back.
   const showLogo = input.logo !== false && isAlkareemShopName(input.shopName);
   const headerTop = showLogo
     ? `<img src="${ALKAREEM_SLIP_LOGO_PNG_DATA_URI}" alt="AL-KAREEM CASH &amp; CARRY" style="display:block;margin:0 auto;width:${input.logoWidthPx ?? 160}px;max-width:100%;height:auto;"/>`
-    : `<div style="font-size:${nameSize}px;font-weight:800;">${escPremium(input.shopName)}</div>`;
+    : `<div style="font-size:${nameSize}px;font-weight:${hw ?? 800};">${escPremium(input.shopName)}</div>`;
   return (
     `<div style="text-align:center;">` +
     headerTop +
@@ -96,8 +104,8 @@ export function premiumSlipHeaderHtml(input: {
       };
       const style = styles[input.template ?? "classic"];
       return style
-        ? `<div style="text-align:center;${style}">${escPremium(input.title)}</div>`
-        : premiumSlipTitleHtml(input.title);
+        ? `<div style="text-align:center;${hw !== undefined ? style.replace(/font-weight:\d+/, `font-weight:${hw}`) : style}">${escPremium(input.title)}</div>`
+        : premiumSlipTitleHtml(input.title, hw);
     })()
   );
 }

@@ -230,6 +230,8 @@ async function sendOneBillCopy(input: {
       text,
       logo,
       paperWidthMm: settings.paperWidthMm,
+      fontFamily: settings.fontFamily,
+      fontWeightValue: settings.fontWeightValue,
     });
     const sent = await printViaAsanPrint(
       printer ?? "POS-80",
@@ -685,6 +687,8 @@ export async function sendPrinterTestPrint(input: {
             text,
             logo: Boolean(logoRaster),
             paperWidthMm: settings.paperWidthMm,
+            fontFamily: settings.fontFamily,
+            fontWeightValue: settings.fontWeightValue,
           })
         : null;
     const sent = await printViaAsanPrint(

@@ -39,13 +39,39 @@ import {
 import {
   DEFAULT_PRINTER_SETTINGS,
   clearLocalPrinterSettings,
+  fontWeightPresetValue,
   normalizePrinterSettings,
   readLocalPrinterSettings,
   resolvePrinterSettings,
   writeLocalPrinterSettings,
+  type PrinterFontFamily,
+  type PrinterFontWeight,
   type PrinterNameDefaults,
   type RetailPrinterSettings,
 } from "@/lib/retail-printer-settings";
+
+const FONT_FAMILY_OPTIONS: { key: PrinterFontFamily; label: string }[] = [
+  { key: "sans", label: "Sans (standard)" },
+  { key: "modern", label: "Modern" },
+  { key: "clean", label: "Clean" },
+  { key: "narrow", label: "Narrow" },
+  { key: "geometric", label: "Geometric" },
+  { key: "rounded", label: "Rounded" },
+  { key: "serif", label: "Serif" },
+  { key: "classic-serif", label: "Classic serif" },
+  { key: "slab", label: "Slab" },
+  { key: "mono", label: "Mono" },
+  { key: "typewriter", label: "Typewriter" },
+];
+
+const FONT_WEIGHT_OPTIONS: { key: PrinterFontWeight; label: string }[] = [
+  { key: "light", label: "Light" },
+  { key: "normal", label: "Normal" },
+  { key: "medium", label: "Medium" },
+  { key: "semibold", label: "Semi-bold" },
+  { key: "bold", label: "Bold" },
+  { key: "extrabold", label: "Extra bold" },
+];
 import { retailReceiptHtml } from "@/lib/retail-slip-html";
 import {
   ErrorBox,
@@ -577,7 +603,8 @@ export default function PrintersCard() {
             </h2>
             <p className="text-xs text-muted">
               One standard slip design — it always prints the same clean
-              slip. Only paper, copies, cutting and branch details are set here.
+              slip. Paper, font, headings, copies, cutting and branch
+              details are set here.
             </p>
           </div>
           <button
@@ -610,10 +637,58 @@ export default function PrintersCard() {
                 </Field>
               </div>
               <p className="mt-1.5 text-xs text-muted">
-                The slip design itself is fixed: standard font, standard
-                spacing, logo on — the same on every bill, so it always
-                prints clean.
+                The slip design itself is fixed: standard spacing, logo
+                on — the same layout on every bill, so it always prints
+                clean. Only the font and margins can be adjusted below.
               </p>
+            </section>
+
+            <section>
+              <h3 className="mb-2 text-sm font-semibold text-ink">Slip font</h3>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Font family" hint="The letter style of the whole slip. The layout never changes, only the letters.">
+                  <select
+                    value={settings.fontFamily}
+                    onChange={(e) =>
+                      update({ fontFamily: e.target.value as PrinterFontFamily })
+                    }
+                    className={selectCls}
+                    aria-label="Slip font family"
+                  >
+                    {FONT_FAMILY_OPTIONS.map((o) => (
+                      <option key={o.key} value={o.key}>{o.label}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Font weight" hint="How dark the slip text prints. Normal is the standard slip.">
+                  <select
+                    value={settings.fontWeight}
+                    onChange={(e) => {
+                      const w = e.target.value as PrinterFontWeight;
+                      update({ fontWeight: w, fontWeightValue: fontWeightPresetValue(w) });
+                    }}
+                    className={selectCls}
+                    aria-label="Slip font weight"
+                  >
+                    {FONT_WEIGHT_OPTIONS.map((o) => (
+                      <option key={o.key} value={o.key}>{o.label}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Headings" hint="Bold makes the shop name, title and column headings stand out. Normal prints them like the rest of the slip.">
+                  <select
+                    value={settings.headingsBold ? "bold" : "normal"}
+                    onChange={(e) =>
+                      update({ headingsBold: e.target.value === "bold" })
+                    }
+                    className={selectCls}
+                    aria-label="Slip headings style"
+                  >
+                    <option value="bold">Bold</option>
+                    <option value="normal">Normal</option>
+                  </select>
+                </Field>
+              </div>
             </section>
 
             <section>

@@ -314,7 +314,7 @@ test("wiring: popup, per-PC save, sync exclusion, all print paths", () => {
   assert.match(route, /requireRole\(session, \["owner"\]\)/, "shop defaults owner-only");
 });
 
-test("owner Dec 25: manual font/logo/spacing/margin/header lines — sab pinned fixed (templates khatam)", () => {
+test("owner Dec 25: logo/spacing/margin/header lines pinned fixed — font family/weight owner ke option se adjustable", () => {
   const s = normalizePrinterSettings({
     fontWeight: "extrabold", fontFamily: "serif", fontSizePt: 17,
     logoWidthMm: 42, lineSpacingValue: 1.9,
@@ -322,9 +322,12 @@ test("owner Dec 25: manual font/logo/spacing/margin/header lines — sab pinned 
     headerLines: ["Timing 9-11", "0300-1234567", "Home delivery"],
     headerLayout: "inline", headerAlign: "left",
   });
-  assert.equal(s.fontWeight, "normal");
-  assert.equal(s.fontWeightValue, 400);
-  assert.equal(s.fontFamily, "sans");
+  // Font family + weight: owner ne Dec 25 ko hi in ke options
+  // maange thay — ye do (aur headings bold/normal) adjustable
+  // hain, baaki design pinned fixed hai.
+  assert.equal(s.fontWeight, "extrabold");
+  assert.equal(s.fontWeightValue, 800);
+  assert.equal(s.fontFamily, "serif");
   assert.equal(s.fontSize, "normal");
   assert.equal(s.fontSizePt, 13);
   assert.equal(s.logoWidthMm, 20);
@@ -379,17 +382,17 @@ test("owner Dec 25: minus margins/feeds bhi pinned fixed — slip kabhi sikudti/
   assert.match(card, /draft \?\? String\(value\)/);
 });
 
-test("owner Dec 25: manual font weight/family/spacing — sab pinned fixed", () => {
+test("owner Dec 25: font weight/family adjustable (validated + clamped), spacing pinned fixed", () => {
   const s = normalizePrinterSettings({ fontWeightValue: 650, fontFamily: "geometric", lineSpacingValue: 1.4500000000000002 });
-  assert.equal(s.fontWeightValue, 400);
-  assert.equal(s.fontWeight, "normal");
-  assert.equal(s.fontFamily, "sans");
+  assert.equal(s.fontWeightValue, 650);
+  assert.equal(s.fontWeight, "semibold");
+  assert.equal(s.fontFamily, "geometric");
   assert.equal(String(s.lineSpacingValue), "1.5");
-  assert.equal(normalizePrinterSettings({ fontWeightValue: 50 }).fontWeightValue, 400);
-  assert.equal(normalizePrinterSettings({ fontWeightValue: 1200 }).fontWeightValue, 400);
-  assert.equal(normalizePrinterSettings({ fontWeight: "bold" }).fontWeightValue, 400);
+  assert.equal(normalizePrinterSettings({ fontWeightValue: 50 }).fontWeightValue, 100);
+  assert.equal(normalizePrinterSettings({ fontWeightValue: 1200 }).fontWeightValue, 900);
+  assert.equal(normalizePrinterSettings({ fontWeight: "bold" }).fontWeightValue, 700);
   for (const f of ["modern", "clean", "narrow", "geometric", "classic-serif", "slab", "typewriter"] as const) {
-    assert.equal(normalizePrinterSettings({ fontFamily: f }).fontFamily, "sans");
+    assert.equal(normalizePrinterSettings({ fontFamily: f }).fontFamily, f);
     assert.ok(fontFamilyCss(f).length > 5);
   }
   const card = read("../app/retail/settings/PrintersCard.tsx");

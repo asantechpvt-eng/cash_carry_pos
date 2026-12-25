@@ -69,6 +69,12 @@ export interface RetailPrinterSettings {
    *  this exact CSS weight; POS-80 maps >=600 to its bold mode. */
   fontWeightValue: number;
   fontFamily: PrinterFontFamily;
+  /** Headings bold or normal (owner Dec 25, 2026: "headings
+   *  agar bold na karni hon slip mein to normal font ka option
+   *  ho"). true = headings print bold (the standard slip);
+   *  false = headings print at the body font weight. One of the
+   *  few owner-adjustable slip fields — see FIXED_SLIP_DESIGN. */
+  headingsBold: boolean;
   /** Manual font size typed by owner (8-20). POS-80 maps it to
    *  Font B / Font A / double-height as close as hardware allows. */
   fontSizePt: number;
@@ -115,6 +121,7 @@ export const DEFAULT_PRINTER_SETTINGS: RetailPrinterSettings = {
   fontWeight: "normal",
   fontWeightValue: 400,
   fontFamily: "sans",
+  headingsBold: true,
   fontSizePt: 13,
   fontSize: "normal",
   logo: true,
@@ -200,16 +207,27 @@ export function fontWeightPresetValue(w: PrinterFontWeight): number {
  *  server has saved. Font A normal, spacing 1.5 (= ESC 3 30 dots,
  *  the old software's clean pitch), 1.5mm margins, logo on at
  *  20mm, bottom feed 5, no extra header/footer lines. A saved
- *  template, font, spacing or margin can never reach the printer
+ *  template, spacing or logo size can never reach the printer
  *  again, so the slip cannot come out doubled, overlapped or
  *  stretched by a setting. Only machine facts stay per-PC:
- *  printer names, paper width (58/80), copies and auto cut. */
+ *  printer names, paper width (58/80), copies and auto cut.
+ *  OWNER-ADJUSTABLE exceptions (Dec 25, 2026, later the same
+ *  day): the slip FONT FAMILY, the FONT WEIGHT and whether
+ *  HEADINGS print bold or normal — the owner asked for these
+ *  three by name ("font family bhi aur font weight bhi",
+ *  "headings ke liye bold normal choose karne ka option").
+ *  They change only which face / how dark the letters are —
+ *  never the layout, pitch or width — so they cannot bring
+ *  back the overlap/double faults. normalizePrinterSettings
+ *  preserves exactly these (validated + clamped) and pins
+ *  everything else. */
 export const FIXED_SLIP_DESIGN: SlipDesign = {
   paperWidthMm: 80,
   template: "classic",
   fontWeight: "normal",
   fontWeightValue: 400,
   fontFamily: "sans",
+  headingsBold: true,
   fontSizePt: 13,
   fontSize: "normal",
   logo: true,
@@ -231,9 +249,11 @@ export const FIXED_SLIP_DESIGN: SlipDesign = {
 /** Any stored / typed value -> a complete, safe settings object.
  *  Unknown or out-of-range fields fall back to the defaults, so
  *  a damaged slot can never break printing. Design fields are
- *  ALWAYS the one fixed slip design (FIXED_SLIP_DESIGN) — saved
- *  templates/fonts/spacings are ignored on purpose (owner
- *  Dec 25, 2026: templates khatam). */
+ *  pinned to the one fixed slip design (FIXED_SLIP_DESIGN) —
+ *  saved templates/spacings are ignored on purpose (owner
+ *  Dec 25, 2026: templates khatam). Only font family, font
+ *  weight and headings bold/normal survive, because the owner
+ *  asked for those three options by name the same day. */
 export function normalizePrinterSettings(
   raw: unknown,
 ): RetailPrinterSettings {
@@ -249,6 +269,7 @@ export function normalizePrinterSettings(
     fontWeight: fontWeightName(clampNumber(r.fontWeightValue, fontWeightPresetValue(oneOf(r.fontWeight, ["light", "normal", "medium", "semibold", "bold", "extrabold"], d.fontWeight)), 100, 900, 10)),
     fontWeightValue: clampNumber(r.fontWeightValue, fontWeightPresetValue(oneOf(r.fontWeight, ["light", "normal", "medium", "semibold", "bold", "extrabold"], d.fontWeight)), 100, 900, 10),
     fontFamily: oneOf(r.fontFamily, ["sans", "modern", "clean", "narrow", "geometric", "rounded", "serif", "classic-serif", "slab", "mono", "typewriter"], d.fontFamily),
+    headingsBold: typeof r.headingsBold === "boolean" ? r.headingsBold : d.headingsBold,
     fontSizePt: clampNumber(r.fontSizePt, r.fontSize === "small" ? 11 : r.fontSize === "large" ? 16 : 13, 8, 20, 0.5),
     fontSize: (() => { const pt = clampNumber(r.fontSizePt, r.fontSize === "small" ? 11 : r.fontSize === "large" ? 16 : 13, 8, 20, 0.5); return pt <= 11 ? "small" : pt >= 15 ? "large" : "normal"; })(),
     logo: typeof r.logo === "boolean" ? r.logo : d.logo,
@@ -275,8 +296,18 @@ export function normalizePrinterSettings(
   // One fixed slip design (owner Dec 25, 2026): every design
   // field is pinned to FIXED_SLIP_DESIGN. Paper width stays
   // this PC's own (58mm is a hardware fact, not a design).
+  // The three owner-adjustable exceptions (font family, font
+  // weight, headings bold/normal — owner Dec 25, 2026) keep
+  // this PC's validated choice.
   const { paperWidthMm: _fixedPaper, ...fixedDesign } = FIXED_SLIP_DESIGN;
-  return { ...parsed, ...fixedDesign };
+  return {
+    ...parsed,
+    ...fixedDesign,
+    fontFamily: parsed.fontFamily,
+    fontWeight: parsed.fontWeight,
+    fontWeightValue: parsed.fontWeightValue,
+    headingsBold: parsed.headingsBold,
+  };
 }
 
 /** Extra header lines while EDITING (owner Dec 22, 2026: the
@@ -473,6 +504,17 @@ export function effectiveLineSpacingDots(
 export function fontWeightCss(w: PrinterFontWeight | number): number {
   return typeof w === "number" ? clampNumber(w, 400, 100, 900, 10) : fontWeightPresetValue(w);
 }
+
+/** The CSS weight a slip HEADING prints at (owner Dec 25,
+ *  2026: headings bold ya normal choose karne ka option).
+ *  Headings bold (default) = at least 700, or the body weight
+ *  when the owner picked a heavier body. Headings normal =
+ *  exactly the body font weight, so a heading reads like any
+ *  other line. */
+export function headingWeightCss(settings: RetailPrinterSettings): number {
+  const s = normalizePrinterSettings(settings);
+  return s.headingsBold ? Math.max(700, s.fontWeightValue) : s.fontWeightValue;
+}
 export function fontFamilyCss(f: PrinterFontFamily): string {
   switch (f) {
     case "modern": return "'Segoe UI', Inter, Roboto, Arial, sans-serif";
@@ -549,7 +591,7 @@ export function applySlipTemplate(
 export type SlipDesign = Pick<
   RetailPrinterSettings,
   | "paperWidthMm" | "template" | "fontWeight" | "fontWeightValue"
-  | "fontFamily" | "fontSizePt" | "fontSize" | "logo" | "logoSize"
+  | "fontFamily" | "headingsBold" | "fontSizePt" | "fontSize" | "logo" | "logoSize"
   | "logoWidthMm" | "headerText" | "footerText" | "bottomFeedLines"
   | "topFeedLines" | "leftMarginMm" | "rightMarginMm" | "lineSpacing"
   | "lineSpacingValue" | "headerLines" | "headerLayout" | "headerAlign"
@@ -563,6 +605,7 @@ export function slipDesignOf(settings: RetailPrinterSettings): SlipDesign {
     fontWeight: s.fontWeight,
     fontWeightValue: s.fontWeightValue,
     fontFamily: s.fontFamily,
+    headingsBold: s.headingsBold,
     fontSizePt: s.fontSizePt,
     fontSize: s.fontSize,
     logo: s.logo,

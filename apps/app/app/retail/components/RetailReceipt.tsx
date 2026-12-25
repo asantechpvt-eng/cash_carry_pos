@@ -94,6 +94,11 @@ export function RetailReceipt({
       .catch(() => {});
   }, []);
   const payment = receipt.payment;
+  // Headings bold/normal option (owner Dec 25, 2026): when the
+  // owner chose normal headings, heading lines carry no bold
+  // class and print at the body font weight.
+  const hBold = printerSettings?.headingsBold === false ? "" : "font-bold";
+  const hXBold = printerSettings?.headingsBold === false ? "" : "font-extrabold";
   const allLines = [...receipt.lines, ...receipt.returnLines];
   const units = allLines.reduce(
     (sum, l) => sum + (receipt.isReturn ? Math.abs(l.qty) : l.qty),
@@ -149,7 +154,7 @@ export function RetailReceipt({
                   className="mx-auto mb-2 max-h-[72px] max-w-[180px] object-contain"
                 />
               )}
-              <p className={`${receipt.shopNameSmall ? "text-sm" : "text-base"} font-bold`}>{receipt.shopName}</p>
+              <p className={`${receipt.shopNameSmall ? "text-sm" : "text-base"} ${hBold}`}>{receipt.shopName}</p>
             </>
           )}
           {receipt.branchName && <p className="text-xs">{receipt.branchName}</p>}
@@ -163,7 +168,7 @@ export function RetailReceipt({
         {/* Premium slip language (Dec 12, 2026): the document
             title band under the shop header, same as the A4
             invoice and every other slip. */}
-        <p className="mt-2 border-y-2 border-neutral-900 py-1.5 text-center text-[15px] font-extrabold tracking-[0.2em]">
+        <p className={`mt-2 border-y-2 border-neutral-900 py-1.5 text-center text-[15px] ${hXBold} tracking-[0.2em]`}>
           {receipt.isReturn ? "SALES RETURN" : "SALES INVOICE"}
         </p>
         <p className="mt-0.5 text-center text-[10px] font-semibold tracking-wide">
@@ -181,19 +186,19 @@ export function RetailReceipt({
           )
         ) : null}
         {receipt.isVoid && (
-          <p className="mt-2 text-center text-sm font-bold tracking-widest">
+          <p className={`mt-2 text-center text-sm ${hBold} tracking-widest`}>
             *** VOID ***
           </p>
         )}
         {receipt.isReturn && (
-          <p className="mt-2 text-center text-sm font-bold tracking-widest">
+          <p className={`mt-2 text-center text-sm ${hBold} tracking-widest`}>
             *** RETURN ***
             {receipt.returnNo ? <span className="block text-xs font-semibold tracking-normal">{receipt.returnNo}{receipt.originalBillRef ? ` · Original bill ${receipt.originalBillRef}` : " · No bill (manual return)"}</span> : null}
             {receipt.returnReason ? <span className="block text-xs font-semibold tracking-normal">Reason: {receipt.returnReason}</span> : null}
           </p>
         )}
         {receipt.receiptType === "duplicate" && !receipt.isReturn && (
-          <p className="mt-2 text-center text-sm font-bold tracking-widest">
+          <p className={`mt-2 text-center text-sm ${hBold} tracking-widest`}>
             ** DUPLICATE **
           </p>
         )}
@@ -261,14 +266,14 @@ export function RetailReceipt({
           </colgroup>
           <thead>
             <tr className="border-y-2 border-neutral-900 text-xs">
-              <th className="py-1 pr-1 text-left font-bold">ITEM NAME</th>
-              <th className="py-1 pr-2 text-right font-bold">RATE</th>
-              <th className="py-1 pr-2 text-right font-bold">QTY</th>
+              <th className={`py-1 pr-1 text-left ${hBold}`}>ITEM NAME</th>
+              <th className={`py-1 pr-2 text-right ${hBold}`}>RATE</th>
+              <th className={`py-1 pr-2 text-right ${hBold}`}>QTY</th>
               {/* (194, owner Dec 3) The ACC/Candela DISC. column —
                   the line's discount prints in the line; TOTAL
                   is already net of it. */}
-              <th className="py-1 pr-2 text-right font-bold">DISC.</th>
-              <th className="py-1 text-right font-bold">TOTAL</th>
+              <th className={`py-1 pr-2 text-right ${hBold}`}>DISC.</th>
+              <th className={`py-1 text-right ${hBold}`}>TOTAL</th>
             </tr>
           </thead>
           <tbody>
@@ -579,7 +584,7 @@ export function RetailReceipt({
             item-level + bill-level discount together. Never on
             a return slip. */}
         {!receipt.isReturn && receipt.savedPaisa > 0 && (
-          <p className="mt-3 border border-neutral-900 py-1 text-center text-[13px] font-bold">
+          <p className={`mt-3 border border-neutral-900 py-1 text-center text-[13px] ${hBold}`}>
             YOU HAVE SAVED Rs. {formatPaisa(receipt.savedPaisa, "").trim()}
           </p>
         )}

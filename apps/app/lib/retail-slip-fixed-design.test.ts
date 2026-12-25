@@ -101,7 +101,9 @@ test("fixed design: shop design is ignored, slipDesignOf is the fixed profile", 
   const design = slipDesignOf(normalizePrinterSettings({ template: "bold", fontWeightValue: 800 }));
   assert.equal(design.template, FIXED_SLIP_DESIGN.template);
   assert.equal(design.lineSpacingValue, FIXED_SLIP_DESIGN.lineSpacingValue);
-  assert.equal(design.fontWeightValue, FIXED_SLIP_DESIGN.fontWeightValue);
+  // Font weight is the owner's own option now (Dec 25, later
+  // the same day) — it survives; template/spacing stay fixed.
+  assert.equal(design.fontWeightValue, 800);
   assert.equal(design.logo, true);
   assert.equal(design.logoWidthMm, 20);
 });

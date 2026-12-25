@@ -172,6 +172,14 @@ export function retailReceiptBodyHtml(
   // bill's own figures, not the khata standing). Absent/true =
   // today's slip, byte for byte.
   const printBalance = opts.printBalance !== false;
+  // Headings bold/normal option (owner Dec 25, 2026): only a
+  // NORMAL choice changes anything — every heading then prints
+  // at the body font weight. Bold (the default) keeps each
+  // heading's own standard bold exactly as today, so the
+  // standard slip stays byte-identical.
+  const headingsNormal = settings?.headingsBold === false;
+  const hw = headingsNormal ? settings.fontWeightValue : 800;
+  const colHw = headingsNormal ? settings.fontWeightValue : 700;
   // formatPaisa with an empty symbol keeps its separator space
   // (" 1,795"); trim it so labels read "NET AMOUNT: 1,795".
   const money = (p: number) => esc(formatPaisa(p, "").trim());
@@ -197,6 +205,7 @@ export function retailReceiptBodyHtml(
           : "SALES INVOICE",
       logo: settings?.logo,
       logoWidthPx: settings ? logoWidthPx(settings) : undefined,
+      headingWeight: headingsNormal ? settings.fontWeightValue : undefined,
       template: settings?.template,
     }),
   );
@@ -228,7 +237,7 @@ export function retailReceiptBodyHtml(
   // SALES INVOICE and the test pins it absent there).
   if (receipt.is_return) {
     parts.push(
-      `<div ${centered("margin-top:8px;font-size:14px;font-weight:800;")}>*** RETURN ***</div>` +
+      `<div ${centered(`margin-top:8px;font-size:14px;font-weight:${hw};`)}>*** RETURN ***</div>` +
         (receipt.return_no
           ? `<div ${centered("font-size:12px;")}>${esc(receipt.return_no)}${receipt.original_bill_ref ? ` · Original bill ${esc(receipt.original_bill_ref)}` : ""}</div>`
           : "") +
@@ -238,12 +247,12 @@ export function retailReceiptBodyHtml(
     );
   } else if (receipt.is_void) {
     parts.push(
-      `<div ${centered("margin-top:8px;font-size:14px;font-weight:800;")}>*** VOID ***</div>`,
+      `<div ${centered(`margin-top:8px;font-size:14px;font-weight:${hw};`)}>*** VOID ***</div>`,
     );
   }
   if (!opts.bill && receipt.receipt_type === "duplicate") {
     parts.push(
-      `<div ${centered("margin-top:4px;font-size:13px;font-weight:800;")}>** DUPLICATE **</div>`,
+      `<div ${centered(`margin-top:4px;font-size:13px;font-weight:${hw};`)}>** DUPLICATE **</div>`,
     );
   }
 
@@ -312,11 +321,11 @@ export function retailReceiptBodyHtml(
     `<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px;">` +
     `<colgroup><col style="width:38%"/><col style="width:16%"/><col style="width:12%"/><col style="width:12%"/><col style="width:22%"/></colgroup>` +
     `<tr style="border-top:1.5px solid #111;border-bottom:1.5px solid #111;">` +
-    `<td style="text-align:left;font-weight:700;padding:4px 2px;">ITEM NAME</td>` +
-    `<td style="text-align:right;font-weight:700;padding:4px 8px 4px 2px;">RATE</td>` +
-    `<td style="text-align:right;font-weight:700;padding:4px 8px 4px 2px;">QTY</td>` +
-    `<td style="text-align:right;font-weight:700;padding:4px 8px 4px 2px;">DISC.</td>` +
-    `<td style="text-align:right;font-weight:700;padding:4px 0 4px 2px;">TOTAL</td>` +
+    `<td style="text-align:left;font-weight:${colHw};padding:4px 2px;">ITEM NAME</td>` +
+    `<td style="text-align:right;font-weight:${colHw};padding:4px 8px 4px 2px;">RATE</td>` +
+    `<td style="text-align:right;font-weight:${colHw};padding:4px 8px 4px 2px;">QTY</td>` +
+    `<td style="text-align:right;font-weight:${colHw};padding:4px 8px 4px 2px;">DISC.</td>` +
+    `<td style="text-align:right;font-weight:${colHw};padding:4px 0 4px 2px;">TOTAL</td>` +
     `</tr>`;
   const itemRows = receipt.lines
     .map((line) => {
@@ -594,7 +603,7 @@ export function retailReceiptBodyHtml(
   const savedPaisa = Math.max(totalDiscount, receipt.saved_paisa ?? 0);
   if (!receipt.is_return && savedPaisa > 0) {
     parts.push(
-      `<div style="border:1px solid #111;margin-top:10px;padding:5px 0;text-align:center;font-size:13px;font-weight:800;">YOU HAVE SAVED Rs. ${money(savedPaisa)}</div>`,
+      `<div style="border:1px solid #111;margin-top:10px;padding:5px 0;text-align:center;font-size:13px;font-weight:${hw};">YOU HAVE SAVED Rs. ${money(savedPaisa)}</div>`,
     );
   }
 

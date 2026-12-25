@@ -107,6 +107,11 @@ export function bytesToBase64(bytes: Uint8Array): string {
 
 const FONT_STACK = `"Courier New", Courier, monospace`;
 
+import {
+  fontFamilyCss,
+  type PrinterFontFamily,
+} from "./retail-printer-settings.ts";
+
 async function loadLogoImage(): Promise<HTMLImageElement | null> {
   try {
     const { ALKAREEM_SLIP_LOGO_PNG_DATA_URI } = await import(
@@ -134,6 +139,11 @@ export async function retailSlipRasterBase64(input: {
   text: string;
   logo: boolean;
   paperWidthMm: 58 | 80;
+  /** Owner-adjustable slip font (owner Dec 25, 2026: font
+   *  family + font weight ke options). Absent = the standard
+   *  slip exactly as before (Courier, normal weight). */
+  fontFamily?: PrinterFontFamily;
+  fontWeightValue?: number;
 }): Promise<string | null> {
   try {
     if (typeof document === "undefined") return null;
@@ -178,7 +188,9 @@ export async function retailSlipRasterBase64(input: {
     // 12 dots on 58mm grid of 30 chars).
     const cell = 12;
     const fontPx = 21;
-    ctx.font = `${fontPx}px ${FONT_STACK}`;
+    const stack = input.fontFamily ? fontFamilyCss(input.fontFamily) : FONT_STACK;
+    const weight = input.fontWeightValue ?? 400;
+    ctx.font = `${weight} ${fontPx}px ${stack}`;
     const advance = ctx.measureText("MMMMMMMMMM").width / 10;
     if (!advance) return null;
     const scaleX = cell / advance;
@@ -188,7 +200,7 @@ export async function retailSlipRasterBase64(input: {
       if (isNet) {
         // NET AMOUNT: the one prominent line — bold, double
         // width cells, taller band, like the preview.
-        ctx.font = `bold 24px ${FONT_STACK}`;
+        ctx.font = `bold 24px ${stack}`;
         const adv = ctx.measureText("MMMMMMMMMM").width / 10;
         ctx.save();
         ctx.translate(margin, y + 8);
@@ -196,6 +208,17 @@ export async function retailSlipRasterBase64(input: {
         ctx.fillText(line, 0, 0);
         ctx.restore();
         y += netPitch;
+      } else if (input.fontFamily) {
+        // Owner-chosen family: a proportional face scaled by
+        // its M-advance would push the columns apart, so every
+        // character is drawn in its own Font A cell — the
+        // column grid stays exact in any family.
+        ctx.font = `${weight} 18px ${stack}`;
+        for (let c = 0; c < line.length; c++) {
+          const ch = line[c];
+          if (ch !== " ") ctx.fillText(ch, margin + c * cell, y + 5);
+        }
+        y += linePitch;
       } else {
         ctx.font = `${fontPx}px ${FONT_STACK}`;
         ctx.save();
