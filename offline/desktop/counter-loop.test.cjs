@@ -14,6 +14,7 @@ const {
   isLanUpdateSafeMoment,
   sweepDue,
   shouldShowMainOffPopup,
+  shouldProbeLastKnownMain,
 } = require("./counter-loop.cjs");
 
 const main = readFileSync(join(__dirname, "main.cjs"), "utf8");
@@ -198,9 +199,34 @@ test("discovery sweep throttled to once per 30s while waiting", () => {
   // sweep sirf throttle se guzar kar jata hai.
   assert.match(main, /const sweep = connectedHost === null && sweepDue\(lastSweepAt, Date\.now\(\)\);/);
   assert.match(main, /if \(sweep\) lastSweepAt = Date\.now\(\);/);
-  assert.match(main, /const found = await discoverMain\(cfg, 6000, sweep\);/);
+  assert.match(main, /let found = await discoverMain\(cfg, cfg\.mainHost \? 2500 : 6000, sweep\);/);
   const discover = main.slice(main.indexOf("function discoverMain"), main.indexOf("function mainServerLoadingHtml"));
   assert.match(discover, /for \(const target of broadcastTargets\(interfaces\)\) send\(target\);/);
   assert.match(discover, /if \(cfg\.mainHost\) send\(cfg\.mainHost\);/);
   assert.match(discover, /if \(sweep\) \{/);
+});
+
+test("connected counter: discovery lost par direct probe pehle (owner Dec 25, Counter 2)", () => {
+  // Connected tha, discovery is dafa khamosh: saved main ko direct
+  // HTTP probe karna hai, disconnected flow nahi chalana.
+  assert.equal(shouldProbeLastKnownMain({
+    found: null, connectedHost: "192.168.1.50", everConnected: true,
+  }), true);
+  // Discovery mil gaya: probe ki zaroorat nahi.
+  assert.equal(shouldProbeLastKnownMain({
+    found: { host: "192.168.1.50" }, connectedHost: "192.168.1.50", everConnected: true,
+  }), false);
+  // Boot/waiting counter (kabhi connect nahi hua): koi fallback
+  // nahi — Dec 15 rule: saved address akela saboot nahi.
+  assert.equal(shouldProbeLastKnownMain({
+    found: null, connectedHost: null, everConnected: false,
+  }), false);
+  assert.equal(shouldProbeLastKnownMain({
+    found: null, connectedHost: "192.168.1.50", everConnected: false,
+  }), false);
+  // main.cjs wiring: probe sirf connected branch mein, probeMain
+  // (HTTP /api/health) se, aur kamyab probe par found wapas banta
+  // hai taake showOff/grace start hi na ho.
+  assert.match(main, /shouldProbeLastKnownMain\(\{ found, connectedHost, everConnected \}\)/);
+  assert.match(main, /await probeMain\(connectedHost, APP_PORT\)/);
 });

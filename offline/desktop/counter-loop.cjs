@@ -69,6 +69,28 @@ function shouldShowMainOffPopup({
   return now - lostSince >= graceMs;
 }
 
+// Connected counter, discovery lost (owner Dec 25, 2026: Counter 2
+// par bill ban gaya, phir screen "Main computer disconnected" par
+// chali gayi — main ON tha): while a counter is connected, EVERY
+// re-verify depended on a fresh UDP discovery reply. UDP broadcast
+// / unicast replies get dropped on shop Wi-Fi all the time (AP
+// power-save, broadcast filtering), while the POS page itself —
+// plain HTTP from the same main computer — keeps working. Ten
+// seconds of lost UDP threw away a working counter: POS page
+// replaced by the disconnected screen, and a bill slip that was
+// still being prepared on that page never printed.
+// Rule: a counter that has never connected gets NO fallback (the
+// Dec 15 rule stands — a saved address alone proves nothing at
+// boot). But a counter that IS connected and loses discovery must
+// probe its connected main directly over HTTP first; only when
+// that probe also fails may the grace / disconnected flow run.
+// An owner disconnect is still enforced by the main computer
+// itself (its gate refuses a disconnected counter's requests), so
+// staying on a live HTTP answer cannot walk past it.
+function shouldProbeLastKnownMain({ found, connectedHost, everConnected }) {
+  return !found && everConnected === true && !!connectedHost;
+}
+
 module.exports = {
   SWEEP_INTERVAL_MS,
   FEED_UPDATE_RECHECK_MS,
@@ -77,4 +99,5 @@ module.exports = {
   isLanUpdateSafeMoment,
   sweepDue,
   shouldShowMainOffPopup,
+  shouldProbeLastKnownMain,
 };

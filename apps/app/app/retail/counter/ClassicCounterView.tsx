@@ -129,8 +129,8 @@ import { filterRetailProductSearch } from "@/lib/retail-product-search";
 import { nextInvoiceLabel } from "@/lib/retail-next-invoice";
 import type { F8ProfitMode } from "@/lib/retail-f8-profit-cycle";
 import { useRouter } from "next/navigation";
-import { isAsanPrintRunning } from "@/lib/asanprint-client";
-import { readLocalPrinterSettings } from "@/lib/retail-printer-settings";
+import { asanPrintPrinters, isAsanPrintRunning } from "@/lib/asanprint-client";
+import { pickAutoBillPrinter, readLocalPrinterSettings } from "@/lib/retail-printer-settings";
 import { saleMethodDisplayLabel } from "@/lib/retail-split";
 import { lineDisplayCode, slipUnitSuffix } from "@/lib/retail-barcodes";
 import { formatPaisa, formatPaisaDigits, rupeesToPaisa } from "@/lib/money";
@@ -2817,6 +2817,12 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
   // whether AsanPrint is running on this PC right now.
   const [printerInfo, setPrinterInfo] = useState<{
     invoice: string | null;
+    /** Bill printer koi naam se configured nahi, lekin is PC ki
+     *  printer service khud real printer chunegi — panel usay
+     *  "(auto)" ke sath dikhata hai, "Not configured" nahi
+     *  (owner Dec 25, 2026: Counter 2 par printer laga hua tha
+     *  phir bhi "Not configured" aaya). */
+    invoiceAuto: boolean;
     label: string | null;
     report: string | null;
     asanPrint: boolean | null;
@@ -2843,9 +2849,26 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
         // (owner Dec 25, 2026: live par Bill printer "Not
         // configured" jab ke server par POS-80 save tha).
         const local = readLocalPrinterSettings();
+        let invoice =
+          local?.billPrinter || d?.printers?.invoice_printer || invoicePrinter || null;
+        let invoiceAuto = false;
+        if (!invoice && asanPrint) {
+          // Koi naam configured nahi — lekin is PC ki printer
+          // service har slip ke liye khud real thermal printer
+          // chunti hai (print path POS-80/auto par chalta hai).
+          // Panel wahi asal printer dikhaye, "Not configured"
+          // keh kar owner ko gumrah na kare.
+          const auto = pickAutoBillPrinter(
+            await asanPrintPrinters().catch(() => null),
+          );
+          if (auto) {
+            invoice = auto;
+            invoiceAuto = true;
+          }
+        }
         setPrinterInfo({
-          invoice:
-            local?.billPrinter || d?.printers?.invoice_printer || invoicePrinter || null,
+          invoice,
+          invoiceAuto,
           label:
             local?.labelPrinter || d?.printers?.label_printer || labelPrinter || null,
           report:
@@ -6226,7 +6249,11 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                       <p key={label} className="flex justify-between gap-2">
                         <span className="text-muted">{label}</span>
                         <span className="font-semibold text-ink">
-                          {name ?? "Not configured"}
+                          {name
+                            ? label === "Bill printer" && printerInfo?.invoiceAuto
+                              ? `${name} (auto)`
+                              : name
+                            : "Not configured"}
                         </span>
                       </p>
                     ))}

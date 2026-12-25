@@ -339,6 +339,26 @@ export function resolvePrinterSettings(
   });
 }
 
+/** The bill printer this PC will ACTUALLY use when no name is
+ *  configured anywhere (owner Dec 25, 2026: Counter 2 par Ready
+ *  Printer "Not configured" dikha jab ke printer laga hua tha
+ *  aur slip ka print path khud real printer chun leta hai): the
+ *  embedded printer service auto-picks a real printer for every
+ *  slip — a thermal-looking name first (POS / 80 / thermal /
+ *  receipt), else the first real printer. Virtual file-saving
+ *  printers never win. The Ready Printer panel shows this pick
+ *  as "(auto)" instead of the misleading "Not configured".
+ *  Mirrors pickRealPrinter in offline/printer.mjs. */
+export function pickAutoBillPrinter(
+  names: readonly string[] | null | undefined,
+): string | null {
+  const real = (names ?? []).filter(
+    (n) => typeof n === "string" && n.trim() && !/print to pdf|microsoft xps|xps document|onenote|send to onenote|\bfax\b|pdfcreator|cutepdf|dopdf|adobe pdf|foxit.*pdf|pdf24|bullzip|primopdf|nitro pdf/i.test(n),
+  );
+  if (!real.length) return null;
+  return real.find((n) => /pos|80|thermal|receipt|slip/i.test(n)) ?? real[0];
+}
+
 function storage(): Storage | null {
   try {
     return typeof localStorage !== "undefined" ? localStorage : null;

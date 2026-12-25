@@ -19,6 +19,7 @@ import {
   effectiveCopies,
   fontFamilyCss,
   normalizePrinterSettings,
+  pickAutoBillPrinter,
   resolvePrinterSettings,
   slipDesignOf,
   withShopSlipDesign,
@@ -446,4 +447,19 @@ test("owner Dec 23: counter without tick still reads shop design, save not PIN-b
   assert.match(direct, /clearShopSlipDesignCache/);
   const card = read("../app/retail/settings/PrintersCard.tsx");
   assert.doesNotMatch(card, /clearShopSlipDesignCache/, "Dec 25: card design save/cache hi nahi karta");
+});
+
+test("auto bill printer: Ready panel 'Not configured' ki asal tasveer (owner Dec 25, Counter 2)", () => {
+  // Thermal-looking naam pehle jeet-ta hai.
+  assert.equal(pickAutoBillPrinter(["HP LaserJet", "POS-80"]), "POS-80");
+  assert.equal(pickAutoBillPrinter(["XP-80C", "HP LaserJet"]), "XP-80C");
+  // Thermal na ho to pehla real printer.
+  assert.equal(pickAutoBillPrinter(["HP LaserJet", "Canon G3010"]), "HP LaserJet");
+  // Virtual/PDF kabhi nahi — akela PDF ho to null (asal mein koi printer nahi).
+  assert.equal(pickAutoBillPrinter(["Microsoft Print to PDF"]), null);
+  assert.equal(pickAutoBillPrinter(["Microsoft Print to PDF", "POS-80"]), "POS-80");
+  // Khaali / null list: null — panel tab hi "Not configured" kahega.
+  assert.equal(pickAutoBillPrinter([]), null);
+  assert.equal(pickAutoBillPrinter(null), null);
+  assert.equal(pickAutoBillPrinter(undefined), null);
 });

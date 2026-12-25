@@ -32,6 +32,7 @@ const {
 const {
   FEED_UPDATE_RECHECK_MS, createLoopGeneration,
   isLanUpdateSafeMoment, sweepDue, shouldShowMainOffPopup,
+  shouldProbeLastKnownMain,
 } = require("./counter-loop.cjs");
 const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup, healPlan, launcherReadyToOpen } = require("./startup-heal.cjs");
 const { randomUUID } = require("node:crypto");
@@ -3086,8 +3087,29 @@ async function bootCounter(cfg) {
       // ek dafa.
       const sweep = connectedHost === null && sweepDue(lastSweepAt, Date.now());
       if (sweep) lastSweepAt = Date.now();
-      const found = await discoverMain(cfg, cfg.mainHost ? 2500 : 6000, sweep);
+      let found = await discoverMain(cfg, cfg.mainHost ? 2500 : 6000, sweep);
       if (loopStale()) return;
+      // Connected counter, discovery lost (owner Dec 25, 2026:
+      // Counter 2 par bill ban gaya, phir screen "Main computer
+      // disconnected" par chali gayi jab ke main ON tha): UDP
+      // discovery replies drop on shop Wi-Fi while the POS page —
+      // plain HTTP from the same main — keeps working. A counter
+      // that IS connected probes its main directly over HTTP
+      // before the disconnected flow may run; only a failed probe
+      // counts as main lost. (Boot par koi fallback nahi — neeche
+      // wali Dec 15 rule waisi ki waisi hai.)
+      if (shouldProbeLastKnownMain({ found, connectedHost, everConnected })
+        && (await probeMain(connectedHost, APP_PORT))) {
+        if (loopStale()) return;
+        found = lastFoundMain && lastFoundMain.host === connectedHost
+          ? lastFoundMain
+          : {
+              host: connectedHost, port: APP_PORT, ownerReady: true,
+              counterName: cfg.counterName || null, version: VERSION,
+              updatePort: LAN_UPDATE_PORT,
+            };
+        waitLog(`Counter: discovery did not answer, but the main computer at ${connectedHost} answered directly — staying connected.`);
+      }
       // No saved-address fallback (Dec 15 retest): a counter may
       // connect only when the main computer answers discovery NOW
       // and says the owner account is logged in. The saved host
