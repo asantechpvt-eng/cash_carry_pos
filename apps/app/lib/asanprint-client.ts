@@ -148,7 +148,18 @@ export function printViaAsanPrint(
   text: string,
   logoRasterBase64?: string | null,
   jobSalt?: string,
-  opts?: { cut?: boolean; rasterBase64?: string | null },
+  opts?: {
+    cut?: boolean;
+    rasterBase64?: string | null;
+    /** Text variant resent when an old bridge rejects the
+     *  raster job (see the retry in printViaAsanPrintOnce):
+     *  the same slip with the shop name as a plain text line
+     *  (logo off), because the old bridge ignores the separate
+     *  logo raster and the logo-variant text starts at the
+     *  branch name — the shop name never reached the paper
+     *  (owner Dec 25, 2026, Invoice #20 photo). */
+    fallbackText?: string | null;
+  },
 ): Promise<AsanPrintResult> {
   // Exact-once: an identical job still in flight is shared, but a
   // finished job never suppresses a later reprint/copy (salt
@@ -158,7 +169,7 @@ export function printViaAsanPrint(
   if (existing) return existing;
   const jobId = `slip-${Date.now()}-${++jobSeq}-${jobSalt ?? "1"}`;
   const job = printQueue.then(async () => {
-    let result = await printViaAsanPrintOnce(printer, text, logoRasterBase64, jobId, opts?.cut, opts?.rasterBase64);
+    let result = await printViaAsanPrintOnce(printer, text, logoRasterBase64, jobId, opts?.cut, opts?.rasterBase64, opts?.fallbackText);
     if (!result.ok && result.error === "unreachable") {
       // The embedded service may be mid-restart (app watchdog
       // self-heal, sleep/resume — owner Dec 22: printer band ho
@@ -172,7 +183,7 @@ export function printViaAsanPrint(
         if (await isAsanPrintRunning()) break;
         clearAsanPrintCache();
       }
-      result = await printViaAsanPrintOnce(printer, text, logoRasterBase64, jobId, opts?.cut, opts?.rasterBase64);
+      result = await printViaAsanPrintOnce(printer, text, logoRasterBase64, jobId, opts?.cut, opts?.rasterBase64, opts?.fallbackText);
     }
     if (result.ok) { cachedRunning = true; cachedAt = Date.now(); }
     return result;
@@ -190,6 +201,7 @@ async function printViaAsanPrintOnce(
   jobId?: string,
   cut = true,
   rasterBase64?: string | null,
+  fallbackText?: string | null,
 ): Promise<AsanPrintResult> {
   if (!printer.trim() || (!text && !rasterBase64)) {
     return { ok: false, error: "printer-and-text-required" };
@@ -250,6 +262,16 @@ async function printViaAsanPrintOnce(
   // (the spool state is unknown; a retry could duplicate).
   if (!/text is required|printer-and-text-required/i.test(first.error ?? "")) {
     return first;
+  }
+  // The caller-supplied fallbackText is the same slip with the
+  // shop name as a text line (logo off): the old bridge ignores
+  // the logo raster, so the logo-variant text would start the
+  // paper at the branch name and the shop name would never
+  // print (owner Dec 25, 2026, Invoice #20). The logo is dropped
+  // with it so a bridge that DOES honour the logo never prints
+  // the shop identity twice.
+  if (fallbackText && fallbackText !== text) {
+    return attempt(fallbackText, null, null);
   }
   return attempt(text, null, logoRasterBase64);
 }

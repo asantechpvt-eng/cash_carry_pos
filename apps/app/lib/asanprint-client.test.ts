@@ -42,3 +42,22 @@ test("raster reject honay par text retry hai, timeout par nahi", () => {
   // raster/text ghayab hon to wohi result wapas.
   assert.match(src, /if \(first\.ok \|\| !rasterBase64 \|\| !text\) return first;/);
 });
+
+// Owner Dec 25, 2026, Invoice #20 (live): raster reject par jo
+// text retry gaya woh logo-variant tha — us ka header "Branch 1"
+// se shuru hota hai kyunke logo alag raster mein jata hai, aur
+// purana standalone AsanPrint woh raster ignore kar deta hai.
+// Paper par shop name aaya hi nahi. Ab caller ek fallbackText
+// deta hai (wahi slip, shop name text line mein, logo off) aur
+// retry wohi bhejta hai, logo drop karke — pehchan paper par
+// har surat aaye, do dafa kabhi nahi.
+test("raster reject retry fallbackText bhejta hai, logo drop karke", () => {
+  const src = readFileSync(new URL("./asanprint-client.ts", import.meta.url), "utf8");
+  assert.match(src, /fallbackText\?: string \| null/);
+  assert.match(src, /if \(fallbackText && fallbackText !== text\) \{\s*return attempt\(fallbackText, null, null\);/);
+  const direct = readFileSync(new URL("./retail-direct-print.ts", import.meta.url), "utf8");
+  // Bill path aur test-print path dono fallback variant banate
+  // hain (logo: false) aur opts mein bhejte hain.
+  assert.match(direct, /logo: false,\s*settings,\s*\}\)\s*: text;/);
+  assert.match(direct, /rasterBase64: raster, fallbackText/);
+});

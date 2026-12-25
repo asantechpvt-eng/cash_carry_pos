@@ -222,6 +222,23 @@ async function sendOneBillCopy(input: {
       logo,
       settings,
     });
+    // Old-bridge fallback variant (owner Dec 25, 2026, Invoice
+    // #20 photo): jab raster reject ho aur client text dobara
+    // bhejay, to logo-variant text ka header "Branch 1" se shuru
+    // hota hai — purana bridge logo raster ignore karta hai, is
+    // liye shop name paper par aata hi nahi tha. Fallback variant
+    // wahi slip hai lekin shop name text line ki surat mein
+    // (logo off), taake purane bridge par bhi poori pehchan
+    // print ho. Naye bridge (raster-capable) par ye kabhi
+    // istemal nahi hota.
+    const fallbackText = logo
+      ? retailReceiptText(input.receipt, {
+          bill: input.bill,
+          printBalance: input.printBalance,
+          logo: false,
+          settings,
+        })
+      : text;
     // Raster first (owner Dec 25, 2026: preview saaf, print
     // kharab — print path hi masla hai). The slip is drawn as
     // pixels, exactly like the preview, and printed as a
@@ -247,7 +264,7 @@ async function sendOneBillCopy(input: {
       text,
       logo ? alkareemLogoRasterBase64(settings.logoWidthMm) : null,
       `copy-${input.copyIndex ?? 0}`,
-      { cut: settings.autoCut, rasterBase64: raster },
+      { cut: settings.autoCut, rasterBase64: raster, fallbackText },
     );
     if (sent.ok) return sent.printer || printer || "POS-80";
     // Timeout: spool state unknown — never QZ-fallback (duplicate).
@@ -623,6 +640,7 @@ export async function sendPrinterTestPrint(input: {
   const line = (label: string, i: number) =>
     `${label} line ${i + 1} - ITEM NAME`.padEnd(width - 8) + "  100.00";
   let text: string;
+  let fallbackText: string | null = null;
   let logoRaster: string | null = null;
   if (kind === "full") {
     const receipt = sampleReceiptData(input.shopName, input.branch);
@@ -633,6 +651,18 @@ export async function sendPrinterTestPrint(input: {
       logo: showLogo,
       settings,
     });
+    // Old-bridge fallback: wahi sample slip shop name ke text
+    // line ke sath (logo off) — bill path wala hi usool.
+    if (showLogo) {
+      fallbackText =
+        "\x1ba\x01*** TEST PRINT - SAMPLE SLIP ***\n" +
+        retailReceiptText(receipt, {
+          bill: false,
+          printBalance: true,
+          logo: false,
+          settings,
+        });
+    }
     // Owner Dec 23 photo: sample slip asal bill lagi. Test slip
     // par saaf likha ho ke ye sample hai, template check ke liye.
     // Ye line slip ke ESC prefix se PEHLE nahi jaati (Dec 24
@@ -716,7 +746,7 @@ export async function sendPrinterTestPrint(input: {
       text,
       logoRaster,
       `test-${kind}-${Date.now()}`,
-      { cut: settings.autoCut, rasterBase64: raster },
+      { cut: settings.autoCut, rasterBase64: raster, fallbackText },
     );
     if (sent.ok) return { outcome: "sent" };
     if (sent.error !== "unreachable") {
