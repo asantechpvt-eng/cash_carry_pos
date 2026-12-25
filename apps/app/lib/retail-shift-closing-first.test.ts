@@ -1,4 +1,5 @@
-// Shift-end rollover (owner Dec 25, 2026, WhatsApp video).
+// Previous shift closing first (owner Dec 25, 2026, WhatsApp
+// video + same-day correction).
 //
 // Counter 2's night shift was opened with Rs 5,000 float and made
 // Rs 2,370 net sales — Expected Drawer Rs 7,370 — but Shift Close
@@ -7,26 +8,37 @@
 // NO closing record, and the suggested float only reads rows WITH
 // a count, so the Rs 7,370 sat stranded on the forgotten day.
 //
-// Owner's rule: the old shift must get its closing record FIRST,
-// then the next opening comes from that closing — never 0.
+// The owner's flow (correction — an earlier auto-close at the
+// expected figure was built and REJECTED by the owner): NO
+// auto-close, ever, and the system never fills in the counted
+// figure. When the next shift is started, the previous shift's
+// closing screen comes first: the cashier sees that day's
+// figures, counts the cash, writes the counted amount himself,
+// the closing saves, and only then can the new shift open — its
+// opening float carried from that closing.
 //
 // These tests drive the REAL store functions against a fake
 // PoolClient (same harness as retail-cash-counts-branch.test.ts)
 // and pin, in the owner's exact figures (paisa):
 //   2026-12-24 Counter 2: float 500000 + cash sales 237000
 //     = expected 737000 (Rs 7,370).
-//   Before rollover: 2026-12-25 suggested float is null (the bug —
-//     the route then falls back to the shop default, Rs 0).
-//   After rollover: the 12-24 row is counted at 737000, variance 0,
-//     next float 737000, and 2026-12-25 suggests exactly 737000.
-//   A carried-float row (never opened) and an already-closed row
-//     are never touched; a second rollover is a no-op.
+//   The forgotten shift is REPORTED as a pending close with its
+//     figures, and its row stays uncounted (nothing auto-filled).
+//   openCashSession for 2026-12-25 is refused (409) while the
+//     previous shift is unclosed.
+//   After the cashier closes it himself — counted Rs 7,300, NOT
+//     the expected figure — the pending list is empty, the new
+//     session opens, and its suggested float is the closing's
+//     kept cash (730000), never Rs 0 and never the expected.
+//   A carried-float row (never opened), another counter's open
+//     session and an already-closed row are never pending closes.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { PoolClient } from "pg";
 import {
   fetchCashSession,
-  rolloverStaleCashSessions,
+  fetchPendingPreviousCloses,
+  openCashSession,
 } from "./retail-cash-counts-store.ts";
 
 const MAIN = "11111111-1111-4111-8111-111111111111";
@@ -129,7 +141,8 @@ class FakeDb {
     const p = (params ?? []) as unknown[];
     if (s.includes("pg_advisory_xact_lock")) return this.q([]);
     if (s.includes("FROM tenant_settings")) return this.q([]);
-    // Rollover: still-open earlier sessions of this bucket.
+    // fetchPendingPreviousCloses: still-open earlier sessions of
+    // this bucket, with their float.
     if (s.includes("opened_at IS NOT NULL AND counted_cash_paisa IS NULL")) {
       const [date, counterNo, branchId] = p as [string, number, string | null];
       const rows = this.counts
@@ -142,25 +155,14 @@ class FakeDb {
             c.counted_cash_paisa === null,
         )
         .sort((a, b) => String(a.business_date).localeCompare(String(b.business_date)));
-      return this.q(rows.map((r) => ({ id: r.id, business_date: r.business_date, branch_id: r.branch_id })));
-    }
-    // Rollover: the auto-close update (variance is pinned to 0 in
-    // the SQL itself — no count was taken, no hit is posted).
-    if (s.includes("UPDATE retail_cash_counts") && s.includes("variance_paisa = 0")) {
-      const row = this.counts.find((c) => c.id === p[0]);
-      assert.ok(row, "auto-closed row exists");
-      if (row!.counted_cash_paisa === null && row!.opened_at !== null) {
-        row!.counted_cash_paisa = p[1];
-        row!.expected_cash_paisa = p[1];
-        row!.variance_paisa = 0;
-        row!.deposit_paisa = 0;
-        row!.next_float_paisa = p[2];
-        row!.counted_by = p[3];
-        row!.closed_at = "2026-12-25T03:00:00Z";
-        row!.note =
-          "Auto-closed at shift end — Shift Close was not done; closed at the expected drawer figure, no cash count taken.";
-      }
-      return this.q([{ ...row! }]);
+      return this.q(
+        rows.map((r) => ({
+          id: r.id,
+          business_date: r.business_date,
+          branch_id: r.branch_id,
+          float_paisa: r.float_paisa,
+        })),
+      );
     }
     // fetchCashSession: today's row (with opener name). Matched
     // on opened_by_name — a bare "LEFT JOIN users" would also
@@ -196,6 +198,43 @@ class FakeDb {
           deposit_paisa: r.deposit_paisa,
         })),
       );
+    }
+    // openCashSession: open a carried-float row in place.
+    if (s.includes("UPDATE retail_cash_counts") && s.includes("opening_denominations_paisa = $4")) {
+      const row = this.counts.find((c) => c.id === p[0]);
+      assert.ok(row, "carried row exists");
+      if (row!.counted_cash_paisa === null && row!.opened_at === null) {
+        row!.float_paisa = p[1];
+        row!.opened_by = p[2];
+        row!.opened_at = "2026-12-25T03:00:00Z";
+        row!.note = null;
+      }
+      return this.q([{ ...row! }]);
+    }
+    // openCashSession: fresh insert.
+    if (s.includes("INSERT INTO retail_cash_counts")) {
+      const [, branchId, counterNo, date, floatPaisa, userId] = p as [
+        string, string | null, number, string, number, string,
+      ];
+      this.counts.push({
+        id: `count-new-${this.counts.length}`,
+        tenant_id: "tenant-1",
+        branch_id: branchId,
+        counter_no: counterNo,
+        business_date: date,
+        float_paisa: floatPaisa,
+        counted_cash_paisa: null,
+        expected_cash_paisa: null,
+        variance_paisa: null,
+        deposit_paisa: 0,
+        next_float_paisa: null,
+        opened_by: userId,
+        opened_at: "2026-12-25T03:00:00Z",
+        closed_at: null,
+        note: null,
+        created_at: "2026-12-25T03:00:00Z",
+      });
+      return this.q([]);
     }
     // Drawer-expected sales query FIRST: its SQL embeds a
     // retail_sale_returns subquery (refund-elsewhere), so the
@@ -256,52 +295,92 @@ class FakeDb {
   }
 }
 
-test("forgotten shift: no closing record means the next opening suggests nothing (the Rs 0 bug)", async () => {
+test("forgotten shift is reported as a pending close with its figures — and nothing is auto-filled", async () => {
   const db = new FakeDb();
-  const session = await fetchCashSession(db.asClient(), D_NEW, 2, MAIN);
-  assert.equal(session.state, "not_open");
-  // No counted row after the already-closed 12-23 close IS in
-  // range... the latest counted row before 12-25 is the 12-23
-  // close (next float 410000) — but the STALE 12-24 session sits
-  // between: pin the real-world case by removing the old close.
   db.counts = db.counts.filter((c) => c.id !== "count-old-closed");
-  const fresh = await fetchCashSession(db.asClient(), D_NEW, 2, MAIN);
-  assert.equal(fresh.suggested_float_paisa, null);
+  const pending = await fetchPendingPreviousCloses(db.asClient(), {
+    businessDate: D_NEW,
+    counterNo: 2,
+    branchId: MAIN,
+  });
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].business_date, D_STALE);
+  assert.equal(pending[0].float_paisa, 500000);
+  // "Cash you should have" for the forgotten day: 500000 + 237000.
+  assert.equal(pending[0].expected_paisa, 737000);
+  // NO auto-close: the row is still uncounted, exactly as the
+  // cashier left it. The counted figure is his to write.
+  const stale = db.counts.find((c) => c.id === "count-stale")!;
+  assert.equal(stale.counted_cash_paisa, null);
+  assert.equal(stale.closed_at, null);
+  assert.equal(stale.note, null);
 });
 
-test("rollover closes the forgotten shift at its expected drawer and the next opening carries Rs 7,370", async () => {
+test("the new shift cannot open while the previous shift is unclosed", async () => {
+  const db = new FakeDb();
+  db.counts = db.counts.filter((c) => c.id !== "count-old-closed");
+  const res = await openCashSession(db.asClient(), "tenant-1", "user-1", {
+    businessDate: D_NEW,
+    counterNo: 2,
+    branchId: MAIN,
+    floatPaisa: 0,
+    denominations: null,
+  });
+  assert.ok("error" in res, "opening is refused");
+  if ("error" in res) {
+    assert.equal(res.status, 409);
+    assert.match(res.error, /Close the previous shift first/);
+    assert.match(res.error, /2026-12-24/);
+    assert.match(res.error, /7,370/);
+  }
+  // No session row was created for the new day.
+  assert.equal(db.counts.some((c) => c.business_date === D_NEW), false);
+});
+
+test("after the cashier closes the previous shift himself, the new shift opens with that closing's kept cash", async () => {
   const db = new FakeDb();
   db.counts = db.counts.filter((c) => c.id !== "count-old-closed");
   const client = db.asClient();
-  const closed = await rolloverStaleCashSessions(client, "tenant-1", "user-1", {
-    businessDate: D_NEW,
-    counterNo: 2,
-    branchId: MAIN,
-  });
-  assert.equal(closed.length, 1);
-  assert.equal(closed[0].business_date, D_STALE);
-  assert.equal(closed[0].expected_paisa, 737000);
-  assert.equal(closed[0].next_float_paisa, 737000);
+  // The cashier's own closing, exactly as the Shift Close route
+  // saves it: HE counted Rs 7,300 — Rs 70 short of the expected
+  // Rs 7,370 — no deposit, so Rs 7,300 is kept as the next float.
+  // The system filled in nothing: counted is his figure.
   const stale = db.counts.find((c) => c.id === "count-stale")!;
-  assert.equal(stale.counted_cash_paisa, 737000);
-  assert.equal(stale.expected_cash_paisa, 737000);
-  assert.equal(stale.variance_paisa, 0);
-  assert.equal(stale.deposit_paisa, 0);
-  assert.equal(stale.next_float_paisa, 737000);
-  assert.match(String(stale.note), /Auto-closed at shift end/);
-  // The next morning now suggests the closing's kept cash.
-  const session = await fetchCashSession(client, D_NEW, 2, MAIN);
-  assert.equal(session.suggested_float_paisa, 737000);
-  // Idempotent: nothing left to roll over.
-  const again = await rolloverStaleCashSessions(client, "tenant-1", "user-1", {
+  stale.counted_cash_paisa = 730000;
+  stale.expected_cash_paisa = 737000;
+  stale.variance_paisa = -7000;
+  stale.deposit_paisa = 0;
+  stale.next_float_paisa = 730000;
+  stale.closed_at = "2026-12-25T03:05:00Z";
+
+  const pending = await fetchPendingPreviousCloses(client, {
     businessDate: D_NEW,
     counterNo: 2,
     branchId: MAIN,
   });
-  assert.equal(again.length, 0);
+  assert.equal(pending.length, 0);
+
+  // The new morning suggests the closing's kept cash — not Rs 0,
+  // and not the expected figure either.
+  const before = await fetchCashSession(client, D_NEW, 2, MAIN);
+  assert.equal(before.state, "not_open");
+  assert.equal(before.suggested_float_paisa, 730000);
+
+  const opened = await openCashSession(client, "tenant-1", "user-1", {
+    businessDate: D_NEW,
+    counterNo: 2,
+    branchId: MAIN,
+    floatPaisa: 730000,
+    denominations: null,
+  });
+  assert.ok("session" in opened, "opening succeeds after the closing");
+  if ("session" in opened) {
+    assert.equal(opened.session.state, "open");
+    assert.equal(opened.session.float_paisa, 730000);
+  }
 });
 
-test("rollover never touches other counters, carried-float rows or closed rows", async () => {
+test("pending closes never include other counters, carried-float rows or closed rows", async () => {
   const db = new FakeDb();
   db.counts.push({
     // A carried-float row waiting to be opened (never a session).
@@ -322,17 +401,10 @@ test("rollover never touches other counters, carried-float rows or closed rows",
     note: "Opening float carried from Shift Close",
     created_at: "2026-12-24T20:00:00Z",
   });
-  const closed = await rolloverStaleCashSessions(db.asClient(), "tenant-1", "user-1", {
+  const pending = await fetchPendingPreviousCloses(db.asClient(), {
     businessDate: D_NEW,
     counterNo: 2,
     branchId: MAIN,
   });
-  assert.deepEqual(closed.map((c) => c.count_id), ["count-stale"]);
-  const other = db.counts.find((c) => c.id === "count-other-counter")!;
-  assert.equal(other.counted_cash_paisa, null);
-  const carried = db.counts.find((c) => c.id === "count-carried")!;
-  assert.equal(carried.counted_cash_paisa, null);
-  const old = db.counts.find((c) => c.id === "count-old-closed")!;
-  assert.equal(old.counted_cash_paisa, 410000);
+  assert.deepEqual(pending.map((c) => c.count_id), ["count-stale"]);
 });
-

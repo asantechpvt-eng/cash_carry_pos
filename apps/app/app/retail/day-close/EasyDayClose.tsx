@@ -1598,6 +1598,189 @@ export function CashDrawerNote({
 }
 
 // ---------------------------------------------------------------------------
+// Previous shift closing first (owner Dec 25, 2026): a shift whose
+// Shift Close was forgotten stays open — NO auto-close, the system
+// never fills in the counted cash. When the next shift is started,
+// this closing step comes FIRST: the cashier sees the old day's
+// figures, counts the cash, writes the counted amount himself and
+// saves the closing through the normal Shift Close route. Only
+// then does the new session open (its float carried from that
+// closing). Oldest pending shift first, one at a time.
+// ---------------------------------------------------------------------------
+
+export interface PendingPreviousCloseInfo {
+  count_id: string;
+  business_date: string;
+  branch_id: string | null;
+  float_paisa: number;
+  expected_paisa: number;
+}
+
+function shiftDateLabel(iso: string): string {
+  return new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+export function PreviousShiftCloseStep({
+  pending,
+  pendingCount,
+  counterNo,
+  branchId,
+  blind,
+  manageCounter = false,
+  onClosed,
+}: {
+  pending: PendingPreviousCloseInfo;
+  /** How many previous shifts are still open, this one included. */
+  pendingCount: number;
+  counterNo: number;
+  /** Page picker value ("all" or a branch id). The pending
+   *  shift's own branch wins when the server reported one. */
+  branchId: string;
+  blind: boolean;
+  manageCounter?: boolean;
+  onClosed: (closed: { countedPaisa: number; nextFloatPaisa: number | null }) => void;
+}) {
+  const [countedRs, setCountedRs] = useState("");
+  const [depositRs, setDepositRs] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const countedPaisa = countedRs.trim() === "" ? null : rupeesToPaisa(countedRs);
+
+  async function closePreviousShift() {
+    setErr(null);
+    if (countedPaisa === null || countedPaisa < 0) {
+      setErr("First count the cash in the drawer, then write the amount here.");
+      return;
+    }
+    const depositPaisa = depositRs.trim() === "" ? 0 : (rupeesToPaisa(depositRs) ?? -1);
+    if (depositPaisa < 0) {
+      setErr("Write a valid bank deposit amount, or leave it empty.");
+      return;
+    }
+    if (depositPaisa > countedPaisa) {
+      setErr("Bank deposit cannot be more than the counted cash.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const body = {
+        businessDate: pending.business_date,
+        counterNo,
+        manageCounter,
+        ...(pending.branch_id
+          ? { branchId: pending.branch_id }
+          : branchId !== "all"
+            ? { branchId }
+            : {}),
+        countedCashPaisa: countedPaisa,
+        depositPaisa,
+      };
+      const res = blind
+        ? await apiPost<{ count: EasyCount }>("/api/retail/day-close/cash-counts", body)
+        : await apiPost<{ count: EasyCount }>("/api/retail/day-close/close", body);
+      try {
+        window.dispatchEvent(new Event(RETAIL_DAY_CLOSE_COMPLETED_EVENT));
+      } catch {
+        /* voice is best-effort */
+      }
+      onClosed({
+        countedPaisa: res.count.counted_cash_paisa,
+        nextFloatPaisa: res.count.next_float_paisa ?? null,
+      });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "The previous shift could not be closed. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div>
+      <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-base font-bold text-ink">
+        Close the previous shift first — {tillLabel(counterNo)}&apos;s shift of{" "}
+        {shiftDateLabel(pending.business_date)} is still open. The new shift can
+        open only after this closing is saved.
+        {pendingCount > 1
+          ? ` ${pendingCount} previous shifts are waiting — oldest first.`
+          : ""}
+      </p>
+      <div className="mt-3">
+        <Row label="Opening float" value={formatPaisa(pending.float_paisa)} compact />
+        <Row label="Cash you should have" value={formatPaisa(pending.expected_paisa)} strong compact />
+      </div>
+      <ol className="mt-3 flex flex-col gap-3">
+        <li className="flex gap-3">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-sm font-bold text-white">1</span>
+          <p className="pt-0.5 text-base text-ink">
+            <strong>Count the cash</strong> in the drawer for that shift.
+          </p>
+        </li>
+        <li className="flex gap-3">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-sm font-bold text-white">2</span>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="text-sm text-muted">
+              <strong className="text-ink">Write the counted cash here</strong> (Rs)
+              <input
+                className={inputCls}
+                type="text"
+                inputMode="decimal"
+                placeholder="Count the drawer"
+                value={countedRs}
+                autoFocus
+                onChange={(e) => setCountedRs(e.target.value)}
+                aria-label="Counted cash for the previous shift in rupees"
+              />
+            </label>
+            <label className="text-sm text-muted">
+              Bank deposit (Rs, if any)
+              <input
+                className={inputCls}
+                type="text"
+                inputMode="decimal"
+                placeholder="0"
+                value={depositRs}
+                onChange={(e) => setDepositRs(e.target.value)}
+                aria-label="Bank deposit from the counted cash in rupees"
+              />
+            </label>
+          </div>
+        </li>
+        <li className="flex gap-3">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-sm font-bold text-white">3</span>
+          <div className="pt-0.5">
+            <button
+              type="button"
+              className={btnCls}
+              disabled={busy}
+              onClick={() => void closePreviousShift()}
+            >
+              {busy ? "Closing…" : "Shift Close — save this closing"}
+            </button>
+            {countedPaisa !== null && countedPaisa >= 0 && (
+              <DifferenceLine
+                countedPaisa={countedPaisa}
+                shouldHavePaisa={pending.expected_paisa}
+              />
+            )}
+          </div>
+        </li>
+      </ol>
+      {err && (
+        <p className="mt-3 rounded-xl border border-red-500/30 bg-red-500/[0.06] px-3 py-2 text-sm text-red-500">
+          {err}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Session open/close (213, owner Dec 9: "session open close wala b
 // scene bnao float mn opening kr k phr session on ho hr day ka").
 // Opening float first, then the session is ON for the day; Day
@@ -1660,6 +1843,15 @@ export function SessionCard({
   const [floatRs, setFloatRs] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // (Owner Dec 25, 2026) Previous shifts still open: their
+  // closing comes first (see PreviousShiftCloseStep) — the open
+  // form below stays hidden until every one is closed by hand.
+  const [pendingCloses, setPendingCloses] = useState<PendingPreviousCloseInfo[]>([]);
+  const [blindClose, setBlindClose] = useState(false);
+  const [justClosed, setJustClosed] = useState<{
+    countedPaisa: number;
+    nextFloatPaisa: number | null;
+  } | null>(null);
   const onAlreadyOpenRef = useRef(onAlreadyOpen);
   onAlreadyOpenRef.current = onAlreadyOpen;
 
@@ -1674,8 +1866,12 @@ export function SessionCard({
         counter_no?: number;
         suggested_float_paisa: number;
         opening_float_locked_paisa?: number | null;
+        pending_previous_close?: PendingPreviousCloseInfo[];
+        blind_close_enabled?: boolean;
       }>(`/api/retail/day-close/session?${query.toString()}`);
       if (typeof res.counter_no === "number") setServerCounterNo(res.counter_no);
+      setPendingCloses(res.pending_previous_close ?? []);
+      setBlindClose(res.blind_close_enabled === true);
       setSession(res.session);
       if (res.session.state === "open") onAlreadyOpenRef.current?.(res.session.float_paisa);
       setSuggested(res.suggested_float_paisa ?? 0);
@@ -1750,7 +1946,30 @@ export function SessionCard({
           {session.opened_by_name ? ` · opened by ${session.opened_by_name}` : ""}
         </p>
       )}
-      {session.state === "closed" && (
+      {pendingCloses.length > 0 && session.state !== "open" && (
+        <PreviousShiftCloseStep
+          pending={pendingCloses[0]}
+          pendingCount={pendingCloses.length}
+          counterNo={shownCounterNo}
+          branchId={branchId}
+          blind={blindClose}
+          manageCounter={manageCounter}
+          onClosed={(closedInfo) => {
+            setJustClosed(closedInfo);
+            void load();
+            onChanged?.();
+          }}
+        />
+      )}
+      {pendingCloses.length === 0 && justClosed && session.state !== "open" && (
+        <p className="mb-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-base font-bold text-emerald-600">
+          Previous shift closed ✓ · Counted {formatPaisa(justClosed.countedPaisa)}
+          {justClosed.nextFloatPaisa !== null
+            ? ` · Opening float for the new shift: ${formatPaisa(justClosed.nextFloatPaisa)}`
+            : ""}
+        </p>
+      )}
+      {session.state === "closed" && pendingCloses.length === 0 && (
         <div>
           {!compact && (
           <p className="rounded-xl border border-line bg-raised px-4 py-3 text-base font-bold text-ink">
@@ -1837,7 +2056,7 @@ export function SessionCard({
           ) : null}
         </div>
       )}
-      {session.state === "not_open" && (
+      {session.state === "not_open" && pendingCloses.length === 0 && (
         <div>
           <p className="text-base text-ink">
             <strong>Open today&apos;s session</strong> — write the opening float
