@@ -69,8 +69,10 @@ test("server search sorts exact code/SKU/alt/unit first, digits prefix-only", ()
 });
 
 test("enter still adds exact code remotely even if dropdown never rendered", () => {
-  assert.ok(classic.includes("if (onEntrySubmit(code, 1, null)) {"));
-  assert.ok(classic.includes("void onEntrySubmitRemote(code, 1, null).then(entryAdded);"));
+  // (Dec 25) The fallback carries the pre-typed pending QTY
+  // (pickQty), not a hardcoded 1 — see retail-scan-preset-qty.
+  assert.ok(classic.includes("if (onEntrySubmit(code, pickQty, null)) {"));
+  assert.ok(classic.includes("void onEntrySubmitRemote(code, pickQty, null).then(entryAdded);"));
 });
 
 test("no false no-match frame before the effect runs (settled query)", () => {

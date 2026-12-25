@@ -1844,6 +1844,11 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     const entryAdded = (ok: boolean) => {
       if (ok) {
         onSearchChange("");
+        // (Dec 25, owner video — Counter 1 Invoice #11) The
+        // pre-typed pending QTY is consumed by this add exactly
+        // as commitPick consumes it: the box resets to 1, the
+        // NEXT item's pending quantity.
+        resetEntryQty();
         // (Dec 3 ~18:22) Scale add: cursor on the search bar,
         // ready for the next scan — never the entry QTY.
         entryRef.current?.focus();
@@ -1853,10 +1858,19 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
         `No items match "${code}" — check the spelling or try a code.`,
       );
     };
-    if (onEntrySubmit(code, 1, null)) {
+    // (Dec 25, owner video — Counter 1 Invoice #11: QTY 2 pehle
+    // likh kar scan kiya, line QTY 1 bani) This fallback is the
+    // COMMON first-scan path — a product the counter has not
+    // fetched yet has no entryMatch, so the scan lands here.
+    // It must carry the SAME pre-typed pending QTY (pickQty)
+    // the resolved paths add at; hardcoding 1 silently dropped
+    // the cashier's typed quantity on every first scan. A scale
+    // barcode is unaffected: addByCode/addByCodeRemote ignore
+    // the passed qty and use the parsed weight.
+    if (onEntrySubmit(code, pickQty, null)) {
       entryAdded(true);
     } else if (onEntrySubmitRemote) {
-      void onEntrySubmitRemote(code, 1, null).then(entryAdded);
+      void onEntrySubmitRemote(code, pickQty, null).then(entryAdded);
     } else {
       entryAdded(false);
     }

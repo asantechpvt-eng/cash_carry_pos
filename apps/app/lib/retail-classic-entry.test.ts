@@ -160,8 +160,8 @@ test("classic submit: the typed code reaches addByCode unchanged", () => {
     "the add must hand addByCode the pick's typed code at the typed qty (Dec 2: a typed Wholesale price rides as the override; Retail sends null = default price)",
   );
   assert.ok(
-    view.includes("if (onEntrySubmit(code, 1, null)) {"),
-    "a scale barcode (no product row) still adds directly with its parsed weight",
+    view.includes("if (onEntrySubmit(code, pickQty, null)) {"),
+    "a scale barcode (no product row) still adds directly with its parsed weight (Dec 25: the fallback now passes the pre-typed pending qty — addByCode ignores it for scale barcodes and uses the parsed weight)",
   );
   assert.ok(
     view.includes("pickEntry(target, null, entryCodeFor(target));"),

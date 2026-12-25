@@ -105,8 +105,8 @@ test("one merged entry field; Enter adds the item in Retail, selects it in Whole
     "a dropdown pick selects the item and moves to Qty (Dec 2 flow)",
   );
   assert.ok(
-    classic.includes("if (onEntrySubmit(code, 1, null)) {"),
-    "a scale barcode (no product row) still adds directly with its parsed weight — the one direct-add exception",
+    classic.includes("if (onEntrySubmit(code, pickQty, null)) {"),
+    "a scale barcode (no product row) still adds directly with its parsed weight — the one direct-add exception (Dec 25: the fallback passes the pre-typed pending qty; addByCode ignores it for scale barcodes)",
   );
   assert.ok(
     !classic.includes("const tryAdd = (") &&
