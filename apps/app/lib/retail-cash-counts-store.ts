@@ -766,6 +766,91 @@ export async function fetchCashSession(
   };
 }
 
+export interface StaleSessionRollover {
+  count_id: string;
+  business_date: string;
+  expected_paisa: number;
+  next_float_paisa: number;
+}
+
+/**
+ * (Owner Dec 25, 2026) Shift-end rollover. A session that was
+ * opened but never Shift-Closed (the cashier forgot, the shift
+ * time 07:00-03:00 ran out) used to stay "open" on its old date
+ * forever: no closing record was ever made, and the next morning's
+ * suggested float only reads rows WITH a count, so the new session
+ * opened at the shop default — Rs 0 — while the old drawer
+ * (e.g. Opening Rs 5,000 + Net Sales Rs 2,370 = Rs 7,370) sat
+ * stranded on the forgotten day. The owner's rule: the old shift
+ * must get its closing record FIRST, then the next opening comes
+ * from that closing — never 0.
+ *
+ * Lazy, not a clock job (the shop PC may be off at 03:00): the
+ * first session read/open of a newer shift date closes every
+ * still-open earlier session of the same counter+branch+origin at
+ * its expected drawer figure (the ONE drawer definition —
+ * fetchCounterDrawerExpected), variance 0 (no cash was counted, so
+ * no shortage/extra hit is posted), deposit 0, and the full
+ * expected amount kept as the next float. The row is honestly
+ * labelled in its note: auto-closed, no count taken. Held bills
+ * are untouched (they stay retrievable, owner Dec 21 rule) and no
+ * figure of the old day changes — counted is set to the very
+ * expected figure the day's own card already showed.
+ */
+export async function rolloverStaleCashSessions(
+  client: PoolClient,
+  tenantId: string,
+  userId: string,
+  args: { businessDate: string; counterNo: number; branchId: string | null },
+): Promise<StaleSessionRollover[]> {
+  const stale = await client.query(
+    `SELECT id, business_date, branch_id FROM retail_cash_counts
+      WHERE business_date < $1::date AND counter_no = $2
+        AND (branch_id IS NOT DISTINCT FROM $3 OR branch_id IS NULL)
+        AND origin = $4
+        AND opened_at IS NOT NULL AND counted_cash_paisa IS NULL
+      ORDER BY business_date ASC, created_at ASC`,
+    [args.businessDate, args.counterNo, args.branchId, cashCountOriginForRuntime()],
+  );
+  const closed: StaleSessionRollover[] = [];
+  for (const row of stale.rows as Record<string, unknown>[]) {
+    const staleDate =
+      row.business_date instanceof Date
+        ? row.business_date.toISOString().slice(0, 10)
+        : String(row.business_date).slice(0, 10);
+    // The stale row's OWN branch (may be NULL on legacy rows) —
+    // the drawer figures must be that row's bucket, exactly as
+    // its own day card showed them.
+    const staleBranch = (row.branch_id as string | null) ?? null;
+    await lockCashSessionBucket(client, tenantId, staleDate, args.counterNo, staleBranch);
+    const drawer = await fetchCounterDrawerExpected(
+      client,
+      staleDate,
+      args.counterNo,
+      staleBranch,
+    );
+    const expected = drawer.expected_paisa;
+    const nextFloat = Math.max(expected, 0);
+    await client.query(
+      `UPDATE retail_cash_counts
+          SET counted_cash_paisa = $2, expected_cash_paisa = $2,
+              variance_paisa = 0, deposit_paisa = 0, deposit_bank_id = NULL,
+              next_float_paisa = $3, counted_by = $4, closed_at = now(),
+              note = 'Auto-closed at shift end — Shift Close was not done; closed at the expected drawer figure, no cash count taken.',
+              updated_at = now()
+        WHERE id = $1 AND counted_cash_paisa IS NULL AND opened_at IS NOT NULL`,
+      [row.id as string, expected, nextFloat, userId],
+    );
+    closed.push({
+      count_id: row.id as string,
+      business_date: staleDate,
+      expected_paisa: expected,
+      next_float_paisa: nextFloat,
+    });
+  }
+  return closed;
+}
+
 /** Open the day's session with the opening float. One open session
  *  per counter/branch/day: opening again while open updates the
  *  float only before any sale is punched is NOT allowed — the

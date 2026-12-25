@@ -23,6 +23,7 @@ import {
   fetchCounterDrawerExpected,
   openCashSession,
   reopenCashSession,
+  rolloverStaleCashSessions,
   resolveCloseBranchId,
 } from "@/lib/retail-cash-counts-store";
 import {
@@ -178,10 +179,31 @@ export async function GET(req: Request) {
     resolved.mainBranchId,
   );
   const data = await withTenant(session.tenantId, async (client) => {
+    // (Owner Dec 25, 2026) Shift-end rollover first: a previous
+    // shift that was never Shift-Closed gets its closing record
+    // (at the expected drawer figure) before today's state is
+    // read, so today's opening float carries from that closing —
+    // never Rs 0 while the old drawer sits stranded.
+    const autoClosed = await rolloverStaleCashSessions(
+      client,
+      session.tenantId,
+      session.userId,
+      { businessDate: date, counterNo: counter, branchId },
+    );
+    for (const c of autoClosed) {
+      await audit(client, session, "retail.session.auto_close", "retail_cash_count", c.count_id, {
+        counter_no: counter,
+        branch_id: branchId,
+        business_date: c.business_date,
+        expected_paisa: c.expected_paisa,
+        next_float_paisa: c.next_float_paisa,
+      });
+    }
     const cashSession = await fetchCashSession(client, date, counter, branchId);
     const drawer = await fetchCounterDrawerExpected(client, date, counter, branchId);
     const settings = await fetchRetailCashSettings(client);
     return {
+      auto_closed_sessions: autoClosed,
       session: cashSession,
       drawer,
       default_float_paisa: settings.retail_default_float_paisa,
@@ -313,6 +335,25 @@ export async function POST(req: Request) {
   try {
     const outcome = await withTenant(session.tenantId, async (client) => {
       const settings = await fetchRetailCashSettings(client);
+      // (Owner Dec 25, 2026) Same rollover as the GET: the old
+      // shift's closing record is made before the new opening is
+      // computed, so the locked/suggested float below reads the
+      // auto-close's kept cash, not a missing close.
+      const autoClosed = await rolloverStaleCashSessions(
+        client,
+        session.tenantId,
+        session.userId,
+        { businessDate: date, counterNo: counter, branchId },
+      );
+      for (const c of autoClosed) {
+        await audit(client, session, "retail.session.auto_close", "retail_cash_count", c.count_id, {
+          counter_no: counter,
+          branch_id: branchId,
+          business_date: c.business_date,
+          expected_paisa: c.expected_paisa,
+          next_float_paisa: c.next_float_paisa,
+        });
+      }
       if (action === "open") {
         // (235) Server enforces the last-close float — the client
         // lock is display only. When the setting is ON and a
