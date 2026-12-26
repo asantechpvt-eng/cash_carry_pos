@@ -6,6 +6,7 @@
 // Back, Go to Till, and Try again where retrying makes sense.
 // Your shop data is never touched by this screen.
 import type { CSSProperties } from "react";
+import { demoShopName } from "@/lib/demo-mode";
 
 export default function ErrorRecovery({
   title,
@@ -60,7 +61,7 @@ export default function ErrorRecovery({
             color: "#8a6d1f",
           }}
         >
-          Alkareem Cash and Carry
+          {demoShopName("Alkareem Cash and Carry")}
         </p>
         <h1 style={{ margin: "0 0 10px", fontSize: 24, fontWeight: 900 }}>
           {title}
