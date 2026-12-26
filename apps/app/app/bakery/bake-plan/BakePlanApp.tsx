@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { apiGet, apiPost, errorText } from "@/lib/client";
+import { BakeryPopup } from "@/lib/bakery-popup";
 import {
   Card,
   EmptyNote,
@@ -20,6 +21,7 @@ import {
   btnDangerCls,
   btnGhostCls,
   inputCls,
+  selectCls,
   tableWrapCls,
   tdCls,
   tdNumCls,
@@ -120,6 +122,31 @@ export default function BakePlanApp() {
   const [breakdown, setBreakdown] = useState<DepartmentBreakdownRow[]>([]);
   const [materialNames, setMaterialNames] = useState<Record<string, string>>({});
 
+  // Raise-demand popup — opened from a short line's "Raise demand"
+  // button, on this page (no trip to the Demands page). The demand
+  // goes to the recipe's own section, for the short material only.
+  const [raiseFor, setRaiseFor] = useState<{
+    productId: string;
+    name: string;
+    unit: string;
+    departmentId: string;
+    departmentName: string;
+    need: number;
+    have: number;
+  } | null>(null);
+  const [raiseQty, setRaiseQty] = useState("");
+  const [raiseUrgency, setRaiseUrgency] = useState<
+    "normal" | "running_low" | "finished"
+  >("running_low");
+  const [popupError, setPopupError] = useState<string | null>(null);
+
+  // Apply / cancel confirm popup for a saved plan.
+  const [planAction, setPlanAction] = useState<{
+    kind: "apply" | "cancel";
+    id: string;
+    date: string;
+  } | null>(null);
+
   const loadSectionData = useCallback(async () => {
     try {
       const r = await apiGet<{ recipes: RecipeDetailRow[] }>("/api/bakery/recipes");
@@ -204,31 +231,78 @@ export default function BakePlanApp() {
     }
   }
 
-  async function applyPlan(id: string, date: string) {
-    setError(null);
-    setNotice(null);
+  function openRaiseDemand(
+    short: { productId: string; name: string; unit: string; need: number; have: number },
+    departmentId: string,
+    departmentName: string,
+  ) {
+    setPopupError(null);
+    setRaiseFor({ ...short, departmentId, departmentName });
+    const shortfall = Math.round((short.need - short.have) * 1000) / 1000;
+    setRaiseQty(shortfall > 0 ? String(shortfall) : "");
+    setRaiseUrgency("running_low");
+  }
+
+  async function submitRaiseDemand() {
+    if (!raiseFor) return;
+    const n = Number(raiseQty);
+    if (!Number.isFinite(n) || n <= 0) {
+      setPopupError("Enter a quantity greater than zero");
+      return;
+    }
+    setPopupError(null);
     setBusy(true);
     try {
-      await apiPost(`/api/bakery/bake-plan/${id}/apply`, {});
-      setNotice(`Production orders for ${date} are created — see them in Production.`);
-      await loadPlans();
+      // Same create payload as the Demands page raise popup.
+      await apiPost("/api/bakery/demands", {
+        departmentId: raiseFor.departmentId,
+        lines: [
+          {
+            rawMaterialProductId: raiseFor.productId,
+            qtyRequested: n,
+            urgency: raiseUrgency,
+          },
+        ],
+      });
+      setNotice(
+        `Demand raised for ${raiseFor.departmentName} — ${raiseFor.name}, ${fmtQty(n)} ${raiseFor.unit}. It is waiting for a decision on the Demands page.`,
+      );
+      setRaiseFor(null);
+      await loadSectionData();
     } catch (e) {
-      setError(errorText(e, "Could not apply the bake plan"));
+      setPopupError(errorText(e, "Could not raise the demand"));
     } finally {
       setBusy(false);
     }
   }
 
-  async function cancelPlan(id: string) {
+  async function submitPlanAction() {
+    if (!planAction) return;
+    setPopupError(null);
     setError(null);
     setNotice(null);
     setBusy(true);
     try {
-      await apiPost(`/api/bakery/bake-plan/${id}/cancel`, {});
-      setNotice("Bake plan cancelled.");
+      if (planAction.kind === "apply") {
+        await apiPost(`/api/bakery/bake-plan/${planAction.id}/apply`, {});
+        setNotice(
+          `Production orders for ${planAction.date} are created — see them in Production.`,
+        );
+      } else {
+        await apiPost(`/api/bakery/bake-plan/${planAction.id}/cancel`, {});
+        setNotice("Bake plan cancelled.");
+      }
+      setPlanAction(null);
       await loadPlans();
     } catch (e) {
-      setError(errorText(e, "Could not cancel the bake plan"));
+      setPopupError(
+        errorText(
+          e,
+          planAction.kind === "apply"
+            ? "Could not apply the bake plan"
+            : "Could not cancel the bake plan",
+        ),
+      );
     } finally {
       setBusy(false);
     }
@@ -282,9 +356,21 @@ export default function BakePlanApp() {
     <div className="retail-neat retail-fit">
       <PageHeader
         title="Bake Plan"
-        subtitle="Tomorrow's bake, from yesterday's sales — one tap creates the production orders."
+        subtitle="Tomorrow's bake, from yesterday's sales. Check the quantities, save the plan, then create the production orders."
         back="sidebar"
       />
+      {loaded && bakePlanEnabled ? (
+        <div className="flex flex-wrap items-center gap-2 py-2">
+          <Pill tone="neutral">{suggestions.length} recipes suggested</Pill>
+          <Pill tone={plans.filter((p) => p.status === "draft").length > 0 ? "amber" : "neutral"}>
+            {plans.filter((p) => p.status === "draft").length} draft plan
+            {plans.filter((p) => p.status === "draft").length === 1 ? "" : "s"} waiting
+          </Pill>
+          <span className="text-sm text-ink2">
+            Set the bake quantities below, then press Save bake plan.
+          </span>
+        </div>
+      ) : null}
       <div className="retail-scroll">
       <ErrorBox error={error} />
       {notice && (
@@ -411,12 +497,19 @@ export default function BakePlanApp() {
                                     <div key={short.productId} className="text-amber-700">
                                       {short.name} — need {fmtQty(short.need)} {short.unit}, have{" "}
                                       {fmtQty(short.have)} {short.unit}{" "}
-                                      <a
+                                      <button
+                                        type="button"
                                         className="font-semibold underline"
-                                        href={`/bakery/demands?raise=${short.productId}&departmentId=${deptId}`}
+                                        onClick={() =>
+                                          openRaiseDemand(
+                                            short,
+                                            deptId,
+                                            check.departmentName ?? "the section",
+                                          )
+                                        }
                                       >
                                         Raise demand
-                                      </a>
+                                      </button>
                                     </div>
                                   ))}
                                 </div>
@@ -492,7 +585,10 @@ export default function BakePlanApp() {
                                 type="button"
                                 className={btnCls}
                                 disabled={busy}
-                                onClick={() => applyPlan(p.id, p.planDate)}
+                                onClick={() => {
+                                  setPopupError(null);
+                                  setPlanAction({ kind: "apply", id: p.id, date: p.planDate });
+                                }}
                               >
                                 Create production orders
                               </button>
@@ -500,7 +596,10 @@ export default function BakePlanApp() {
                                 type="button"
                                 className={btnDangerCls}
                                 disabled={busy}
-                                onClick={() => cancelPlan(p.id)}
+                                onClick={() => {
+                                  setPopupError(null);
+                                  setPlanAction({ kind: "cancel", id: p.id, date: p.planDate });
+                                }}
                               >
                                 Cancel
                               </button>
@@ -522,6 +621,86 @@ export default function BakePlanApp() {
         </>
       )}
       </div>
+
+      {raiseFor ? (
+        <BakeryPopup
+          title={`Raise a demand — ${raiseFor.departmentName}`}
+          subtitle="Ask Production for this raw material, from this page. The owner or supervisor decides, then issues it from the store room."
+          onClose={() => setRaiseFor(null)}
+          onSubmit={() => void submitRaiseDemand()}
+          submitLabel="Raise demand"
+          busy={busy}
+          error={popupError}
+        >
+          <div style={{ display: "grid", gap: 12 }}>
+            <p style={{ margin: 0 }}>
+              {raiseFor.name} — this bake needs{" "}
+              <strong>
+                {fmtQty(raiseFor.need)} {raiseFor.unit}
+              </strong>
+              , the section holds{" "}
+              <strong>
+                {fmtQty(raiseFor.have)} {raiseFor.unit}
+              </strong>
+              .
+            </p>
+            <Field label={`Quantity (${raiseFor.unit})`}>
+              <input
+                className={inputCls}
+                type="number"
+                min="0.001"
+                step="0.001"
+                value={raiseQty}
+                onChange={(e) => setRaiseQty(e.target.value)}
+                autoFocus
+              />
+            </Field>
+            <Field label="Urgency">
+              <select
+                className={selectCls}
+                value={raiseUrgency}
+                onChange={(e) =>
+                  setRaiseUrgency(e.target.value as typeof raiseUrgency)
+                }
+              >
+                <option value="normal">Normal</option>
+                <option value="running_low">Running low</option>
+                <option value="finished">Finished</option>
+              </select>
+            </Field>
+          </div>
+        </BakeryPopup>
+      ) : null}
+
+      {planAction ? (
+        <BakeryPopup
+          title={
+            planAction.kind === "apply"
+              ? `Create production orders for ${planAction.date}?`
+              : `Cancel the bake plan for ${planAction.date}?`
+          }
+          subtitle={
+            planAction.kind === "apply"
+              ? "One production order is created for every line in this plan, ready to start in Production."
+              : "This plan is closed and creates no production orders. The saved quantities are kept in the plan history."
+          }
+          onClose={() => setPlanAction(null)}
+          onSubmit={() => void submitPlanAction()}
+          submitLabel={
+            planAction.kind === "apply"
+              ? "Create production orders"
+              : "Cancel this plan"
+          }
+          busy={busy}
+          error={popupError}
+        >
+          <p style={{ margin: 0 }}>
+            {planAction.kind === "apply"
+              ? "Check the plan lines above first — after this, bakers can start these orders."
+              : "You can make a new plan for this day after cancelling."}
+          </p>
+        </BakeryPopup>
+      ) : null}
     </div>
   );
 }

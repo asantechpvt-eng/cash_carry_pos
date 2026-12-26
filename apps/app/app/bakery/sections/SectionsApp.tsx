@@ -155,6 +155,29 @@ export default function SectionsApp() {
   const [fieldsSection, setFieldsSection] = useState<SectionRow | null>(null);
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
 
+  // Recipes popup — the section's recipes, read on this page from
+  // the same recipes API the Recipes page uses (department filter).
+  const [recipesSection, setRecipesSection] = useState<SectionRow | null>(null);
+  const [sectionRecipes, setSectionRecipes] = useState<
+    Array<{
+      id: string;
+      name: string;
+      finishedProductName: string;
+      yieldQty: number;
+      yieldUnit: string;
+    }>
+  >([]);
+  const [recipesLoaded, setRecipesLoaded] = useState(false);
+
+  // Switch-production confirm popup.
+  const [toggleTarget, setToggleTarget] = useState<SectionRow | null>(null);
+
+  // Inline remove-baker confirm, inside the assign popup.
+  const [pendingRemove, setPendingRemove] = useState<{
+    userId: string;
+    name: string;
+  } | null>(null);
+
   const load = useCallback(async () => {
     try {
       const data = await apiGet<{ sections: SectionRow[] }>(
@@ -242,9 +265,13 @@ export default function SectionsApp() {
     }
   }
 
-  async function toggleProduction(section: SectionRow) {
+  async function submitToggleProduction() {
+    if (!toggleTarget) return;
+    const section = toggleTarget;
+    setPopupError(null);
     setError(null);
     setNotice(null);
+    setBusy(true);
     try {
       const data = await api<{ section: { isProductionSection: boolean } }>(
         `/api/bakery/sections/${section.id}`,
@@ -263,8 +290,34 @@ export default function SectionsApp() {
       setNotice(
         `“${section.name}” is now ${data.section.isProductionSection ? "a production section" : "not a production section — no demands, recipes or stock issues"}`,
       );
+      setToggleTarget(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not update the section");
+      setPopupError(e instanceof Error ? e.message : "Could not update the section");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openRecipes(section: SectionRow) {
+    setRecipesSection(section);
+    setRecipesLoaded(false);
+    setSectionRecipes([]);
+    try {
+      const data = await apiGet<{
+        recipes: Array<{
+          id: string;
+          name: string;
+          finishedProductName: string;
+          yieldQty: number;
+          yieldUnit: string;
+        }>;
+      }>(`/api/bakery/recipes?departmentId=${section.id}`);
+      setSectionRecipes(data.recipes ?? []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load recipes");
+      setSectionRecipes([]);
+    } finally {
+      setRecipesLoaded(true);
     }
   }
 
@@ -272,6 +325,7 @@ export default function SectionsApp() {
     setError(null);
     setAssignSection(section);
     setAssignUserId("");
+    setPendingRemove(null);
     try {
       const data = await apiGet<{ karigars: KarigarUserRow[] }>(
         `/api/bakery/sections/${section.id}/karigars`,
@@ -306,8 +360,8 @@ export default function SectionsApp() {
 
   async function removeKarigar(userId: string, name: string) {
     if (!assignSection) return;
-    if (!window.confirm(`Remove ${name} from “${assignSection.name}”?`)) return;
     setError(null);
+    setPendingRemove(null);
     try {
       await apiDelete(
         `/api/bakery/sections/${assignSection.id}/karigars?userId=${encodeURIComponent(userId)}`,
@@ -448,7 +502,7 @@ export default function SectionsApp() {
     <div className="retail-neat retail-fit">
       <PageHeader
         title="Sections"
-        subtitle="Production teams — departments are the sections. Each baker belongs to one section, recipes live inside a section, and raw stock is issued to a section."
+        subtitle="Each section is a production team. Add a section, assign its bakers, then the section can raise demands and hold recipes and stock."
         back="sidebar"
         actions={
           <button
@@ -464,6 +518,19 @@ export default function SectionsApp() {
           </button>
         }
       />
+      {loaded && sections.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 py-2">
+          <Pill tone="neutral">{sections.length} sections</Pill>
+          <Pill tone="green">
+            {sections.filter((s) => s.isProductionSection).length} production sections
+          </Pill>
+          <Pill
+            tone={sections.reduce((n, s) => n + s.openDemandCount, 0) > 0 ? "amber" : "neutral"}
+          >
+            {sections.reduce((n, s) => n + s.openDemandCount, 0)} open demands
+          </Pill>
+        </div>
+      ) : null}
       <div className="retail-scroll">
       <ListShortcutHint items={[{ key: "Alt+N", label: "New section" }]} />
       <ErrorBox error={error} />
@@ -567,12 +634,13 @@ export default function SectionsApp() {
                           >
                             Assign baker
                           </button>
-                          <a
-                            href={`/bakery/recipes?departmentId=${s.id}`}
+                          <button
+                            type="button"
                             className={btnGhostCls}
+                            onClick={() => void openRecipes(s)}
                           >
                             Recipes
-                          </a>
+                          </button>
                           <button
                             type="button"
                             className={btnGhostCls}
@@ -592,7 +660,10 @@ export default function SectionsApp() {
                           <button
                             type="button"
                             className={btnGhostCls}
-                            onClick={() => void toggleProduction(s)}
+                            onClick={() => {
+                              setPopupError(null);
+                              setToggleTarget(s);
+                            }}
                           >
                             {s.isProductionSection
                               ? "Switch off production"
@@ -712,16 +783,36 @@ export default function SectionsApp() {
                   {assignSection.karigars.map((k) => (
                     <div
                       key={k.id}
-                      style={{ display: "flex", justifyContent: "space-between", gap: 8 }}
+                      style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}
                     >
                       <span>{k.name}</span>
-                      <button
-                        type="button"
-                        className={btnDangerCls}
-                        onClick={() => void removeKarigar(k.id, k.name)}
-                      >
-                        Remove
-                      </button>
+                      {pendingRemove?.userId === k.id ? (
+                        <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                          <span style={{ fontSize: 13 }}>Remove {k.name}?</span>
+                          <button
+                            type="button"
+                            className={btnDangerCls}
+                            onClick={() => void removeKarigar(k.id, k.name)}
+                          >
+                            Yes, remove
+                          </button>
+                          <button
+                            type="button"
+                            className={btnGhostCls}
+                            onClick={() => setPendingRemove(null)}
+                          >
+                            Keep
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className={btnDangerCls}
+                          onClick={() => setPendingRemove({ userId: k.id, name: k.name })}
+                        >
+                          Remove
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -924,6 +1015,74 @@ export default function SectionsApp() {
           {customFields.department.length === 0 ? (
             <EmptyNote>No extra fields defined for sections yet.</EmptyNote>
           ) : null}
+        </BakeryPopup>
+      ) : null}
+
+      {recipesSection ? (
+        <BakeryPopup
+          title={`Recipes — ${recipesSection.name}`}
+          subtitle="The recipes that live in this section. Edit them on the Recipes page."
+          onClose={() => setRecipesSection(null)}
+          size="lg"
+        >
+          {!recipesLoaded ? (
+            <EmptyNote>Loading recipes…</EmptyNote>
+          ) : sectionRecipes.length === 0 ? (
+            <EmptyNote>No recipes in this section yet.</EmptyNote>
+          ) : (
+            <div className={tableWrapCls}>
+              <table>
+                <thead className={theadCls}>
+                  <tr>
+                    <th className={thCls}>Recipe</th>
+                    <th className={thCls}>Makes</th>
+                    <th className={thCls}>One batch</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sectionRecipes.map((r) => (
+                    <tr key={r.id} className={trCls}>
+                      <td className={tdCls}>{r.name}</td>
+                      <td className={tdCls}>{r.finishedProductName}</td>
+                      <td className={tdCls}>
+                        {qty(r.yieldQty)} {r.yieldUnit}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </BakeryPopup>
+      ) : null}
+
+      {toggleTarget ? (
+        <BakeryPopup
+          title={
+            toggleTarget.isProductionSection
+              ? `Switch off production for “${toggleTarget.name}”?`
+              : `Switch on production for “${toggleTarget.name}”?`
+          }
+          subtitle={
+            toggleTarget.isProductionSection
+              ? "A section with production off takes no demands, no recipes and no stock issues. Its bakers, stock and history stay as they are."
+              : "This section can then hold recipes, raise demands and receive stock issues."
+          }
+          onClose={() => setToggleTarget(null)}
+          onSubmit={() => void submitToggleProduction()}
+          submitLabel={
+            toggleTarget.isProductionSection
+              ? "Switch off production"
+              : "Switch on production"
+          }
+          busy={busy}
+          error={popupError}
+        >
+          <p style={{ margin: 0 }}>
+            {toggleTarget.isProductionSection
+              ? "You can switch it back on here at any time."
+              : "Nothing else changes — the section, its bakers and its stock stay the same."}
+          </p>
         </BakeryPopup>
       ) : null}
     </div>

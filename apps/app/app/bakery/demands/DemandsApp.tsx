@@ -429,45 +429,71 @@ export default function DemandsApp() {
     }
   }
 
-  async function issueDemand(d: DemandRow) {
-    if (
-      !window.confirm(
-        `Issue everything approved on this demand to ${d.departmentName}? The production store stock falls by the same amounts, and the issue either happens in full or not at all.`,
-      )
-    )
-      return;
-    setError(null);
-    setNotice(null);
-    setBusy(true);
-    try {
-      const data = await apiPost<{ demand: DemandRow }>(
-        `/api/bakery/demands/${d.id}/issue`,
-        {},
-      );
-      setDemands((ds) => ds.map((x) => (x.id === data.demand.id ? data.demand : x)));
-      setNotice(`Demand issued to ${data.demand.departmentName}`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not issue the demand");
-    } finally {
-      setBusy(false);
-    }
+  // Confirm popup for the one-tap actions (issue, re-demand,
+  // apply template, delete template) — every action finishes in a
+  // popup on this page, never a browser confirm.
+  type ConfirmState =
+    | { kind: "issue"; demand: DemandRow }
+    | { kind: "redemand"; demand: DemandRow }
+    | { kind: "applyTemplate"; template: TemplateRow }
+    | { kind: "deleteTemplate"; template: TemplateRow };
+  const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
+
+  function openConfirm(state: ConfirmState) {
+    setPopupError(null);
+    setConfirmState(state);
   }
 
-  async function redemand(d: DemandRow) {
+  async function doIssue(d: DemandRow) {
+    const data = await apiPost<{ demand: DemandRow }>(
+      `/api/bakery/demands/${d.id}/issue`,
+      {},
+    );
+    setDemands((ds) => ds.map((x) => (x.id === data.demand.id ? data.demand : x)));
+    setNotice(`Demand issued to ${data.demand.departmentName}`);
+  }
+
+  async function doRedemand(d: DemandRow) {
+    const data = await apiPost<{ demand: DemandRow }>(
+      `/api/bakery/demands/${d.id}/redemand`,
+      {},
+    );
+    setDemands((ds) => [data.demand, ...ds]);
+    setNotice(
+      `Shortfall re-demanded for ${data.demand.departmentName} — the new demand is waiting for a decision`,
+    );
+  }
+
+  async function doApplyTemplate(t: TemplateRow) {
+    const data = await apiPost<{ demand: DemandRow }>(
+      `/api/bakery/demand-templates/${t.id}/apply`,
+      {},
+    );
+    setDemands((ds) => [data.demand, ...ds]);
+    setNotice(`Template “${t.name}” raised as a demand for ${t.departmentName}`);
+  }
+
+  async function doDeleteTemplate(t: TemplateRow) {
+    await apiDelete(`/api/bakery/demand-templates/${t.id}`);
+    setTemplates((ts) => ts.filter((x) => x.id !== t.id));
+    setNotice(`Template “${t.name}” deleted`);
+  }
+
+  async function submitConfirm() {
+    if (!confirmState) return;
+    setPopupError(null);
     setError(null);
     setNotice(null);
     setBusy(true);
     try {
-      const data = await apiPost<{ demand: DemandRow }>(
-        `/api/bakery/demands/${d.id}/redemand`,
-        {},
-      );
-      setDemands((ds) => [data.demand, ...ds]);
-      setNotice(
-        `Shortfall re-demanded for ${data.demand.departmentName} — the new demand is waiting for a decision`,
-      );
+      if (confirmState.kind === "issue") await doIssue(confirmState.demand);
+      else if (confirmState.kind === "redemand") await doRedemand(confirmState.demand);
+      else if (confirmState.kind === "applyTemplate")
+        await doApplyTemplate(confirmState.template);
+      else await doDeleteTemplate(confirmState.template);
+      setConfirmState(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not re-demand the shortfall");
+      setPopupError(e instanceof Error ? e.message : "Could not finish this action");
     } finally {
       setBusy(false);
     }
@@ -508,36 +534,6 @@ export default function DemandsApp() {
       setPopupError(e instanceof Error ? e.message : "Could not save the template");
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function applyTemplate(t: TemplateRow) {
-    setError(null);
-    setNotice(null);
-    setBusy(true);
-    try {
-      const data = await apiPost<{ demand: DemandRow }>(
-        `/api/bakery/demand-templates/${t.id}/apply`,
-        {},
-      );
-      setDemands((ds) => [data.demand, ...ds]);
-      setNotice(`Template “${t.name}” raised as a demand for ${t.departmentName}`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not apply the template");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function deleteTemplate(t: TemplateRow) {
-    if (!window.confirm(`Delete template “${t.name}”?`)) return;
-    setError(null);
-    try {
-      await apiDelete(`/api/bakery/demand-templates/${t.id}`);
-      setTemplates((ts) => ts.filter((x) => x.id !== t.id));
-      setNotice(`Template “${t.name}” deleted`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not delete the template");
     }
   }
 
@@ -645,6 +641,22 @@ export default function DemandsApp() {
           </button>
         }
       />
+      {loaded ? (
+        <div className="flex flex-wrap items-center gap-2 py-2">
+          <Pill tone="neutral">
+            {demands.filter((d) => d.status === "pending").length} waiting for a decision
+          </Pill>
+          <Pill tone="amber">
+            {demands.filter((d) => d.status === "approved").length} approved — ready to issue
+          </Pill>
+          <Pill tone="green">
+            {demands.filter((d) => d.status === "issued").length} issued
+          </Pill>
+          <span className="text-sm text-muted">
+            Counts are for the list below — use the filters inside the list to narrow it.
+          </span>
+        </div>
+      ) : null}
       <div className="retail-scroll">
       <ListShortcutHint
         items={[
@@ -753,7 +765,7 @@ export default function DemandsApp() {
                           type="button"
                           className={btnCls}
                           disabled={busy}
-                          onClick={() => void issueDemand(d)}
+                          onClick={() => openConfirm({ kind: "issue", demand: d })}
                         >
                           Issue
                         </button>
@@ -763,7 +775,7 @@ export default function DemandsApp() {
                           type="button"
                           className={btnGhostCls}
                           disabled={busy}
-                          onClick={() => void redemand(d)}
+                          onClick={() => openConfirm({ kind: "redemand", demand: d })}
                         >
                           Re-demand shortfall
                         </button>
@@ -867,7 +879,7 @@ export default function DemandsApp() {
                         type="button"
                         className={btnCls}
                         disabled={busy}
-                        onClick={() => void applyTemplate(t)}
+                        onClick={() => openConfirm({ kind: "applyTemplate", template: t })}
                       >
                         Apply — raise demand
                       </button>
@@ -875,7 +887,7 @@ export default function DemandsApp() {
                         type="button"
                         className={btnDangerCls}
                         disabled={busy}
-                        onClick={() => void deleteTemplate(t)}
+                        onClick={() => openConfirm({ kind: "deleteTemplate", template: t })}
                       >
                         Delete
                       </button>
@@ -1083,6 +1095,61 @@ export default function DemandsApp() {
           {customFields.demand.length === 0 ? (
             <EmptyNote>No extra fields defined for demands yet.</EmptyNote>
           ) : null}
+        </BakeryPopup>
+      ) : null}
+
+      {confirmState ? (
+        <BakeryPopup
+          title={
+            confirmState.kind === "issue"
+              ? `Issue this demand to ${confirmState.demand.departmentName}?`
+              : confirmState.kind === "redemand"
+                ? `Re-demand the shortfall for ${confirmState.demand.departmentName}?`
+                : confirmState.kind === "applyTemplate"
+                  ? `Raise template “${confirmState.template.name}” as a demand?`
+                  : `Delete template “${confirmState.template.name}”?`
+          }
+          subtitle={
+            confirmState.kind === "issue"
+              ? "Everything approved on this demand is issued at once — the production store stock falls by the same amounts, and the issue either happens in full or not at all."
+              : confirmState.kind === "redemand"
+                ? "A new demand is raised for only the quantities that were approved but not issued. It waits for a decision like any other demand."
+                : confirmState.kind === "applyTemplate"
+                  ? `The template's lines become a new demand for ${confirmState.template.departmentName}, waiting for a decision.`
+                  : "The template is removed. Demands already raised from it stay as they are."
+          }
+          onClose={() => setConfirmState(null)}
+          onSubmit={() => void submitConfirm()}
+          submitLabel={
+            confirmState.kind === "issue"
+              ? "Issue now"
+              : confirmState.kind === "redemand"
+                ? "Re-demand shortfall"
+                : confirmState.kind === "applyTemplate"
+                  ? "Raise demand"
+                  : "Delete template"
+          }
+          busy={busy}
+          error={popupError}
+        >
+          {confirmState.kind === "issue" || confirmState.kind === "redemand" ? (
+            <div style={{ display: "grid", gap: 4 }}>
+              {confirmState.demand.lines.map((l) => (
+                <p key={l.id} style={{ margin: 0, fontSize: 14 }}>
+                  {l.rawMaterialName} —{" "}
+                  {confirmState.kind === "issue"
+                    ? `approved ${qty(l.qtyApproved ?? 0)} ${l.unit}`
+                    : `short by ${qty(lineShortfall(l))} ${l.unit}`}
+                </p>
+              ))}
+            </div>
+          ) : (
+            <p style={{ margin: 0, fontSize: 14 }}>
+              {confirmState.template.lines
+                .map((l) => `${l.rawMaterialName} ${qty(l.qty)} ${l.unit}`)
+                .join(" · ")}
+            </p>
+          )}
         </BakeryPopup>
       ) : null}
     </div>

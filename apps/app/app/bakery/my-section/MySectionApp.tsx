@@ -114,6 +114,10 @@ export default function MySectionApp() {
   const [materials, setMaterials] = useState<RawMaterialRow[]>([]);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
+  // Open-demands popup — the section's open demands, shown on this
+  // page from the my-section data already loaded (no navigation).
+  const [demandsOpen, setDemandsOpen] = useState(false);
+
   // Raise-demand popup (own department fixed).
   const [raiseOpen, setRaiseOpen] = useState(false);
   const [raiseNote, setRaiseNote] = useState("");
@@ -217,6 +221,37 @@ export default function MySectionApp() {
           ) : null
         }
       />
+      {section ? (
+        <div className="grid grid-cols-1 gap-4 py-2 sm:grid-cols-3">
+          <Card title="My stock">
+            <p className="text-3xl font-bold">{section.balances.length}</p>
+            <p className="mt-1 text-sm text-muted">
+              raw materials in {section.departmentName}
+            </p>
+          </Card>
+          <Card title="Running low">
+            <p className="text-3xl font-bold">{section.runningLow.length}</p>
+            <p className="mt-1 text-sm text-muted">
+              {section.runningLow.length === 0
+                ? "nothing is low right now"
+                : section.runningLow.map((r) => r.productName).join(", ")}
+            </p>
+          </Card>
+          <Card title="Open demands">
+            <p className="text-3xl font-bold">{section.openDemands.length}</p>
+            <p className="mt-1 text-sm text-muted">
+              waiting for a decision or to be issued
+            </p>
+            <button
+              type="button"
+              className={btnGhostCls}
+              onClick={() => setDemandsOpen(true)}
+            >
+              View open demands
+            </button>
+          </Card>
+        </div>
+      ) : null}
       <div className="retail-scroll">
       <ListShortcutHint
         items={[
@@ -240,32 +275,6 @@ export default function MySectionApp() {
         </Card>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Card title="My stock">
-              <p className="text-3xl font-bold">{section.balances.length}</p>
-              <p className="mt-1 text-sm text-muted">
-                raw materials in {section.departmentName}
-              </p>
-            </Card>
-            <Card title="Running low">
-              <p className="text-3xl font-bold">{section.runningLow.length}</p>
-              <p className="mt-1 text-sm text-muted">
-                {section.runningLow.length === 0
-                  ? "nothing is low right now"
-                  : section.runningLow.map((r) => r.productName).join(", ")}
-              </p>
-            </Card>
-            <Card title="Open demands">
-              <p className="text-3xl font-bold">{section.openDemands.length}</p>
-              <p className="mt-1 text-sm text-muted">
-                waiting for a decision or to be issued
-              </p>
-              <a href="/bakery/demands" className={btnGhostCls}>
-                Open Demands
-              </a>
-            </Card>
-          </div>
-
           <Card title={`In progress — ${section.departmentName}`}>
             {section.inProgressOrders.length === 0 ? (
               <EmptyNote>Nothing is being made in your section right now.</EmptyNote>
@@ -476,6 +485,50 @@ export default function MySectionApp() {
               />
             </Field>
           </div>
+        </BakeryPopup>
+      ) : null}
+
+      {demandsOpen && section ? (
+        <BakeryPopup
+          title={`Open demands — ${section.departmentName}`}
+          subtitle="Your section's demands that are waiting for a decision or to be issued. Decisions are made on the Demands page."
+          onClose={() => setDemandsOpen(false)}
+          size="lg"
+        >
+          {section.openDemands.length === 0 ? (
+            <EmptyNote>No open demands — raise one when your section needs raw material.</EmptyNote>
+          ) : (
+            <div style={{ display: "grid", gap: 12 }}>
+              {section.openDemands.map((d) => (
+                <div key={d.id} className="rounded-lg border p-4">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold">{d.departmentName}</p>
+                      <p className="text-sm text-muted">
+                        {d.status === "pending"
+                          ? "Waiting for a decision"
+                          : "Approved — waiting to issue"}
+                        {` · ${new Date(d.createdAt).toLocaleString("en-PK")}`}
+                      </p>
+                    </div>
+                    <Pill tone={d.status === "approved" ? "amber" : "neutral"}>
+                      {d.status}
+                    </Pill>
+                  </div>
+                  <div style={{ marginTop: 8 }}>
+                    {d.lines.map((l) => (
+                      <p key={l.id} style={{ margin: "2px 0", fontSize: 14 }}>
+                        {l.rawMaterialName} — asked {qty(l.qtyRequested)} {l.unit}
+                        {l.qtyApproved !== null
+                          ? ` · approved ${qty(l.qtyApproved)} ${l.unit}`
+                          : ""}
+                      </p>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </BakeryPopup>
       ) : null}
     </div>
