@@ -70,8 +70,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             paint (lib/sidebar.ts) — no layout flash on reload. */}
         <script dangerouslySetInnerHTML={{ __html: SIDEBAR_INIT_SCRIPT }} />
         {/* Same pre-paint pattern for the light/dark theme
-            (lib/theme.ts): defaults to dark, sets data-theme="light"
-            only when the browser stored that choice. */}
+            (lib/theme.ts): resolves the stored choice BEFORE first
+            paint — the retail per-user choice (light by default)
+            for Cash & Carry devices, the platform choice (dark by
+            default) everywhere else — so no dark-theme flash. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <PopupArrowKeys />
         <AppShell>{children}</AppShell>

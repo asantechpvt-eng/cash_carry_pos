@@ -37,6 +37,7 @@ import {
 import {
   applyTheme,
   resolveRetailTheme,
+  retailThemeStorageKey,
   RETAIL_THEME_LAST_KEY,
 } from "@/lib/theme";
 import {
@@ -377,6 +378,30 @@ export default function LoginClient({
           const meData = await meRes.json().catch(() => null);
           if (meData) {
             saveMeAsBootIdentity(deviceStorage, meData);
+            // Theme flash fix (owner Dec 26 2026): apply THIS user's
+            // own retail light/dark choice NOW, before navigating —
+            // the login screen may be showing the previous user's
+            // mode (the device mirror), and the shell's own effect
+            // would only correct it after its /api/me, one visible
+            // flip later. Mirroring the resolved mode also gives the
+            // pre-paint script (lib/theme.ts THEME_INIT_SCRIPT) the
+            // right value on the next load even if the boot identity
+            // is cleared in between.
+            if (isRetailFamilyBusinessType(meData.businessType)) {
+              try {
+                const key = retailThemeStorageKey(
+                  meData.tenant?.slug,
+                  meData.user?.email,
+                );
+                const mode = resolveRetailTheme(
+                  window.localStorage.getItem(key),
+                );
+                applyTheme(mode);
+                window.localStorage.setItem(RETAIL_THEME_LAST_KEY, mode);
+              } catch {
+                /* storage blocked — the shell effect still applies it */
+              }
+            }
             if (typeof meData.tenant?.slug === "string") {
               meSlug = meData.tenant.slug;
             }
