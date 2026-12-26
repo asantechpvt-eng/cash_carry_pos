@@ -148,6 +148,63 @@ export function rasterRowsFromPixels(
   return rows;
 }
 
+/** One visual field of a slip line: a run of text separated
+ *  from the next field by 2+ spaces (the builder pads columns
+ *  and right-aligned values with multi-space gaps; single
+ *  spaces live INSIDE a field — a product name, "CASH PAID
+ *  (Cash+)", "26/12/26 16:21"). `start`/`end` are character
+ *  columns on the slip's fixed grid. `numeric` marks a pure
+ *  figure field (digits, comma, dot, minus) — figures align
+ *  by their RIGHT edge, words by their left.
+ *
+ *  Owner Dec 27, 2026 (Invoice 22 paper photo): the family
+ *  branch drew every character into its own 12-dot cell with
+ *  a PROPORTIONAL font (the default family is "sans" = Arial,
+ *  and the caller always passes a family) — narrow glyphs
+ *  (I, l, r) left a gap after themselves, so paper read
+ *  "I NVOI CE", "WI THOUT BI LL", "UNI TS", "asanai pos
+ *  .com": font family galat, text alag alag. Fields are the
+ *  fix: a field draws as ONE natural string (words whole, the
+ *  chosen family's real letter spacing) while its grid slot
+ *  keeps every column and right edge exact. */
+export interface SlipLineField {
+  text: string;
+  start: number;
+  end: number;
+  numeric: boolean;
+}
+
+export function slipLineFields(line: string): SlipLineField[] {
+  const fields: SlipLineField[] = [];
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] === " ") {
+      i += 1;
+      continue;
+    }
+    const start = i;
+    let end = i;
+    // A field continues across SINGLE spaces only.
+    while (end < line.length) {
+      if (line[end] === " ") {
+        if (line[end + 1] === " " || end + 1 >= line.length) break;
+        end += 1;
+        continue;
+      }
+      end += 1;
+    }
+    const text = line.slice(start, end);
+    fields.push({
+      text,
+      start,
+      end,
+      numeric: /^[+-]?[\d][\d,.\s]*$/.test(text.trim()),
+    });
+    i = end;
+  }
+  return fields;
+}
+
 export function bytesToBase64(bytes: Uint8Array): string {
   let bin = "";
   const CHUNK = 0x8000;
@@ -265,49 +322,140 @@ export async function retailSlipRasterBase64(input: {
     if (!advance) return null;
     const scaleX = cell / advance;
 
+    // Field-based drawing (owner Dec 27, 2026, Invoice 22
+    // photo — see slipLineFields): every field draws as ONE
+    // natural string in the chosen family, so words stay
+    // whole with the family's real letter spacing; the
+    // field's grid slot keeps the layout exact — text fields
+    // start at their column, figure fields and the last field
+    // END at their column's right edge, centred content (the
+    // header lines, the YOU HAVE SAVED box) centres in its
+    // span, and a full-width rule stretches to the full grid.
+    // The old per-character cell drawing broke every word at
+    // its narrow letters ("I NVOI CE", "WI THOUT BI LL"),
+    // and the NET line — one string scaled by the font's
+    // M-advance — parked "Rs 1,200" mid-line instead of on
+    // the right edge the payment amounts below it use.
+    const gridCols = Math.max(...lines.map((l) => l.length));
+    const drawFields = (
+      line: string,
+      cellW: number,
+      font: string,
+      yTop: number,
+      cols: number,
+      headerRow = false,
+    ) => {
+      let fields = slipLineFields(line);
+      if (headerRow) {
+        // The item-table header packs its column labels with
+        // single-space gaps ("QTY DISC."), which the field
+        // splitter keeps as one field — its labels would sit
+        // a fraction off their columns. On this one row every
+        // word is its own field, each ending on its column
+        // edge (the caller passes headerRow for the
+        // ITEM NAME…TOTAL line only).
+        fields = fields.flatMap((f) => {
+          const parts: SlipLineField[] = [];
+          const re = /\S+/g;
+          let m: RegExpExecArray | null;
+          while ((m = re.exec(f.text)) !== null) {
+            parts.push({
+              text: m[0],
+              start: f.start + m.index,
+              end: f.start + m.index + m[0].length,
+              numeric: f.numeric,
+            });
+          }
+          return parts.length ? parts : [f];
+        });
+      }
+      if (fields.length === 0) return;
+      ctx.font = font;
+      const gridW = cols * cellW;
+      fields.forEach((f, i) => {
+        const fw = ctx.measureText(f.text).width;
+        if (!fw) return;
+        const isFirst = i === 0;
+        const isLast = i === fields.length - 1;
+        const slotX = margin + f.start * cellW;
+        const slotW = Math.max(cellW, (f.end - f.start) * cellW);
+        const rightEdge = margin + f.end * cellW;
+        const padL = f.start - (isFirst ? 0 : fields[i - 1].end);
+        const padR = (isLast ? cols : fields[i + 1].start) - f.end;
+        const centred =
+          (isFirst &&
+            isLast &&
+            f.start > 0 &&
+            f.end < cols &&
+            padL >= 2 &&
+            padR >= 2) ||
+          (fields.length === 3 &&
+            fields[0].text.endsWith("|") &&
+            fields[2].text.startsWith("|") &&
+            i === 1 &&
+            padL >= 3 &&
+            padR >= 3);
+        const fullSpan = isFirst && isLast && f.end - f.start >= cols - 1;
+        ctx.save();
+        if (fullSpan) {
+          // Rules and box borders: stretch to the exact grid
+          // width so both edges land where the grid puts them.
+          ctx.translate(margin, yTop);
+          ctx.scale(gridW / fw, 1);
+          ctx.fillText(f.text, 0, 0);
+        } else if (centred) {
+          const cx = margin + (gridW - fw) / 2;
+          ctx.translate(cx, yTop);
+          if (fw > gridW) ctx.scale(gridW / fw, 1);
+          ctx.fillText(f.text, 0, 0);
+        } else if (
+          (isLast && !isFirst) ||
+          (f.numeric && !isFirst) ||
+          (headerRow && !isFirst)
+        ) {
+          // Figures and trailing values END on their grid
+          // right edge — the one edge every amount on the
+          // slip shares (NET included, see the NET branch).
+          // Column headers (RATE/QTY/DISC./TOTAL) are built
+          // padStart too, so on the header row every field
+          // after the name ends on its column edge as well —
+          // a merged "QTY DISC." field would otherwise park
+          // QTY a character short of its figures.
+          ctx.translate(rightEdge - fw, yTop);
+          if (fw > slotW) ctx.scale(slotW / fw, 1);
+          ctx.fillText(f.text, 0, 0);
+        } else {
+          ctx.translate(slotX, yTop);
+          if (fw > slotW) ctx.scale(slotW / fw, 1);
+          ctx.fillText(f.text, 0, 0);
+        }
+        ctx.restore();
+      });
+    };
+
     lines.forEach((line, idx) => {
       const isNet = idx === netIndex;
       if (isNet) {
         // NET AMOUNT: the one prominent line — bold, double
-        // width cells, taller band, like the preview.
-        ctx.font = `bold 24px ${stack}`;
-        const adv = ctx.measureText("MMMMMMMMMM").width / 10;
-        ctx.save();
-        ctx.translate(margin, y + 8);
-        ctx.scale((cell * 2) / adv, 1);
-        ctx.fillText(line, 0, 0);
-        ctx.restore();
+        // width cells, taller band, like the preview. Its
+        // amount field now ENDS on the same right edge as
+        // every payment amount below it (23 half-cols x 24
+        // dots = the full 46-col grid), instead of wherever
+        // the old M-advance scaling happened to park it
+        // (owner Dec 27, 2026: "net total ki payment apni
+        // jga ni h" — Invoice 22 par Rs 1,200 line ke 61%
+        // par ruka tha, right edge 564 ki jagah ~352 par).
+        drawFields(line, cell * 2, `bold 24px ${stack}`, y + 8, line.length);
         y += netPitch;
       } else if (input.fontFamily) {
-        // Owner-chosen family: a proportional face scaled by
-        // its M-advance would push the columns apart, so every
-        // character is drawn in its own Font A cell — the
-        // column grid stays exact in any family.
-        ctx.font = `${weight} 18px ${stack}`;
-        for (let c = 0; c < line.length; c++) {
-          const ch = line[c];
-          if (ch === " ") continue;
-          // A bold glyph is WIDER than its 12-dot cell: drawn
-          // as-is, neighbouring bold letters merge into near-
-          // solid ink bars — the densest rows a thermal head
-          // can meet, and the rows it strobes/pauses on (owner
-          // Dec 26, 2026: bold slip atak atak kar nikalti hai).
-          // A glyph wider than its cell is squeezed to fit the
-          // cell instead: still bold strokes, but the spaces
-          // between letters stay open, peak row density drops
-          // and the feed runs smooth. Narrow glyphs draw
-          // exactly as before.
-          const gw = ctx.measureText(ch).width;
-          if (gw > cell) {
-            ctx.save();
-            ctx.translate(margin + c * cell, y + 5);
-            ctx.scale(cell / gw, 1);
-            ctx.fillText(ch, 0, 0);
-            ctx.restore();
-          } else {
-            ctx.fillText(ch, margin + c * cell, y + 5);
-          }
-        }
+        drawFields(
+          line,
+          cell,
+          `${weight} 20px ${stack}`,
+          y + 4,
+          gridCols,
+          line.includes("ITEM NAME") && line.includes("TOTAL"),
+        );
         y += linePitch;
       } else {
         ctx.font = `${fontPx}px ${FONT_STACK}`;

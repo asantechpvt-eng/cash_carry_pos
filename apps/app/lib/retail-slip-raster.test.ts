@@ -15,6 +15,7 @@ import {
   bytesToBase64,
   packEscPosRasterBands,
   rasterRowsFromPixels,
+  slipLineFields,
   spreadInkRowRight,
   slipTextToRasterLines,
 } from "./retail-slip-raster.ts";
@@ -121,14 +122,72 @@ test("ink spread — dark readable text without bold (owner Dec 26, 2026)", asyn
   });
 });
 
-test("bold glyphs fit their cell — no merged ink bars (owner Dec 26, 2026)", async (t) => {
-  await t.test("the rasterizer squeezes over-wide glyphs into the cell", () => {
+test("fields, not cells — words whole, amounts on the edge (owner Dec 27, 2026, Invoice 22 photo)", async (t) => {
+  // The old family branch drew every character into its own
+  // 12-dot cell with a proportional font (default family
+  // "sans" = Arial): narrow glyphs left gaps, paper read
+  // "I NVOI CE / WI THOUT BI LL / UNI TS / asanai pos .com",
+  // and the NET line's M-advance scaling parked Rs 1,200 at
+  // ~61% of the width instead of the right edge. The fix
+  // draws FIELDS (slipLineFields): one natural string per
+  // field, figures ending on their grid right edge.
+  const inv22 = [
+    "|INVOICE #:  22       DATE:    26/12/26 16:21|",
+    "|ITEM NAME             RATE  QTY DISC.  TOTAL|",
+    "|ITHAD GEE 1KG          540 1.00    20    520|",
+    "ITEM GROSS AMOUNT                        1,270",
+    "NET AMOUNT     Rs 1,200",
+    "CASH PAID (Cash+)                        1,200",
+    "|           YOU HAVE SAVED Rs. 70            |",
+  ];
+
+  await t.test("words stay whole — no field ever splits inside a word", () => {
+    const all = inv22.flatMap((l) => slipLineFields(l).map((f) => f.text));
+    assert.ok(all.includes("|INVOICE #:"));
+    assert.ok(all.includes("|ITEM NAME"));
+    assert.ok(all.includes("CASH PAID (Cash+)"));
+    assert.ok(all.includes("YOU HAVE SAVED Rs. 70"));
+    assert.equal(all.some((x) => x === "I" || x === "NVOI"), false);
+  });
+
+  await t.test("figure fields carry their grid columns and right edges", () => {
+    const item = slipLineFields(inv22[2]);
+    const total = item[item.length - 1];
+    assert.equal(total.text, "520|");
+    assert.equal(total.end, 46);
+    const cash = slipLineFields(inv22[5]);
+    const cashAmt = cash[cash.length - 1];
+    assert.equal(cashAmt.text, "1,200");
+    assert.equal(cashAmt.end, 46);
+    assert.equal(cashAmt.numeric, true);
+    const gross = slipLineFields(inv22[3]);
+    assert.equal(gross[gross.length - 1].end, 46);
+  });
+
+  await t.test("NET amount ends on the SAME right edge as the payments", () => {
+    const net = slipLineFields(inv22[4]);
+    const amt = net[net.length - 1];
+    assert.equal(amt.text, "Rs 1,200");
+    assert.equal(amt.end, 23);
+    // 23 half-width cols x 24 dots == the full 46-col grid:
+    // the NET amount and CASH PAID amount share one right edge.
+    assert.equal(amt.end * 24, 46 * 12);
+    const cash = slipLineFields(inv22[5]);
+    assert.equal(cash[cash.length - 1].end * 12, amt.end * 24);
+  });
+
+  await t.test("the rasterizer draws fields and never per-character cells", () => {
     const src = readFileSync(
       new URL("./retail-slip-raster.ts", import.meta.url),
       "utf8",
     );
-    assert.ok(src.includes("gw > cell"));
-    assert.ok(src.includes("ctx.scale(cell / gw, 1)"));
+    assert.ok(src.includes("slipLineFields(line)"));
+    assert.ok(src.includes("drawFields(line, cell * 2"));
+    assert.equal(src.includes("for (let c = 0; c < line.length; c++)"), false);
+    // An over-wide field still squeezes into its slot (the
+    // Dec 26 smooth-feed guard, now per field, not per glyph).
+    assert.ok(src.includes("fw > slotW"));
+    assert.ok(src.includes("ctx.scale(slotW / fw, 1)"));
   });
 });
 
