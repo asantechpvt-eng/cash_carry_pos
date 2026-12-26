@@ -19,7 +19,7 @@
 // tap on "Show all N days" expands the full list.
 
 import { useCallback, useEffect, useState } from "react";
-import { apiGet } from "@/lib/client";
+import { apiGet, apiPost } from "@/lib/client";
 import { formatPaisa } from "@/lib/money";
 import { DayClosePopup } from "./EasyDayClose";
 import { pendingSettleScope } from "@/lib/retail-pending-day-close";
@@ -125,12 +125,17 @@ export function PendingDayCloses({
   branch,
   onSettled,
   title = "Pending Shift Closes",
+  canClearAll = false,
 }: {
   /** Branch id or "all" (page picker value). */
   branch: string;
   onSettled?: () => void;
   /** Banner title — cashier "Pending Shift Closes", owner "Pending Day Closes". */
   title?: string;
+  /** Owner only: show the one-click "Clear all pending days"
+   *  button (owner Dec 26, 2026 — testing days clear in one
+   *  go). The server enforces the owner role regardless. */
+  canClearAll?: boolean;
 }) {
   const [data, setData] = useState<PendingData | null>(null);
   // The settle target: the day PLUS the bucket that must be
@@ -143,6 +148,30 @@ export function PendingDayCloses({
     branchId: string;
   } | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [clearError, setClearError] = useState<string | null>(null);
+
+  const clearAll = useCallback(async () => {
+    setClearing(true);
+    setClearError(null);
+    try {
+      const q = new URLSearchParams({ branch });
+      await apiPost(
+        `/api/retail/day-close/pending?${q.toString()}`,
+        { clearAll: true },
+      );
+      setConfirmClear(false);
+      await load();
+      onSettled?.();
+    } catch (err) {
+      setClearError(
+        err instanceof Error ? err.message : "Could not clear the pending days.",
+      );
+    } finally {
+      setClearing(false);
+    }
+  }, [branch, load, onSettled]);
   // Default open/closed is decided once, from the first load only, so
   // a reload after settling a day never flips the user's choice.
   const [defaultDecided, setDefaultDecided] = useState(false);
@@ -206,7 +235,44 @@ export function PendingDayCloses({
             <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
           </button>
         ) : null}
+        {canClearAll ? (
+          confirmClear ? (
+            <span className="inline-flex items-center gap-2">
+              <button
+                type="button"
+                disabled={clearing}
+                onClick={() => void clearAll()}
+                className="inline-flex h-9 items-center rounded-xl bg-red-600 px-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-red-700 disabled:opacity-60"
+              >
+                {clearing
+                  ? "Clearing…"
+                  : `Yes, clear all ${data.pending_count} days`}
+              </button>
+              <button
+                type="button"
+                disabled={clearing}
+                onClick={() => setConfirmClear(false)}
+                className="inline-flex h-9 items-center rounded-xl border border-line bg-panel px-3.5 text-sm font-bold text-ink shadow-sm transition hover:bg-amber-500/10 disabled:opacity-60"
+              >
+                Cancel
+              </button>
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmClear(true)}
+              className="inline-flex h-9 items-center rounded-xl border border-red-400/60 bg-panel px-3.5 text-sm font-bold text-red-600 shadow-sm transition hover:bg-red-500/10"
+            >
+              Clear all pending days
+            </button>
+          )
+        ) : null}
       </div>
+      {clearError ? (
+        <p className="mt-3 rounded-xl border border-red-400/50 bg-red-500/10 px-3.5 py-2.5 text-sm font-semibold text-red-600">
+          {clearError}
+        </p>
+      ) : null}
 
       <div className="mt-4 flex flex-col gap-2.5">
         {visible.map((d) => (

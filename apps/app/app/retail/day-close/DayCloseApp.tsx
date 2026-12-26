@@ -409,6 +409,7 @@ export default function DayCloseApp() {
       <PendingDayCloses
         branch={branch}
         onSettled={() => setReloadKey((k) => k + 1)}
+        canClearAll={data?.scope.role === "owner"}
       />
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {data && data.scope.cashier_scoped && (

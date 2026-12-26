@@ -644,7 +644,7 @@ export default function OwnerDayCloseApp() {
       {/* Pending Day Closes (owner Dec 10 ~14:00): kal close miss
           ho to pending din + har din ka hisaab saaf yahin, oldest
           first settle. Nothing renders when all settled. */}
-      <PendingDayCloses branch={branch} title="Pending Day Closes" onSettled={() => void load()} />
+      <PendingDayCloses branch={branch} title="Pending Day Closes" onSettled={() => void load()} canClearAll />
 
       {error ? <ErrorBox error={error} /> : null}
       {loading && !data ? (
