@@ -129,6 +129,37 @@ export async function clearSessionCookie(): Promise<void> {
   });
 }
 
+/**
+ * Demo-only stale-session check (owner Dec 27, 2026): the nightly
+ * reset rebuilds the demo tenant with NEW UUIDs, so a pre-reset
+ * cookie's JWT still verifies but its user/tenant no longer exist.
+ * Honouring it rendered the RESTAURANT home shell with "(unknown
+ * tenant)" on the bakery/retail demos — a cross-software mix.
+ * In demo mode the session is therefore only honoured while its
+ * user row still exists and is active under its tenant; otherwise
+ * it reads as signed out (401 / fresh login), never as another
+ * suite's shell. Fail closed in demo on lookup errors (a reset in
+ * flight is exactly the danger window; a fresh login is harmless).
+ * Non-demo: always true, no query — behaviour unchanged.
+ */
+export async function sessionUserStillValid(
+  claims: SessionClaims,
+): Promise<boolean> {
+  const { isDemoMode } = await import("@/lib/demo-mode");
+  if (!isDemoMode()) return true;
+  try {
+    return await withTenant(claims.tenantId, async (client) => {
+      const { rows } = await client.query<{ is_active: boolean }>(
+        "SELECT is_active FROM users WHERE id = $1",
+        [claims.userId],
+      );
+      return rows[0]?.is_active === true;
+    });
+  } catch {
+    return false;
+  }
+}
+
 /** Deactivate = logout (audit Dec 19): inactive user ka purana
  * token bhi nahi chalega. Lookup fail ho to caller till lock
  * nahi karta (registry hiccup philosophy). */

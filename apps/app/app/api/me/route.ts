@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
 import {
+  clearSessionCookie,
   createSessionToken,
   readSession,
+  sessionUserStillValid,
   setSessionCookie,
 } from "@/lib/auth";
 import {
@@ -21,6 +23,17 @@ export async function GET() {
   const session = await readSession();
   if (!session) {
     return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  }
+  // Demo fail-closed (owner Dec 27, 2026): after a reset rebuilds
+  // the demo tenant, a pre-reset token must read as signed out —
+  // never as tenant:null + businessType "restaurant" on a
+  // retail/bakery demo. No-op outside demo mode.
+  if (!(await sessionUserStillValid(session))) {
+    await clearSessionCookie();
+    return NextResponse.json(
+      { error: "Session expired — please sign in again", code: "STALE_SESSION" },
+      { status: 401 },
+    );
   }
   // One account, one active login (owner Dec 15, 2026). A claimed
   // token whose registry row is gone (logout elsewhere / owner
