@@ -77,6 +77,15 @@ const TENANT_BRANDING: Record<string, TenantBranding> = {
   // slug is "demo-retail" and its hostname is
   // demo-retail.asanaipos.com, so both the slug lookup and the
   // hostname lookup resolve here. See lib/demo-mode.ts.
+  "demo-retail": {
+    slug: "demo-retail",
+    displayName: "Demo Cash & Carry",
+    tagline: "Demo Store • Sample Data",
+    logoSrc: "/branding/demo-logo.svg",
+    iconSrc: "/branding/demo-logo.svg",
+    color: "#2563eb",
+  },
+  // Demo Bakery (owner Dec 22, 2026) — same pattern, cocoa accent.
   "demo-bakery": {
     slug: "demo-bakery",
     displayName: "Demo Bakery",

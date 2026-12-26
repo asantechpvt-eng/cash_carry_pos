@@ -293,6 +293,8 @@ test("retail menu accordion: dusra open, pichla close (owner Dec 22)", () => {
     parseRetailNavGroupState('{"customer":true,"supplier":true,"products":true}'),
     { customer: true },
   );
+});
+
 test("bakery menu: retail groups same-to-same plus one Production group (Dec 22, 2026)", () => {
   assert.deepEqual(
     BAKERY_NAV_GROUPS.map((g) => g.label),
