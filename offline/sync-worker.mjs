@@ -19,7 +19,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import pg from "pg";
-import { pushOutbox, ensureOutboxQuarantineColumns, parkedOutboxCount, pendingOutboxByEntity, pendingCountForAllow } from "./sync.mjs";
+import { pushOutbox, httpBatchSender, ensureOutboxQuarantineColumns, parkedOutboxCount, pendingOutboxByEntity, pendingCountForAllow } from "./sync.mjs";
 import {
   allCategoriesOn,
   decideSyncRun,
@@ -70,11 +70,19 @@ import { loadSyncConfig } from "./sync-config.mjs";
 function makeRunReporter(dataDir, log) {
   const sent = {};
   let queuedTotal = 0;
+  // Per-category queued totals for THIS run (owner Dec 27,
+  // 2026): the popup shows every category's own Sent / Left
+  // counts live while data moves, not only the one overall
+  // line — the owner could not tell from the total alone
+  // whether Products (the big one) was moving at all.
+  let queuedByCategory = {};
+  let lastPhase = "starting";
   let lastProgressWrite = 0;
   const writeProgress = (phase, extra = {}, force = false) => {
     const now = Date.now();
     if (!force && now - lastProgressWrite < 1500) return;
     lastProgressWrite = now;
+    lastPhase = phase;
     try {
       writeFileSync(
         join(dataDir, SYNC_PROGRESS_FILE),
@@ -82,6 +90,7 @@ function makeRunReporter(dataDir, log) {
           at: new Date().toISOString(),
           phase,
           queuedTotal,
+          queuedByCategory: { ...queuedByCategory },
           sentSoFar: Object.values(sent).reduce((a, b) => a + b, 0),
           sent: { ...sent },
           ...extra,
@@ -102,6 +111,14 @@ function makeRunReporter(dataDir, log) {
     setQueuedTotal(n) {
       queuedTotal = Math.max(0, Math.floor(Number(n) || 0));
       writeProgress("sending", {}, true);
+    },
+    setQueuedByCategory(map) {
+      queuedByCategory = {};
+      for (const [k, v] of Object.entries(map ?? {})) {
+        const n = Math.max(0, Math.floor(Number(v) || 0));
+        if (n > 0) queuedByCategory[k] = n;
+      }
+      writeProgress(lastPhase, {}, true);
     },
     onPushed(row) {
       const cat = categoryForPushedRow(row) ?? "settings";
@@ -426,6 +443,32 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       return { ok: true, duplicate: body.duplicate === true };
     };
 
+    // Batch sender for master rows (owner Dec 27, 2026 — sync
+    // speed): up to 200 master rows per request instead of one
+    // request per row. Conflicts ride back inside each row's
+    // result and are logged exactly like a single push's.
+    const rawBatchSend = httpBatchSender(base, cfg.deviceToken);
+    const sendBatch = async (rows) => {
+      const out = await rawBatchSend(rows);
+      if (Array.isArray(out)) {
+        for (const r of out) {
+          if (r?.conflict) {
+            await logSyncConflict(client, {
+              category: null,
+              entity: r.conflict.entity,
+              entityId: r.conflict.entityId,
+              winner: r.conflict.winner,
+              winnerAt: r.conflict.winnerAt,
+              loserAt: r.conflict.loserAt,
+              detail: { direction: "push" },
+            }).catch(() => {});
+            log(`[sync] conflict on ${r.conflict.entity}: ${r.conflict.winner} change kept, loser logged`);
+          }
+        }
+      }
+      return out;
+    };
+
     const before = await syncStatus(adminUrl).catch(() => ({}));
     let imported = null;
     // Master change capture triggers (local DB only): installed
@@ -624,8 +667,12 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       const totalUp = await pendingCountForAllow(client, allowUp)
         .catch(() => before.pending ?? 0);
       reporter.setQueuedTotal(totalUp);
-      const pushedUp = await pushOutbox(client, send, 100, {
+      const upCat = await syncStatus(adminUrl).catch(() => ({}));
+      reporter.setQueuedByCategory(upCat.pendingByCategory ?? {});
+      const pushedUp = await pushOutbox(client, send, 500, {
         allow: allowUp,
+        sendBatch,
+        batchSize: 200,
         onPushed: (row) => reporter.onPushed(row),
         ...pushRetryOpts,
       });
@@ -741,8 +788,11 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
     // counted once this run's rows are actually in the outbox.
     const stTotal = await syncStatus(adminUrl).catch(() => ({}));
     reporter.setQueuedTotal(stTotal.pending ?? before.pending ?? 0);
-    const pushed = await pushOutbox(client, send, 100, {
+    reporter.setQueuedByCategory(stTotal.pendingByCategory ?? {});
+    const pushed = await pushOutbox(client, send, 500, {
       allow: (row) => pushEnabled(categories, row.entity, row.payload),
+      sendBatch,
+      batchSize: 200,
       onPushed: (row) => reporter.onPushed(row),
       ...pushRetryOpts,
     });

@@ -335,3 +335,49 @@ test("live sync settings normalize: defaults all ON, bad interval repaired", asy
   assert.equal(s.categories.sales.push, true);
   assert.deepEqual(Object.keys(s.categories), [...SYNC_CATEGORY_IDS]);
 });
+
+test("master batch: rows land together, a parked row keeps its own slot", async () => {
+  const { receiveOfflineMasterBatch } = await import("./offline-master-sync.ts");
+  const client = fakeClient((sql) => {
+    if (sql.includes("information_schema")) {
+      return COLUMNS.map((column_name) => ({ column_name }));
+    }
+    return [];
+  });
+  const results = await receiveOfflineMasterBatch(client as never, {
+    tenantId: TENANT,
+    payloads: [
+      {
+        table: "products",
+        pk: { id: uuid(11) },
+        changedAt: "2026-12-27T12:00:00.000Z",
+        row: { id: uuid(11), sku: "7001", name: "Batch Tea", updated_at: "2026-12-27T12:00:00.000Z" },
+      },
+      {
+        // Unknown table -> OfflineSyncParkError inside its
+        // savepoint; the batch must carry it as a per-row
+        // failure, never abort the rows around it.
+        table: "not_a_sync_table",
+        pk: { id: uuid(12) },
+        changedAt: "2026-12-27T12:00:00.000Z",
+        row: { id: uuid(12) },
+      },
+      {
+        table: "products",
+        pk: { id: uuid(13) },
+        changedAt: "2026-12-27T12:00:00.000Z",
+        row: { id: uuid(13), sku: "7002", name: "Batch Coffee", updated_at: "2026-12-27T12:00:00.000Z" },
+      },
+    ],
+  });
+  assert.equal(results.length, 3);
+  assert.equal(results[0].ok, true);
+  assert.equal(results[1].ok, false);
+  assert.equal(results[1].status, 422);
+  assert.match(results[1].error ?? "", /does not sync/);
+  assert.equal(results[2].ok, true);
+  const inserts = client.queries.filter((q) => q.sql.includes("INSERT INTO products"));
+  assert.equal(inserts.length, 2, "both good rows inserted around the parked one");
+  const rollbacks = client.queries.filter((q) => q.sql.includes("ROLLBACK TO SAVEPOINT"));
+  assert.equal(rollbacks.length, 1, "only the parked row rolled back to its savepoint");
+});

@@ -319,3 +319,64 @@ export async function receiveOfflineMaster(
 
   return { duplicate: false, id: entityId };
 }
+
+export interface MasterBatchOutcome {
+  ok: boolean;
+  duplicate?: boolean;
+  id?: string;
+  conflict?: MasterSyncOutcome["conflict"];
+  error?: string;
+  status?: number;
+}
+
+/**
+ * Batch master receiver (owner Dec 27, 2026: "sync bohat slow
+ * hai — 74 hazaar records maqool waqt mein jayein"). The old
+ * path took ONE HTTP request and ONE transaction per master
+ * row; a full catalog upload was tens of thousands of round
+ * trips. The worker now sends master rows in batches: one
+ * request, one transaction (the caller wraps this in
+ * withTenant), and each row runs under its own SAVEPOINT so a
+ * row that must park keeps its exact single-row outcome and
+ * never takes the rest of the batch down with it. A non-park
+ * error still aborts the whole batch — the worker retries it
+ * as one transient failure, exactly like a failed single push.
+ */
+export async function receiveOfflineMasterBatch(
+  client: QueryClient,
+  args: {
+    tenantId: string;
+    payloads: Record<string, unknown>[];
+  },
+): Promise<MasterBatchOutcome[]> {
+  const out: MasterBatchOutcome[] = [];
+  for (const payload of args.payloads) {
+    await client.query("SAVEPOINT offline_master_row");
+    try {
+      const r = await receiveOfflineMaster(client, {
+        tenantId: args.tenantId,
+        payload,
+      });
+      await client.query("RELEASE SAVEPOINT offline_master_row");
+      out.push({
+        ok: true,
+        duplicate: r.duplicate,
+        id: r.id,
+        ...(r.conflict ? { conflict: r.conflict } : {}),
+      });
+    } catch (e) {
+      await client
+        .query("ROLLBACK TO SAVEPOINT offline_master_row")
+        .catch(() => undefined);
+      await client
+        .query("RELEASE SAVEPOINT offline_master_row")
+        .catch(() => undefined);
+      if (e instanceof OfflineSyncParkError) {
+        out.push({ ok: false, error: e.message, status: 422 });
+        continue;
+      }
+      throw e;
+    }
+  }
+  return out;
+}

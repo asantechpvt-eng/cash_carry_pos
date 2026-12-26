@@ -201,3 +201,71 @@ test("GAP-A2/A3/B: worker drain + handled-mark rules (source pins)", async () =>
   // the request's own mode.
   assert.match(worker, /decision\.request && runMode === decision\.request\.mode/);
 });
+
+test("BATCH-1: master rows travel in batches, other entities stay one-by-one", async () => {
+  const db = fakeDb();
+  for (let i = 0; i < 5; i++) {
+    await queueOutbox(db, { tenantId: "t1", branchId: "b1", entity: "master", entityId: `p-${i}`, payload: { table: "products" } });
+  }
+  await queueOutbox(db, { tenantId: "t1", branchId: "b1", entity: "sale", entityId: "bill-1", payload: {} });
+  const batchCalls = [];
+  const sendBatch = async (rows) => {
+    batchCalls.push(rows.map((r) => r.entity_id));
+    return rows.map(() => ({ ok: true }));
+  };
+  let singleCalls = 0;
+  const send = async () => { singleCalls++; return { ok: true }; };
+  const res = await pushOutbox(db, send, 500, { sendBatch, batchSize: 2 });
+  assert.deepEqual(res, { pushed: 6, parked: 0, remaining: 0 });
+  // 5 master rows in batches of at most 2 -> 3 batch requests,
+  // never one request per row.
+  assert.equal(batchCalls.length, 3);
+  assert.ok(batchCalls.every((c) => c.length <= 2));
+  assert.equal(singleCalls, 1); // the sale kept the exact single-row path
+  assert.ok(db.rows.every((r) => r.synced_at));
+});
+
+test("BATCH-2: one parked row inside a batch keeps its own outcome", async () => {
+  const db = fakeDb();
+  for (let i = 0; i < 3; i++) {
+    await queueOutbox(db, { tenantId: "t1", branchId: "b1", entity: "master", entityId: `p-${i}`, payload: { table: "products" } });
+  }
+  const sendBatch = async (rows) =>
+    rows.map((r) => (r.entity_id === "p-1" ? { ok: false, error: "clash", status: 422 } : { ok: true }));
+  const res = await pushOutbox(db, async () => ({ ok: true }), 500, { sendBatch, batchSize: 200 });
+  assert.equal(res.pushed, 2);
+  assert.equal(res.remaining, 1);
+  const bad = db.rows.find((r) => r.entity_id === "p-1");
+  assert.equal(bad.synced_at, null);
+  assert.equal(bad.attempts, 1);
+  assert.equal(bad.last_error, "clash");
+  assert.ok(db.rows.filter((r) => r.entity_id !== "p-1").every((r) => r.synced_at));
+});
+
+test("BATCH-3: a server without batch support falls back to one-by-one", async () => {
+  const db = fakeDb();
+  for (let i = 0; i < 3; i++) {
+    await queueOutbox(db, { tenantId: "t1", branchId: "b1", entity: "master", entityId: `p-${i}`, payload: { table: "products" } });
+  }
+  const sendBatch = async () => ({ fallback: true, ok: false, error: "entity-not-yet-supported:undefined", status: 422 });
+  let singleCalls = 0;
+  const send = async () => { singleCalls++; return { ok: true }; };
+  const res = await pushOutbox(db, send, 500, { sendBatch, batchSize: 200 });
+  assert.deepEqual(res, { pushed: 3, parked: 0, remaining: 0 });
+  assert.equal(singleCalls, 3);
+  assert.ok(db.rows.every((r) => r.synced_at && !r.parked_at));
+});
+
+test("BATCH-4: a batch-level transient failure stops the run, stamps nothing", async () => {
+  const db = fakeDb();
+  for (let i = 0; i < 4; i++) {
+    await queueOutbox(db, { tenantId: "t1", branchId: "b1", entity: "master", entityId: `p-${i}`, payload: { table: "products" } });
+  }
+  const sendBatch = async () => ({ ok: false, error: "http-502", status: 502 });
+  const res = await pushOutbox(db, async () => ({ ok: true }), 500, { sendBatch, batchSize: 200 });
+  assert.equal(res.pushed, 0);
+  assert.equal(res.remaining, 4);
+  assert.equal(res.error, "http-502");
+  assert.ok(db.rows.every((r) => !r.synced_at));
+  assert.equal(db.rows[0].last_error, "http-502");
+});

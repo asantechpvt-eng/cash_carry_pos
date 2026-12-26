@@ -37,7 +37,9 @@ export interface SyncProgressView {
   at?: string;
   phase?: string;
   queuedTotal?: number;
+  queuedByCategory?: Record<string, number>;
   sentSoFar?: number;
+  sent?: Record<string, number>;
   receivedSoFar?: number;
   pendingAfter?: number;
   ok?: boolean;
@@ -181,6 +183,35 @@ export function SyncProgressBar({
     0,
     progress?.pendingAfter ?? remaining,
   );
+  // Per-category live counts (owner Dec 27, 2026): the single
+  // overall line was not enough — the owner wants to SEE each
+  // category moving, its own Sent and Left figures, while the
+  // run is live. The worker's progress file carries the run's
+  // queued total per category plus the sent tally per category;
+  // this strip renders exactly those real counts, nothing
+  // estimated.
+  const catRows = SYNC_CATEGORY_UI.map((c) => {
+    const q = Math.max(0, progress?.queuedByCategory?.[c.id] ?? 0);
+    const s = Math.max(0, progress?.sent?.[c.id] ?? 0);
+    return { id: c.id, label: c.label, queued: q, sent: s, left: Math.max(0, q - s) };
+  }).filter((r) => r.queued > 0 || r.sent > 0);
+  const catStrip =
+    catRows.length > 0 && (phase !== "done" || doneBad) ? (
+      <div className="mt-2 space-y-1 border-t border-[#ead9b0]/70 pt-1.5">
+        {catRows.map((r) => (
+          <div key={r.id} className="flex items-baseline justify-between gap-2">
+            <span className="truncate text-[11px] font-bold text-[#5d3a36]">
+              {r.label}
+            </span>
+            <span className="shrink-0 text-[11px] font-extrabold tabular-nums text-[#8a6d1f]">
+              {r.left > 0
+                ? `Sent ${r.sent.toLocaleString()} · ${r.left.toLocaleString()} left`
+                : `Sent ${r.sent.toLocaleString()} ✓`}
+            </span>
+          </div>
+        ))}
+      </div>
+    ) : null;
   const pct =
     phase === "sending" && queued > 0
       ? Math.min(100, Math.round((sent / queued) * 100))
@@ -210,6 +241,7 @@ export function SyncProgressBar({
             style={{ width: `${pct ?? 0}%` }}
           />
         </div>
+        {catStrip}
       </div>
     );
   }
@@ -256,6 +288,7 @@ export function SyncProgressBar({
           />
         )}
       </div>
+      {catStrip}
     </div>
   );
 }

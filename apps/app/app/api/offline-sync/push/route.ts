@@ -25,6 +25,7 @@ import {
 import {
   OfflineSyncParkError,
   receiveOfflineMaster,
+  receiveOfflineMasterBatch,
 } from "@/lib/offline-master-sync";
 import {
   RECORD_SYNC_ENTITIES,
@@ -117,6 +118,47 @@ export async function POST(req: Request) {
   }
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return NextResponse.json({ ok: false, error: "bad-json" }, { status: 400 });
+
+  // Batch master push (owner Dec 27, 2026 — sync speed): the
+  // worker sends up to 200 master rows (products & prices,
+  // customers, suppliers, users, settings) in ONE request. One
+  // auth check, one transaction, one outcome per row — a row
+  // that must park answers in its own result slot and never
+  // blocks the rest. Money/sale/record rows keep the exact
+  // single-row replay below (journal legs, paisa-exact), so a
+  // mixed or non-master batch is refused, never half-applied.
+  if (Array.isArray(body.records)) {
+    const records = body.records as Record<string, unknown>[];
+    if (!records.length || records.length > 250) {
+      return NextResponse.json(
+        { ok: false, error: "batch-size" },
+        { status: 400 },
+      );
+    }
+    if (records.some((r) => !r || r.entity !== "master")) {
+      return NextResponse.json(
+        { ok: false, error: "batch-master-only" },
+        { status: 400 },
+      );
+    }
+    try {
+      const results = await withTenant(tenantId, (client) =>
+        receiveOfflineMasterBatch(client as never, {
+          tenantId,
+          payloads: records.map(
+            (r) => (r.payload ?? {}) as Record<string, unknown>,
+          ),
+        }),
+      );
+      return NextResponse.json({ ok: true, batch: true, results });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "";
+      return NextResponse.json(
+        { ok: false, error: message ? `batch-failed: ${message.slice(0, 160)}` : "batch-failed" },
+        { status: 500 },
+      );
+    }
+  }
 
   if (body.entity !== "sale") {
     // Non-sale money (mix audit Dec 18, slice C): expense,

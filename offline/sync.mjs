@@ -256,23 +256,10 @@ export async function pushOutbox(client, send, limit = 100, opts = {}) {
     if (!rows.length) break;
     let progress = 0;
     let stopped = false;
-    for (const row of rows) {
-      let result;
-      let retryIdx = 0;
-      for (;;) {
-        try {
-          result = await send(row);
-        } catch (e) {
-          result = { ok: false, error: String(e?.message || e), retryable: true };
-        }
-        if (result?.ok || isPermanentPushFailure(result)) break;
-        if (retryIdx >= retryDelays.length) break;
-        const waitMs = retryDelays[retryIdx++];
-        if (typeof opts.onRetry === "function") {
-          try { opts.onRetry(row, result, waitMs); } catch { /* logging only */ }
-        }
-        await sleep(waitMs);
-      }
+    // One row's outcome, applied exactly as the single-row path
+    // always has. Returns false when the run must stop here
+    // (transient failure — this row goes first next sync).
+    const applyResult = async (row, result) => {
       if (result?.ok) {
         await client.query(
           "UPDATE offline_outbox SET synced_at = now(), attempts = attempts + 1, last_error = NULL WHERE id = $1",
@@ -286,7 +273,7 @@ export async function pushOutbox(client, send, limit = 100, opts = {}) {
         if (typeof opts.onPushed === "function") {
           try { opts.onPushed(row, pushed); } catch { /* tally never blocks a push */ }
         }
-        continue;
+        return true;
       }
       const reason = result?.error || "rejected";
       if (!isPermanentPushFailure(result)) {
@@ -298,8 +285,7 @@ export async function pushOutbox(client, send, limit = 100, opts = {}) {
           [row.id, reason],
         );
         error = reason;
-        stopped = true;
-        break;
+        return false;
       }
       const attempts = Number(row.attempts || 0) + 1;
       const parkNow = result.permanent === true || attempts >= maxAttempts;
@@ -322,7 +308,100 @@ export async function pushOutbox(client, send, limit = 100, opts = {}) {
       progress++;
       // Continue with the rest of the queue — this bill no longer
       // blocks the bills behind it.
+      return true;
+    };
+    const sendRowWithRetry = async (row) => {
+      let result;
+      let retryIdx = 0;
+      for (;;) {
+        try {
+          result = await send(row);
+        } catch (e) {
+          result = { ok: false, error: String(e?.message || e), retryable: true };
+        }
+        if (result?.ok || isPermanentPushFailure(result)) break;
+        if (retryIdx >= retryDelays.length) break;
+        const waitMs = retryDelays[retryIdx++];
+        if (typeof opts.onRetry === "function") {
+          try { opts.onRetry(row, result, waitMs); } catch { /* logging only */ }
+        }
+        await sleep(waitMs);
+      }
+      return applyResult(row, result);
+    };
+    // Batch master push (owner Dec 27, 2026 — sync speed): the
+    // backlog that hurts (74k Products & Prices rows) is master
+    // rows, and one HTTP request + one server transaction per
+    // row made a full upload take hours. When the worker passes
+    // opts.sendBatch, consecutive master rows travel together
+    // (up to batchSize per request, one outcome per row from
+    // the server) and each outcome lands through the SAME
+    // applyResult as a single push — synced stamp, parking,
+    // transient stop, tally, all identical. Money/sale/record
+    // rows never batch: their replay stays one by one. A server
+    // too old for batches answers without a results array —
+    // the sender flags fallback and those rows go one by one.
+    const sendBatch = typeof opts.sendBatch === "function" ? opts.sendBatch : null;
+    const batchSize = Math.max(1, Math.floor(Number(opts.batchSize) || 200));
+    let batchBuffer = [];
+    const flushBatch = async () => {
+      if (!batchBuffer.length) return true;
+      const batch = batchBuffer;
+      batchBuffer = [];
+      let results = null;
+      let batchFailure = null;
+      let retryIdx = 0;
+      for (;;) {
+        let out;
+        try {
+          out = await sendBatch(batch);
+        } catch (e) {
+          out = { ok: false, error: String(e?.message || e), retryable: true };
+        }
+        if (Array.isArray(out)) { results = out; break; }
+        if (out?.fallback) {
+          for (const row of batch) {
+            if (!(await sendRowWithRetry(row))) return false;
+          }
+          return true;
+        }
+        batchFailure = out;
+        if (isPermanentPushFailure(out)) break;
+        if (retryIdx >= retryDelays.length) break;
+        const waitMs = retryDelays[retryIdx++];
+        if (typeof opts.onRetry === "function") {
+          try { opts.onRetry(batch[0], out, waitMs); } catch { /* logging only */ }
+        }
+        await sleep(waitMs);
+      }
+      if (!results) {
+        // The batch as a whole failed: the first row carries
+        // the outcome (transient stop, or the parking path) and
+        // the rest stay pending for the next run — nothing is
+        // stamped that the server did not confirm.
+        return applyResult(batch[0], batchFailure ?? { ok: false, error: "batch-failed" });
+      }
+      for (let i = 0; i < batch.length; i++) {
+        const proceed = await applyResult(
+          batch[i],
+          results[i] ?? { ok: false, error: "missing-batch-result", status: 422 },
+        );
+        if (!proceed) return false;
+      }
+      return true;
+    };
+    for (const row of rows) {
+      if (sendBatch && row.entity === "master") {
+        batchBuffer.push(row);
+        if (batchBuffer.length >= batchSize) {
+          if (!(await flushBatch())) { stopped = true; break; }
+        }
+        continue;
+      }
+      if (!(await flushBatch())) { stopped = true; break; }
+      if (!(await sendRowWithRetry(row))) { stopped = true; break; }
     }
+    if (!stopped && !(await flushBatch())) stopped = true;
     if (stopped || progress === 0) break;
     if (rows.length < limit) break;
   }
@@ -355,5 +434,55 @@ export function httpSender(serverUrl, deviceToken) {
     return res.ok && body.ok !== false
       ? { ok: true, duplicate: body.duplicate === true }
       : { ok: false, error: body.error || `http-${res.status}`, status: res.status };
+  };
+}
+
+/** Batch HTTP sender for master rows (owner Dec 27, 2026):
+ *  sends up to a page of master rows in ONE request and maps
+ *  the server's per-row results back onto the outbox rows.
+ *  Returns an array of per-row results, a batch-level failure
+ *  object, or { fallback: true } when the server is too old to
+ *  batch (its answer carries no results array) — pushOutbox
+ *  then sends those rows one by one, so a mixed-version pair
+ *  can never wedge on the new path. */
+export function httpBatchSender(serverUrl, deviceToken) {
+  return async (rows) => {
+    const res = await fetch(`${serverUrl.replace(/\/$/, "")}/api/offline-sync/push`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(deviceToken ? { Authorization: `Bearer ${deviceToken}` } : {}),
+      },
+      body: JSON.stringify({
+        records: rows.map((row) => ({
+          entity: row.entity,
+          entityId: row.entity_id,
+          branchId: row.branch_id,
+          action: row.action,
+          payload: row.payload,
+        })),
+      }),
+      signal: AbortSignal.timeout(120_000),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && body.ok !== false && Array.isArray(body.results)) {
+      return body.results.map((r) =>
+        r?.ok
+          ? { ok: true, duplicate: r.duplicate === true, ...(r.conflict ? { conflict: r.conflict } : {}) }
+          : { ok: false, error: r?.error || "rejected", status: r?.status ?? 422 },
+      );
+    }
+    // No results array: this server does not speak batch (an
+    // older build reads {records} as one odd record and refuses
+    // it). Fall back to the one-by-one sender for these rows —
+    // that path surfaces the real per-row outcome (success, a
+    // park reason, or the transient stop), so the batch attempt
+    // can never stamp or park a row the server never judged.
+    return {
+      fallback: true,
+      ok: false,
+      error: body.error || `http-${res.status}`,
+      status: res.status,
+    };
   };
 }

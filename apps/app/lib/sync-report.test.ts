@@ -196,3 +196,25 @@ test("popup renders the report, filters, progress and connection card", () => {
   assert.match(report, /Offline → Live/);
   assert.match(report, /Live → Offline/);
 });
+
+test("popup progress shows per-category live Sent / Left counts (owner Dec 27)", () => {
+  const report = readFileSync(
+    new URL("../app/components/SyncReport.tsx", import.meta.url),
+    "utf8",
+  );
+  // The progress view carries the run's per-category queued
+  // totals and sent tallies from the worker's progress file.
+  assert.match(report, /queuedByCategory\?: Record<string, number>/);
+  assert.match(report, /sent\?: Record<string, number>/);
+  assert.match(report, /progress\?\.queuedByCategory/);
+  assert.match(report, /progress\?\.sent/);
+  assert.match(report, /left\.toLocaleString\(\)\} left`/);
+  const worker = readFileSync(
+    new URL("../../../offline/sync-worker.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(worker, /setQueuedByCategory/);
+  assert.match(worker, /queuedByCategory: \{ \.\.\.queuedByCategory \}/);
+  assert.match(worker, /sendBatch/);
+  assert.match(worker, /batchSize: 200/);
+});
