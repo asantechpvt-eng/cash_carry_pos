@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { withTenant } from "@asantech/db";
-import { readSession } from "@/lib/auth";
+import { readSession, sessionUserStillValid } from "@/lib/auth";
 import { fetchLowStock } from "@/lib/inventory";
 import { getTenantFeatures, getTenantBusinessType } from "@/lib/features";
 import { normalizeHomeWidgets } from "@/lib/home-widgets";
@@ -52,6 +52,14 @@ export default async function HomePage() {
   const session = await readSession();
   if (!session) redirect("/login");
   if (!session.pinVerified) redirect("/pin");
+  // Demo fail-closed (owner Dec 27, 2026): a pre-reset session whose
+  // tenant was rebuilt must NEVER render this restaurant home with
+  // "(unknown tenant)" on a retail/bakery demo — send it to the
+  // session-expired route, which clears the cookie and lands on a
+  // fresh login. No-op outside demo mode.
+  if (!(await sessionUserStillValid(session))) {
+    redirect("/api/auth/session-expired");
+  }
 
   const { tenantName, branches, lowStockCount, features, showWizard, role, homeWidgets, businessType } =
     await withTenant(session.tenantId, async (client) => {
