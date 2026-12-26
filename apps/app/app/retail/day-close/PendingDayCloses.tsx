@@ -152,26 +152,6 @@ export function PendingDayCloses({
   const [clearing, setClearing] = useState(false);
   const [clearError, setClearError] = useState<string | null>(null);
 
-  const clearAll = useCallback(async () => {
-    setClearing(true);
-    setClearError(null);
-    try {
-      const q = new URLSearchParams({ branch });
-      await apiPost(
-        `/api/retail/day-close/pending?${q.toString()}`,
-        { clearAll: true },
-      );
-      setConfirmClear(false);
-      await load();
-      onSettled?.();
-    } catch (err) {
-      setClearError(
-        err instanceof Error ? err.message : "Could not clear the pending days.",
-      );
-    } finally {
-      setClearing(false);
-    }
-  }, [branch, load, onSettled]);
   // Default open/closed is decided once, from the first load only, so
   // a reload after settling a day never flips the user's choice.
   const [defaultDecided, setDefaultDecided] = useState(false);
@@ -192,6 +172,27 @@ export function PendingDayCloses({
   useEffect(() => {
     void load();
   }, [load]);
+
+  const clearAll = useCallback(async () => {
+    setClearing(true);
+    setClearError(null);
+    try {
+      const q = new URLSearchParams({ branch });
+      await apiPost(
+        `/api/retail/day-close/pending?${q.toString()}`,
+        { clearAll: true },
+      );
+      setConfirmClear(false);
+      await load();
+      onSettled?.();
+    } catch (err) {
+      setClearError(
+        err instanceof Error ? err.message : "Could not clear the pending days.",
+      );
+    } finally {
+      setClearing(false);
+    }
+  }, [branch, load, onSettled]);
 
   useEffect(() => {
     if (data && !defaultDecided) {
