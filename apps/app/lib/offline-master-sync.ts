@@ -193,10 +193,14 @@ export async function receiveOfflineMaster(
   ).rows[0] as Record<string, unknown> | undefined;
 
   // Delete tombstone: newer delete wins, newer edit revives.
+  // A tie also goes to live (owner Dec 27, 2026): a stale tombstone
+  // re-queued by Upload All / Send Again carries the row's old
+  // updated_at, and a tie must never delete the live row — the same
+  // tie-break as the upsert path below.
   if (p.deleted === true || !p.row) {
     if (!existing) return { duplicate: true, id: entityId };
     const existingAt = existing.updated_at;
-    if (ts(existingAt) > ts(changedAt)) {
+    if (ts(existingAt) >= ts(changedAt)) {
       await logConflict(client, args.tenantId, table, entityId, "live", existingAt, changedAt, null);
       return {
         duplicate: true, id: entityId,
@@ -240,6 +244,24 @@ export async function receiveOfflineMaster(
         (k) => JSON.stringify(existing[k] ?? null) === JSON.stringify(incoming[k] ?? null),
       );
       if (same) return { duplicate: true, id: entityId };
+      // Tie with DIFFERENT content: live wins (owner Dec 27, 2026).
+      // An unedited stale copy re-queued by Upload All / Send Again
+      // carries the same updated_at as the live row it was copied
+      // from — letting it fall through to the upsert silently
+      // overwrote a live-side repair that had not bumped updated_at:
+      // Owner 2 was reactivated on live in the evening and the
+      // night's sync pushed the offline computer's old DELETED copy
+      // (same Dec-18 updated_at) straight over it, deactivating him
+      // mid-session — every API then answered 401 "Not signed in"
+      // while his open page still showed his name. A genuine offline
+      // edit always carries a newer updated_at (the edit itself
+      // stamps it), so a tie can only be a stale copy: keep live,
+      // log the loser, and the next pull heals the offline side.
+      await logConflict(client, args.tenantId, table, entityId, "live", existingAt, incomingAt, incoming);
+      return {
+        duplicate: true, id: entityId,
+        conflict: { entity: table, entityId, winner: "live", winnerAt: String(existingAt), loserAt: String(incomingAt) },
+      };
     }
   }
 

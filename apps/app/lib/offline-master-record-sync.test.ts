@@ -88,6 +88,65 @@ test("master conflict: newer live row wins, offline loser logged, queue drains",
   assert.ok(!client.queries.some((q) => q.sql.includes("INSERT INTO products")));
 });
 
+test("master tie: same updated_at, different content — live wins, no overwrite (Owner 2 Dec 27)", async () => {
+  // The night's sync pushed the offline computer's old DELETED copy
+  // of Owner 2 (same Dec-18 updated_at as the live row, whose
+  // reactivation had not bumped updated_at) and the old fall-through
+  // upsert deactivated him mid-session — every API answered 401
+  // "Not signed in" while his open page still showed his name.
+  const T = "2026-12-18T20:49:36.270Z";
+  const client = fakeClient((sql) => {
+    if (sql.includes("information_schema")) {
+      return COLUMNS.map((column_name) => ({ column_name }));
+    }
+    if (sql.includes("SELECT * FROM users")) {
+      return [{
+        id: uuid(7), tenant_id: TENANT, full_name: "Owner 2",
+        email: "owner2@alkareemcashandcarry.local", staff_code: "O002",
+        is_active: true, till_counter_no: 98, updated_at: T,
+      }];
+    }
+    return [];
+  });
+  const out = await receiveOfflineMaster(client as never, {
+    tenantId: TENANT,
+    payload: {
+      table: "users",
+      pk: { id: uuid(7) },
+      changedAt: "2026-12-26T21:52:00.000Z",
+      row: {
+        id: uuid(7), tenant_id: TENANT, full_name: "Owner 2",
+        email: "deleted-1797626925566-owner2@alkareemcashandcarry.local",
+        staff_code: "O002", is_active: false, till_counter_no: null,
+        updated_at: T,
+      },
+    },
+  });
+  assert.equal(out.duplicate, true);
+  assert.equal(out.conflict?.winner, "live");
+  assert.ok(client.queries.some((q) => q.sql.includes("INSERT INTO sync_conflicts")));
+  assert.ok(!client.queries.some((q) => q.sql.includes("INSERT INTO users")));
+});
+
+test("master tie tombstone: delete at the same timestamp as the live edit does not delete", async () => {
+  const T = "2026-12-22T12:00:00.000Z";
+  const client = fakeClient((sql) => {
+    if (sql.includes("information_schema")) {
+      return COLUMNS.map((column_name) => ({ column_name }));
+    }
+    if (sql.includes("SELECT * FROM products")) {
+      return [{ id: uuid(3), sku: "9003", name: "Live Tea", updated_at: T }];
+    }
+    return [];
+  });
+  const out = await receiveOfflineMaster(client as never, {
+    tenantId: TENANT,
+    payload: { table: "products", pk: { id: uuid(3) }, changedAt: T, deleted: true },
+  });
+  assert.equal(out.duplicate, true);
+  assert.ok(!client.queries.some((q) => q.sql.includes("DELETE FROM products")));
+});
+
 test("master delete tombstone: newer delete wins, newer edit revives", async () => {
   const mk = (existingAt: string) =>
     fakeClient((sql) => {

@@ -659,7 +659,17 @@ export default function ProductsCatalog({
       }
     } catch (e) {
       if (seq !== loadSeqRef.current) return;
-      setError(e instanceof Error ? e.message : "Failed to load products");
+      // A 401 here means the session itself is gone (signed out, or
+      // the account was deactivated mid-session — owner Dec 27, 2026:
+      // the raw server text "Not signed in" showed over a page that
+      // still displayed his name and fake zero counts). Say plainly
+      // what happened and what to do; never the raw error text.
+      const msg = e instanceof Error ? e.message : "Failed to load products";
+      setError(
+        msg === "Not signed in"
+          ? "Your session has ended — please sign in again to continue."
+          : msg,
+      );
     } finally {
       if (seq === loadSeqRef.current) setLoaded(true);
     }
