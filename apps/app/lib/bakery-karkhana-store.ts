@@ -190,6 +190,7 @@ export interface KarkhanaDashboard {
   inProgress: KarkhanaOrderHead[];
   inProgressCount: number;
   todayOutput: TodayOutput;
+  productionCostTodayPaisa: number;
   wastageTodayQty: number;
   wastageTodayOrders: number;
   recentWastage: KarkhanaOrderHead[];
@@ -230,6 +231,14 @@ export async function fetchKarkhanaDashboard(
     session.role ?? "",
     session.userId,
   );
+  const costRes = await client.query(
+    `SELECT COALESCE(SUM(c.cost_paisa), 0) AS total
+       FROM bakery_production_consumption c
+       JOIN bakery_production_orders o ON o.id = c.production_order_id
+      WHERE o.status = 'completed' AND o.completed_at::date = $1::date`,
+    [today],
+  );
+  const productionCostTodayPaisa = num(costRes.rows[0]?.total ?? 0);
   const todayOutput = summarizeTodayOutput(completedToday, today);
   // Today's completed orders also appear in the recent-wastage
   // query — dedupe by id first, or today's wastage would count
@@ -247,6 +256,7 @@ export async function fetchKarkhanaDashboard(
     inProgress,
     inProgressCount: inProgress.length,
     todayOutput,
+    productionCostTodayPaisa,
     wastageTodayQty: wastage.todayQty,
     wastageTodayOrders: wastage.todayOrders,
     recentWastage: wastage.recent,

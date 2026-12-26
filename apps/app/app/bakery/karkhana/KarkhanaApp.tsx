@@ -114,6 +114,7 @@ interface Dashboard {
   inProgress: OrderHead[];
   inProgressCount: number;
   todayOutput: { totalProduced: number; totalWastage: number; byProduct: OutputRow[] };
+  productionCostTodayPaisa: number;
   wastageTodayQty: number;
   wastageTodayOrders: number;
   recentWastage: OrderHead[];
@@ -785,6 +786,9 @@ export default function KarkhanaApp() {
             <p className="text-3xl font-bold">{qty(dashboard.todayOutput.totalProduced)}</p>
             <p className="mt-1 text-sm text-muted">
               finished units in {todayOrdersCount} order{todayOrdersCount === 1 ? "" : "s"} today
+            </p>
+            <p className="mt-1 text-sm text-muted">
+              raw material cost {rs(dashboard.productionCostTodayPaisa)} today
             </p>
           </Card>
           <Card title="Wastage today">
