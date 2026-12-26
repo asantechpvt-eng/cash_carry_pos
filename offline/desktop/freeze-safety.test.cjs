@@ -39,7 +39,7 @@ const mainSrc = readFileSync(join(__dirname, "main.cjs"), "utf8").replace(/\r\n/
 test("sync hamesha alag child process mein, kill timer ke sath", () => {
   assert.match(mainSrc, /sync-worker\.mjs/);
   assert.match(mainSrc, /ELECTRON_RUN_AS_NODE: "1"/);
-  assert.match(mainSrc, /timed out after 15 minutes/);
+  assert.match(mainSrc, /no progress for/);
   assert.match(mainSrc, /if \(syncRunning\) \{ log\("\[sync\] already running/);
 });
 

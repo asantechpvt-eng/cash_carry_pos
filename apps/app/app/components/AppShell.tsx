@@ -30,6 +30,7 @@ import SyncCategories, {
   type SyncConflictView,
 } from "./SyncCategories";
 import SyncReport, {
+  SyncCompareTable,
   SyncConnectionCard,
   SyncProgressBar,
 } from "./SyncReport";
@@ -1179,6 +1180,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     disconnectReason?: string | null;
     history?: import("@/lib/sync-report").SyncHistoryEntry[] | null;
     progress?: import("./SyncReport").SyncProgressView | null;
+    compare?: import("./SyncReport").SyncCompareView | null;
   } | null>(null);
   const refreshSync = useCallback(async () => {
     const bridge = (window as unknown as {
@@ -3626,6 +3628,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       ...((!syncInfo.fullImportCompletedAt || syncInfo.firstSyncPending)
                         ? [["upload-first", "Upload All to Live (Offline to Online)", "First time on this server: send all of this computer's data up. Nothing is imported."] as const]
                         : [["upload-first", "Upload All to Live (Offline to Online)", "Send all of this computer's data to the live server. Nothing is imported."] as const]),
+                      // Send Again (owner Dec 26, 2026): while
+                      // anything is still waiting to go up, the
+                      // owner gets one clear button that sends
+                      // exactly the missing data and then runs
+                      // the Offline vs Live check — no guessing
+                      // which of the big buttons to press again.
+                      ...(Number(syncInfo.pending ?? 0) > 0
+                        ? [["resend", "Send Again — Send the Missing Data (Offline to Online)", "Sends everything still waiting on this computer to the live server, then checks both sides match."] as const]
+                        : []),
                     ] as const).map(([mode, label, hint]) => (
                       <button
                         key={mode}
@@ -3704,6 +3715,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     }}
                   />
                   <SyncConflictLog conflicts={syncInfo.conflicts} />
+                  <SyncCompareTable compare={syncInfo.compare} />
                   <SyncReport history={syncInfo.history} />
                   <button
                     type="button"

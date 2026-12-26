@@ -39,6 +39,7 @@ export interface SyncProgressView {
   queuedTotal?: number;
   sentSoFar?: number;
   receivedSoFar?: number;
+  pendingAfter?: number;
   ok?: boolean;
   error?: string;
 }
@@ -170,12 +171,48 @@ export function SyncProgressBar({
   const received = Math.max(0, progress?.receivedSoFar ?? 0);
   const phase = progress?.phase ?? "sending";
   const remaining = Math.max(0, queued - sent);
+  // A run that stopped early still lands in phase "done" (the
+  // worker finished its attempt) — it must NEVER render as
+  // "Sync finished" (owner Dec 26, 2026: the bar said finished
+  // at 100% while 74k records were still waiting). Done only
+  // means finished when the worker reported ok.
+  const doneBad = phase === "done" && progress?.ok === false;
+  const leftAfter = Math.max(
+    0,
+    progress?.pendingAfter ?? remaining,
+  );
   const pct =
     phase === "sending" && queued > 0
       ? Math.min(100, Math.round((sent / queued) * 100))
-      : phase === "done"
+      : phase === "done" && !doneBad
         ? 100
-        : null;
+        : phase === "done" && queued > 0
+          ? Math.min(100, Math.round((sent / queued) * 100))
+          : null;
+  if (doneBad) {
+    return (
+      <div className="rounded-xl bg-red-50 px-3 py-2 ring-1 ring-red-200">
+        <div className="flex items-baseline justify-between gap-2">
+          <p className="text-xs font-black text-red-900">Sync did not finish</p>
+          <p className="text-xs font-bold text-red-700">
+            {queued > 0
+              ? `Sent ${sent.toLocaleString()} of ${queued.toLocaleString()} — ${leftAfter.toLocaleString()} left`
+              : `${leftAfter.toLocaleString()} record(s) still waiting`}
+          </p>
+        </div>
+        <p className="mt-0.5 text-xs font-semibold text-red-800">
+          {progress?.error ||
+            "The sync stopped before everything was sent. Press Send Again — nothing was lost."}
+        </p>
+        <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-red-100">
+          <div
+            className="h-full rounded-full bg-red-400 transition-all duration-500"
+            style={{ width: `${pct ?? 0}%` }}
+          />
+        </div>
+      </div>
+    );
+  }
   if (phase === "error") {
     return (
       <div className="rounded-xl bg-red-50 px-3 py-2 ring-1 ring-red-200">
@@ -219,6 +256,111 @@ export function SyncProgressBar({
           />
         )}
       </div>
+    </div>
+  );
+}
+
+export interface SyncCompareRow {
+  key: string;
+  label: string;
+  offline: number | null;
+  live: number | null;
+  status: string;
+}
+
+export interface SyncCompareView {
+  at?: string;
+  rows?: SyncCompareRow[];
+  same?: boolean;
+  missingOnLive?: boolean;
+  extraOnLive?: boolean;
+}
+
+/** Offline vs Live same-data check (owner Dec 26, 2026): the
+ *  worker counts both sides after a run; this table is the
+ *  proof the owner asked for — every group, both counts, and
+ *  a plain status per group. Nothing here is inferred: a
+ *  group that could not be counted says so. */
+export function SyncCompareTable({
+  compare,
+}: {
+  compare?: SyncCompareView | null;
+}) {
+  if (!compare || !Array.isArray(compare.rows) || compare.rows.length === 0) {
+    return null;
+  }
+  const when = compare.at
+    ? new Date(compare.at).toLocaleString([], {
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "";
+  const statusText = (row: SyncCompareRow): { text: string; cls: string } => {
+    const off = row.offline ?? 0;
+    const live = row.live ?? 0;
+    switch (row.status) {
+      case "same":
+        return { text: "Same", cls: "text-emerald-700" };
+      case "offline-more":
+        return {
+          text: `${(off - live).toLocaleString()} missing on Live`,
+          cls: "text-red-700",
+        };
+      case "live-more":
+        return {
+          text: `${(live - off).toLocaleString()} extra on Live`,
+          cls: "text-amber-700",
+        };
+      case "different":
+        return { text: "Totals differ", cls: "text-red-700" };
+      default:
+        return { text: "Could not check", cls: "text-stone-500" };
+    }
+  };
+  return (
+    <div className="rounded-xl bg-white px-3 py-2 ring-1 ring-[#ead9b0]">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-xs font-black text-[#5d3a36]">
+          Offline vs Live — is the data the same?
+        </p>
+        <p
+          className={`text-[11px] font-black ${compare.same ? "text-emerald-700" : "text-red-700"}`}
+        >
+          {compare.same ? "Both sides match" : "Not the same yet"}
+          {when ? ` · checked ${when}` : ""}
+        </p>
+      </div>
+      <div className="mt-1.5 divide-y divide-[#f1eadf]">
+        {compare.rows.map((row) => {
+          const s = statusText(row);
+          return (
+            <div
+              key={row.key}
+              className="grid grid-cols-[1fr_auto_auto] items-baseline gap-2 py-1 text-[11px]"
+            >
+              <span className="font-bold text-[#5d3a36]">{row.label}</span>
+              <span className="font-semibold text-[#8a6d1f]">
+                Offline {(row.offline ?? 0).toLocaleString()} · Live{" "}
+                {(row.live ?? 0).toLocaleString()}
+              </span>
+              <span className={`font-black ${s.cls}`}>{s.text}</span>
+            </div>
+          );
+        })}
+      </div>
+      {compare.missingOnLive ? (
+        <p className="mt-1.5 text-[11px] font-bold text-red-700">
+          Some data is only on this computer — press Send Again to send what
+          is missing.
+        </p>
+      ) : compare.extraOnLive ? (
+        <p className="mt-1.5 text-[11px] font-bold text-amber-700">
+          Live has records this computer does not — Sync Now brings them
+          down.
+        </p>
+      ) : null}
     </div>
   );
 }

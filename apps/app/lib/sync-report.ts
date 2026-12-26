@@ -50,6 +50,8 @@ export function syncModeLabel(mode: string): string {
       return "Full Everything (Both Ways)";
     case "upload-first":
       return "Upload All to Live (Offline to Online)";
+    case "resend":
+      return "Send Again — Missing Data (Offline to Online)";
     case "auto":
       return "Auto Sync";
     default:

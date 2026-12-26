@@ -201,6 +201,20 @@ export function isPermanentPushFailure(result) {
  */
 export async function pushOutbox(client, send, limit = 100, opts = {}) {
   const maxAttempts = opts.maxAttempts ?? OUTBOX_MAX_ATTEMPTS;
+  // Transient retry (owner Dec 26, 2026): one brief server
+  // hiccup — the live app container restarting for an update,
+  // a 502 from the proxy — used to stop the whole run on the
+  // first failed row, leaving thousands of records "waiting"
+  // until the owner pressed sync again and guessed. The worker
+  // now passes retryDelaysMs: the SAME row is retried after
+  // each delay before the run gives up on it. Permanent
+  // rejections never retry (they park on the attempt budget,
+  // exactly as before), and with no delays passed the behaviour
+  // is the old stop-at-once — unit tests pin both.
+  const retryDelays = Array.isArray(opts.retryDelaysMs) ? opts.retryDelaysMs : [];
+  const sleep = typeof opts.sleep === "function"
+    ? opts.sleep
+    : (ms) => new Promise((r) => setTimeout(r, ms));
   // Category push toggles (owner Dec 22): only entities whose
   // category push is ON leave this computer. The rest stay
   // queued, counted in the popup, and push exact when turned
@@ -244,10 +258,20 @@ export async function pushOutbox(client, send, limit = 100, opts = {}) {
     let stopped = false;
     for (const row of rows) {
       let result;
-      try {
-        result = await send(row);
-      } catch (e) {
-        result = { ok: false, error: String(e?.message || e), retryable: true };
+      let retryIdx = 0;
+      for (;;) {
+        try {
+          result = await send(row);
+        } catch (e) {
+          result = { ok: false, error: String(e?.message || e), retryable: true };
+        }
+        if (result?.ok || isPermanentPushFailure(result)) break;
+        if (retryIdx >= retryDelays.length) break;
+        const waitMs = retryDelays[retryIdx++];
+        if (typeof opts.onRetry === "function") {
+          try { opts.onRetry(row, result, waitMs); } catch { /* logging only */ }
+        }
+        await sleep(waitMs);
       }
       if (result?.ok) {
         await client.query(

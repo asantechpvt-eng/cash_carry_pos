@@ -36,6 +36,11 @@ import {
   refreshMasterPayloads,
 } from "./master-queue.mjs";
 import { queueLocalRecords } from "./record-queue.mjs";
+import {
+  buildCompareResult,
+  computeLocalCounts,
+  fetchLiveCounts,
+} from "./sync-compare.mjs";
 import { reconcileSyncSettings } from "./sync-settings-sync.mjs";
 import { buildSaleSyncPayload } from "./sale-payload.mjs";
 import { queueLocalMoney } from "./money-queue.mjs";
@@ -107,7 +112,16 @@ function makeRunReporter(dataDir, log) {
       writeProgress("receiving", { receivedSoFar: Math.max(0, Math.floor(Number(receivedSoFar) || 0)) }, true);
     },
     finish({ mode, ok, receivedCounts, pendingAfter, error }) {
-      writeProgress("done", { ok: ok !== false }, true);
+      // The done stamp carries the outcome in full (owner
+      // Dec 26, 2026): ok, how many records are still waiting,
+      // and the plain-English reason when it did not finish —
+      // the popup must never print "Sync finished" over a run
+      // that stopped early.
+      writeProgress("done", {
+        ok: ok !== false,
+        pendingAfter: Math.max(0, Math.floor(Number(pendingAfter) || 0)),
+        ...(error ? { error: String(error) } : {}),
+      }, true);
       try {
         const entry = buildSyncHistoryEntry({
           mode,
@@ -532,23 +546,46 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       return result;
     }
     const runMode = decision.mode;
-    // Upload First Time (owner Dec 24, 2026): the first attach
-    // to a FRESH sync server — this computer's data goes UP and
-    // NOTHING is imported in this run. Every local sale, money
-    // entry, record and master row is queued (already-synced
-    // rows re-queue; the server dedupes by identity, so nothing
-    // doubles) and pushed. Only when the queue fully drains is
-    // this server's first sync marked complete — from then on
-    // normal two-way delta sync runs. A part-drained run keeps
-    // its progress in the outbox and the next press resumes.
-    if (runMode === "upload-first") {
-      if (pushEnabled(categories, "sale")) {
+    // Transient retry for every push in this run (owner
+    // Dec 26, 2026): a brief live-server restart (an app
+    // update swapping the container) answered 502 after 46 of
+    // 74,336 records and the old code stopped the whole run
+    // there. The same row now retries across ~76 seconds
+    // before the run gives up — long enough to ride out a
+    // restart — and only then stops with the reason kept.
+    const pushRetryOpts = {
+      retryDelaysMs: [3000, 8000, 20000, 45000],
+      onRetry: (row, result, waitMs) =>
+        log(`[sync] push paused (${result?.error || "server not answering"}) — retrying in ${Math.round(waitMs / 1000)}s`),
+    };
+    // Same-data check (owner Dec 26, 2026): count both sides
+    // and diff them, so the popup can show Offline vs Live per
+    // group instead of the owner having to guess whether the
+    // data really matches. Best-effort: any failure returns
+    // null (check not run), never a fake "same".
+    const runCompare = async () => {
+      try {
+        const live = await fetchLiveCounts(base, cfg.deviceToken);
+        if (!live) return null;
+        const local = await computeLocalCounts(client);
+        return buildCompareResult(local, live);
+      } catch {
+        return null;
+      }
+    };
+    // Queue EVERYTHING this computer holds (upload-first and
+    // Send Again share this): every local sale, money entry,
+    // record and master row, with already-synced rows
+    // re-queued — the server dedupes by identity, so nothing
+    // doubles, and whatever live is missing goes up.
+    const queueEverything = async (cats) => {
+      if (pushEnabled(cats, "sale")) {
         await queueLocalSales(client).catch((e) => log(`[sync] queue: ${e.message}`));
       }
-      await queueLocalMoney(client, log, categories).catch((e) =>
+      await queueLocalMoney(client, log, cats).catch((e) =>
         log(`[sync] queue money: ${e.message}`),
       );
-      await queueLocalRecords(client, categories, log).catch((e) =>
+      await queueLocalRecords(client, cats, log).catch((e) =>
         log(`[sync] queue records: ${e.message}`),
       );
       await queueAllMasters(client, log).catch((e) =>
@@ -561,6 +598,23 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       await refreshMasterPayloads(client, log).catch((e) =>
         log(`[sync] master refresh: ${e.message}`),
       );
+    };
+    // Upload First Time (owner Dec 24, 2026): the first attach
+    // to a FRESH sync server — this computer's data goes UP and
+    // NOTHING is imported in this run. Every local sale, money
+    // entry, record and master row is queued (already-synced
+    // rows re-queue; the server dedupes by identity, so nothing
+    // doubles) and pushed. Only when the queue fully drains is
+    // this server's first sync marked complete — from then on
+    // normal two-way delta sync runs. A part-drained run keeps
+    // its progress in the outbox and the next press resumes.
+    if (runMode === "upload-first" || runMode === "resend") {
+      // Send Again (owner Dec 26, 2026) runs the exact same
+      // queue-everything + push-everything as Upload All, any
+      // time the owner presses it — its job is to send whatever
+      // live is missing (a live reset, a stopped run) and then
+      // PROVE both sides match with the counts check below.
+      await queueEverything(categories);
       const allowUp = (row) => pushEnabled(categories, row.entity, row.payload);
       // Progress total must be counted AFTER queueing (owner
       // Dec 24, 2026): `before.pending` was read at run start,
@@ -573,6 +627,7 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       const pushedUp = await pushOutbox(client, send, 100, {
         allow: allowUp,
         onPushed: (row) => reporter.onPushed(row),
+        ...pushRetryOpts,
       });
       // Drain = every row this run was ALLOWED to push is gone
       // (GAP-A3: push-OFF category rows stay queued by design
@@ -582,7 +637,13 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       // is not complete while any parked row remains).
       const remainingAllowed = await pendingCountForAllow(client, allowUp).catch(() => pushedUp.remaining);
       const parkedNow = await parkedOutboxCount(client).catch(() => ({ parked: 0 }));
-      const drained = remainingAllowed === 0 && !pushedUp.error && parkedNow.parked === 0;
+      const queueDrained = remainingAllowed === 0 && !pushedUp.error && parkedNow.parked === 0;
+      // Prove it (owner Dec 26, 2026): a drained queue is not
+      // enough — count both sides. If live is still missing
+      // records this computer holds, the run is NOT finished,
+      // whatever the queue says.
+      const compare = await runCompare();
+      const drained = queueDrained && !(compare && compare.missingOnLive);
       if (drained) {
         await client.query(
           `UPDATE offline_sync_state
@@ -592,13 +653,24 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
         ).catch(() => {});
       }
       const upStatus = await syncStatus(adminUrl).catch(() => ({}));
+      const missingGroups = compare && compare.missingOnLive
+        ? compare.rows
+            .filter((r) => r.status === "offline-more" || r.status === "different")
+            .map((r) => r.label)
+            .join(", ")
+        : null;
       const upResult = {
         ok: drained,
-        reason: drained ? null : "upload-incomplete",
+        reason: drained
+          ? null
+          : queueDrained
+            ? "still-missing-on-live"
+            : "upload-incomplete",
         pushed: pushedUp,
         pulled: 0,
-        importMode: "upload-first",
+        importMode: runMode === "resend" ? "resend" : "upload-first",
         runMode,
+        compare,
         importCounts: null,
         pending: upStatus.pending ?? pushedUp.remaining ?? 0,
         pendingByCategory: upStatus.pendingByCategory ?? {},
@@ -623,11 +695,16 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
         ok: drained,
         receivedCounts: null,
         pendingAfter: upResult.pending,
-        error: drained ? null : (pushedUp.error ?? "upload-incomplete"),
+        error: drained
+          ? null
+          : queueDrained
+            ? `Some data is still only on this computer (${missingGroups ?? "see the check below"}) — press Send Again to send what is missing.`
+            : (pushedUp.error
+              ?? `${remainingAllowed} record(s) are still waiting to go to the live server — press Send Again to resume.`),
       });
       log(drained
-        ? "[sync] first upload complete — this server now holds this computer's data; nothing was imported"
-        : `[sync] first upload part-done: ${remainingAllowed} row(s) still queued${parkedNow.parked ? `, ${parkedNow.parked} parked` : ""} — press Upload All to Live again to resume`);
+        ? "[sync] upload complete and verified — offline and live counts match; nothing was imported"
+        : `[sync] upload part-done: ${remainingAllowed} row(s) still queued${parkedNow.parked ? `, ${parkedNow.parked} parked` : ""}${missingGroups ? `; still missing on live: ${missingGroups}` : ""} — press Send Again to resume`);
       return upResult;
     }
     const forceFull = runMode === "import-all" || runMode === "full-everything";
@@ -667,6 +744,7 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
     const pushed = await pushOutbox(client, send, 100, {
       allow: (row) => pushEnabled(categories, row.entity, row.payload),
       onPushed: (row) => reporter.onPushed(row),
+      ...pushRetryOpts,
     });
     reporter.receiving(imported?.imported ?? 0);
     // Pull guards per category (owner Dec 22): pending offline
@@ -719,9 +797,45 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       [cfg.serverUrl],
     ).catch(() => {});
     const status = await syncStatus(adminUrl).catch(() => ({}));
+    // Honest finish (owner Dec 26, 2026): this run used to
+    // report ok whenever the stock pull was not skipped —
+    // even when the push had stopped on a server error with
+    // thousands of records still waiting, so the popup and
+    // the completion dialog said "finished" over data that
+    // never left this computer. A run is finished ONLY when
+    // the push had no error, nothing this run was allowed to
+    // send is still waiting, no row is parked unsent, and the
+    // pull was not held back.
+    const pendingAllowed = await pendingCountForAllow(client, (row) =>
+      pushEnabled(categories, row.entity, row.payload),
+    ).catch(() => status.pending ?? 0);
+    const parkedCount = status.parked ?? pushed.parked ?? 0;
+    const runOk =
+      !pushed.error && !pullSkipped && pendingAllowed === 0 && parkedCount === 0;
+    const runReason = pullSkipped
+      ?? (pushed.error
+        ? "push-stopped"
+        : pendingAllowed > 0
+          ? "still-waiting"
+          : parkedCount > 0
+            ? "records-parked"
+            : null);
+    const runError = runOk
+      ? null
+      : pullSkipped
+        ? "Stock quantities will refresh after the pending bills and work have synced."
+        : pushed.error
+          ? `Sync stopped: ${pushed.error}. ${pendingAllowed} record(s) are still waiting on this computer — press Send Again to send them. Nothing was lost.`
+          : pendingAllowed > 0
+            ? `${pendingAllowed} record(s) are still waiting to go to the live server — press Send Again to send them.`
+            : `${parkedCount} record(s) could not be sent and are set aside with their reason — see the sync status.`;
+    // Same-data check after the run (best-effort): the popup
+    // shows Offline vs Live counts from the status file.
+    const compare = await runCompare();
     const result = {
-      ok: !pullSkipped,
-      reason: pullSkipped,
+      ok: runOk,
+      reason: runReason,
+      compare,
       pushed,
       pulled: imported?.imported ?? 0,
       importMode: imported?.mode ?? null,
@@ -754,7 +868,7 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       ok: result.ok,
       receivedCounts: imported?.counts ?? null,
       pendingAfter: result.pending,
-      error: result.ok ? null : (result.lastError ?? result.reason ?? "sync-incomplete"),
+      error: result.ok ? null : (runError ?? result.lastError ?? result.reason ?? "sync-incomplete"),
     });
     return result;
   } finally {

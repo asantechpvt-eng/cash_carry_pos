@@ -31,7 +31,7 @@ cpSync(standalone, join(STAGE, "app"), { recursive: true, verbatimSymlinks: true
 cpSync(join(ROOT, "apps", "app", ".next", "static"), join(STAGE, "app", "apps", "app", ".next", "static"), { recursive: true, verbatimSymlinks: true });
 cpSync(join(ROOT, "apps", "app", "public"), join(STAGE, "app", "apps", "app", "public"), { recursive: true, verbatimSymlinks: true });
 
-for (const f of ["launcher.mjs", "backup.mjs", "printer.mjs", "seed.mjs", "sync.mjs", "sync-worker.mjs", "sync-history.mjs", "sync-config.mjs", "live-import.mjs", "sale-payload.mjs", "money-queue.mjs", "money-payload.mjs", "branch-repair.mjs", "local-login-repair.mjs", "user-name.mjs", "sync-merge.mjs", "sync-categories.mjs", "master-queue.mjs", "record-queue.mjs", "record-payload.mjs", "sync-settings-sync.mjs", "README.md", "SYNC.md"]) {
+for (const f of ["launcher.mjs", "backup.mjs", "printer.mjs", "seed.mjs", "sync.mjs", "sync-worker.mjs", "sync-history.mjs", "sync-compare.mjs", "sync-config.mjs", "live-import.mjs", "sale-payload.mjs", "money-queue.mjs", "money-payload.mjs", "branch-repair.mjs", "local-login-repair.mjs", "user-name.mjs", "sync-merge.mjs", "sync-categories.mjs", "master-queue.mjs", "record-queue.mjs", "record-payload.mjs", "sync-settings-sync.mjs", "README.md", "SYNC.md"]) {
   cpSync(join(ROOT, "offline", f), join(STAGE, "offline", f));
 }
 cpSync(join(ROOT, "offline", "sql"), join(STAGE, "offline", "sql"), { recursive: true, verbatimSymlinks: true });

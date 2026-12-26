@@ -1468,6 +1468,11 @@ ipcMain.handle("offline:sync-status", async () => {
       statusFirstSyncPending: status.firstSyncPending ?? null,
     }),
     lastError: status.ok === false && status.reason ? String(status.reason) : null,
+    // Same-data check from the last run (owner Dec 26, 2026):
+    // per-group Offline vs Live counts, computed by the worker
+    // against the server's counts endpoint. The popup renders
+    // it as a table so the owner can SEE both sides match.
+    compare: status.compare ?? null,
     history,
     // Owner Dec 24, 2026: the progress line must stay visible
     // for the whole run and its result — the file is already
@@ -1536,7 +1541,7 @@ ipcMain.handle("offline:sync-now", (event, quiet, mode) => {
   // Only an explicit owner button reaches here: Sync Now
   // (selected), Import All, Full Everything, or Upload First
   // Time (owner Dec 24 — first attach to a fresh sync server).
-  const m = ["selected", "import-all", "full-everything", "upload-first"].includes(mode)
+  const m = ["selected", "import-all", "full-everything", "upload-first", "resend"].includes(mode)
     ? mode : "selected";
   // A popup button press is ALWAYS a manual run (owner Dec 25,
   // 2026): "quiet" only suppresses the completion dialog — it
@@ -2135,14 +2140,35 @@ function syncNow(manual, mode = "selected", opts = {}) {
       OFFLINE_ADMIN_URL: `postgres://postgres@127.0.0.1:${activePgPort()}/cash_carry_offline` },
   });
   let out = "";
-  child.stdout.on("data", (d) => (out += d));
+  let lastOutAt = Date.now();
+  child.stdout.on("data", (d) => { out += d; lastOutAt = Date.now(); });
   child.stderr.on("data", (d) => log(`[sync] ${String(d).trim()}`));
-  const killTimer = setTimeout(() => {
-    log("[sync] timed out after 15 minutes; stopping worker (import resumes next sync).");
-    try { child.kill(); } catch { /* already gone */ }
-  }, 15 * 60_000);
+  // Worker lifetime (owner Dec 26, 2026): a first upload of a
+  // whole shop (74k+ records, one request per record) cannot
+  // finish inside the old flat 15-minute kill — the worker was
+  // stopped mid-upload and the owner had to guess and press
+  // again. The worker now lives while it is making progress:
+  // the progress file it rewrites as records move is the
+  // heartbeat. It is stopped only after 15 minutes with NO
+  // progress update (a truly stuck worker), with a 6-hour
+  // hard cap.
+  const startedAt = Date.now();
+  const killTimer = setInterval(() => {
+    let lastBeat = Math.max(startedAt, lastOutAt);
+    try {
+      const p = JSON.parse(readFileSync(join(DATA_DIR, "sync-progress.json"), "utf8"));
+      const t = new Date(p.at).getTime();
+      if (Number.isFinite(t) && t > lastBeat) lastBeat = t;
+    } catch { /* no heartbeat file yet — the start time stands */ }
+    const idleMs = Date.now() - lastBeat;
+    const totalMs = Date.now() - startedAt;
+    if (idleMs > 15 * 60_000 || totalMs > 6 * 60 * 60_000) {
+      log(`[sync] worker stopped (no progress for ${Math.round(idleMs / 60000)} min; import resumes next sync).`);
+      try { child.kill(); } catch { /* already gone */ }
+    }
+  }, 60_000);
   child.on("close", (code) => {
-    clearTimeout(killTimer);
+    clearInterval(killTimer);
     syncRunning = false;
     lastSyncRunAt = Date.now();
     installMenu();
@@ -2170,10 +2196,16 @@ function syncNow(manual, mode = "selected", opts = {}) {
         const r = JSON.parse(out.trim().split("\n").pop());
         msg = r.ok && r.importMode === "upload-first"
           ? "Upload complete — this computer's data is now on the live server (Offline to Online). Nothing was imported."
+          : r.ok && r.importMode === "resend"
+          ? "Send Again complete — the missing data is now on the live server and the counts check matches."
           : r.ok
           ? `Sync complete (${r.importMode || "delta"}). Imported/updated: ${r.pulled ?? 0}. Pending bills: ${r.pending ?? 0}.`
+          : r.reason === "still-missing-on-live"
+            ? "Some data is still only on this computer — open the Sync popup to see the Offline vs Live check, then press Send Again."
+          : r.reason === "push-stopped" || r.reason === "still-waiting" || r.reason === "records-parked"
+            ? `Sync did not finish: ${r.pending ?? 0} record(s) still waiting — press Send Again in the Sync popup to send them. Nothing was lost.`
           : r.reason === "upload-incomplete"
-            ? `Upload part-done: ${r.pending ?? 0} item(s) still waiting — press Upload All to Live (Offline to Online) again to finish. Nothing was imported.`
+            ? `Upload part-done: ${r.pending ?? 0} item(s) still waiting — press Send Again (Offline to Online) to finish. Nothing was imported.`
           : r.reason === "bills-pending" || r.reason === "stock-waiting-for-pending"
             ? `Sync done. Stock quantities will refresh after the pending bills/work (${r.pending ?? 0}) sync. Nothing is lost.`
             : r.reason === "waiting-import-choice"

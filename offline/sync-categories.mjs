@@ -224,7 +224,7 @@ export const SYNC_INTERVALS = [1, 5, 10, 15, 30, 60, 120, 360, 720, 1440];
 // FRESH sync server — this computer's data goes UP first and
 // nothing is imported at all in that run. Manual-only: it is
 // never a live-side request mode and auto never picks it.
-export const SYNC_MODES = ["selected", "import-all", "full-everything", "upload-first", "auto"];
+export const SYNC_MODES = ["selected", "import-all", "full-everything", "upload-first", "resend", "auto"];
 
 /** Canonical origin for comparing two sync server addresses. */
 export function syncServerOrigin(raw) {
