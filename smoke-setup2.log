@@ -1,0 +1,6 @@
+[offline-pos] Local database already running on port 55432; fast start.
+[offline-pos] Startup phase database: 53ms (total 56ms)
+[offline-pos] Database already checked for this version; opening without repeating database load.
+[offline-pos] Startup phase cached-ready: 21ms (total 77ms)
+[offline-pos] Shop account and settings already checked for this version.
+[offline-pos] Setup complete. Database is running on this PC.

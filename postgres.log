@@ -1,0 +1,120 @@
+	    phone      text,
+	    is_active  boolean     NOT NULL DEFAULT true,
+	    created_at timestamptz NOT NULL DEFAULT now(),
+	    updated_at timestamptz NOT NULL DEFAULT now(),
+	    UNIQUE (tenant_id, name)
+	);
+	CREATE INDEX idx_branches_tenant ON branches (tenant_id);
+	
+	ALTER TABLE branches ENABLE ROW LEVEL SECURITY;
+	-- PHASE-0 PLACEHOLDER POLICY (permissive dev) — tighten with auth layer.
+	CREATE POLICY branches_tenant_isolation ON branches
+	    USING (true) WITH CHECK (true);
+	
+	-- ----------------------------------------------------------------------------
+	-- roles — per-tenant role definitions (owner, manager, cashier, waiter, ...)
+	-- ----------------------------------------------------------------------------
+	CREATE TABLE roles (
+	    id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+	    tenant_id   uuid        NOT NULL REFERENCES tenants (id) ON DELETE CASCADE,
+	    name        text        NOT NULL,
+	    permissions jsonb       NOT NULL DEFAULT '{}'::jsonb,
+	    created_at  timestamptz NOT NULL DEFAULT now(),
+	    updated_at  timestamptz NOT NULL DEFAULT now(),
+	    UNIQUE (tenant_id, name)
+	);
+	CREATE INDEX idx_roles_tenant ON roles (tenant_id);
+	
+	ALTER TABLE roles ENABLE ROW LEVEL SECURITY;
+	-- PHASE-0 PLACEHOLDER POLICY (permissive dev) — tighten with auth layer.
+	CREATE POLICY roles_tenant_isolation ON roles
+	    USING (true) WITH CHECK (true);
+	
+	-- ----------------------------------------------------------------------------
+	-- users — people who log in (owner, managers, cashiers, waiters, riders)
+	-- Credentials live in user_credentials, never on this table.
+	-- ----------------------------------------------------------------------------
+	CREATE TABLE users (
+	    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+	    tenant_id    uuid        NOT NULL REFERENCES tenants (id) ON DELETE CASCADE,
+	    branch_id    uuid        REFERENCES branches (id) ON DELETE SET NULL,
+	    role_id      uuid        REFERENCES roles (id) ON DELETE SET NULL,
+	    full_name    text        NOT NULL,
+	    email        text,
+	    phone        text,
+	    is_active    boolean     NOT NULL DEFAULT true,
+	    last_login_at timestamptz,
+	    created_at   timestamptz NOT NULL DEFAULT now(),
+	    updated_at   timestamptz NOT NULL DEFAULT now()
+	);
+	CREATE INDEX idx_users_tenant ON users (tenant_id);
+	CREATE INDEX idx_users_branch ON users (branch_id);
+	-- Email is unique per tenant (the same person may exist in two tenants).
+	CREATE UNIQUE INDEX uq_users_tenant_email
+	    ON users (tenant_id, email) WHERE email IS NOT NULL;
+	
+	ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+	-- PHASE-0 PLACEHOLDER POLICY (permissive dev) — tighten with auth layer.
+	CREATE POLICY users_tenant_isolation ON users
+	    USING (true) WITH CHECK (true);
+	
+	-- ----------------------------------------------------------------------------
+	-- user_credentials — password and till PIN, stored ONLY as hashes.
+	-- The plain password/PIN is never stored anywhere (Blueprint §7).
+	-- password_hash: argon2id/bcrypt hash from the auth layer.
+	-- pin_hash: hash of the short numeric PIN used for till unlock and
+	-- supervisor approvals (discount/refund/void).
+	-- ----------------------------------------------------------------------------
+	CREATE TABLE user_credentials (
+	    user_id            uuid PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+	    tenant_id          uuid        NOT NULL REFERENCES tenants (id) ON DELETE CASCADE,
+	    password_hash      text,
+	    pin_hash           text,
+	    failed_login_count integer     NOT NULL DEFAULT 0,
+	    locked_until       timestamptz,
+	    password_changed_at timestamptz,
+	    pin_changed_at     timestamptz,
+	    created_at         timestamptz NOT NULL DEFAULT now(),
+	    updated_at         timestamptz NOT NULL DEFAULT now()
+	);
+	CREATE INDEX idx_user_credentials_tenant ON user_credentials (tenant_id);
+	
+	ALTER TABLE user_credentials ENABLE ROW LEVEL SECURITY;
+	-- PHASE-0 PLACEHOLDER POLICY (permissive dev) — tighten with auth layer.
+	CREATE POLICY user_credentials_tenant_isolation ON user_credentials
+	    USING (true) WITH CHECK (true);
+	
+	-- ----------------------------------------------------------------------------
+	-- audit_log — append-only record of sensitive actions:
+	-- logins, discounts, refunds, voids, price changes, settings changes.
+	-- actor_user_id is nullable so system events can be logged too.
+	-- ----------------------------------------------------------------------------
+	CREATE TABLE audit_log (
+	    id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	    tenant_id     uuid        NOT NULL REFERENCES tenants (id) ON DELETE CASCADE,
+	    branch_id     uuid        REFERENCES branches (id) ON DELETE SET NULL,
+	    actor_user_id uuid        REFERENCES users (id) ON DELETE SET NULL,
+	    action        text        NOT NULL,  -- e.g. 'login', 'discount.approved', 'order.void'
+	    entity_type   text,                  -- e.g. 'order', 'user', 'settings'
+	    entity_id     text,
+	    details       jsonb       NOT NULL DEFAULT '{}'::jsonb,
+	    ip_address    inet,
+	    created_at    timestamptz NOT NULL DEFAULT now()
+	);
+	CREATE INDEX idx_audit_log_tenant_time ON audit_log (tenant_id, created_at DESC);
+	CREATE INDEX idx_audit_log_actor ON audit_log (actor_user_id);
+	
+	ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY;
+	-- PHASE-0 PLACEHOLDER POLICY (permissive dev) — tighten with auth layer.
+	CREATE POLICY audit_log_tenant_isolation ON audit_log
+	    USING (true) WITH CHECK (true);
+	
+2026-12-26 20:05:48.293 UTC [6568] ERROR:  relation "_offline_applied" does not exist at character 18
+2026-12-26 20:05:48.293 UTC [6568] STATEMENT:  SELECT file FROM _offline_applied
+2026-12-26 20:05:58.188 UTC [3660] LOG:  received fast shutdown request
+2026-12-26 20:05:58.188 UTC [3660] LOG:  aborting any active transactions
+2026-12-26 20:05:58.192 UTC [3660] LOG:  background worker "logical replication launcher" (PID 8368) exited with exit code 1
+2026-12-26 20:05:58.193 UTC [8500] LOG:  shutting down
+2026-12-26 20:05:58.193 UTC [8500] LOG:  checkpoint starting: shutdown immediate
+2026-12-26 20:05:58.371 UTC [8500] LOG:  checkpoint complete: wrote 1973 buffers (12.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.031 s, sync=0.145 s, total=0.179 s; sync files=1556, longest=0.035 s, average=0.001 s; distance=12367 kB, estimate=12367 kB; lsn=0/2D675B8, redo lsn=0/2D675B8
+2026-12-26 20:05:58.381 UTC [3660] LOG:  database system is shut down

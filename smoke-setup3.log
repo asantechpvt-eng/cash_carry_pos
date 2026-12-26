@@ -1,0 +1,120 @@
+[offline-pos] Database update 98/203: 161_bakery_dept_settings.sql
+[offline-pos] Database update 99/203: 162_provision_main_store.sql
+[offline-pos] Database update 100/203: 163_karkhana_custom_fields.sql
+[offline-pos] Database files: 100/203
+[offline-pos] Database update 101/203: 164_bakery_p1_features.sql
+[offline-pos] Database update 102/203: 165_retail_cash_truth.sql
+[offline-pos] Database update 103/203: 166_phase3_people_shop.sql
+[offline-pos] Database update 104/203: 167_retail_phase1_stock_truth.sql
+[offline-pos] Database update 105/203: 168_retail_phase4_branch_prices_dept_tills_roles.sql
+[offline-pos] Database update 106/203: 169_bakery_departments_sections_demands.sql
+[offline-pos] Database update 107/203: 170_candela_c2_product_master.sql
+[offline-pos] Database update 108/203: 171_candela_c3_assembly.sql
+[offline-pos] Database update 109/203: 172_candela_c4_grn_depth.sql
+[offline-pos] Database update 110/203: 173_candela_c5_counter.sql
+[offline-pos] Database update 111/203: 174_candela_c5_receipt_total_check.sql
+[offline-pos] Database update 112/203: 175_candela_c6_reports.sql
+[offline-pos] Database update 113/203: 176_retail_sale_items_not_for_discount.sql
+[offline-pos] Database update 114/203: 177_doe_per_branch_supplier_payables.sql
+[offline-pos] Database update 115/203: 178_doe_per_branch_cash_counts.sql
+[offline-pos] Database update 116/203: 179_candela_final_held_receipts.sql
+[offline-pos] Database update 117/203: 180_candela_final_grn_posting.sql
+[offline-pos] Database update 118/203: 181_candela_combined_hold_dedup.sql
+[offline-pos] Database update 119/203: 182_retail_walk_in_name.sql
+[offline-pos] Database update 120/203: 183_retail_data_reset_month_close.sql
+[offline-pos] Database update 121/203: 184_retail_decimal_returns.sql
+[offline-pos] Database update 122/203: 185_retail_customer_types.sql
+[offline-pos] Database update 123/203: 186_retail_missed_sales.sql
+[offline-pos] Database update 124/203: 187_retail_counter_t4.sql
+[offline-pos] Database update 125/203: 188_retail_sp_code.sql
+[offline-pos] Database files: 125/203
+[offline-pos] Database update 126/203: 189_retail_mixed_return.sql
+[offline-pos] Database update 127/203: 190_retail_minor_remainder.sql
+[offline-pos] Database update 128/203: 191_payroll_advanced.sql
+[offline-pos] Database update 129/203: 192_manual_returns.sql
+[offline-pos] Database update 130/203: 193_retail_receipt_shop_name.sql
+[offline-pos] Database update 131/203: 194_retail_sale_items_scheme_discount.sql
+[offline-pos] Database update 132/203: 195_retail_schemes_product_index.sql
+[offline-pos] Database update 133/203: 196_retail_products_search_trgm.sql
+[offline-pos] Database update 134/203: 199_retail_branch_switcher.sql
+[offline-pos] Database update 135/203: 200_retail_drawer_note_denominations.sql
+[offline-pos] Database update 136/203: 201_payroll_record_only_custom_fields.sql
+[offline-pos] Database update 137/203: 202_retail_expiry_warning_days.sql
+[offline-pos] Database update 138/203: 203_retail_khata_reminders.sql
+[offline-pos] Database update 139/203: 204_retail_audit_stock.sql
+[offline-pos] Database update 140/203: 205_retail_color_scheme.sql
+[offline-pos] Database update 141/203: 206_retail_speed_round2_indexes.sql
+[offline-pos] Database update 142/203: 207_retail_cash_shortage_hit.sql
+[offline-pos] Database update 143/203: 208_retail_product_delete.sql
+[offline-pos] Database update 144/203: 209_payroll_auto_absent.sql
+[offline-pos] Database update 145/203: 210_payroll_monthly_off_days.sql
+[offline-pos] Database update 146/203: 211_retail_purchase_return_reason_grn.sql
+[offline-pos] Database update 147/203: 212_retail_label_templates.sql
+[offline-pos] Database update 148/203: 213_retail_payment_method_bank.sql
+[offline-pos] Database update 149/203: 214_retail_discount_engine.sql
+[offline-pos] Database update 150/203: 215_retail_user_permissions.sql
+[offline-pos] Database files: 150/203
+[offline-pos] Database update 151/203: 216_retail_bill_audit_indexes.sql
+[offline-pos] Database update 152/203: 217_retail_fbr_pra_readiness.sql
+[offline-pos] Database update 153/203: 218_retail_card_bank.sql
+[offline-pos] Database update 154/203: 219_retail_expense_paid_from_card.sql
+[offline-pos] Database update 155/203: 220_retail_customer_type_none.sql
+[offline-pos] Database update 156/203: 221_retail_supplier_fields.sql
+[offline-pos] Database update 157/203: 222_retail_customer_fields.sql
+[offline-pos] Database update 158/203: 223_retail_till_receiving.sql
+[offline-pos] Database update 159/203: 224_retail_receipt_designs.sql
+[offline-pos] Database update 160/203: 225_retail_receiving_type.sql
+[offline-pos] Database update 161/203: 226_retail_money_party_name.sql
+[offline-pos] Database update 162/203: 227_retail_receiving_payment_method.sql
+[offline-pos] Database update 163/203: 228_retail_purchase_return_books.sql
+[offline-pos] Database update 164/203: 229_retail_h_office.sql
+[offline-pos] Database update 165/203: 230_retail_receiving_type_hoffice.sql
+[offline-pos] Database update 166/203: 231_retail_shift_time.sql
+[offline-pos] Database update 167/203: 232_retail_expense_h_office.sql
+[offline-pos] Database update 168/203: 233_retail_expense_h_office_check.sql
+[offline-pos] Database update 169/203: 234_retail_batch_mfg_date.sql
+[offline-pos] Database update 170/203: 235_retail_opening_float_from_last_close.sql
+[offline-pos] Database update 171/203: 236_rename_owner_khata_to_credit.sql
+[offline-pos] Database update 172/203: 237_retail_printer_routing.sql
+[offline-pos] Database update 173/203: 238_retail_data_reset_audit_delete.sql
+[offline-pos] Database update 174/203: 239_single_active_login.sql
+[offline-pos] Database update 175/203: 240_plain_username_login.sql
+[offline-pos] Database files: 175/203
+[offline-pos] Database update 176/203: 241_counter_role.sql
+[offline-pos] Database update 177/203: 242_offline_sync_two_way.sql
+[offline-pos] Database update 178/203: 243_ak_red_gold_scheme.sql
+[offline-pos] Database update 179/203: 244_retail_invoice_no.sql
+[offline-pos] Database update 180/203: 245_retail_till_identity.sql
+[offline-pos] Database update 181/203: 246_retail_till_identity_safe.sql
+[offline-pos] Database update 182/203: 247_retail_till_stamp.sql
+[offline-pos] Database update 183/203: 248_void_refund_stamp.sql
+[offline-pos] Database update 184/203: 249_retail_printed_invoice_no.sql
+[offline-pos] Database update 185/203: 250_retail_speed_counter_indexes.sql
+[offline-pos] Database update 186/203: 251_plain_username_same_tenant.sql
+[offline-pos] Database update 187/203: 252_retail_block_close_with_held_bills.sql
+[offline-pos] Database update 188/203: 253_retail_f8_all_items_profit.sql
+[offline-pos] Database update 189/203: 254_retail_f8_default_all_items.sql
+[offline-pos] Database update 190/203: 255_retail_hold_close_allow_default.sql
+[offline-pos] Database update 191/203: 256_retail_data_reset_khata_reminders_grant.sql
+[offline-pos] Database update 192/203: 257_retail_counter_profit_view.sql
+[offline-pos] Database update 193/203: 258_offline_sync_settings.sql
+[offline-pos] Database update 194/203: 259_retail_slip_design.sql
+[offline-pos] Database update 195/203: 260_retail_invoice_series.sql
+[offline-pos] Database update 196/203: 261_retail_cash_counts_origin.sql
+[offline-pos] Database update 197/203: 262_offline_sync_device_lock.sql
+[offline-pos] Database update 198/203: 263_retail_cash_counts_negative_expected.sql
+[offline-pos] Database update 199/203: 264_retail_product_search_ids.sql
+[offline-pos] Database update 200/203: offline/001_offline_outbox.sql
+[offline-pos] Database files: 200/203
+[offline-pos] Database update 201/203: offline/002_sync_two_way.sql
+[offline-pos] Database update 202/203: offline/003_live_import.sql
+[offline-pos] Database update 203/203: offline/004_outbox_quarantine.sql
+[offline-pos] Database files: 203/203
+[offline-pos] Applied 203 database files (schema up to date).
+[offline-pos] Startup phase migrations: 1743ms (total 1803ms)
+[offline-pos] Database check complete.
+[offline-pos] Checking shop account and settings...
+[offline-pos] Alkareem Cash and Carry shop created. Login details: login.txt in the app data folder.
+[offline-pos] Startup phase shop-check: 471ms (total 2279ms)
+[offline-pos] Shop check complete.
+[offline-pos] Setup complete. Database is running on this PC.
