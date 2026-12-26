@@ -310,7 +310,9 @@ import {
 } from "@/lib/retail-classic-print";
 import {
   classifyActiveElement,
+  shouldFocusEntryAfterClick,
   shouldReclaimEntryFocus,
+  shouldWatchdogReclaimEntryFocus,
 } from "@/lib/retail-entry-focus";
 import {
   btnCls,
@@ -3395,25 +3397,61 @@ export default function CounterApp() {
   // ladhta. Faisla lib/retail-entry-focus mein pin hai.
   useEffect(() => {
     if (isClassic) return;
+    const snapshot = () => ({
+      activeKind: classifyActiveElement(
+        document.activeElement,
+        searchRef.current,
+      ),
+      popupOpen: openCounterPopupLabels().length > 0,
+      gateBlocking: sessionBlocking || locked,
+    });
     const onFocusOut = () => {
       requestAnimationFrame(() => {
         if (!searchRef.current) return;
-        if (
-          shouldReclaimEntryFocus({
-            activeKind: classifyActiveElement(
-              document.activeElement,
-              searchRef.current,
-            ),
-            popupOpen: openCounterPopupLabels().length > 0,
-            gateBlocking: sessionBlocking || locked,
-          })
-        ) {
+        if (shouldReclaimEntryFocus(snapshot())) {
           searchRef.current.focus();
         }
       });
     };
     window.addEventListener("focusout", onFocusOut);
-    return () => window.removeEventListener("focusout", onFocusOut);
+    // Focus watchdog (owner Dec 27, 2026 — Classic twin):
+    // focusout guard sirf tab chalta hai jab focus kahin se
+    // nikle; click beech mein ruk jaye, field ka node badal
+    // jaye ya page reload ho jaye to focusout aata hi nahi
+    // aur search box mari rehti hai. Watchdog har 500ms wahi
+    // narrow faisla dohrata hai — focus kahin nahi, koi
+    // popup/gate nahi, window focused, pointer free — tab
+    // hi cursor search par wapas. Asal focus holder se
+    // kabhi nahi ladhta (lib/retail-entry-focus pin).
+    let pointerHeld = false;
+    const onPointerDown = () => {
+      pointerHeld = true;
+    };
+    const onPointerUp = () => {
+      pointerHeld = false;
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("pointerup", onPointerUp, true);
+    window.addEventListener("pointercancel", onPointerUp, true);
+    const watchdog = window.setInterval(() => {
+      if (!searchRef.current) return;
+      if (
+        shouldWatchdogReclaimEntryFocus({
+          ...snapshot(),
+          windowFocused: document.hasFocus(),
+          pointerHeld,
+        })
+      ) {
+        searchRef.current.focus();
+      }
+    }, 500);
+    return () => {
+      window.removeEventListener("focusout", onFocusOut);
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("pointerup", onPointerUp, true);
+      window.removeEventListener("pointercancel", onPointerUp, true);
+      window.clearInterval(watchdog);
+    };
   }, [isClassic, sessionBlocking, locked]);
   // Plus (Cards, Dec 3 ~18:22): Cards has no entry QTY field —
   // Plus focuses the search bar (and never increments; the
@@ -9062,6 +9100,20 @@ export default function CounterApp() {
             placeholder="Scan barcode or search by name"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            onClick={(e) => {
+              // Click insurance (owner Dec 27, 2026 — Classic
+              // twin): click ke bawajood cursor na aaye to
+              // yahin focus pakka; pehle se focused ho to
+              // click ko nahi chherte.
+              if (
+                shouldFocusEntryAfterClick(
+                  document.activeElement,
+                  e.currentTarget,
+                )
+              ) {
+                e.currentTarget.focus();
+              }
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter") onCardsSearchEnter();
               else if (e.key === "Escape" && cardsWholesalePick) {
