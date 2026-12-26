@@ -67,6 +67,12 @@ const str = (v: unknown, max = 1000) => {
   return t ? t.slice(0, max) : null;
 };
 const ts = (v: unknown) => {
+  // pg returns timestamptz as JS Date objects, not strings — the
+  // string-only parse made every live-row comparison NaN and the
+  // newer-wins guard silently never fired (owner Dec 27, 2026,
+  // same root cause as offline-master-sync).
+  if (v instanceof Date) return v.getTime();
+  if (typeof v === "number") return Number.isFinite(v) ? v : NaN;
   const n = Date.parse(typeof v === "string" ? v : "");
   return Number.isFinite(n) ? n : NaN;
 };
