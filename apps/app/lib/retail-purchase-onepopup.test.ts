@@ -363,17 +363,28 @@ test("products API: a text search must not 500 (no unused bind parameter)", () =
   // (owner Dec 23, 2026) Add Purchase showed "Request failed
   // (500)" on a name search: the products route pushed
   // patterns.codeExact into the query values unconditionally,
-  // but only the numeric branch uses it — Postgres rejected the
+  // but only the numeric branch used it — Postgres rejected the
   // text-search query (08P01, 3 params supplied, 2 required) and
-  // every name search on the endpoint failed. codeExact may only
-  // be pushed inside the numeric branch.
+  // every name search on the endpoint failed.
+  // (Dec 26, 2026, migration 264) The search now goes through
+  // retail_product_search_ids(): the route pushes the five
+  // search arguments in ONE values.push and the function call
+  // references every one of them in both modes — a text search
+  // passes codeExact as NULL (never as a stray extra bind), so
+  // the 08P01 failure shape cannot recur. Pin that shape:
+  // codeExact may only appear as the numeric-mode argument of
+  // that single push.
   const route = read("../app/api/retail/products/route.ts");
   assert.ok(
-    /if \(patterns\.numeric\) \{\s*values\.push\(patterns\.codeExact\)/.test(route),
-    "codeExact is pushed only for a numeric (code) search",
+    /patterns\.numeric \? patterns\.codeExact : null/.test(route),
+    "codeExact reaches the search only as the numeric-mode argument",
   );
-  const pushes = route.match(/values\.push\(patterns\.codeExact\)/g) ?? [];
-  assert.equal(pushes.length, 1, "codeExact is pushed in exactly one place — the numeric branch");
+  const pushes = route.match(/patterns\.codeExact/g) ?? [];
+  assert.equal(pushes.length, 1, "codeExact is referenced in exactly one place — the search argument push");
+  assert.ok(
+    route.includes("retail_product_search_ids("),
+    "the search runs through retail_product_search_ids (migration 264)",
+  );
 });
 
 test("adding a product clears the search, closes the dropdown and refocuses search", () => {

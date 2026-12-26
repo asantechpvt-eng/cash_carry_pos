@@ -162,68 +162,26 @@ export async function GET(req: Request) {
       const values: unknown[] = [];
       const conds: string[] = [];
       if (query) {
-        // Owner Dec 23: a digits-only query is a barcode/code
-        // exact-or-prefix search only ("112" must not surface a
-        // barcode containing 112 in the middle). Text keeps the
-        // name/brand/category substring search; codes are prefix.
+        // (speed Dec 26, migration 264) The matched id set comes
+        // from retail_product_search_ids() ('catalog' scope). The
+        // old inline ILIKE form could never use the pg_trgm
+        // indexes under RLS (ILIKE is not leakproof), so every
+        // search scanned the tenant's whole catalog (~47k rows);
+        // the function resolves the identical match set through
+        // the indexes (branch-for-branch semantics are pinned in
+        // the migration). The remaining filters, COUNT and paging
+        // below are untouched.
         const patterns = retailProductSearchPatterns(query);
-        let containsParam: string | null = null;
-        if (!patterns.numeric) {
-          values.push(patterns.contains);
-          containsParam = `$${values.length}`;
-        }
-        values.push(patterns.codePrefix);
-        const prefixParam = `$${values.length}`;
-        // codeExact is only USED by the numeric branch below, so
-        // it is only pushed there. Pushing it for a text search
-        // left an unused $3 in the values array and Postgres
-        // rejected every such query (08P01: "bind message
-        // supplies 3 parameters, but prepared statement requires
-        // 2") — every name search on this endpoint 500'd
-        // (owner Dec 23, 2026, Add Purchase picker).
-        let exactParam = "";
-        if (patterns.numeric) {
-          values.push(patterns.codeExact);
-          exactParam = `$${values.length}`;
-        }
-        // Multi-word NAME queries ("sultan ghee") also match
-        // word-by-word: every word somewhere in name/brand/
-        // category, any order — name search is never exact, so
-        // the words need not sit side by side in the name.
-        // Digits-only queries never reach this (nameWords is
-        // empty there), so the exact-barcode rule is untouched.
-        let nameWordsSql = "";
-        if (patterns.nameWords.length > 0) {
-          const groups = patterns.nameWords.map((w) => {
-            values.push(w);
-            const wp = `$${values.length}`;
-            return `(name ILIKE ${wp} ESCAPE '\\' OR brand ILIKE ${wp} ESCAPE '\\' OR category ILIKE ${wp} ESCAPE '\\')`;
-          });
-          nameWordsSql = ` OR (${groups.join(" AND ")})`;
-        }
-        // (speed round 2) IN-subqueries, not per-row EXISTS: the
-        // planner hashes the (small) matched id sets once instead
-        // of probing tables for every one of 46,817 products.
+        values.push(
+          session.tenantId,
+          patterns.numeric ? null : patterns.contains,
+          patterns.numeric ? null : patterns.codePrefix,
+          patterns.numeric ? patterns.codeExact : null,
+          patterns.nameWords,
+        );
+        const base = values.length - 5;
         conds.push(
-          patterns.numeric
-            ? `((sku = ${exactParam} OR barcode = ${exactParam}` +
-                ` OR id IN (SELECT product_id FROM product_barcodes WHERE barcode = ${exactParam})` +
-                ` OR id IN (SELECT product_id FROM product_units WHERE barcode = ${exactParam}))` +
-                ` OR ((sku ILIKE ${prefixParam} ESCAPE '\\' OR barcode ILIKE ${prefixParam} ESCAPE '\\'` +
-                ` OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE ${prefixParam} ESCAPE '\\')` +
-                ` OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE ${prefixParam} ESCAPE '\\'))` +
-                ` AND NOT EXISTS (SELECT 1 FROM products e WHERE e.sku = ${exactParam} OR e.barcode = ${exactParam}` +
-                ` OR e.id IN (SELECT product_id FROM product_barcodes WHERE barcode = ${exactParam})` +
-                ` OR e.id IN (SELECT product_id FROM product_units WHERE barcode = ${exactParam}))))`
-            : `(name ILIKE ${containsParam} ESCAPE '\\' OR sku ILIKE ${prefixParam} ESCAPE '\\' OR barcode ILIKE ${prefixParam} ESCAPE '\\' OR brand ILIKE ${containsParam} ESCAPE '\\' OR category ILIKE ${containsParam} ESCAPE '\\'` +
-                // Alternate + nested pack-unit barcodes/names are
-                // searchable everywhere product search runs.
-                ` OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE ${prefixParam} ESCAPE '\\')` +
-                ` OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE ${prefixParam} ESCAPE '\\' OR unit_name ILIKE ${containsParam} ESCAPE '\\')` +
-                ` OR supplier_id IN (SELECT id FROM suppliers WHERE name ILIKE ${containsParam} ESCAPE '\\')` +
-                ` OR line_item_id IN (SELECT id FROM retail_line_items WHERE name ILIKE ${containsParam} ESCAPE '\\')` +
-                ` OR subcategory_id IN (SELECT id FROM retail_subcategories WHERE name ILIKE ${containsParam} ESCAPE '\\')` +
-                ` OR product_group_id IN (SELECT id FROM retail_product_groups WHERE name ILIKE ${containsParam} ESCAPE '\\')${nameWordsSql})`,
+          `id = ANY(ARRAY(SELECT retail_product_search_ids($${base + 1}, 'catalog', $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5})))`,
         );
       }
       if (departmentId !== null) {

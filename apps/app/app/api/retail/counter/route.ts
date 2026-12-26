@@ -291,24 +291,20 @@ export async function GET(req: Request) {
       const pickerValues: unknown[] = [];
       let pickerWhere = `WHERE is_active = true AND is_sellable = true`;
       if (qParam) {
+        // (speed Dec 26, migration 264) Same match set via
+        // retail_product_search_ids() ('picker' scope: name
+        // substring, sku/barcode prefix, exact-code-only for a
+        // digits-only query, multi-word name match) — the inline
+        // ILIKE form scanned the whole catalog under RLS.
         const patterns = retailProductSearchPatterns(qParam);
-        if (patterns.numeric) {
-          pickerValues.push(patterns.codePrefix, patterns.codeExact);
-          pickerWhere += ` AND ((sku = $2 OR barcode = $2) OR ((sku ILIKE $1 ESCAPE '\\' OR barcode ILIKE $1 ESCAPE '\\') AND NOT EXISTS (SELECT 1 FROM products e WHERE e.is_active = true AND e.is_sellable = true AND (e.sku = $2 OR e.barcode = $2))))`;
-        } else {
-          pickerValues.push(patterns.contains, patterns.codePrefix);
-          pickerWhere += ` AND (name ILIKE $1 ESCAPE '\\' OR sku ILIKE $2 ESCAPE '\\' OR barcode ILIKE $2 ESCAPE '\\'`;
-          // Multi-word name query: every word in the name, any
-          // order ("sultan ghee") — name search is never exact.
-          if (patterns.nameWords.length > 0) {
-            const groups = patterns.nameWords.map((w) => {
-              pickerValues.push(w);
-              return `(name ILIKE $${pickerValues.length} ESCAPE '\\')`;
-            });
-            pickerWhere += ` OR (${groups.join(" AND ")})`;
-          }
-          pickerWhere += `)`;
-        }
+        pickerValues.push(
+          session.tenantId,
+          patterns.numeric ? null : patterns.contains,
+          patterns.numeric ? null : patterns.codePrefix,
+          patterns.numeric ? patterns.codeExact : null,
+          patterns.nameWords,
+        );
+        pickerWhere += ` AND id = ANY(ARRAY(SELECT retail_product_search_ids($1, 'picker', $2, $3, $4, $5)))`;
       }
       if (departmentTill) {
         pickerValues.push(departmentTill.id);
@@ -324,6 +320,7 @@ export async function GET(req: Request) {
       q: qParam || undefined,
       barcode: barcodeParam || undefined,
       limit: limitParam,
+      tenantId: session.tenantId,
     });
     if (departmentTill) {
       products = products.filter(

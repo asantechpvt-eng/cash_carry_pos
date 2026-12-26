@@ -1025,35 +1025,27 @@ export async function lookupReturnProducts(
     rows = res.rows;
     if (rows.length === 0) return { error: "Product not found — check the barcode and try again.", notFound: true };
   } else if (q) {
+    // (speed Dec 26, migration 264) Same match set via
+    // retail_product_search_ids() ('counter' scope — this
+    // lookup's branches are the counter's: name substring,
+    // code prefix, alt/unit barcodes, unit names, multi-word
+    // name match; digits-only = exact code only). The inline
+    // ILIKE form could not use the pg_trgm indexes under RLS
+    // and scanned the whole catalog per lookup.
     const patterns = retailProductSearchPatterns(q);
-    const res = patterns.numeric
-      ? await client.query(
-          `SELECT id, name, sku, barcode, base_unit, cost_paisa FROM products
-            WHERE is_active = true AND (
-              (sku = $2 OR barcode = $2
-                OR id IN (SELECT product_id FROM product_barcodes WHERE barcode = $2)
-                OR id IN (SELECT product_id FROM product_units WHERE barcode = $2))
-              OR ((sku ILIKE $1 ESCAPE '\\' OR barcode ILIKE $1 ESCAPE '\\'
-                OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE $1 ESCAPE '\\')
-                OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE $1 ESCAPE '\\'))
-              AND NOT EXISTS (SELECT 1 FROM products e WHERE e.is_active = true AND (e.sku = $2 OR e.barcode = $2
-                OR e.id IN (SELECT product_id FROM product_barcodes WHERE barcode = $2)
-                OR e.id IN (SELECT product_id FROM product_units WHERE barcode = $2))))
-            )
-            ORDER BY name LIMIT 20`,
-          [patterns.codePrefix, patterns.codeExact],
-        )
-      : await client.query(
-          `SELECT id, name, sku, barcode, base_unit, cost_paisa FROM products
-            WHERE is_active = true AND (
-              name ILIKE $1 ESCAPE '\\' OR sku ILIKE $2 ESCAPE '\\' OR barcode ILIKE $2 ESCAPE '\\'
-              OR id IN (SELECT product_id FROM product_barcodes WHERE barcode ILIKE $2 ESCAPE '\\')
-              OR id IN (SELECT product_id FROM product_units WHERE barcode ILIKE $2 ESCAPE '\\' OR unit_name ILIKE $1 ESCAPE '\\')
-              ${patterns.nameWords.length > 0 ? `OR (${patterns.nameWords.map((_, i) => `(name ILIKE $${3 + i} ESCAPE '\\' OR id IN (SELECT product_id FROM product_units WHERE unit_name ILIKE $${3 + i} ESCAPE '\\'))`).join(" AND ")})` : ""}
-            )
-            ORDER BY name LIMIT 20`,
-          [patterns.contains, patterns.codePrefix, ...patterns.nameWords],
-        );
+    const res = await client.query(
+      `SELECT id, name, sku, barcode, base_unit, cost_paisa FROM products
+        WHERE is_active = true
+          AND id = ANY(ARRAY(SELECT retail_product_search_ids($1, 'counter', $2, $3, $4, $5)))
+        ORDER BY name LIMIT 20`,
+      [
+        session.tenantId,
+        patterns.numeric ? null : patterns.contains,
+        patterns.numeric ? null : patterns.codePrefix,
+        patterns.numeric ? patterns.codeExact : null,
+        patterns.nameWords,
+      ],
+    );
     rows = res.rows;
   } else {
     return { error: "Scan a product first" };

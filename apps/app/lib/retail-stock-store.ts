@@ -1490,6 +1490,7 @@ export async function fetchStockSummary(
 }
 
 export interface StockPageArgs {
+  tenantId?: string;
   today?: string;
   threshold: number;
   scope?: BranchStockScope | null;
@@ -1561,7 +1562,23 @@ export async function fetchStockPage(client: PoolClient, args: StockPageArgs) {
   const q = (args.q ?? "").trim();
   if (q) {
     const patterns = retailProductSearchPatterns(q);
-    if (patterns.numeric) {
+    if (args.tenantId) {
+      // (speed Dec 26, migration 264) Same match set ('picker'
+      // scope: name substring, sku/barcode prefix, exact-code-only
+      // for digits, multi-word name match) via
+      // retail_product_search_ids() — the inline ILIKE form could
+      // not use the pg_trgm indexes under RLS and scanned the
+      // whole catalog on every Stock search.
+      params.push(
+        args.tenantId,
+        patterns.numeric ? null : patterns.contains,
+        patterns.numeric ? null : patterns.codePrefix,
+        patterns.numeric ? patterns.codeExact : null,
+        patterns.nameWords,
+      );
+      const b = params.length - 5;
+      listConds.push(`product_id = ANY(ARRAY(SELECT retail_product_search_ids($${b + 1}, 'picker', $${b + 2}, $${b + 3}, $${b + 4}, $${b + 5})))`);
+    } else if (patterns.numeric) {
       params.push(patterns.codePrefix);
       const p = `$${params.length}`;
       params.push(patterns.codeExact);
@@ -1669,7 +1686,20 @@ export async function fetchStockMatchingIds(
   const q = (args.q ?? "").trim();
   if (q) {
     const patterns = retailProductSearchPatterns(q);
-    if (patterns.numeric) {
+    if (args.tenantId) {
+      // (speed Dec 26, migration 264) Same match set via
+      // retail_product_search_ids() ('picker' scope) — see
+      // fetchStockPage above.
+      params.push(
+        args.tenantId,
+        patterns.numeric ? null : patterns.contains,
+        patterns.numeric ? null : patterns.codePrefix,
+        patterns.numeric ? patterns.codeExact : null,
+        patterns.nameWords,
+      );
+      const b = params.length - 5;
+      conds.push(`product_id = ANY(ARRAY(SELECT retail_product_search_ids($${b + 1}, 'picker', $${b + 2}, $${b + 3}, $${b + 4}, $${b + 5})))`);
+    } else if (patterns.numeric) {
       params.push(patterns.codePrefix);
       const p = `$${params.length}`;
       params.push(patterns.codeExact);

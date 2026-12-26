@@ -234,7 +234,7 @@ export async function fetchNextRetailInvoiceNo(
 export async function fetchCounterCatalog(
   client: PoolClient,
   scope?: BranchStockScope | null,
-  opts?: { q?: string; barcode?: string; limit?: number },
+  opts?: { q?: string; barcode?: string; limit?: number; tenantId?: string },
 ) {
   const COLS = `id, sku, barcode, name, brand, category, cost_paisa,
             retail_price_paisa, wholesale_price_paisa, base_unit,
@@ -263,6 +263,41 @@ export async function fetchCounterCatalog(
     // slots, both ORDER BY name with their own LIMIT — the same
     // shape products?q runs in well under a second.
     const n = Math.min(Math.max(opts.limit ?? 50, 1), 500);
+    if (opts.tenantId) {
+      // (speed Dec 26, migration 264) The matched id set comes
+      // from retail_product_search_ids(): ILIKE is not leakproof,
+      // so under RLS the planner could never serve these searches
+      // from the pg_trgm indexes and every keystroke scanned the
+      // tenant's whole catalog (~47k rows). The function (the
+      // auth_lookup SECURITY DEFINER pattern) resolves the same
+      // match set through the indexes; the outer reads below keep
+      // the exact-first shape, ordering and limits of the old
+      // inline SQL, so the rows returned are unchanged.
+      const patterns = retailProductSearchPatterns(opts.q);
+      const exact = await client.query(
+        `SELECT ${COLS} FROM products ${BASE_WHERE}
+           AND id = ANY(ARRAY(SELECT retail_product_search_ids($1, 'counter', NULL, NULL, $2, NULL)))
+          ORDER BY name LIMIT ${n}`,
+        [opts.tenantId, opts.q],
+      );
+      productRows = exact.rows;
+      // Owner Dec 23 (100000): exact barcode typed -> ONLY that
+      // item — the rest search runs only when no exact code hit.
+      if (productRows.length === 0) {
+        const rest = await client.query(
+          `SELECT ${COLS} FROM products ${BASE_WHERE}
+             AND id = ANY(ARRAY(SELECT retail_product_search_ids($1, 'counter', $2, $3, NULL, $4)))
+            ORDER BY name LIMIT ${n}`,
+          [
+            opts.tenantId,
+            patterns.contains,
+            patterns.codePrefix,
+            patterns.nameWords,
+          ],
+        );
+        productRows = [...productRows, ...rest.rows];
+      }
+    } else {
     const exact = await client.query(
       `SELECT ${COLS} FROM products ${BASE_WHERE}
         AND (barcode = $1 OR sku = $1
@@ -315,17 +350,25 @@ export async function fetchCounterCatalog(
       );
       productRows = [...productRows, ...rest.rows];
     }
+    }
   } else {
     const values: unknown[] = [];
     let where = BASE_WHERE;
     let limitSql = ``;
     if (opts?.barcode) {
-      values.push(opts.barcode);
-      const p = `$${values.length}`;
       // (228, owner Dec 10 barcode test) Nested carton/pack barcode
       // bhi fresh scan par resolve ho — product_units missing tha,
       // is liye carton pehli scan mein fail hota tha.
-      where += ` AND (barcode = ${p} OR sku = ${p} OR id IN (SELECT product_id FROM product_barcodes WHERE barcode = ${p}) OR id IN (SELECT product_id FROM product_units WHERE barcode = ${p}))`;
+      if (opts.tenantId) {
+        // (speed Dec 26, migration 264) Same exact-code match set
+        // via retail_product_search_ids() — see the q path above.
+        values.push(opts.tenantId, opts.barcode);
+        where += ` AND id = ANY(ARRAY(SELECT retail_product_search_ids($1, 'counter', NULL, NULL, $2, NULL)))`;
+      } else {
+        values.push(opts.barcode);
+        const p = `$${values.length}`;
+        where += ` AND (barcode = ${p} OR sku = ${p} OR id IN (SELECT product_id FROM product_barcodes WHERE barcode = ${p}) OR id IN (SELECT product_id FROM product_units WHERE barcode = ${p}))`;
+      }
       limitSql = ` LIMIT 1`;
     } else if (opts?.limit) {
       const n = Math.min(Math.max(opts.limit, 1), 500);

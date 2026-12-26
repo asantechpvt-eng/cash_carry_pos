@@ -203,6 +203,7 @@ export async function GET(req: Request) {
           ? await fetchSupplierProductIds(client, supplierId)
           : null;
       const ids = await fetchStockMatchingIds(client, {
+        tenantId: session.tenantId,
         threshold,
         scope: stockScope,
         productId,
@@ -224,6 +225,7 @@ export async function GET(req: Request) {
           ? await fetchSupplierProductIds(client, supplierId)
           : null;
       const paged = await fetchStockPage(client, {
+        tenantId: session.tenantId,
         threshold,
         scope: stockScope,
         productId,
