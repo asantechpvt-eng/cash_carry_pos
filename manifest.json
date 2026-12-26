@@ -1,0 +1,15 @@
+{
+  "version": "1.1.177",
+  "exe": "CashCarry-Offline-POS-Setup-1.1.177.exe",
+  "size": 138118653,
+  "sha256": "d684e051a977612fd7427ddd11997b05fdbd4c6a521050f93ed25ba773a62af0",
+  "run": 276,
+  "commit": "b63fc1ad63762cc1184eb2071910288543e99790",
+  "chunks": [
+    "chunk-000",
+    "chunk-001",
+    "chunk-002"
+  ],
+  "blockmap": "CashCarry-Offline-POS-Setup-1.1.177.exe.blockmap",
+  "blockmapSize": 145806
+}
