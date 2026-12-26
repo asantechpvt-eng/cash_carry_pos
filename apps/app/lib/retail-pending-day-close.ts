@@ -13,6 +13,12 @@
 // pending day's Settle button is live, so the drawer hisaab is
 // closed in date order and the float chain stays sane.
 
+/** One till bucket of a day: a (branch, counter) pair. */
+export interface PendingBucket {
+  branch_id: string | null;
+  counter_no: number;
+}
+
 export interface PendingDayFigures {
   /** YYYY-MM-DD (Asia/Karachi business date). */
   date: string;
@@ -25,6 +31,83 @@ export interface PendingDayFigures {
    *  − owner cash out − cash expenses − cash supplier payments
    *  − safe drops − bank deposits. */
   cash_expected_paisa: number;
+  /** (Owner Dec 26, 2026) Selling buckets of this day that have
+   *  no counted close yet — the day stays pending until EVERY
+   *  one of them is settled. */
+  unsettled_counters?: PendingBucket[];
+  /** The bucket the Settle popup must open for this day: the
+   *  oldest unsettled selling bucket, else the day's still-open
+   *  session. NEVER the viewer's own till counter by default —
+   *  that was the Dec 26 bug: the popup opened on the owner's
+   *  till (98/99), showed that empty drawer (all figures Rs 0)
+   *  while the day's bills sat on Counter 1, and settling it
+   *  never closed the selling counter, so the day stayed
+   *  pending forever and blocked every later day. */
+  settle_counter_no?: number | null;
+  settle_branch_id?: string | null;
+}
+
+/** Branch-qualified bucket key, same shape as the drawer key. */
+export function pendingBucketKey(b: PendingBucket): string {
+  return `${b.branch_id ?? ""}::${b.counter_no}`;
+}
+
+/**
+ * Settle coverage for one day (owner Dec 26, 2026 — the pending
+ * shifts that would not settle):
+ *
+ * - A day is CLOSED when every selling bucket has a counted
+ *   close; a day with no sales is closed when any counted close
+ *   exists for the date (same rule the pending route always
+ *   used).
+ * - A legacy counted row with branch_id NULL covers a counter's
+ *   bucket when that counter sold in exactly ONE branch that
+ *   day: the row predates branch stamping, so that one branch
+ *   is where the close belongs. Without this, the all-branches
+ *   view kept such days pending forever even though the branch
+ *   view (which maps NULL rows onto the scoped branch) showed
+ *   them closed.
+ * - `settle` is the bucket the Settle popup must open: the
+ *   oldest unsettled selling bucket, else the day's still-open
+ *   session (an activity-only day settles by closing that
+ *   session), else null.
+ */
+export function pendingDaySettle(input: {
+  selling: PendingBucket[];
+  counted: PendingBucket[];
+  openSessions: PendingBucket[];
+}): {
+  closed: boolean;
+  unsettled: PendingBucket[];
+  settle: PendingBucket | null;
+} {
+  const countedKeys = new Set(input.counted.map(pendingBucketKey));
+  const branchesByCounter = new Map<number, Set<string>>();
+  for (const s of input.selling) {
+    if (s.branch_id === null) continue;
+    let set = branchesByCounter.get(s.counter_no);
+    if (!set) {
+      set = new Set();
+      branchesByCounter.set(s.counter_no, set);
+    }
+    set.add(s.branch_id);
+  }
+  for (const c of input.counted) {
+    if (c.branch_id !== null) continue;
+    const branches = branchesByCounter.get(c.counter_no);
+    if (branches && branches.size === 1) {
+      countedKeys.add(`${[...branches][0]}::${c.counter_no}`);
+    }
+  }
+  const unsettled = input.selling
+    .filter((s) => !countedKeys.has(pendingBucketKey(s)))
+    .sort((a, b) => a.counter_no - b.counter_no);
+  const closed =
+    input.selling.length === 0
+      ? input.counted.length > 0
+      : unsettled.length === 0;
+  const settle = unsettled[0] ?? input.openSessions[0] ?? null;
+  return { closed, unsettled, settle };
 }
 
 export interface PendingDay extends PendingDayFigures {

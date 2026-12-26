@@ -27,6 +27,8 @@ import {
   PENDING_DAY_CLOSE_LOOKBACK_DAYS,
   addDaysIso,
   pendingDayCloses,
+  pendingDaySettle,
+  type PendingBucket,
   type PendingDayFigures,
 } from "@/lib/retail-pending-day-close";
 import {
@@ -72,8 +74,11 @@ interface DayAcc {
   bankDepositsPaisa: number;
   floatPaisa: number;
   activity: boolean;
-  /** (branch::counter) tills that sold that day. */
-  counters: Set<string>;
+  /** Tills that sold that day, keyed by branch::counter. */
+  counters: Map<string, PendingBucket>;
+  /** Still-open sessions of the day (settle target for a day
+   *  with money activity but no sales). */
+  openSessions: PendingBucket[];
 }
 
 function emptyAcc(): DayAcc {
@@ -89,7 +94,8 @@ function emptyAcc(): DayAcc {
     bankDepositsPaisa: 0,
     floatPaisa: 0,
     activity: false,
-    counters: new Set(),
+    counters: new Map(),
+    openSessions: [],
   };
 }
 
@@ -184,7 +190,17 @@ export async function GET(req: Request) {
       // A void-only day has no hisaab to settle (owner sense:
       // "Sale Rs 0" pending rows are confusion) — only a real
       // bill makes the day pending.
-      if (r.status !== "void") { a.activity = true; a.counters.add(`${(r.branch_id as string | null) ?? ""}::${num(r.counter_no)}`); }
+      if (r.status !== "void") {
+        a.activity = true;
+        const bucket: PendingBucket = {
+          branch_id: (r.branch_id as string | null) ?? null,
+          counter_no: num(r.counter_no),
+        };
+        a.counters.set(
+          `${bucket.branch_id ?? ""}::${bucket.counter_no}`,
+          bucket,
+        );
+      }
       a.sales.push({
         branch_id: (r.branch_id as string | null) ?? null,
         branch_name: (r.branch_name as string | null) ?? null,
@@ -398,30 +414,61 @@ export async function GET(req: Request) {
     );
     // A day is closed only when EVERY till that sold that day
     // has counted (mix audit Dec 17): one counter's close must
-    // not hide another counter's pending day.
-    const countedByDate = new Map<string, Set<string>>();
+    // not hide another counter's pending day. Coverage + the
+    // settle target come from pendingDaySettle (owner Dec 26:
+    // the popup used to open on the viewer's own till, so the
+    // selling counter never got closed and the day — and every
+    // day behind it — stayed pending forever).
+    const countedByDate = new Map<string, PendingBucket[]>();
     for (const r of closedRes.rows) {
       const d = dateOf(r.business_date);
-      let set = countedByDate.get(d);
-      if (!set) { set = new Set(); countedByDate.set(d, set); }
-      set.add(`${(r.branch_id as string | null) ?? ""}::${num(r.counter_no)}`);
+      let list = countedByDate.get(d);
+      if (!list) { list = []; countedByDate.set(d, list); }
+      list.push({
+        branch_id: (r.branch_id as string | null) ?? null,
+        counter_no: num(r.counter_no),
+      });
       // Legacy NULL-branch counted row covers its counter in
       // the scoped branch view.
-      if (branchId !== null && !r.branch_id) set.add(`${branchId}::${num(r.counter_no)}`);
+      if (branchId !== null && !r.branch_id) {
+        list.push({ branch_id: branchId, counter_no: num(r.counter_no) });
+      }
+    }
+    // Still-open sessions (an activity-only day settles by
+    // closing that session).
+    const openRes = await client.query(
+      `SELECT business_date, branch_id, counter_no FROM retail_cash_counts
+        WHERE business_date >= $1::date AND business_date <= $2::date
+          AND counted_cash_paisa IS NULL AND opened_at IS NOT NULL
+        ORDER BY business_date ASC, created_at ASC`,
+      [from, yesterday],
+    );
+    for (const r of openRes.rows) {
+      acc(dateOf(r.business_date)).openSessions.push({
+        branch_id: (r.branch_id as string | null) ?? null,
+        counter_no: num(r.counter_no),
+      });
     }
     const closedDates: string[] = [];
+    const coverageByDate = new Map<
+      string,
+      ReturnType<typeof pendingDaySettle>
+    >();
     for (const [date, a] of days) {
-      const counted = countedByDate.get(date);
-      if (!counted || counted.size === 0) continue;
-      if (a.counters.size === 0 || [...a.counters].every((k) => counted.has(k))) {
-        closedDates.push(date);
-      }
+      const cov = pendingDaySettle({
+        selling: [...a.counters.values()],
+        counted: countedByDate.get(date) ?? [],
+        openSessions: a.openSessions,
+      });
+      coverageByDate.set(date, cov);
+      if (cov.closed) closedDates.push(date);
     }
 
     const activity: PendingDayFigures[] = [];
     for (const [date, a] of days) {
       if (!a.activity) continue;
       const summary = summarizeDayClose(a.sales, a.manualReturns);
+      const cov = coverageByDate.get(date);
       activity.push({
         date,
         bills: summary.consolidated.bills,
@@ -429,6 +476,9 @@ export async function GET(req: Request) {
         cash_sale_paisa: summary.consolidated.cash_paisa,
         expenses_paisa: a.expensesPaisa,
         float_paisa: a.floatPaisa,
+        unsettled_counters: cov?.unsettled ?? [],
+        settle_counter_no: cov?.settle?.counter_no ?? null,
+        settle_branch_id: cov?.settle?.branch_id ?? null,
         cash_expected_paisa: cashYouShouldHavePaisa({
           floatPaisa: a.floatPaisa,
           cashSalePaisa: summary.consolidated.cash_paisa,

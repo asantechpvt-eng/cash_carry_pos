@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import {
   addDaysIso,
   pendingDayCloses,
+  pendingDaySettle,
   type PendingDayFigures,
 } from "./retail-pending-day-close.ts";
 
@@ -75,4 +76,89 @@ test("figures ride through untouched and duplicates collapse", () => {
 test("addDaysIso crosses month and year", () => {
   assert.equal(addDaysIso("2026-12-10", -31), "2026-11-09");
   assert.equal(addDaysIso("2027-01-01", -1), "2026-12-31");
+});
+
+// Owner Dec 26, 2026 — the settle deadlock: bills on Counter 1,
+// the owner opened Settle from his own till (99). The popup must
+// target the SELLING bucket, and the day is closed only when
+// that bucket has a counted close.
+test("settle target is the selling counter, not the viewer's till", () => {
+  const cov = pendingDaySettle({
+    selling: [{ branch_id: "b1", counter_no: 1 }],
+    counted: [{ branch_id: "b1", counter_no: 99 }],
+    openSessions: [],
+  });
+  assert.equal(cov.closed, false);
+  assert.deepEqual(cov.unsettled, [{ branch_id: "b1", counter_no: 1 }]);
+  assert.deepEqual(cov.settle, { branch_id: "b1", counter_no: 1 });
+});
+
+test("day closes when every selling bucket has counted", () => {
+  const cov = pendingDaySettle({
+    selling: [
+      { branch_id: "b1", counter_no: 98 },
+      { branch_id: "b1", counter_no: 99 },
+    ],
+    counted: [{ branch_id: "b1", counter_no: 98 }],
+    openSessions: [],
+  });
+  assert.equal(cov.closed, false);
+  assert.deepEqual(cov.settle, { branch_id: "b1", counter_no: 99 });
+  const done = pendingDaySettle({
+    selling: [
+      { branch_id: "b1", counter_no: 98 },
+      { branch_id: "b1", counter_no: 99 },
+    ],
+    counted: [
+      { branch_id: "b1", counter_no: 98 },
+      { branch_id: "b1", counter_no: 99 },
+    ],
+    openSessions: [],
+  });
+  assert.equal(done.closed, true);
+  assert.deepEqual(done.unsettled, []);
+});
+
+// Legacy rows: the close was recorded before branch stamping
+// (branch_id NULL). In the branch view it already covered its
+// counter; the all-branches view must agree when the counter
+// sold in exactly one branch that day.
+test("legacy NULL-branch counted row covers a single-branch counter", () => {
+  const cov = pendingDaySettle({
+    selling: [{ branch_id: "b1", counter_no: 1 }],
+    counted: [{ branch_id: null, counter_no: 1 }],
+    openSessions: [],
+  });
+  assert.equal(cov.closed, true);
+  // Ambiguous (counter sold in two branches): NULL row covers
+  // neither — never guess.
+  const amb = pendingDaySettle({
+    selling: [
+      { branch_id: "b1", counter_no: 1 },
+      { branch_id: "b2", counter_no: 1 },
+    ],
+    counted: [{ branch_id: null, counter_no: 1 }],
+    openSessions: [],
+  });
+  assert.equal(amb.closed, false);
+  assert.equal(amb.unsettled.length, 2);
+});
+
+// A day with money activity but no sales settles by closing its
+// still-open session; with no counted row at all it is pending,
+// with one it is closed.
+test("activity-only day: open session is the settle target", () => {
+  const cov = pendingDaySettle({
+    selling: [],
+    counted: [],
+    openSessions: [{ branch_id: "b1", counter_no: 1 }],
+  });
+  assert.equal(cov.closed, false);
+  assert.deepEqual(cov.settle, { branch_id: "b1", counter_no: 1 });
+  const done = pendingDaySettle({
+    selling: [],
+    counted: [{ branch_id: null, counter_no: 7 }],
+    openSessions: [],
+  });
+  assert.equal(done.closed, true);
 });

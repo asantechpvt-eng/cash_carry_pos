@@ -32,6 +32,12 @@ interface PendingDay {
   float_paisa: number;
   cash_expected_paisa: number;
   settleable: boolean;
+  /** (Owner Dec 26) The bucket this day's Settle popup must
+   *  open for — the counter that actually sold that day, not
+   *  the viewer's own till. Null = fall back to the viewer's
+   *  till counter (activity-only day with no open session). */
+  settle_counter_no?: number | null;
+  settle_branch_id?: string | null;
 }
 
 interface PendingData {
@@ -68,7 +74,7 @@ function PendingDayRow({
   onSettle,
 }: {
   d: PendingDay;
-  onSettle: (date: string) => void;
+  onSettle: (d: PendingDay) => void;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-line bg-panel px-4 py-3">
@@ -95,7 +101,7 @@ function PendingDayRow({
         {d.settleable ? (
           <button
             type="button"
-            onClick={() => onSettle(d.date)}
+            onClick={() => onSettle(d)}
             className="inline-flex h-10 items-center rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700"
           >
             Settle this shift
@@ -126,7 +132,15 @@ export function PendingDayCloses({
   title?: string;
 }) {
   const [data, setData] = useState<PendingData | null>(null);
-  const [settleDate, setSettleDate] = useState<string | null>(null);
+  // The settle target: the day PLUS the bucket that must be
+  // closed (owner Dec 26 — the popup used to open on the
+  // viewer's own till counter, showed that empty drawer and
+  // settled nothing).
+  const [settle, setSettle] = useState<{
+    date: string;
+    counterNo: number;
+    branchId: string;
+  } | null>(null);
   const [expanded, setExpanded] = useState(false);
   // Default open/closed is decided once, from the first load only, so
   // a reload after settling a day never flips the user's choice.
@@ -198,7 +212,14 @@ export function PendingDayCloses({
           <PendingDayRow
             key={d.date}
             d={d}
-            onSettle={(date) => setSettleDate(date)}
+            onSettle={(day) =>
+              setSettle({
+                date: day.date,
+                counterNo:
+                  day.settle_counter_no ?? data.till_counter_no ?? 1,
+                branchId: day.settle_branch_id ?? branch,
+              })
+            }
           />
         ))}
       </div>
@@ -209,15 +230,15 @@ export function PendingDayCloses({
         </p>
       ) : null}
 
-      {settleDate ? (
+      {settle ? (
         <DayClosePopup
           mode="close"
-          counterNo={data.till_counter_no ?? 1}
+          counterNo={settle.counterNo}
           manageCounter
-          branchId={branch}
-          date={settleDate}
+          branchId={settle.branchId}
+          date={settle.date}
           onClose={() => {
-            setSettleDate(null);
+            setSettle(null);
             void load();
             onSettled?.();
           }}
