@@ -332,28 +332,39 @@ export default function RecipesApp() {
     setPopupOpen(true);
   }
 
-  async function toggleActive(recipe: RecipeRow) {
-    setError(null);
-    try {
-      const data = await api<{ recipe: RecipeRow }>(`/api/bakery/recipes/${recipe.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ isActive: !recipe.isActive }),
-      });
-      setRecipes((rs) => rs.map((r) => (r.id === recipe.id ? data.recipe : r)));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to update recipe");
-    }
-  }
+  // Delete / activate / deactivate all confirm in a popup on this
+  // page (no window.confirm, no navigation).
+  const [confirmTarget, setConfirmTarget] = useState<{
+    recipe: RecipeRow;
+    kind: "delete" | "toggle";
+  } | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
 
-  async function remove(recipe: RecipeRow) {
-    if (!window.confirm(`Delete recipe “${recipe.name}”?`)) return;
-    setError(null);
+  async function submitConfirm() {
+    if (!confirmTarget) return;
+    const { recipe, kind } = confirmTarget;
+    setConfirmError(null);
+    setBusy(true);
     try {
-      await apiDelete(`/api/bakery/recipes/${recipe.id}`);
-      setRecipes((rs) => rs.filter((r) => r.id !== recipe.id));
-      setNotice(`Recipe “${recipe.name}” deleted`);
+      if (kind === "toggle") {
+        const data = await api<{ recipe: RecipeRow }>(`/api/bakery/recipes/${recipe.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ isActive: !recipe.isActive }),
+        });
+        setRecipes((rs) => rs.map((r) => (r.id === recipe.id ? data.recipe : r)));
+        setNotice(
+          `Recipe “${recipe.name}” ${recipe.isActive ? "deactivated" : "activated"}`,
+        );
+      } else {
+        await apiDelete(`/api/bakery/recipes/${recipe.id}`);
+        setRecipes((rs) => rs.filter((r) => r.id !== recipe.id));
+        setNotice(`Recipe “${recipe.name}” deleted`);
+      }
+      setConfirmTarget(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to delete recipe");
+      setConfirmError(e instanceof Error ? e.message : "Failed to update recipe");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -370,7 +381,28 @@ export default function RecipesApp() {
         title="Recipes"
         subtitle="Step 2: each recipe says how much raw material one batch needs. Then make a Production Order from it."
         back="sidebar"
+        actions={
+          <button type="button" className={btnCls} onClick={openNew}>
+            + New recipe
+          </button>
+        }
       />
+      {loaded ? (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3" style={{ marginBottom: 16 }}>
+          <Card title="Recipes">
+            <p className="text-3xl font-bold">{recipes.length}</p>
+            <p className="mt-1 text-sm text-muted">recipes in total</p>
+          </Card>
+          <Card title="Active">
+            <p className="text-3xl font-bold">{recipes.filter((r) => r.isActive).length}</p>
+            <p className="mt-1 text-sm text-muted">ready to use in production orders</p>
+          </Card>
+          <Card title="Sections">
+            <p className="text-3xl font-bold">{sections.length}</p>
+            <p className="mt-1 text-sm text-muted">production sections</p>
+          </Card>
+        </div>
+      ) : null}
       <div className="retail-scroll">
       {error ? <ErrorBox error={error} /> : null}
       {notice ? (
@@ -381,9 +413,6 @@ export default function RecipesApp() {
       ) : (
         <>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <button type="button" className={btnCls} onClick={openNew}>
-              + New recipe
-            </button>
             <ListShortcutHint items={[{ key: "Alt+N", label: "New recipe" }]} />
           </div>
           {popupOpen ? (
@@ -672,10 +701,22 @@ export default function RecipesApp() {
                             <button className={btnGhostCls} onClick={() => startEdit(r)}>
                               Edit
                             </button>
-                            <button className={btnGhostCls} onClick={() => toggleActive(r)}>
+                            <button
+                              className={btnGhostCls}
+                              onClick={() => {
+                                setConfirmError(null);
+                                setConfirmTarget({ recipe: r, kind: "toggle" });
+                              }}
+                            >
                               {r.isActive ? "Deactivate" : "Activate"}
                             </button>
-                            <button className={btnDangerCls} onClick={() => remove(r)}>
+                            <button
+                              className={btnDangerCls}
+                              onClick={() => {
+                                setConfirmError(null);
+                                setConfirmTarget({ recipe: r, kind: "delete" });
+                              }}
+                            >
                               Delete
                             </button>
                           </div>
@@ -786,6 +827,41 @@ export default function RecipesApp() {
         </>
       )}
       </div>
+      {confirmTarget ? (
+        <BakeryPopup
+          title={
+            confirmTarget.kind === "delete"
+              ? `Delete recipe “${confirmTarget.recipe.name}”?`
+              : confirmTarget.recipe.isActive
+                ? `Deactivate recipe “${confirmTarget.recipe.name}”?`
+                : `Activate recipe “${confirmTarget.recipe.name}”?`
+          }
+          subtitle={
+            confirmTarget.kind === "delete"
+              ? "The recipe is removed. Orders already started keep their snapshot and are not changed."
+              : confirmTarget.recipe.isActive
+                ? "A deactivated recipe cannot be used in new production orders. Started orders are not changed."
+                : "The recipe can be used in production orders again."
+          }
+          onClose={() => setConfirmTarget(null)}
+          onSubmit={() => void submitConfirm()}
+          submitLabel={
+            confirmTarget.kind === "delete"
+              ? "Delete recipe"
+              : confirmTarget.recipe.isActive
+                ? "Deactivate"
+                : "Activate"
+          }
+          busy={busy}
+          error={confirmError}
+        >
+          <p style={{ margin: 0 }}>
+            {confirmTarget.recipe.name} — makes {confirmTarget.recipe.yieldQty}{" "}
+            {confirmTarget.recipe.yieldUnit} of {confirmTarget.recipe.finishedProductName}{" "}
+            per batch.
+          </p>
+        </BakeryPopup>
+      ) : null}
     </div>
   );
 }

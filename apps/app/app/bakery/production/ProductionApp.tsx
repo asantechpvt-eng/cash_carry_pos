@@ -146,6 +146,12 @@ export default function ProductionApp() {
     departmentId: "",
   });
   const [popupError, setPopupError] = useState<string | null>(null);
+  // Start / Complete / Cancel each open their own popup from the
+  // order detail popup — nothing is an inline form on the page.
+  const [startOrder, setStartOrder] = useState<OrderRow | null>(null);
+  const [completeOrder, setCompleteOrder] = useState<OrderRow | null>(null);
+  const [cancelOrder, setCancelOrder] = useState<OrderRow | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [startPin, setStartPin] = useState("");
   const [completeForm, setCompleteForm] = useState({
     actualYieldQty: "",
@@ -278,6 +284,7 @@ export default function ProductionApp() {
   ) {
     setError(null);
     setNotice(null);
+    setActionError(null);
     setBusy(true);
     try {
       const data = await apiPost<{ order: OrderRow }>(
@@ -293,10 +300,13 @@ export default function ProductionApp() {
             ? `Order ${data.order.orderNo} completed — finished batch at Production, move it to the shop from Transfers`
             : `Order ${data.order.orderNo} cancelled — nothing was deducted`,
       );
+      setStartOrder(null);
+      setCompleteOrder(null);
+      setCancelOrder(null);
       setStartPin("");
       setCompleteForm({ actualYieldQty: "", wastageQty: "0", wastageReason: "", approvalPin: "" });
     } catch (e2) {
-      setError(e2 instanceof Error ? e2.message : `Failed to ${action} order`);
+      setActionError(e2 instanceof Error ? e2.message : `Failed to ${action} order`);
     } finally {
       setBusy(false);
     }
@@ -323,7 +333,36 @@ export default function ProductionApp() {
         title="Production Orders"
         subtitle="Step 3: make an order from a recipe, Start it, then Complete it — raw material is deducted and finished stock becomes ready to sell."
         back="sidebar"
+        actions={
+          <button type="button" className={btnCls} onClick={openCreate}>
+            + New production order
+          </button>
+        }
       />
+      {loaded ? (
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4" style={{ marginBottom: 16 }}>
+          <Card title="Orders">
+            <p className="text-3xl font-bold">{orders.length}</p>
+            <p className="mt-1 text-sm text-muted">production orders shown</p>
+          </Card>
+          <Card title="Draft">
+            <p className="text-3xl font-bold">{orders.filter((o) => o.status === "draft").length}</p>
+            <p className="mt-1 text-sm text-muted">not started yet</p>
+          </Card>
+          <Card title="In progress">
+            <p className="text-3xl font-bold">
+              {orders.filter((o) => o.status === "in_progress").length}
+            </p>
+            <p className="mt-1 text-sm text-muted">being made now</p>
+          </Card>
+          <Card title="Completed">
+            <p className="text-3xl font-bold">
+              {orders.filter((o) => o.status === "completed").length}
+            </p>
+            <p className="mt-1 text-sm text-muted">finished and in stock</p>
+          </Card>
+        </div>
+      ) : null}
       <div className="retail-scroll">
       {error ? <ErrorBox error={error} /> : null}
       {notice ? <p style={{ color: "var(--success, green)" }}>{notice}</p> : null}
@@ -332,9 +371,6 @@ export default function ProductionApp() {
       ) : (
         <>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <button type="button" className={btnCls} onClick={openCreate}>
-              + New production order
-            </button>
             <ListShortcutHint
               items={[
                 { key: "Alt+N", label: "New order" },
@@ -556,7 +592,12 @@ export default function ProductionApp() {
           </Card>
 
           {selected ? (
-            <Card title={`Order ${selected.orderNo} — ${selected.recipeName}`}>
+            <BakeryPopup
+              title={`Order ${selected.orderNo} — ${selected.recipeName}`}
+              subtitle="Everything for this order happens in popups on this page — Start, Complete and Cancel included."
+              onClose={() => setSelected(null)}
+              size="lg"
+            >
               <p>
                 {selected.finishedProductName} · planned {selected.plannedQty} · status{" "}
                 <Pill tone={statusTone(selected.status)}>{selected.status}</Pill>
@@ -633,103 +674,63 @@ export default function ProductionApp() {
                   </div>
                 </>
               ) : null}
-              <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 16 }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 16 }}>
                 {selected.status === "draft" ? (
                   <>
-                    <Field label="Supervisor PIN (only if raw stock is short)">
-                      <input
-                        className={inputCls}
-                        type="password"
-                        inputMode="numeric"
-                        value={startPin}
-                        onChange={(e) => setStartPin(e.target.value)}
-                        placeholder="Approval PIN"
-                      />
-                    </Field>
-                    <div style={{ display: "flex", alignItems: "end", gap: 8 }}>
-                      <button
-                        className={btnCls}
-                        disabled={busy}
-                        onClick={() =>
-                          act(selected, "start", startPin ? { approvalPin: startPin } : {})
-                        }
-                      >
-                        Start production
-                      </button>
-                      <button className={btnDangerCls} disabled={busy} onClick={() => act(selected, "cancel")}>
-                        Cancel order
-                      </button>
-                    </div>
+                    <button
+                      className={btnCls}
+                      disabled={busy}
+                      onClick={() => {
+                        setActionError(null);
+                        setStartPin("");
+                        setStartOrder(selected);
+                      }}
+                    >
+                      Start production
+                    </button>
+                    <button className={btnGhostCls} onClick={() => openEdit(selected)}>
+                      Edit draft
+                    </button>
+                    <button
+                      className={btnDangerCls}
+                      disabled={busy}
+                      onClick={() => {
+                        setActionError(null);
+                        setCancelOrder(selected);
+                      }}
+                    >
+                      Cancel order
+                    </button>
                   </>
                 ) : null}
                 {selected.status === "in_progress" ? (
                   <>
-                    <Field label="Actual yield">
-                      <input
-                        className={inputCls}
-                        type="number"
-                        min="0.001"
-                        step="0.001"
-                        value={completeForm.actualYieldQty}
-                        onChange={(e) =>
-                          setCompleteForm({ ...completeForm, actualYieldQty: e.target.value })
-                        }
-                        placeholder={String(selected.plannedQty)}
-                      />
-                    </Field>
-                    <Field label="Wastage qty">
-                      <input
-                        className={inputCls}
-                        type="number"
-                        min="0"
-                        step="0.001"
-                        value={completeForm.wastageQty}
-                        onChange={(e) =>
-                          setCompleteForm({ ...completeForm, wastageQty: e.target.value })
-                        }
-                      />
-                    </Field>
-                    <Field label="Wastage reason">
-                      <input
-                        className={inputCls}
-                        value={completeForm.wastageReason}
-                        onChange={(e) =>
-                          setCompleteForm({ ...completeForm, wastageReason: e.target.value })
-                        }
-                        placeholder="Required when wastage > 0"
-                      />
-                    </Field>
-                    <Field label="Supervisor PIN (only if yield is over planned)">
-                      <input
-                        className={inputCls}
-                        type="password"
-                        inputMode="numeric"
-                        value={completeForm.approvalPin}
-                        onChange={(e) =>
-                          setCompleteForm({ ...completeForm, approvalPin: e.target.value })
-                        }
-                        placeholder="Approval PIN"
-                      />
-                    </Field>
-                    <div style={{ display: "flex", alignItems: "end", gap: 8 }}>
-                      <button
-                        className={btnCls}
-                        disabled={busy}
-                        onClick={() =>
-                          act(selected, "complete", {
-                            actualYieldQty: Number(completeForm.actualYieldQty),
-                            wastageQty: Number(completeForm.wastageQty || 0),
-                            wastageReason: completeForm.wastageReason || undefined,
-                            approvalPin: completeForm.approvalPin || undefined,
-                          })
-                        }
-                      >
-                        Complete production
-                      </button>
-                      <button className={btnDangerCls} disabled={busy} onClick={() => act(selected, "cancel")}>
-                        Cancel order
-                      </button>
-                    </div>
+                    <button
+                      className={btnCls}
+                      disabled={busy}
+                      onClick={() => {
+                        setActionError(null);
+                        setCompleteForm({
+                          actualYieldQty: String(selected.plannedQty),
+                          wastageQty: "0",
+                          wastageReason: "",
+                          approvalPin: "",
+                        });
+                        setCompleteOrder(selected);
+                      }}
+                    >
+                      Complete production
+                    </button>
+                    <button
+                      className={btnDangerCls}
+                      disabled={busy}
+                      onClick={() => {
+                        setActionError(null);
+                        setCancelOrder(selected);
+                      }}
+                    >
+                      Cancel order
+                    </button>
                   </>
                 ) : null}
                 {selected.status === "completed" || selected.status === "cancelled" ? (
@@ -741,13 +742,125 @@ export default function ProductionApp() {
                 ) : null}
                 <button
                   className={btnGhostCls}
-                  style={{ alignSelf: "end" }}
                   onClick={() => refreshSelected(selected.id)}
                 >
                   Refresh
                 </button>
               </div>
-            </Card>
+            </BakeryPopup>
+          ) : null}
+
+          {startOrder ? (
+            <BakeryPopup
+              title={`Start order ${startOrder.orderNo}?`}
+              subtitle="Starting locks the recipe snapshot for this order. Raw stock is only deducted when the order is completed."
+              onClose={() => setStartOrder(null)}
+              onSubmit={() =>
+                void act(startOrder, "start", startPin ? { approvalPin: startPin } : {})
+              }
+              submitLabel="Start production"
+              busy={busy}
+              error={actionError}
+            >
+              <Field label="Supervisor PIN (only if raw stock is short)">
+                <input
+                  className={inputCls}
+                  type="password"
+                  inputMode="numeric"
+                  value={startPin}
+                  onChange={(e) => setStartPin(e.target.value)}
+                  placeholder="Approval PIN"
+                  autoFocus
+                />
+              </Field>
+            </BakeryPopup>
+          ) : null}
+
+          {completeOrder ? (
+            <BakeryPopup
+              title={`Complete order ${completeOrder.orderNo}?`}
+              subtitle="Raw material is deducted oldest batch first (FEFO) and the finished batch is created at Production."
+              onClose={() => setCompleteOrder(null)}
+              onSubmit={() =>
+                void act(completeOrder, "complete", {
+                  actualYieldQty: Number(completeForm.actualYieldQty),
+                  wastageQty: Number(completeForm.wastageQty || 0),
+                  wastageReason: completeForm.wastageReason || undefined,
+                  approvalPin: completeForm.approvalPin || undefined,
+                })
+              }
+              submitLabel="Complete production"
+              busy={busy}
+              error={actionError}
+            >
+              <div style={{ display: "grid", gap: 12 }}>
+                <Field label="Actual yield">
+                  <input
+                    className={inputCls}
+                    type="number"
+                    min="0.001"
+                    step="0.001"
+                    value={completeForm.actualYieldQty}
+                    onChange={(e) =>
+                      setCompleteForm({ ...completeForm, actualYieldQty: e.target.value })
+                    }
+                    placeholder={String(completeOrder.plannedQty)}
+                    autoFocus
+                  />
+                </Field>
+                <Field label="Wastage qty">
+                  <input
+                    className={inputCls}
+                    type="number"
+                    min="0"
+                    step="0.001"
+                    value={completeForm.wastageQty}
+                    onChange={(e) =>
+                      setCompleteForm({ ...completeForm, wastageQty: e.target.value })
+                    }
+                  />
+                </Field>
+                <Field label="Wastage reason">
+                  <input
+                    className={inputCls}
+                    value={completeForm.wastageReason}
+                    onChange={(e) =>
+                      setCompleteForm({ ...completeForm, wastageReason: e.target.value })
+                    }
+                    placeholder="Required when wastage > 0"
+                  />
+                </Field>
+                <Field label="Supervisor PIN (only if yield is over planned)">
+                  <input
+                    className={inputCls}
+                    type="password"
+                    inputMode="numeric"
+                    value={completeForm.approvalPin}
+                    onChange={(e) =>
+                      setCompleteForm({ ...completeForm, approvalPin: e.target.value })
+                    }
+                    placeholder="Approval PIN"
+                  />
+                </Field>
+              </div>
+            </BakeryPopup>
+          ) : null}
+
+          {cancelOrder ? (
+            <BakeryPopup
+              title={`Cancel order ${cancelOrder.orderNo}?`}
+              subtitle="Nothing was deducted for this order, and cancelling deducts nothing."
+              onClose={() => setCancelOrder(null)}
+              onSubmit={() => void act(cancelOrder, "cancel")}
+              submitLabel="Cancel order"
+              busy={busy}
+              error={actionError}
+            >
+              <p style={{ margin: 0 }}>
+                {cancelOrder.recipeName} — {cancelOrder.plannedQty}{" "}
+                {cancelOrder.yieldUnit} of {cancelOrder.finishedProductName}.
+              </p>
+            </BakeryPopup>
           ) : null}
         </>
       )}

@@ -26,6 +26,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, apiGet, apiPost } from "@/lib/client";
 import {
+  BakeryPopup,
   ListShortcutHint,
   useBakeryListShortcuts,
 } from "@/lib/bakery-popup";
@@ -247,15 +248,27 @@ export default function KarkhanaApp() {
   const [staff, setStaff] = useState<StaffOption[]>([]);
   const [customFields, setCustomFields] = useState<BakeryCustomFields>(emptyBakeryCustomFields());
 
-  // Inline edit / complete state (one row at a time).
-  const [editingId, setEditingId] = useState<string | null>(null);
+  // Popup state — every action on this page (new order, start,
+  // complete, cancel, edit order, edit material) opens a
+  // BakeryPopup and finishes on this page; nothing navigates away
+  // and nothing edits inline in the list.
+  const [popupError, setPopupError] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createForm, setCreateForm] = useState({
+    recipeId: "",
+    plannedQty: "20",
+    plannedDate: "",
+  });
+  const [startOrder, setStartOrder] = useState<OrderHead | null>(null);
+  const [cancelOrder, setCancelOrder] = useState<OrderHead | null>(null);
+  const [editOrder, setEditOrder] = useState<OrderHead | null>(null);
   const [editForm, setEditForm] = useState({
     plannedQty: "",
     recipeId: "",
     producedBy: "",
   });
   const [editValues, setEditValues] = useState<Record<string, string>>({});
-  const [completingId, setCompletingId] = useState<string | null>(null);
+  const [completeOrder, setCompleteOrder] = useState<OrderHead | null>(null);
   const [completeForm, setCompleteForm] = useState({
     actualYieldQty: "",
     wastageQty: "0",
@@ -274,8 +287,8 @@ export default function KarkhanaApp() {
   const [reportError, setReportError] = useState<string | null>(null);
   const [reportBusy, setReportBusy] = useState(false);
 
-  // Raw-material inline edit (inside Details).
-  const [editingMaterialId, setEditingMaterialId] = useState<string | null>(null);
+  // Raw-material edit popup (opened from Details).
+  const [editMaterial, setEditMaterial] = useState<RawMaterial | null>(null);
   const [materialForm, setMaterialForm] = useState({
     name: "",
     baseUnit: "piece",
@@ -388,12 +401,51 @@ export default function KarkhanaApp() {
       .catch(() => setBreakdown([]));
   }, [showDetails]);
 
+  function openCreate() {
+    setPopupError(null);
+    setCreateForm({ recipeId: "", plannedQty: "20", plannedDate: "" });
+    setCreateOpen(true);
+  }
+
+  async function createOrder() {
+    if (!createForm.recipeId) {
+      setPopupError("Pick a recipe first");
+      return;
+    }
+    const planned = Number(createForm.plannedQty);
+    if (!Number.isFinite(planned) || planned <= 0) {
+      setPopupError("Planned quantity must be greater than zero");
+      return;
+    }
+    setPopupError(null);
+    setBusy(true);
+    try {
+      const body: Record<string, unknown> = {
+        recipeId: createForm.recipeId,
+        plannedQty: planned,
+      };
+      if (createForm.plannedDate) body.plannedDate = createForm.plannedDate;
+      const data = await apiPost<{ order: OrderHead }>("/api/bakery/production", body);
+      setCreateOpen(false);
+      setNotice(
+        `Production order ${data.order.orderNo} created as a draft — press Start when the baker is ready`,
+      );
+      refresh();
+    } catch (e) {
+      setPopupError(e instanceof Error ? e.message : "Could not create the order");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   useBakeryListShortcuts({
-    onNew: () => {
-      window.location.href = "/bakery/production";
-    },
+    onNew: openCreate,
     onDemand: () => {
-      window.location.href = "/bakery/demands";
+      // Stay on this page: demands live on their own screen, reached
+      // from the menu — the shortcut explains instead of navigating.
+      setNotice(
+        "Demands are raised and decided on the Demands screen — open it from the menu. This dashboard stays on this page.",
+      );
     },
     searchRef,
   });
@@ -415,6 +467,7 @@ export default function KarkhanaApp() {
   ) {
     setError(null);
     setNotice(null);
+    setPopupError(null);
     setBusy(true);
     try {
       const data = await apiPost<{ order: OrderHead }>(
@@ -427,7 +480,9 @@ export default function KarkhanaApp() {
           ? next.filter((o) => o.id !== order.id)
           : next;
       });
-      setCompletingId(null);
+      setCompleteOrder(null);
+      setStartOrder(null);
+      setCancelOrder(null);
       setStartPin("");
       setNotice(
         action === "start"
@@ -438,15 +493,16 @@ export default function KarkhanaApp() {
       );
       load(date);
     } catch (e) {
-      setError(e instanceof Error ? e.message : `Could not ${action} the order`);
+      setPopupError(e instanceof Error ? e.message : `Could not ${action} the order`);
     } finally {
       setBusy(false);
     }
   }
 
   function startEdit(order: OrderHead) {
-    setEditingId(order.id);
-    setCompletingId(null);
+    setEditOrder(order);
+    setCompleteOrder(null);
+    setPopupError(null);
     setEditForm({
       plannedQty: String(order.plannedQty),
       recipeId: order.recipeId,
@@ -462,13 +518,15 @@ export default function KarkhanaApp() {
     setNotice(null);
   }
 
-  async function saveEdit(order: OrderHead) {
+  async function saveEdit() {
+    const order = editOrder;
+    if (!order) return;
     const planned = Number(editForm.plannedQty);
     if (!Number.isFinite(planned) || planned <= 0) {
-      setError("Planned quantity must be greater than zero");
+      setPopupError("Planned quantity must be greater than zero");
       return;
     }
-    setError(null);
+    setPopupError(null);
     setNotice(null);
     setBusy(true);
     try {
@@ -493,18 +551,19 @@ export default function KarkhanaApp() {
         });
       }
       setOrders((os) => os.map((o) => (o.id === order.id ? data.order : o)));
-      setEditingId(null);
+      setEditOrder(null);
       setNotice(`Order ${data.order.orderNo} updated`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not save the order");
+      setPopupError(e instanceof Error ? e.message : "Could not save the order");
     } finally {
       setBusy(false);
     }
   }
 
   function startComplete(order: OrderHead) {
-    setCompletingId(order.id);
-    setEditingId(null);
+    setCompleteOrder(order);
+    setEditOrder(null);
+    setPopupError(null);
     setCompleteForm({
       actualYieldQty: String(order.plannedQty),
       wastageQty: "0",
@@ -515,7 +574,9 @@ export default function KarkhanaApp() {
     setNotice(null);
   }
 
-  async function submitComplete(order: OrderHead) {
+  async function submitComplete() {
+    const order = completeOrder;
+    if (!order) return;
     const body: Record<string, unknown> = {
       actualYieldQty: Number(completeForm.actualYieldQty),
       wastageQty: Number(completeForm.wastageQty) || 0,
@@ -526,7 +587,8 @@ export default function KarkhanaApp() {
   }
 
   function startMaterialEdit(m: RawMaterial) {
-    setEditingMaterialId(m.productId);
+    setEditMaterial(m);
+    setPopupError(null);
     setMaterialForm({
       name: m.name,
       baseUnit: m.baseUnit,
@@ -543,12 +605,14 @@ export default function KarkhanaApp() {
     setNotice(null);
   }
 
-  async function saveMaterial(m: RawMaterial) {
+  async function saveMaterial() {
+    const m = editMaterial;
+    if (!m) return;
     if (!materialForm.name.trim()) {
-      setError("Material name cannot be empty");
+      setPopupError("Material name cannot be empty");
       return;
     }
-    setError(null);
+    setPopupError(null);
     setNotice(null);
     setBusy(true);
     try {
@@ -557,7 +621,7 @@ export default function KarkhanaApp() {
           ? null
           : Number(materialForm.lowStockAlert);
       if (low !== null && (!Number.isInteger(low) || low < 0)) {
-        setError("Low-stock level must be a whole number of 0 or more, or empty");
+        setPopupError("Low-stock level must be a whole number of 0 or more, or empty");
         setBusy(false);
         return;
       }
@@ -582,23 +646,25 @@ export default function KarkhanaApp() {
           }),
         });
       }
-      setEditingMaterialId(null);
+      setEditMaterial(null);
       setNotice(`Material “${materialForm.name.trim()}” updated`);
       refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not save the material");
+      setPopupError(e instanceof Error ? e.message : "Could not save the material");
     } finally {
       setBusy(false);
     }
   }
 
-  async function adjustMaterial(m: RawMaterial) {
+  async function adjustMaterial() {
+    const m = editMaterial;
+    if (!m) return;
     const delta = Number(adjustQty);
     if (!Number.isFinite(delta) || delta === 0) {
-      setError("Enter a quantity to add or remove (use − to remove)");
+      setPopupError("Enter a quantity to add or remove (use − to remove)");
       return;
     }
-    setError(null);
+    setPopupError(null);
     setNotice(null);
     setBusy(true);
     try {
@@ -608,12 +674,13 @@ export default function KarkhanaApp() {
         reasonCode: adjustReason,
       });
       setAdjustQty("");
+      setEditMaterial(null);
       setNotice(
         `Stock for “${m.name}” adjusted by ${delta > 0 ? "+" : ""}${delta} ${m.baseUnit} — recorded with a reason`,
       );
       refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not adjust stock");
+      setPopupError(e instanceof Error ? e.message : "Could not adjust stock");
     } finally {
       setBusy(false);
     }
@@ -632,6 +699,37 @@ export default function KarkhanaApp() {
           .includes(q),
   );
   const lowMaterials = (dashboard?.rawMaterials ?? []).filter((m) => m.lowStock);
+  // At-a-glance figures from the dashboard response only. Expiry
+  // alerts are counted from the batches the API already returns:
+  // stock on hand whose expiry date is today or within 7 days.
+  // NOTE: /api/bakery/karkhana has no production-cost-today field,
+  // so no cost card is shown here — the figure is not invented.
+  const todayOrdersCount = dashboard
+    ? dashboard.todayOutput.byProduct.reduce((s, r) => s + r.orders, 0)
+    : 0;
+  const expiryCutoff = dashboard
+    ? (() => {
+        const d = new Date(`${dashboard.date}T00:00:00Z`);
+        d.setUTCDate(d.getUTCDate() + 7);
+        return d.toISOString().slice(0, 10);
+      })()
+    : null;
+  const expiryAlerts =
+    dashboard && expiryCutoff
+      ? dashboard.rawMaterials.flatMap((m) =>
+          m.batches
+            .filter(
+              (b) => b.expiryDate !== null && b.qtyOnHand > 0 && b.expiryDate <= expiryCutoff,
+            )
+            .map((b) => ({
+              material: m.name,
+              batchNo: b.batchNo,
+              expiryDate: b.expiryDate as string,
+              qty: b.qtyOnHand,
+              unit: m.baseUnit,
+            })),
+        )
+      : [];
   const breakdownBySection = new Map<string, DepartmentBreakdownRow[]>();
   for (const row of breakdown) {
     const list = breakdownBySection.get(row.departmentName) ?? [];
@@ -647,6 +745,9 @@ export default function KarkhanaApp() {
         back="sidebar"
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={btnCls} onClick={openCreate}>
+              + New production order
+            </button>
             <a href="/bakery/bake-plan" className={btnGhostCls}>
               Bake Plan
             </a>
@@ -674,6 +775,45 @@ export default function KarkhanaApp() {
           </div>
         }
       />
+      {dashboard ? (
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+          <Card title="In progress">
+            <p className="text-3xl font-bold">{dashboard.inProgressCount}</p>
+            <p className="mt-1 text-sm text-muted">production orders running now</p>
+          </Card>
+          <Card title="Made today">
+            <p className="text-3xl font-bold">{qty(dashboard.todayOutput.totalProduced)}</p>
+            <p className="mt-1 text-sm text-muted">
+              finished units in {todayOrdersCount} order{todayOrdersCount === 1 ? "" : "s"} today
+            </p>
+          </Card>
+          <Card title="Wastage today">
+            <p className="text-3xl font-bold">{qty(dashboard.wastageTodayQty)}</p>
+            <p className="mt-1 text-sm text-muted">
+              units wasted in {dashboard.wastageTodayOrders} order
+              {dashboard.wastageTodayOrders === 1 ? "" : "s"} today
+            </p>
+          </Card>
+          <Card title="Running low">
+            <p className="text-3xl font-bold">{dashboard.lowStockCount}</p>
+            <p className="mt-1 text-sm text-muted">
+              {lowMaterials.length === 0
+                ? "no raw material is low"
+                : lowMaterials.map((m) => m.name).join(", ")}
+            </p>
+          </Card>
+          <Card title="Expiry alerts">
+            <p className="text-3xl font-bold">{expiryAlerts.length}</p>
+            <p className="mt-1 text-sm text-muted">
+              {expiryAlerts.length === 0
+                ? "no batch expires within 7 days"
+                : expiryAlerts
+                    .map((a) => `${a.material} (${a.expiryDate})`)
+                    .join(", ")}
+            </p>
+          </Card>
+        </div>
+      ) : null}
       <div className="retail-scroll space-y-4">
       <ErrorBox error={error} />
       {notice ? <p style={{ color: "var(--success, green)" }}>{notice}</p> : null}
@@ -684,25 +824,6 @@ export default function KarkhanaApp() {
           {dashboard.karkhanaLocation === null && (
             <ErrorBox error="No Production location is set up yet — set up a store room location named “Production” before starting production." />
           )}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Card title="In progress">
-              <p className="text-3xl font-bold">{dashboard.inProgressCount}</p>
-              <p className="mt-1 text-sm text-muted">production orders running now</p>
-            </Card>
-            <Card title="Made today">
-              <p className="text-3xl font-bold">{qty(dashboard.todayOutput.totalProduced)}</p>
-              <p className="mt-1 text-sm text-muted">finished units made today</p>
-            </Card>
-            <Card title="Running low">
-              <p className="text-3xl font-bold">{dashboard.lowStockCount}</p>
-              <p className="mt-1 text-sm text-muted">
-                {lowMaterials.length === 0
-                  ? "no raw material is low"
-                  : lowMaterials.map((m) => m.name).join(", ")}
-              </p>
-            </Card>
-          </div>
-
           {pendingDemands > 0 ? (
             <Card title="Demands waiting for a decision">
               <p>
@@ -718,9 +839,9 @@ export default function KarkhanaApp() {
           <Card
             title="What needs doing now"
             action={
-              <a href="/bakery/production" className={btnGhostCls}>
+              <button type="button" className={btnGhostCls} onClick={openCreate}>
                 New order
-              </a>
+              </button>
             }
           >
             <div className="mb-4">
@@ -792,8 +913,9 @@ export default function KarkhanaApp() {
                           className={`${btnCls} max-lg:w-full`}
                           disabled={busy}
                           onClick={() => {
-                            const pin = startPin.trim();
-                            act(o, "start", pin ? { approvalPin: pin } : {});
+                            setPopupError(null);
+                            setStartPin("");
+                            setStartOrder(o);
                           }}
                         >
                           Start
@@ -815,24 +937,17 @@ export default function KarkhanaApp() {
                             type="button"
                             className={btnGhostCls}
                             disabled={busy}
-                            onClick={() =>
-                              editingId === o.id ? setEditingId(null) : startEdit(o)
-                            }
+                            onClick={() => startEdit(o)}
                           >
-                            {editingId === o.id ? "Close edit" : "Edit"}
+                            Edit
                           </button>
                           <button
                             type="button"
                             className={btnDangerCls}
                             disabled={busy}
                             onClick={() => {
-                              if (
-                                window.confirm(
-                                  `Cancel order ${o.orderNo}? Nothing was deducted yet.`,
-                                )
-                              ) {
-                                void act(o, "cancel");
-                              }
+                              setPopupError(null);
+                              setCancelOrder(o);
                             }}
                           >
                             Cancel
@@ -840,169 +955,6 @@ export default function KarkhanaApp() {
                         </>
                       )}
                     </div>
-
-                    {o.status === "draft" && editingId !== o.id && (
-                      <div className="mt-3 flex flex-wrap items-center gap-2">
-                        <label className="text-sm text-muted" htmlFor={`pin-${o.id}`}>
-                          Supervisor PIN (only if raw stock is short):
-                        </label>
-                        <input
-                          id={`pin-${o.id}`}
-                          className={inputCls}
-                          type="password"
-                          inputMode="numeric"
-                          autoComplete="off"
-                          placeholder="PIN"
-                          value={startPin}
-                          onChange={(e) => setStartPin(e.target.value)}
-                          style={{ maxWidth: 140 }}
-                        />
-                      </div>
-                    )}
-
-                    {editingId === o.id && (
-                      <div className="mt-4 space-y-3 border-t pt-4">
-                        <Field label="How many to make">
-                          <input
-                            className={inputCls}
-                            type="number"
-                            step="0.001"
-                            min="0"
-                            value={editForm.plannedQty}
-                            onChange={(e) =>
-                              setEditForm({ ...editForm, plannedQty: e.target.value })
-                            }
-                          />
-                        </Field>
-                        {o.status === "draft" && (
-                          <Field label="Recipe">
-                            <select
-                              className={selectCls}
-                              value={editForm.recipeId}
-                              onChange={(e) =>
-                                setEditForm({ ...editForm, recipeId: e.target.value })
-                              }
-                            >
-                              {recipes.map((r) => (
-                                <option key={r.id} value={r.id}>
-                                  {r.name} — {r.finishedProductName}
-                                </option>
-                              ))}
-                            </select>
-                          </Field>
-                        )}
-                        <Field label="Baker">
-                          <select
-                            className={selectCls}
-                            value={editForm.producedBy}
-                            onChange={(e) =>
-                              setEditForm({ ...editForm, producedBy: e.target.value })
-                            }
-                          >
-                            <option value="">No baker yet</option>
-                            {staff
-                              .filter((s) => s.role === "karigar" || s.role === "owner" || s.role === "supervisor")
-                              .map((s) => (
-                                <option key={s.id} value={s.id}>
-                                  {s.full_name} ({s.role})
-                                </option>
-                              ))}
-                          </select>
-                        </Field>
-                        <CustomFieldsForm
-                          defs={customFields.production_order}
-                          values={editValues}
-                          onChange={setEditValues}
-                        />
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            className={btnCls}
-                            disabled={busy}
-                            onClick={() => void saveEdit(o)}
-                          >
-                            Save changes
-                          </button>
-                          <button
-                            type="button"
-                            className={btnGhostCls}
-                            disabled={busy}
-                            onClick={() => setEditingId(null)}
-                          >
-                            Cancel edit
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {completingId === o.id && (
-                      <div className="mt-4 space-y-3 border-t pt-4">
-                        <Field label="How many were actually made">
-                          <input
-                            className={inputCls}
-                            type="number"
-                            step="0.001"
-                            min="0"
-                            value={completeForm.actualYieldQty}
-                            onChange={(e) =>
-                              setCompleteForm({ ...completeForm, actualYieldQty: e.target.value })
-                            }
-                          />
-                        </Field>
-                        <Field label="Wastage (units lost)">
-                          <input
-                            className={inputCls}
-                            type="number"
-                            step="0.001"
-                            min="0"
-                            value={completeForm.wastageQty}
-                            onChange={(e) =>
-                              setCompleteForm({ ...completeForm, wastageQty: e.target.value })
-                            }
-                          />
-                        </Field>
-                        <Field label="Wastage reason (needed if anything was wasted)">
-                          <input
-                            className={inputCls}
-                            type="text"
-                            value={completeForm.wastageReason}
-                            onChange={(e) =>
-                              setCompleteForm({ ...completeForm, wastageReason: e.target.value })
-                            }
-                          />
-                        </Field>
-                        <Field label="Supervisor PIN (only if you made more than planned)">
-                          <input
-                            className={inputCls}
-                            type="password"
-                            inputMode="numeric"
-                            autoComplete="off"
-                            value={completeForm.approvalPin}
-                            onChange={(e) =>
-                              setCompleteForm({ ...completeForm, approvalPin: e.target.value })
-                            }
-                          />
-                        </Field>
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            className={btnCls}
-                            disabled={busy}
-                            onClick={() => void submitComplete(o)}
-                          >
-                            Complete order
-                          </button>
-                          <button
-                            type="button"
-                            className={btnGhostCls}
-                            disabled={busy}
-                            onClick={() => setCompletingId(null)}
-                          >
-                            Not yet
-                          </button>
-                        </div>
-                      </div>
-                    )}
                   </div>
                 ))}
               </div>
@@ -1101,7 +1053,7 @@ export default function KarkhanaApp() {
               >
                 {dashboard.rawMaterials.length === 0 ? (
                   <EmptyNote>
-                    No raw materials yet — add them in Products with Sellable off.
+                    No raw materials yet — add them on the Raw Materials page.
                   </EmptyNote>
                 ) : (
                   <div className="space-y-3">
@@ -1123,124 +1075,11 @@ export default function KarkhanaApp() {
                             type="button"
                             className={btnGhostCls}
                             disabled={busy}
-                            onClick={() =>
-                              editingMaterialId === m.productId
-                                ? setEditingMaterialId(null)
-                                : startMaterialEdit(m)
-                            }
+                            onClick={() => startMaterialEdit(m)}
                           >
-                            {editingMaterialId === m.productId ? "Close edit" : "Edit"}
+                            Edit
                           </button>
                         </div>
-                        {editingMaterialId === m.productId && (
-                          <div className="mt-4 space-y-3 border-t pt-4">
-                            <Field label="Name">
-                              <input
-                                className={inputCls}
-                                type="text"
-                                value={materialForm.name}
-                                onChange={(e) =>
-                                  setMaterialForm({ ...materialForm, name: e.target.value })
-                                }
-                              />
-                            </Field>
-                            <Field label="Unit">
-                              <select
-                                className={selectCls}
-                                value={materialForm.baseUnit}
-                                disabled={m.onHand !== 0}
-                                onChange={(e) =>
-                                  setMaterialForm({ ...materialForm, baseUnit: e.target.value })
-                                }
-                              >
-                                {Array.from(new Set([m.baseUnit, ...BASE_UNITS])).map((u) => (
-                                  <option key={u} value={u}>
-                                    {u}
-                                  </option>
-                                ))}
-                              </select>
-                              {m.onHand !== 0 && (
-                                <p className="mt-1 text-sm text-muted">
-                                  The unit can only be changed when stock is 0.
-                                </p>
-                              )}
-                            </Field>
-                            <Field label="Low-stock level (warn below this)">
-                              <input
-                                className={inputCls}
-                                type="number"
-                                min="0"
-                                step="1"
-                                placeholder="Tenant default"
-                                value={materialForm.lowStockAlert}
-                                onChange={(e) =>
-                                  setMaterialForm({ ...materialForm, lowStockAlert: e.target.value })
-                                }
-                              />
-                            </Field>
-                            <CustomFieldsForm
-                              defs={customFields.raw_material}
-                              values={materialValues}
-                              onChange={setMaterialValues}
-                            />
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                className={btnCls}
-                                disabled={busy}
-                                onClick={() => void saveMaterial(m)}
-                              >
-                                Save changes
-                              </button>
-                              <button
-                                type="button"
-                                className={btnGhostCls}
-                                disabled={busy}
-                                onClick={() => setEditingMaterialId(null)}
-                              >
-                                Cancel edit
-                              </button>
-                            </div>
-                            <div className="border-t pt-4">
-                              <p className="mb-2 text-sm font-semibold">
-                                Adjust stock (recorded with a reason)
-                              </p>
-                              <div className="flex flex-wrap items-end gap-2">
-                                <Field label="Add or remove (use − to remove)">
-                                  <input
-                                    className={inputCls}
-                                    type="number"
-                                    step="0.001"
-                                    value={adjustQty}
-                                    onChange={(e) => setAdjustQty(e.target.value)}
-                                    style={{ maxWidth: 160 }}
-                                  />
-                                </Field>
-                                <Field label="Reason">
-                                  <select
-                                    className={selectCls}
-                                    value={adjustReason}
-                                    onChange={(e) => setAdjustReason(e.target.value)}
-                                  >
-                                    {ADJUST_REASONS.map((r) => (
-                                      <option key={r.code} value={r.code}>
-                                        {r.label}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </Field>
-                                <button
-                                  type="button"
-                                  className={btnGhostCls}
-                                  disabled={busy}
-                                  onClick={() => void adjustMaterial(m)}
-                                >
-                                  Adjust stock
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        )}
                       </div>
                     ))}
                   </div>
@@ -1407,6 +1246,323 @@ export default function KarkhanaApp() {
         </>
       ) : null}
       </div>
+
+      {createOpen ? (
+        <BakeryPopup
+          title="New production order"
+          subtitle="A draft to start with — the section comes from the recipe."
+          onClose={() => setCreateOpen(false)}
+          onSubmit={() => void createOrder()}
+          submitLabel="Create draft"
+          busy={busy}
+          error={popupError}
+        >
+          <div style={{ display: "grid", gap: 12 }}>
+            <Field label="Recipe">
+              <select
+                className={selectCls}
+                value={createForm.recipeId}
+                onChange={(e) => setCreateForm({ ...createForm, recipeId: e.target.value })}
+                autoFocus
+              >
+                <option value="">Select a recipe…</option>
+                {recipes.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name} — {r.finishedProductName}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Planned quantity">
+              <input
+                className={inputCls}
+                type="number"
+                min="0.001"
+                step="0.001"
+                value={createForm.plannedQty}
+                onChange={(e) => setCreateForm({ ...createForm, plannedQty: e.target.value })}
+              />
+            </Field>
+            <Field label="Planned date">
+              <input
+                className={inputCls}
+                type="date"
+                value={createForm.plannedDate}
+                onChange={(e) => setCreateForm({ ...createForm, plannedDate: e.target.value })}
+              />
+            </Field>
+          </div>
+        </BakeryPopup>
+      ) : null}
+
+      {startOrder ? (
+        <BakeryPopup
+          title={`Start order ${startOrder.orderNo}?`}
+          subtitle="Starting locks the recipe snapshot for this order. Raw stock is only deducted when the order is completed."
+          onClose={() => setStartOrder(null)}
+          onSubmit={() =>
+            void act(startOrder, "start", startPin.trim() ? { approvalPin: startPin.trim() } : {})
+          }
+          submitLabel="Start production"
+          busy={busy}
+          error={popupError}
+        >
+          <Field label="Supervisor PIN (only if raw stock is short)">
+            <input
+              className={inputCls}
+              type="password"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="PIN"
+              value={startPin}
+              onChange={(e) => setStartPin(e.target.value)}
+              autoFocus
+            />
+          </Field>
+        </BakeryPopup>
+      ) : null}
+
+      {completeOrder ? (
+        <BakeryPopup
+          title={`Complete order ${completeOrder.orderNo}?`}
+          subtitle="Raw material is deducted oldest batch first (FEFO) and the finished batch is created at Production."
+          onClose={() => setCompleteOrder(null)}
+          onSubmit={() => void submitComplete()}
+          submitLabel="Complete order"
+          busy={busy}
+          error={popupError}
+        >
+          <div style={{ display: "grid", gap: 12 }}>
+            <Field label="How many were actually made">
+              <input
+                className={inputCls}
+                type="number"
+                step="0.001"
+                min="0"
+                value={completeForm.actualYieldQty}
+                onChange={(e) =>
+                  setCompleteForm({ ...completeForm, actualYieldQty: e.target.value })
+                }
+                autoFocus
+              />
+            </Field>
+            <Field label="Wastage (units lost)">
+              <input
+                className={inputCls}
+                type="number"
+                step="0.001"
+                min="0"
+                value={completeForm.wastageQty}
+                onChange={(e) =>
+                  setCompleteForm({ ...completeForm, wastageQty: e.target.value })
+                }
+              />
+            </Field>
+            <Field label="Wastage reason (needed if anything was wasted)">
+              <input
+                className={inputCls}
+                type="text"
+                value={completeForm.wastageReason}
+                onChange={(e) =>
+                  setCompleteForm({ ...completeForm, wastageReason: e.target.value })
+                }
+              />
+            </Field>
+            <Field label="Supervisor PIN (only if you made more than planned)">
+              <input
+                className={inputCls}
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                value={completeForm.approvalPin}
+                onChange={(e) =>
+                  setCompleteForm({ ...completeForm, approvalPin: e.target.value })
+                }
+              />
+            </Field>
+          </div>
+        </BakeryPopup>
+      ) : null}
+
+      {cancelOrder ? (
+        <BakeryPopup
+          title={`Cancel order ${cancelOrder.orderNo}?`}
+          subtitle="Nothing was deducted yet, and cancelling deducts nothing."
+          onClose={() => setCancelOrder(null)}
+          onSubmit={() => void act(cancelOrder, "cancel")}
+          submitLabel="Cancel order"
+          busy={busy}
+          error={popupError}
+        >
+          <p style={{ margin: 0 }}>
+            {cancelOrder.recipeName} — {qty(cancelOrder.plannedQty)} {cancelOrder.yieldUnit}{" "}
+            of {cancelOrder.finishedProductName}.
+          </p>
+        </BakeryPopup>
+      ) : null}
+
+      {editOrder ? (
+        <BakeryPopup
+          title={`Edit order ${editOrder.orderNo}`}
+          subtitle="Change the quantity, recipe (drafts only) or baker — the order stays on this page."
+          onClose={() => setEditOrder(null)}
+          onSubmit={() => void saveEdit()}
+          submitLabel="Save changes"
+          busy={busy}
+          error={popupError}
+        >
+          <div style={{ display: "grid", gap: 12 }}>
+            <Field label="How many to make">
+              <input
+                className={inputCls}
+                type="number"
+                step="0.001"
+                min="0"
+                value={editForm.plannedQty}
+                onChange={(e) => setEditForm({ ...editForm, plannedQty: e.target.value })}
+                autoFocus
+              />
+            </Field>
+            {editOrder.status === "draft" ? (
+              <Field label="Recipe">
+                <select
+                  className={selectCls}
+                  value={editForm.recipeId}
+                  onChange={(e) => setEditForm({ ...editForm, recipeId: e.target.value })}
+                >
+                  {recipes.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name} — {r.finishedProductName}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            ) : null}
+            <Field label="Baker">
+              <select
+                className={selectCls}
+                value={editForm.producedBy}
+                onChange={(e) => setEditForm({ ...editForm, producedBy: e.target.value })}
+              >
+                <option value="">No baker yet</option>
+                {staff
+                  .filter(
+                    (s) => s.role === "karigar" || s.role === "owner" || s.role === "supervisor",
+                  )
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.full_name} ({s.role})
+                    </option>
+                  ))}
+              </select>
+            </Field>
+            <CustomFieldsForm
+              defs={customFields.production_order}
+              values={editValues}
+              onChange={setEditValues}
+            />
+          </div>
+        </BakeryPopup>
+      ) : null}
+
+      {editMaterial ? (
+        <BakeryPopup
+          title={`Edit raw material — ${editMaterial.name}`}
+          subtitle={`${qty(editMaterial.onHand)} ${editMaterial.baseUnit} on hand · ${editMaterial.batches.length} batch(es)`}
+          onClose={() => setEditMaterial(null)}
+          onSubmit={() => void saveMaterial()}
+          submitLabel="Save changes"
+          busy={busy}
+          error={popupError}
+        >
+          <div style={{ display: "grid", gap: 12 }}>
+            <Field label="Name">
+              <input
+                className={inputCls}
+                type="text"
+                value={materialForm.name}
+                onChange={(e) => setMaterialForm({ ...materialForm, name: e.target.value })}
+                autoFocus
+              />
+            </Field>
+            <Field label="Unit">
+              <select
+                className={selectCls}
+                value={materialForm.baseUnit}
+                disabled={editMaterial.onHand !== 0}
+                onChange={(e) => setMaterialForm({ ...materialForm, baseUnit: e.target.value })}
+              >
+                {Array.from(new Set([editMaterial.baseUnit, ...BASE_UNITS])).map((u) => (
+                  <option key={u} value={u}>
+                    {u}
+                  </option>
+                ))}
+              </select>
+              {editMaterial.onHand !== 0 ? (
+                <p className="mt-1 text-sm text-muted">
+                  The unit can only be changed when stock is 0.
+                </p>
+              ) : null}
+            </Field>
+            <Field label="Low-stock level (warn below this)">
+              <input
+                className={inputCls}
+                type="number"
+                min="0"
+                step="1"
+                placeholder="Tenant default"
+                value={materialForm.lowStockAlert}
+                onChange={(e) =>
+                  setMaterialForm({ ...materialForm, lowStockAlert: e.target.value })
+                }
+              />
+            </Field>
+            <CustomFieldsForm
+              defs={customFields.raw_material}
+              values={materialValues}
+              onChange={setMaterialValues}
+            />
+            <div className="border-t pt-4">
+              <p className="mb-2 text-sm font-semibold">
+                Adjust stock (recorded with a reason)
+              </p>
+              <div className="flex flex-wrap items-end gap-2">
+                <Field label="Add or remove (use − to remove)">
+                  <input
+                    className={inputCls}
+                    type="number"
+                    step="0.001"
+                    value={adjustQty}
+                    onChange={(e) => setAdjustQty(e.target.value)}
+                    style={{ maxWidth: 160 }}
+                  />
+                </Field>
+                <Field label="Reason">
+                  <select
+                    className={selectCls}
+                    value={adjustReason}
+                    onChange={(e) => setAdjustReason(e.target.value)}
+                  >
+                    {ADJUST_REASONS.map((r) => (
+                      <option key={r.code} value={r.code}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <button
+                  type="button"
+                  className={btnGhostCls}
+                  disabled={busy}
+                  onClick={() => void adjustMaterial()}
+                >
+                  Adjust stock
+                </button>
+              </div>
+            </div>
+          </div>
+        </BakeryPopup>
+      ) : null}
     </div>
   );
 }
