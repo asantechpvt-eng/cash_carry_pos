@@ -149,6 +149,14 @@ export default function RecipesApp() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [scaleRecipeId, setScaleRecipeId] = useState("");
   const [scaleQty, setScaleQty] = useState("");
+  // New-section popup (owner Dec 27) — a section is created from
+  // this page too, in a popup, through the same departments API the
+  // Sections page uses. No navigation away.
+  const [sectionPopupOpen, setSectionPopupOpen] = useState(false);
+  const [sectionName, setSectionName] = useState("");
+  const [sectionCode, setSectionCode] = useState("");
+  const [sectionError, setSectionError] = useState<string | null>(null);
+  const [sectionBusy, setSectionBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -212,6 +220,54 @@ export default function RecipesApp() {
     setError(null);
     setNotice(null);
     setPopupOpen(true);
+  }
+
+  function openNewSection() {
+    setSectionName("");
+    setSectionCode("");
+    setSectionError(null);
+    setNotice(null);
+    setSectionPopupOpen(true);
+  }
+
+  async function createSection() {
+    const name = sectionName.trim();
+    if (!name) {
+      setSectionError("Give the new section a name first");
+      return;
+    }
+    // Instant duplicate check against the loaded list (the server
+    // enforces the same rule case-insensitively and stays the
+    // backstop).
+    if (sections.some((s) => s.name.trim().toLowerCase() === name.toLowerCase())) {
+      setSectionError(`A section named “${name}” already exists`);
+      return;
+    }
+    setSectionError(null);
+    setSectionBusy(true);
+    try {
+      const data = await apiPost<{ department: { id: string; name: string } }>(
+        "/api/retail/departments",
+        {
+          name,
+          code: sectionCode.trim() || null,
+          isProductionSection: true,
+        },
+      );
+      setSections((ss) =>
+        ss.some((s) => s.id === data.department.id)
+          ? ss
+          : [...ss, { id: data.department.id, name: data.department.name }],
+      );
+      setSectionPopupOpen(false);
+      setNotice(
+        `Section “${data.department.name}” created — it is in the filter above and in the recipe form`,
+      );
+    } catch (e) {
+      setSectionError(e instanceof Error ? e.message : "Could not create the section");
+    } finally {
+      setSectionBusy(false);
+    }
   }
 
   useBakeryListShortcuts({
@@ -382,9 +438,14 @@ export default function RecipesApp() {
         subtitle="Step 2: each recipe says how much raw material one batch needs. Then make a Production Order from it."
         back="sidebar"
         actions={
-          <button type="button" className={btnCls} onClick={openNew}>
-            + New recipe
-          </button>
+          <>
+            <button type="button" className={btnCls} onClick={openNewSection}>
+              + New section
+            </button>
+            <button type="button" className={btnCls} onClick={openNew}>
+              + New recipe
+            </button>
+          </>
         }
       />
       {loaded ? (
@@ -827,6 +888,37 @@ export default function RecipesApp() {
         </>
       )}
       </div>
+      {sectionPopupOpen ? (
+        <BakeryPopup
+          title="New section"
+          subtitle="A section is a production team — Biscuit Making, Bread Making, Cake Making. The new section appears in the filter above and in the recipe form right away."
+          onClose={() => setSectionPopupOpen(false)}
+          onSubmit={() => void createSection()}
+          submitLabel="Create section"
+          busy={sectionBusy}
+          error={sectionError}
+        >
+          <div style={{ display: "grid", gap: 12 }}>
+            <Field label="Section name">
+              <input
+                className={inputCls}
+                value={sectionName}
+                onChange={(e) => setSectionName(e.target.value)}
+                placeholder="Pastry Making"
+                autoFocus
+              />
+            </Field>
+            <Field label="Code (optional)">
+              <input
+                className={inputCls}
+                value={sectionCode}
+                onChange={(e) => setSectionCode(e.target.value)}
+                placeholder="PST"
+              />
+            </Field>
+          </div>
+        </BakeryPopup>
+      ) : null}
       {confirmTarget ? (
         <BakeryPopup
           title={
