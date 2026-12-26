@@ -66,3 +66,47 @@ export function shouldReclaimEntryFocus(s: EntryFocusSnapshot): boolean {
   if (s.popupOpen || s.gateBlocking) return false;
   return s.activeKind === "none";
 }
+
+export interface EntryFocusWatchdogSnapshot extends EntryFocusSnapshot {
+  /** The app window itself holds OS focus (a blur to another
+   *  app must never be "repaired" by yanking focus back). */
+  windowFocused: boolean;
+  /** The pointer is currently held down (a drag / text
+   *  selection in progress — never interrupt it). */
+  pointerHeld: boolean;
+}
+
+/** Watchdog decision (owner Dec 27, 2026 video: the Dec 25
+ *  focusout guard was not enough — on his PC the Classic entry
+ *  field's cursor would not activate AT ALL, click after click;
+ *  the screen also kept refreshing under the big sync). The
+ *  focusout guard only fires when focus LEAVES an element; a
+ *  click that never lands (swallowed while the renderer is
+ *  busy), a field node replaced mid-click, or a recovery
+ *  reload produces no focusout to react to, so the box stayed
+ *  dead. The watchdog re-checks on a short interval with the
+ *  same narrow rule as the guard — focus sitting NOWHERE, no
+ *  popup/gate, window focused, pointer not held — and only
+ *  then puts the cursor back in the entry/search field. Any
+ *  real focus holder is never fought, exactly like the guard. */
+export function shouldWatchdogReclaimEntryFocus(
+  s: EntryFocusWatchdogSnapshot,
+): boolean {
+  if (!s.windowFocused || s.pointerHeld) return false;
+  return shouldReclaimEntryFocus(s);
+}
+
+/** Click insurance decision: after a click on the entry/search
+ *  field itself, focus it explicitly ONLY when the click did
+ *  not already land focus there (a prevented or swallowed
+ *  mousedown leaves the field unfocused even though the click
+ *  event still fires). When the field already holds focus the
+ *  click is left completely alone, so an ordinary click never
+ *  resets the caret or the selection. */
+export function shouldFocusEntryAfterClick(
+  activeEl: ActiveElementLike | null,
+  entryEl: ActiveElementLike | null,
+): boolean {
+  if (!entryEl) return false;
+  return activeEl !== entryEl;
+}

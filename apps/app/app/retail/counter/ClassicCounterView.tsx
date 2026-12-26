@@ -182,7 +182,9 @@ import {
 } from "@/lib/retail-classic-print";
 import {
   classifyActiveElement,
+  shouldFocusEntryAfterClick,
   shouldReclaimEntryFocus,
+  shouldWatchdogReclaimEntryFocus,
 } from "@/lib/retail-entry-focus";
 import type { RetailCounterRate } from "@/lib/retail-counter-rate";
 import type { RetailCounterView } from "@/lib/retail-counter-view";
@@ -2517,24 +2519,24 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
   // se kabhi nahi ladhta. Faisla lib/retail-entry-focus
   // mein pin hai.
   useEffect(() => {
+    const popupOpenNow = () =>
+      openCounterPopupLabels().length > 0 ||
+      openPanel !== null ||
+      billSearchOpen ||
+      recentBillsOpen ||
+      customerFormOpen ||
+      deleteRowOpen ||
+      productListOpen;
     const onFocusOut = () => {
       requestAnimationFrame(() => {
         if (!entryRef.current) return;
-        const popupOpen =
-          openCounterPopupLabels().length > 0 ||
-          openPanel !== null ||
-          billSearchOpen ||
-          recentBillsOpen ||
-          customerFormOpen ||
-          deleteRowOpen ||
-          productListOpen;
         if (
           shouldReclaimEntryFocus({
             activeKind: classifyActiveElement(
               document.activeElement,
               entryRef.current,
             ),
-            popupOpen,
+            popupOpen: popupOpenNow(),
             gateBlocking: false,
           })
         ) {
@@ -2543,7 +2545,53 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
       });
     };
     window.addEventListener("focusout", onFocusOut);
-    return () => window.removeEventListener("focusout", onFocusOut);
+    // Focus watchdog (owner Dec 27, 2026 video: entry field
+    // ka cursor click par bhi active hi nahi ho raha tha,
+    // bilkul fail — aur screen bar bar refresh hoti rahi).
+    // focusout guard unhi sooraton mein chalta hai jahan
+    // focus kisi element se NIKLA ho; jo click renderer ke
+    // busy honay par beech mein hi ruk jaye, field ka node
+    // badal jaye, ya page recovery reload ho jaye, wahan
+    // focusout aata hi nahi aur field mari hui reh jati hai.
+    // Watchdog har 500ms wahi narrow faisla dohrata hai:
+    // focus KAHIN NAHI hai, koi popup/panel nahi, window
+    // focused hai, pointer daba hua nahi — tab hi cursor
+    // entry par wapas. Kisi asal field/button se kabhi
+    // nahi ladhta (faisla lib/retail-entry-focus mein pin).
+    let pointerHeld = false;
+    const onPointerDown = () => {
+      pointerHeld = true;
+    };
+    const onPointerUp = () => {
+      pointerHeld = false;
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("pointerup", onPointerUp, true);
+    window.addEventListener("pointercancel", onPointerUp, true);
+    const watchdog = window.setInterval(() => {
+      if (!entryRef.current) return;
+      if (
+        shouldWatchdogReclaimEntryFocus({
+          activeKind: classifyActiveElement(
+            document.activeElement,
+            entryRef.current,
+          ),
+          popupOpen: popupOpenNow(),
+          gateBlocking: false,
+          windowFocused: document.hasFocus(),
+          pointerHeld,
+        })
+      ) {
+        entryRef.current.focus();
+      }
+    }, 500);
+    return () => {
+      window.removeEventListener("focusout", onFocusOut);
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("pointerup", onPointerUp, true);
+      window.removeEventListener("pointercancel", onPointerUp, true);
+      window.clearInterval(watchdog);
+    };
   }, [
     openPanel,
     billSearchOpen,
@@ -3574,6 +3622,23 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                 setEntryPriceText(null);
               }
               onSearchChange(e.target.value);
+            }}
+            onClick={(e) => {
+              // Click insurance (owner Dec 27, 2026): click
+              // ke bawajood cursor active na honay ki soorat
+              // mein — mousedown kahin ruk jaye to click phir
+              // bhi aata hai; field focused na ho to yahin
+              // focus pakka kar do. Pehle se focused ho to
+              // click ko bilkul nahi chherte (caret/selection
+              // apni jagah rehti hai).
+              if (
+                shouldFocusEntryAfterClick(
+                  document.activeElement,
+                  e.currentTarget,
+                )
+              ) {
+                e.currentTarget.focus();
+              }
             }}
             onKeyDown={onEntryKeyDown}
             aria-label="Barcode or name — scan, type a code or search by name, Enter adds the item"
