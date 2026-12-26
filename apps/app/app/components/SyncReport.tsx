@@ -44,6 +44,10 @@ export interface SyncProgressView {
   pendingAfter?: number;
   ok?: boolean;
   error?: string;
+  /** Records the presence check proved were already on
+   *  the live server — not sent again, not waiting
+   *  (owner Dec 27, 2026). */
+  alreadyOnLive?: number;
 }
 
 export interface SyncTestResult {
@@ -195,6 +199,17 @@ export function SyncProgressBar({
     const s = Math.max(0, progress?.sent?.[c.id] ?? 0);
     return { id: c.id, label: c.label, queued: q, sent: s, left: Math.max(0, q - s) };
   }).filter((r) => r.queued > 0 || r.sent > 0);
+  // Already-on-live line (owner Dec 27, 2026): records the
+  // presence check proved were already on the live server
+  // are shown as their own fact — they are NOT part of the
+  // queued total and were NOT sent again, so "waiting" is
+  // only ever the real remainder.
+  const alreadyOnLive = Math.max(0, progress?.alreadyOnLive ?? 0);
+  const alreadyLine = alreadyOnLive > 0 ? (
+    <p className="mt-1 text-[11px] font-extrabold text-emerald-700">
+      {alreadyOnLive.toLocaleString()} record(s) already on Live — checked, not sent again
+    </p>
+  ) : null;
   const catStrip =
     catRows.length > 0 && (phase !== "done" || doneBad) ? (
       <div className="mt-2 space-y-1 border-t border-[#ead9b0]/70 pt-1.5">
@@ -241,6 +256,7 @@ export function SyncProgressBar({
             style={{ width: `${pct ?? 0}%` }}
           />
         </div>
+        {alreadyLine}
         {catStrip}
       </div>
     );
@@ -288,6 +304,7 @@ export function SyncProgressBar({
           />
         )}
       </div>
+      {alreadyLine}
       {catStrip}
     </div>
   );
@@ -532,6 +549,11 @@ export default function SyncReport({
                     Needs attention
                   </span>
                 ) : null}
+                {row.running ? (
+                  <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-black text-amber-700 ring-1 ring-amber-200">
+                    In progress
+                  </span>
+                ) : null}
               </p>
               <div className="mt-1 flex flex-wrap gap-1.5">
                 {Object.entries(row.sent).map(([cat, n]) => (
@@ -550,6 +572,11 @@ export default function SyncReport({
                     ↓ {CATEGORY_LABEL[cat] ?? cat}: {n.toLocaleString()}
                   </span>
                 ))}
+                {(row.alreadyOnLive ?? 0) > 0 ? (
+                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-200">
+                    ✓ {(row.alreadyOnLive ?? 0).toLocaleString()} already on Live — not sent again
+                  </span>
+                ) : null}
               </div>
               {row.error ? (
                 <p className="mt-1 text-xs font-semibold text-red-700">{row.error}</p>

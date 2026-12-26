@@ -111,17 +111,51 @@ export async function PUT(
           }
         }
       }
-      await client.query(
-        `DELETE FROM retail_customer_prices WHERE customer_id = $1`,
+      // Identity-preserving replace (owner Dec 27, 2026),
+      // same rule as branch prices: an override that stays
+      // keeps its id (price + updated_at updated in place),
+      // a new one inserts, only removed ones are deleted —
+      // a DELETE-all + INSERT gave every row a new id on
+      // every save and the offline pull could never match
+      // the replacement to the row it already held, so stale
+      // customer prices piled up offline.
+      const existing = await client.query(
+        `SELECT id, product_id, unit_id FROM retail_customer_prices
+          WHERE customer_id = $1`,
         [id],
       );
+      const keyOf = (productId: unknown, unitId: unknown) =>
+        `${String(productId)}|${unitId == null ? "" : String(unitId)}`;
+      const existingByKey = new Map(
+        existing.rows.map((r) => [keyOf(r.product_id, r.unit_id), String(r.id)]),
+      );
+      const kept = new Set<string>();
       for (const o of parsed.overrides) {
-        await client.query(
-          `INSERT INTO retail_customer_prices
-             (tenant_id, customer_id, product_id, unit_id, price_paisa)
-           VALUES ($1, $2, $3, $4, $5)`,
-          [session.tenantId, id, o.product_id, o.unit_id, o.price_paisa],
-        );
+        const existingId = existingByKey.get(keyOf(o.product_id, o.unit_id));
+        if (existingId) {
+          kept.add(existingId);
+          await client.query(
+            `UPDATE retail_customer_prices
+                SET price_paisa = $2, updated_at = now()
+              WHERE id = $1`,
+            [existingId, o.price_paisa],
+          );
+        } else {
+          await client.query(
+            `INSERT INTO retail_customer_prices
+               (tenant_id, customer_id, product_id, unit_id, price_paisa)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [session.tenantId, id, o.product_id, o.unit_id, o.price_paisa],
+          );
+        }
+      }
+      for (const r of existing.rows) {
+        if (!kept.has(String(r.id))) {
+          await client.query(
+            `DELETE FROM retail_customer_prices WHERE id = $1`,
+            [r.id],
+          );
+        }
       }
       return { count: parsed.overrides.length };
     });

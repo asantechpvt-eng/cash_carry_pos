@@ -74,7 +74,21 @@ function totalOf(counts) {
   return Object.values(counts).reduce((a, b) => a + b, 0);
 }
 
-/** Build one history entry from a finished run's real tallies. */
+/** Build one history entry from a run's real tallies.
+ *  `running` marks an entry written WHILE the run is still
+ *  moving (owner Dec 27, 2026): tallies used to land only
+ *  when a run finished cleanly, so the big runs that were
+ *  interrupted — exactly the runs the owner asked about —
+ *  left no entry at all and the report showed an old small
+ *  run's numbers ("Products 19") beside a live catalog of
+ *  thousands. The worker now rewrites its own entry as the
+ *  tallies grow and finalises it at the end; an entry left
+ *  `running` by a stopped process still tells the truth
+ *  about what really moved before it stopped.
+ *  `alreadyOnLive` counts the records a presence check
+ *  proved were already on the live server at the run's
+ *  start — they were not sent and are not movement, but the
+ *  owner asked to SEE that figure next to what did move. */
 export function buildSyncHistoryEntry({
   at,
   mode,
@@ -83,6 +97,8 @@ export function buildSyncHistoryEntry({
   received,
   pendingAfter,
   error,
+  running,
+  alreadyOnLive,
 } = {}) {
   const s = cleanCounts(sent);
   const r = cleanCounts(received);
@@ -98,6 +114,10 @@ export function buildSyncHistoryEntry({
       ? Math.max(0, Math.floor(Number(pendingAfter)))
       : null,
     error: error ? String(error).slice(0, 300) : null,
+    running: running === true,
+    alreadyOnLive: Number.isFinite(Number(alreadyOnLive))
+      ? Math.max(0, Math.floor(Number(alreadyOnLive)))
+      : 0,
   };
 }
 
@@ -110,6 +130,16 @@ export function appendSyncHistory(list, entry, cap = SYNC_HISTORY_CAP) {
   const quiet = entry.sentTotal === 0 && entry.receivedTotal === 0;
   if (quiet && entry.ok) return cur.slice(0, cap);
   return [entry, ...cur].slice(0, cap);
+}
+
+/** Insert or replace the entry with the same `at` (a run
+ *  rewrites its own entry while it moves, then finalises it).
+ *  Newest first, capped, same as appendSyncHistory. */
+export function upsertSyncHistoryEntry(list, entry, cap = SYNC_HISTORY_CAP) {
+  const cur = Array.isArray(list) ? list.filter((e) => e && e.at) : [];
+  if (!entry) return cur.slice(0, cap);
+  const rest = cur.filter((e) => e.at !== entry.at);
+  return [entry, ...rest].slice(0, cap);
 }
 
 /** Parse a stored history file body; anything unreadable is an
@@ -128,6 +158,8 @@ export function parseSyncHistory(raw) {
         received: e.received,
         pendingAfter: e.pendingAfter,
         error: e.error,
+        running: e.running,
+        alreadyOnLive: e.alreadyOnLive,
       }))
       .slice(0, SYNC_HISTORY_CAP);
   } catch {

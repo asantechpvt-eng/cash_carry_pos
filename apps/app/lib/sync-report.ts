@@ -21,6 +21,15 @@ export interface SyncHistoryEntry {
   receivedTotal: number;
   pendingAfter: number | null;
   error: string | null;
+  /** True while the run is still moving (or stopped
+   *  mid-run): the entry is written incrementally by the
+   *  worker so an interrupted run still reports what
+   *  really moved (owner Dec 27, 2026). */
+  running?: boolean;
+  /** Records a presence check proved were already on the
+   *  live server at the run's start — not sent, not
+   *  waiting (owner Dec 27, 2026). */
+  alreadyOnLive?: number;
 }
 
 export type SyncPeriodPreset =

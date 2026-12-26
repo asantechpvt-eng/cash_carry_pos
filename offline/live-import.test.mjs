@@ -152,9 +152,12 @@ test("first sync full-imports paginated, maps tenant, archives demo; second is d
   // Delta pulls carry since=snapshot; stock, tenant settings and
   // the khata ledgers always re-snapshot (negative-stock mode
   // must match live; a backdated ledger entry would fall behind
-  // a created_at delta and khata would farq — slice C).
+  // a created_at delta and khata would farq — slice C). Price
+  // overrides re-snapshot too (owner Dec 27, 2026): the live
+  // save replaces the whole set, so only a full snapshot +
+  // reconcile can see an override removed on live.
   for (const call of calls) {
-    if (["stock_batches", "tenant_settings", "credit_transactions", "supplier_transactions", "retail_held_receipts", "offline_sync_settings"].includes(call.table)) assert.equal(call.since, null);
+    if (["stock_batches", "tenant_settings", "credit_transactions", "supplier_transactions", "retail_held_receipts", "offline_sync_settings", "retail_branch_prices", "retail_customer_prices"].includes(call.table)) assert.equal(call.since, null);
     else assert.equal(call.since, SNAPSHOT);
   }
 });

@@ -129,17 +129,54 @@ const branchRole = await sessionRole(session);
           }
         }
       }
-      await client.query(
-        `DELETE FROM retail_branch_prices WHERE branch_id = $1`,
+      // Identity-preserving replace (owner Dec 27, 2026):
+      // the old DELETE-all + INSERT gave every override a
+      // NEW id on every save, so the offline pull (keyed by
+      // id) could never match the replacement to the row it
+      // already held — stale price rows piled up on the
+      // offline computer beside the new ones and a live price
+      // change did not reliably take effect there. Now an
+      // override that stays keeps its id (price + updated_at
+      // updated in place), a new one inserts, and only the
+      // overrides actually removed are deleted.
+      const existing = await client.query(
+        `SELECT id, product_id, unit_id FROM retail_branch_prices
+          WHERE branch_id = $1`,
         [parsed.branchId],
       );
+      const keyOf = (productId: unknown, unitId: unknown) =>
+        `${String(productId)}|${unitId == null ? "" : String(unitId)}`;
+      const existingByKey = new Map(
+        existing.rows.map((r) => [keyOf(r.product_id, r.unit_id), String(r.id)]),
+      );
+      const kept = new Set<string>();
       for (const o of parsed.overrides) {
-        await client.query(
-          `INSERT INTO retail_branch_prices
-             (tenant_id, branch_id, product_id, unit_id, retail_price_paisa, wholesale_price_paisa)
-           VALUES ($1, $2, $3, $4, $5, $6)`,
-          [session.tenantId, parsed.branchId, o.product_id, o.unit_id, o.retail_price_paisa, o.wholesale_price_paisa],
-        );
+        const id = existingByKey.get(keyOf(o.product_id, o.unit_id));
+        if (id) {
+          kept.add(id);
+          await client.query(
+            `UPDATE retail_branch_prices
+                SET retail_price_paisa = $2, wholesale_price_paisa = $3,
+                    updated_at = now()
+              WHERE id = $1`,
+            [id, o.retail_price_paisa, o.wholesale_price_paisa],
+          );
+        } else {
+          await client.query(
+            `INSERT INTO retail_branch_prices
+               (tenant_id, branch_id, product_id, unit_id, retail_price_paisa, wholesale_price_paisa)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [session.tenantId, parsed.branchId, o.product_id, o.unit_id, o.retail_price_paisa, o.wholesale_price_paisa],
+          );
+        }
+      }
+      for (const r of existing.rows) {
+        if (!kept.has(String(r.id))) {
+          await client.query(
+            `DELETE FROM retail_branch_prices WHERE id = $1`,
+            [r.id],
+          );
+        }
       }
       return { count: parsed.overrides.length };
     });

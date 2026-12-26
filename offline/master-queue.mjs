@@ -176,11 +176,27 @@ export function masterEntityId(table, pk) {
  * arrived here by import were never trigger-queued, and a
  * fresh server has none of them. Payloads carry the full row
  * (device columns stripped, demo rows skipped), in the exact
- * shape the capture trigger + refresh produce, and already-
- * synced rows re-queue (the server dedupes by pk, so a row
- * the server already has is a no-op upsert, never a copy).
+ * shape the capture trigger + refresh produce.
+ *
+ * Presence first (owner Dec 27, 2026): re-sending rows the
+ * server already holds was the old behaviour — the server
+ * deduped them, but the owner watched the whole catalog count
+ * as "waiting" again on every Upload All / Send Again, the
+ * counting restarted from zero and the run took hours over
+ * no-op upserts. When the worker passes opts.presence, each
+ * table's rows are checked against the live server first
+ * (POST /api/offline-sync/presence): a row the server holds
+ * at the same or a newer updated_at is a PROVEN no-op under
+ * the receiver's newer-wins rule, so it is never queued and
+ * never sent — a pending outbox row for it is simply marked
+ * synced, and the row counts as alreadyOnLive, never as
+ * waiting. Only rows the server is missing, or holds older,
+ * queue and travel. When the check is unavailable (an older
+ * server, a network failure) presence answers null for that
+ * table and every row queues exactly as before — the check
+ * can only ever skip a proven no-op, never a needed send.
  */
-export async function queueAllMasters(client, log = console.log) {
+export async function queueAllMasters(client, log = console.log, opts = {}) {
   const tenant = await client
     .query(
       `SELECT id FROM tenants WHERE slug IN ('cashcarry', 'offline-demo')
@@ -189,15 +205,59 @@ export async function queueAllMasters(client, log = console.log) {
     .catch(() => ({ rows: [] }));
   const fallbackTenantId = tenant.rows[0]?.id ?? null;
   let queued = 0;
+  let alreadyOnLive = 0;
+  const presence = typeof opts.presence === "function" ? opts.presence : null;
   for (const table of MASTER_SYNC_TABLES) {
     const cols = masterPk(table);
     const res = await client
       .query(`SELECT * FROM ${table}`)
       .catch(() => ({ rows: [] }));
+    // One presence verdict per table (the fetcher chunks and
+    // may answer null = check unavailable for this table).
+    let verdicts = null;
+    if (presence && res.rows.length) {
+      const entries = [];
+      for (const row of res.rows) {
+        if (isDemoMasterRow(table, row)) continue;
+        const pk = {};
+        for (const c of cols) pk[c] = row[c];
+        entries.push({
+          entityId: masterEntityId(table, pk),
+          pk,
+          updatedAt: row.updated_at ?? null,
+        });
+      }
+      verdicts = await presence(table, entries).catch(() => null);
+    }
     for (const row of res.rows) {
       if (isDemoMasterRow(table, row)) continue;
       const pk = {};
       for (const c of cols) pk[c] = row[c];
+      const entityId = masterEntityId(table, pk);
+      const verdict = verdicts?.get(entityId) ?? null;
+      const localAt = Date.parse(row.updated_at ?? "");
+      const serverAt = Date.parse(verdict?.updatedAt ?? "");
+      if (
+        verdict?.exists &&
+        Number.isFinite(localAt) &&
+        Number.isFinite(serverAt) &&
+        serverAt >= localAt
+      ) {
+        // Already on live at this version or newer: sending
+        // is a proven no-op, so the row never travels and
+        // never counts as waiting. A pending outbox row for
+        // it (a trigger caught an edit the server already
+        // has) settles in place.
+        alreadyOnLive++;
+        await client.query(
+          `UPDATE offline_outbox
+              SET synced_at = now(), last_error = NULL
+            WHERE entity = 'master' AND entity_id = $1
+              AND synced_at IS NULL AND parked_at IS NULL`,
+          [entityId],
+        ).catch(() => {});
+        continue;
+      }
       const payload = {
         table,
         pk,
@@ -215,15 +275,75 @@ export async function queueAllMasters(client, log = console.log) {
         [
           row.tenant_id ?? fallbackTenantId,
           row.branch_id ?? null,
-          masterEntityId(table, pk),
+          entityId,
           JSON.stringify(payload),
         ],
       );
       queued++;
     }
   }
-  if (queued) log(`[sync] queued all ${queued} master row(s) for first upload`);
-  return queued;
+  if (queued) log(`[sync] queued ${queued} master row(s) for upload`);
+  if (alreadyOnLive) {
+    log(`[sync] ${alreadyOnLive} master row(s) already on live — not sent again`);
+  }
+  return { queued, alreadyOnLive };
+}
+
+/**
+ * Tombstone settle (owner Dec 27, 2026): a master row deleted
+ * on this computer queues a delete for live. When the live
+ * server no longer holds that row either (it never arrived,
+ * or a live reset removed it), the delete has nothing to do —
+ * with a presence verdict of "absent" the outbox row is
+ * marked synced instead of travelling as a send that can only
+ * ever answer duplicate. When the server still holds the row
+ * the tombstone stays queued and the delete travels exactly
+ * as before. Runs AFTER refreshMasterPayloads, so payloads
+ * carry the current truth (deleted / row: null).
+ */
+export async function settleMasterTombstones(client, presence, log = console.log) {
+  if (typeof presence !== "function") return 0;
+  const pending = await client.query(
+    `SELECT id, entity_id, payload FROM offline_outbox
+      WHERE entity = 'master' AND synced_at IS NULL AND parked_at IS NULL
+        AND (payload ->> 'deleted')::boolean IS TRUE`,
+  ).catch(() => ({ rows: [] }));
+  if (!pending.rows.length) return 0;
+  const byTable = new Map();
+  for (const item of pending.rows) {
+    const table = item.payload?.table;
+    if (!MASTER_SYNC_TABLES.includes(table)) continue;
+    if (!byTable.has(table)) byTable.set(table, []);
+    byTable.get(table).push(item);
+  }
+  let settled = 0;
+  for (const [table, items] of byTable) {
+    const verdicts = await presence(
+      table,
+      items.map((item) => ({
+        entityId: String(item.entity_id),
+        pk: item.payload?.pk ?? {},
+        updatedAt: null,
+      })),
+    ).catch(() => null);
+    if (!verdicts) continue;
+    for (const item of items) {
+      const verdict = verdicts.get(String(item.entity_id));
+      if (verdict && !verdict.exists) {
+        await client.query(
+          `UPDATE offline_outbox
+              SET synced_at = now(), last_error = NULL
+            WHERE id = $1 AND synced_at IS NULL AND parked_at IS NULL`,
+          [item.id],
+        ).catch(() => {});
+        settled++;
+      }
+    }
+  }
+  if (settled) {
+    log(`[sync] ${settled} delete(s) already gone on live — settled without sending`);
+  }
+  return settled;
 }
 
 /** Demo-seed identities never travel to live. */

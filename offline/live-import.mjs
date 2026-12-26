@@ -49,8 +49,18 @@ export const IMPORT_TABLES = [
   { table: "products", pk: ["id"] },
   { table: "product_units", pk: ["id"] },
   { table: "product_barcodes", pk: ["id"] },
-  { table: "retail_branch_prices", pk: ["id"] },
-  { table: "retail_customer_prices", pk: ["id"] },
+  // Price overrides are a full snapshot with reconcile
+  // (owner Dec 27, 2026): the live save replaces the whole
+  // override set, so a delta-by-id pull could never see an
+  // override REMOVED on live — the stale row stayed on this
+  // computer forever beside its replacement and the till
+  // could price from the dead row. The set is small (only
+  // products with a branch/customer override), so every sync
+  // pulls it whole and rows that arrived from live but are
+  // gone there are reconciled away — a price changed or
+  // removed on live is exact on this computer after one sync.
+  { table: "retail_branch_prices", pk: ["id"], fullSnapshot: true },
+  { table: "retail_customer_prices", pk: ["id"], fullSnapshot: true },
   // Stock is a snapshot on every sync (under a thousand batches):
   // live qty wins after offline bills have pushed, and batches
   // gone from live are reconciled away locally.
@@ -226,7 +236,10 @@ function rowValues(spec, row, columns, localTenantId) {
     if (columns.has(field)) out[field] = null;
   }
   if (
-    (spec.table === "stock_batches" || spec.table === "retail_held_receipts") &&
+    (spec.table === "stock_batches" ||
+      spec.table === "retail_held_receipts" ||
+      spec.table === "retail_branch_prices" ||
+      spec.table === "retail_customer_prices") &&
     columns.has("offline_imported")
   ) {
     out.offline_imported = true;
@@ -903,6 +916,14 @@ export async function importLiveData({
     `ALTER TABLE retail_held_receipts
        ADD COLUMN IF NOT EXISTS offline_imported boolean NOT NULL DEFAULT false`,
   ).catch(() => {});
+  await client.query(
+    `ALTER TABLE retail_branch_prices
+       ADD COLUMN IF NOT EXISTS offline_imported boolean NOT NULL DEFAULT false`,
+  ).catch(() => {});
+  await client.query(
+    `ALTER TABLE retail_customer_prices
+       ADD COLUMN IF NOT EXISTS offline_imported boolean NOT NULL DEFAULT false`,
+  ).catch(() => {});
   const tenant = await client.query(
     `SELECT id FROM tenants WHERE slug IN ('cashcarry', 'offline-demo')
       ORDER BY slug LIMIT 1`,
@@ -1044,6 +1065,25 @@ export async function importLiveData({
         if (spec.fullSnapshot && done && spec.table === "stock_batches") {
           await client.query(
             `DELETE FROM stock_batches
+              WHERE tenant_id = $1 AND offline_imported = true
+                AND NOT (id::text = ANY($2::text[]))`,
+            [localTenantId, snapshotIds],
+          ).catch(() => {});
+        }
+        if (
+          spec.fullSnapshot &&
+          done &&
+          (spec.table === "retail_branch_prices" ||
+            spec.table === "retail_customer_prices")
+        ) {
+          // Price override reconcile (owner Dec 27, 2026): an
+          // override removed (or re-saved under a new identity)
+          // on live leaves this computer in the same sync.
+          // Only rows that ARRIVED from live reconcile away —
+          // an override created here and not yet pushed is
+          // never deleted by a pull.
+          await client.query(
+            `DELETE FROM ${spec.table}
               WHERE tenant_id = $1 AND offline_imported = true
                 AND NOT (id::text = ANY($2::text[]))`,
             [localTenantId, snapshotIds],

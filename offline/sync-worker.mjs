@@ -27,6 +27,7 @@ import {
   loadSyncSettings,
   pendingByCategory,
   pushEnabled,
+  syncServerOrigin,
 } from "./sync-categories.mjs";
 import {
   ensureMasterSyncTriggers,
@@ -34,6 +35,7 @@ import {
   queueAllMasters,
   recentSyncConflicts,
   refreshMasterPayloads,
+  settleMasterTombstones,
 } from "./master-queue.mjs";
 import { queueLocalRecords } from "./record-queue.mjs";
 import {
@@ -55,6 +57,7 @@ import {
   categoryForPushedRow,
   parseSyncHistory,
   pullCountsByCategory,
+  upsertSyncHistoryEntry,
 } from "./sync-history.mjs";
 
 export { loadSyncConfig } from "./sync-config.mjs";
@@ -67,7 +70,7 @@ import { loadSyncConfig } from "./sync-config.mjs";
  *  popup's progress bar shows real counts, never a fake
  *  animation. All writes are best-effort — reporting must
  *  never break syncing. */
-function makeRunReporter(dataDir, log) {
+function makeRunReporter(dataDir, log, runMode = "selected") {
   const sent = {};
   let queuedTotal = 0;
   // Per-category queued totals for THIS run (owner Dec 27,
@@ -78,6 +81,50 @@ function makeRunReporter(dataDir, log) {
   let queuedByCategory = {};
   let lastPhase = "starting";
   let lastProgressWrite = 0;
+  // Records a presence check proved were ALREADY on the live
+  // server (owner Dec 27, 2026): not sent, not waiting — the
+  // popup and the movement report show the figure so the
+  // owner can see why "waiting" is only the real remainder.
+  let alreadyOnLive = 0;
+  // Incremental movement history (owner Dec 27, 2026): the
+  // run's history entry is created on its FIRST real
+  // movement and rewritten as the tallies grow, then
+  // finalised at finish. Before this, an entry landed only
+  // when a run finished cleanly — the interrupted big runs
+  // left nothing, and the report showed an old small run's
+  // counts ("Products: 19") beside thousands of products
+  // already on live. A quiet run (nothing moved, nothing
+  // checked) still leaves no entry, exactly as before.
+  let entryAt = null;
+  const writeHistory = (running, final = {}) => {
+    if (!entryAt) return;
+    try {
+      const entry = buildSyncHistoryEntry({
+        at: entryAt,
+        mode: final.mode ?? runMode,
+        ok: running ? true : final.ok,
+        sent,
+        received: final.received ?? {},
+        pendingAfter: final.pendingAfter ?? null,
+        error: running ? null : (final.error ?? null),
+        running,
+        alreadyOnLive,
+      });
+      let list = [];
+      try {
+        list = parseSyncHistory(readFileSync(join(dataDir, SYNC_HISTORY_FILE), "utf8"));
+      } catch { /* first run */ }
+      writeFileSync(
+        join(dataDir, SYNC_HISTORY_FILE),
+        JSON.stringify(upsertSyncHistoryEntry(list, entry), null, 2),
+      );
+    } catch (e) {
+      log(`[sync] history write failed: ${e.message}`);
+    }
+  };
+  const ensureEntry = () => {
+    if (!entryAt) entryAt = new Date().toISOString();
+  };
   const writeProgress = (phase, extra = {}, force = false) => {
     const now = Date.now();
     if (!force && now - lastProgressWrite < 1500) return;
@@ -93,10 +140,12 @@ function makeRunReporter(dataDir, log) {
           queuedByCategory: { ...queuedByCategory },
           sentSoFar: Object.values(sent).reduce((a, b) => a + b, 0),
           sent: { ...sent },
+          alreadyOnLive,
           ...extra,
         }, null, 2),
       );
     } catch { /* progress is display only */ }
+    if (entryAt && phase !== "done") writeHistory(true);
   };
   return {
     // Owner Dec 24, 2026: the progress line must exist from the
@@ -120,13 +169,21 @@ function makeRunReporter(dataDir, log) {
       }
       writeProgress(lastPhase, {}, true);
     },
+    setAlreadyOnLive(n) {
+      alreadyOnLive = Math.max(0, Math.floor(Number(n) || 0));
+      if (alreadyOnLive > 0) ensureEntry();
+      writeProgress(lastPhase, {}, true);
+    },
     onPushed(row) {
       const cat = categoryForPushedRow(row) ?? "settings";
       sent[cat] = (sent[cat] ?? 0) + 1;
+      ensureEntry();
       writeProgress("sending");
     },
     receiving(receivedSoFar) {
-      writeProgress("receiving", { receivedSoFar: Math.max(0, Math.floor(Number(receivedSoFar) || 0)) }, true);
+      const n = Math.max(0, Math.floor(Number(receivedSoFar) || 0));
+      if (n > 0) ensureEntry();
+      writeProgress("receiving", { receivedSoFar: n }, true);
     },
     finish({ mode, ok, receivedCounts, pendingAfter, error }) {
       // The done stamp carries the outcome in full (owner
@@ -139,14 +196,32 @@ function makeRunReporter(dataDir, log) {
         pendingAfter: Math.max(0, Math.floor(Number(pendingAfter) || 0)),
         ...(error ? { error: String(error) } : {}),
       }, true);
+      const received = pullCountsByCategory(receivedCounts);
+      if (entryAt) {
+        // Finalise the entry this run has been updating while
+        // it moved — same `at`, running flag cleared, final
+        // tallies and outcome.
+        writeHistory(false, {
+          mode,
+          ok,
+          received,
+          pendingAfter,
+          error,
+        });
+        return;
+      }
+      // No movement ever started an entry: keep the old rule —
+      // a quiet successful run leaves no noise, a failed or
+      // receiving run still records itself.
       try {
         const entry = buildSyncHistoryEntry({
           mode,
           ok,
           sent,
-          received: pullCountsByCategory(receivedCounts),
+          received,
           pendingAfter,
           error,
+          alreadyOnLive,
         });
         let list = [];
         try {
@@ -326,7 +401,7 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
   // is everything ON both ways.
   let settings = loadSyncSettings(dataDir);
   let categories = settings.categories;
-  const reporter = makeRunReporter(dataDir, log);
+  const reporter = makeRunReporter(dataDir, log, mode);
   reporter.start();
   const base = cfg.serverUrl.replace(/\/$/, "");
   const client = new pg.Client({ connectionString: adminUrl });
@@ -616,12 +691,71 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
         return null;
       }
     };
-    // Queue EVERYTHING this computer holds (upload-first and
-    // Send Again share this): every local sale, money entry,
-    // record and master row, with already-synced rows
-    // re-queued — the server dedupes by identity, so nothing
-    // doubles, and whatever live is missing goes up.
-    const queueEverything = async (cats) => {
+    // Presence verdicts (owner Dec 27, 2026): ask the live
+    // server, per master table, which of this computer's row
+    // identities it already holds and at what updated_at.
+    // queueAllMasters skips exactly the proven no-ops. Any
+    // failure answers null for that table — the rows then
+    // queue exactly as they always have, so the check can
+    // never block or shrink a needed send.
+    const fetchPresenceVerdicts = async (table, entries) => {
+      if (!entries.length) return new Map();
+      const out = new Map();
+      for (let i = 0; i < entries.length; i += 1000) {
+        const chunk = entries.slice(i, i + 1000);
+        let body = null;
+        try {
+          const res = await fetch(`${base}/api/offline-sync/presence`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${cfg.deviceToken}`,
+            },
+            body: JSON.stringify({
+              table,
+              keys: chunk.map((e) => ({ pk: e.pk })),
+            }),
+            signal: AbortSignal.timeout(60_000),
+          });
+          body = await res.json().catch(() => ({}));
+          if (!res.ok || body.ok === false || !Array.isArray(body.results)) {
+            return null;
+          }
+        } catch {
+          return null;
+        }
+        chunk.forEach((e, j) => {
+          out.set(e.entityId, body.results[j] ?? { exists: false, updatedAt: null });
+        });
+      }
+      return out;
+    };
+    // Non-master groups whose live count can prove this
+    // computer holds records the server no longer has (a live
+    // reset): only those entities' already-synced rows
+    // re-queue. Everything else keeps its synced stamp, so a
+    // Send Again resumes the real remainder instead of
+    // restarting the whole shop's history.
+    const NONMASTER_RESET_GROUPS = [
+      { key: "sales", entities: ["sale", "sale_void"], totalsMatter: true },
+      { key: "grns", entities: ["grn"] },
+      { key: "purchaseReturns", entities: ["purchase_return"] },
+      { key: "expenses", entities: ["expense"] },
+      { key: "creditTransactions", entities: ["customer_entry"] },
+      { key: "supplierTransactions", entities: ["supplier_entry"] },
+      { key: "cashCounts", entities: ["session_open", "session_close"] },
+      { key: "heldReceipts", entities: ["held_receipt"] },
+    ];
+    // Queue EVERYTHING this computer holds that live is
+    // actually missing (upload-first and Send Again share
+    // this): every local sale, money entry, record and master
+    // row that has not provably arrived. Master rows are
+    // presence-gated one by one; non-master rows re-queue
+    // only for a fresh server or a group the counts check
+    // proves is missing on live. Nothing already on live
+    // travels again, and nothing is ever duplicated — the
+    // receivers dedupe by identity as a second line.
+    const queueEverything = async (cats, { freshServer = false } = {}) => {
       if (pushEnabled(cats, "sale")) {
         await queueLocalSales(client).catch((e) => log(`[sync] queue: ${e.message}`));
       }
@@ -631,33 +765,89 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       await queueLocalRecords(client, cats, log).catch((e) =>
         log(`[sync] queue records: ${e.message}`),
       );
-      await queueAllMasters(client, log).catch((e) =>
-        log(`[sync] queue masters: ${e.message}`),
-      );
-      await client.query(
-        `UPDATE offline_outbox SET synced_at = NULL, attempts = 0
-          WHERE synced_at IS NOT NULL AND parked_at IS NULL`,
-      ).catch(() => {});
+      const masters = await queueAllMasters(client, log, {
+        presence: fetchPresenceVerdicts,
+      }).catch((e) => {
+        log(`[sync] queue masters: ${e.message}`);
+        return { queued: 0, alreadyOnLive: 0 };
+      });
+      let alreadyOnLive = masters.alreadyOnLive ?? 0;
       await refreshMasterPayloads(client, log).catch((e) =>
         log(`[sync] master refresh: ${e.message}`),
       );
+      const settledDeletes = await settleMasterTombstones(
+        client, fetchPresenceVerdicts, log,
+      ).catch(() => 0);
+      alreadyOnLive += settledDeletes;
+      reporter.setAlreadyOnLive(alreadyOnLive);
+      // Already-synced NON-master rows: re-queue only what
+      // this run must prove again — everything for a server
+      // this computer has never synced with, or just the
+      // groups the counts check shows missing on this server
+      // (a live reset emptied it). Same server, nothing
+      // missing: no reset at all — the run resumes.
+      let resetEntities = null;
+      if (!freshServer) {
+        resetEntities = [];
+        const cmp = await runCompare().catch(() => null);
+        if (cmp) {
+          for (const g of NONMASTER_RESET_GROUPS) {
+            const row = cmp.rows.find((r) => r.key === g.key);
+            if (
+              row &&
+              (row.status === "offline-more" ||
+                (g.totalsMatter && row.status === "different"))
+            ) {
+              resetEntities.push(...g.entities);
+            }
+          }
+        }
+      }
+      if (freshServer || (resetEntities && resetEntities.length)) {
+        await client.query(
+          `UPDATE offline_outbox SET synced_at = NULL, attempts = 0
+            WHERE synced_at IS NOT NULL AND parked_at IS NULL
+              AND entity <> 'master'
+              AND ($1::text[] IS NULL OR entity = ANY($1::text[]))`,
+          [freshServer ? null : resetEntities],
+        ).catch(() => {});
+        log(freshServer
+          ? "[sync] first sync with this server — all work queues for it"
+          : `[sync] live is missing ${resetEntities.join(", ")} work — re-queued for this run`);
+      }
+      return { alreadyOnLive };
     };
     // Upload First Time (owner Dec 24, 2026): the first attach
     // to a FRESH sync server — this computer's data goes UP and
     // NOTHING is imported in this run. Every local sale, money
-    // entry, record and master row is queued (already-synced
-    // rows re-queue; the server dedupes by identity, so nothing
-    // doubles) and pushed. Only when the queue fully drains is
-    // this server's first sync marked complete — from then on
-    // normal two-way delta sync runs. A part-drained run keeps
-    // its progress in the outbox and the next press resumes.
+    // entry, record and master row that server is missing is
+    // queued and pushed (presence-gated, owner Dec 27, 2026:
+    // rows already on the server never re-queue, so a repeat
+    // press resumes the real remainder instead of restarting
+    // the catalog; the receivers dedupe by identity as a
+    // second line, so nothing can double). Only when the queue
+    // fully drains is this server's first sync marked complete
+    // — from then on normal two-way delta sync runs. A
+    // part-drained run keeps its progress in the outbox and
+    // the next press resumes.
     if (runMode === "upload-first" || runMode === "resend") {
       // Send Again (owner Dec 26, 2026) runs the exact same
       // queue-everything + push-everything as Upload All, any
       // time the owner presses it — its job is to send whatever
       // live is missing (a live reset, a stopped run) and then
       // PROVE both sides match with the counts check below.
-      await queueEverything(categories);
+      // A server this computer has never completed a sync
+      // with (a new subdomain, a replaced server) gets every
+      // non-master row re-queued — it has never seen them.
+      // The same server keeps every synced stamp: the run
+      // resumes the real remainder (owner Dec 27, 2026).
+      const freshServer = Boolean(
+        firstSyncPending &&
+        before.serverUrl &&
+        syncServerOrigin(before.serverUrl) &&
+        syncServerOrigin(before.serverUrl) !== syncServerOrigin(cfg.serverUrl),
+      );
+      const queuedAll = await queueEverything(categories, { freshServer });
       const allowUp = (row) => pushEnabled(categories, row.entity, row.payload);
       // Progress total must be counted AFTER queueing (owner
       // Dec 24, 2026): `before.pending` was read at run start,
@@ -715,6 +905,7 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
             : "upload-incomplete",
         pushed: pushedUp,
         pulled: 0,
+        alreadyOnLive: queuedAll.alreadyOnLive ?? 0,
         importMode: runMode === "resend" ? "resend" : "upload-first",
         runMode,
         compare,
