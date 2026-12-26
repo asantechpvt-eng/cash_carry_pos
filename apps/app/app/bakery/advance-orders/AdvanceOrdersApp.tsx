@@ -15,8 +15,9 @@
 // shows the balance due so staff can see what limit is needed.
 // Cancel keeps the advance as customer credit (no auto-refund).
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiPost } from "@/lib/client";
+import { BakeryPopup } from "@/lib/bakery-popup";
 import {
   Card,
   EmptyNote,
@@ -117,6 +118,12 @@ export default function AdvanceOrdersApp() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [popupError, setPopupError] = useState<string | null>(null);
+  // Every action on this page finishes in one of these popups — no
+  // inline forms, no navigation away from the list.
+  const [popup, setPopup] = useState<
+    "create" | "detail" | "collect" | "deliver" | "cancel" | null
+  >(null);
 
   // Create form
   const [customerId, setCustomerId] = useState("");
@@ -186,19 +193,18 @@ export default function AdvanceOrdersApp() {
     return sum + Math.round(qty * p.retail_price_paisa);
   }, 0);
 
-  async function createOrder(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
+  async function createOrder() {
+    setPopupError(null);
     setNotice(null);
     const items = formItems
       .filter((it) => it.productId !== "")
       .map((it) => ({ productId: it.productId, qty: Number(it.qty) }));
     if (!customerId) {
-      setError("Pick a customer — an advance order needs a customer with a name and mobile number");
+      setPopupError("Pick a customer — an advance order needs a customer with a name and mobile number");
       return;
     }
     if (items.length === 0) {
-      setError("Add at least one item to the order");
+      setPopupError("Add at least one item to the order");
       return;
     }
     setCreating(true);
@@ -220,21 +226,22 @@ export default function AdvanceOrdersApp() {
       setCakeSize("");
       setCakeFlavour("");
       setMessageOnCake("");
+      setPopup(null);
       await load();
       setSelectedId(data.order.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create the order");
+      setPopupError(err instanceof Error ? err.message : "Could not create the order");
     } finally {
       setCreating(false);
     }
   }
 
   async function collect(order: AdvanceOrder) {
-    setError(null);
+    setPopupError(null);
     setNotice(null);
     const amount = Number(collectAmount);
     if (!Number.isFinite(amount) || amount <= 0) {
-      setError("Enter an advance amount greater than zero");
+      setPopupError("Enter an advance amount greater than zero");
       return;
     }
     setActing(true);
@@ -247,16 +254,17 @@ export default function AdvanceOrdersApp() {
         `Advance of Rs ${amount.toLocaleString("en-PK")} recorded on ${data.order.orderNo} — advance paid ${rs(data.order.advancePaisa)}, balance due ${rs(data.order.balanceDuePaisa)}.`,
       );
       setCollectAmount("");
+      setPopup(null);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not record the advance");
+      setPopupError(err instanceof Error ? err.message : "Could not record the advance");
     } finally {
       setActing(false);
     }
   }
 
   async function deliver(order: AdvanceOrder) {
-    setError(null);
+    setPopupError(null);
     setNotice(null);
     setActing(true);
     try {
@@ -272,35 +280,36 @@ export default function AdvanceOrdersApp() {
         `${data.order.orderNo} delivered — one sale created, advance applied once, balance due ${rs(data.balance_due_paisa)}${data.balance_paid_paisa > 0 ? ` (paid ${rs(data.balance_paid_paisa)})` : " (left on credit)"}.`,
       );
       setApprovalPin("");
+      setPopup(null);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not deliver the order");
+      setPopupError(err instanceof Error ? err.message : "Could not deliver the order");
     } finally {
       setActing(false);
     }
   }
 
   async function cancel(order: AdvanceOrder) {
-    setError(null);
+    setPopupError(null);
     setNotice(null);
-    if (
-      !window.confirm(
-        `${order.orderNo} will be cancelled and the advance of ${rs(order.advancePaisa)} will stay as customer credit (no refund). Continue?`,
-      )
-    ) {
-      return;
-    }
     setActing(true);
     try {
       await apiPost(`/api/bakery/advance-orders/${order.id}/cancel`, {});
       setNotice(`${order.orderNo} cancelled — the advance of ${rs(order.advancePaisa)} stays as customer credit.`);
+      setPopup(null);
+      setSelectedId(null);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not cancel the order");
+      setPopupError(err instanceof Error ? err.message : "Could not cancel the order");
     } finally {
       setActing(false);
     }
   }
+
+  const openOrders = orders.filter((o) => o.status === "open" || o.status === "partial");
+  const balanceDueTotal = openOrders.reduce((sum, o) => sum + o.balanceDuePaisa, 0);
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const dueToday = openOrders.filter((o) => o.deliveryDate === todayStr).length;
 
   return (
     <div className="retail-neat retail-fit">
@@ -308,7 +317,34 @@ export default function AdvanceOrdersApp() {
         title="Advance Orders"
         subtitle="Simple steps: take the order, collect advance payment, then deliver and collect the balance."
         back="sidebar"
+        actions={
+          <button
+            type="button"
+            className={btnCls}
+            onClick={() => {
+              setPopupError(null);
+              setPopup("create");
+            }}
+          >
+            + New order
+          </button>
+        }
       />
+      <div className="mb-3 flex flex-wrap gap-2">
+        {[
+          { label: "Open orders", value: String(openOrders.length) },
+          { label: "Due today", value: String(dueToday) },
+          { label: "Balance due", value: rs(balanceDueTotal) },
+        ].map((s) => (
+          <div
+            key={s.label}
+            className="rounded-xl border border-line bg-panel px-3 py-2"
+          >
+            <span className="text-xs text-muted">{s.label}: </span>
+            <span className="text-sm font-bold">{s.value}</span>
+          </div>
+        ))}
+      </div>
       <div className="retail-scroll">
       {error ? <ErrorBox error={error} /> : null}
       {notice ? (
@@ -317,119 +353,13 @@ export default function AdvanceOrdersApp() {
         </div>
       ) : null}
       <div className="mb-4">
-        <Card title="Advance orders">
+        <Card title="How advance orders work">
           <p className="text-sm text-slate-600">
             Advance orders do <strong>not reserve stock</strong> — stock is
             checked on the delivery day, and delivery fails if there is not
             enough stock. The advance is recorded once as a ledger receipt;
             cancelling keeps it as customer credit (no auto-refund).
           </p>
-        </Card>
-      </div>
-
-      <div className="mb-4">
-        <Card title="New advance order">
-        <form onSubmit={createOrder} className="grid gap-3 md:grid-cols-2">
-          <Field label="Customer (name + mobile required)">
-            <select
-              className={selectCls}
-              value={customerId}
-              onChange={(e) => setCustomerId(e.target.value)}
-            >
-              <option value="">Select a customer…</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} — {c.phone}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Delivery date">
-            <input
-              type="date"
-              className={inputCls}
-              value={deliveryDate}
-              onChange={(e) => setDeliveryDate(e.target.value)}
-              required
-            />
-          </Field>
-          <div className="md:col-span-2">
-            <span className="mb-1 block text-sm font-medium">Items (price snapshotted at order time)</span>
-            {formItems.map((it, idx) => (
-              <div key={idx} className="mb-2 flex gap-2">
-                <select
-                  className={selectCls}
-                  value={it.productId}
-                  onChange={(e) => {
-                    const next = [...formItems];
-                    next[idx] = { ...next[idx], productId: e.target.value };
-                    setFormItems(next);
-                  }}
-                >
-                  <option value="">Select a product…</option>
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} — {rs(p.retail_price_paisa)}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.001"
-                  className={inputCls}
-                  style={{ maxWidth: 120 }}
-                  value={it.qty}
-                  onChange={(e) => {
-                    const next = [...formItems];
-                    next[idx] = { ...next[idx], qty: e.target.value };
-                    setFormItems(next);
-                  }}
-                  aria-label="Quantity"
-                />
-                <button
-                  type="button"
-                  className={btnGhostCls}
-                  onClick={() => setFormItems(formItems.filter((_, i) => i !== idx))}
-                >
-                  Remove
-                </button>
-              </div>
-            ))}
-            <button
-              type="button"
-              className={btnGhostCls}
-              onClick={() => setFormItems([...formItems, { productId: "", qty: "1" }])}
-            >
-              + Add item
-            </button>
-            <p className="mt-2 text-sm text-slate-600">
-              Order total (preview): <strong>{rs(formTotal)}</strong> — the
-              server snapshots the catalog prices when the order is created.
-            </p>
-          </div>
-          <Field label="Cake size (optional)">
-            <input className={inputCls} value={cakeSize} onChange={(e) => setCakeSize(e.target.value)} placeholder="e.g. 2 kg" />
-          </Field>
-          <Field label="Cake flavour (optional)">
-            <input className={inputCls} value={cakeFlavour} onChange={(e) => setCakeFlavour(e.target.value)} placeholder="e.g. Chocolate" />
-          </Field>
-          <div className="md:col-span-2">
-            <Field label="Message on cake (optional)">
-              <input className={inputCls} value={messageOnCake} onChange={(e) => setMessageOnCake(e.target.value)} placeholder="e.g. Happy Birthday Ayesha" />
-            </Field>
-          </div>
-          <div className="md:col-span-2">
-            <Field label="Notes (optional)">
-              <input className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} />
-            </Field>
-          </div>
-          <div className="md:col-span-2">
-            <button type="submit" className={btnCls} disabled={creating}>
-              {creating ? "Creating…" : "Create advance order"}
-            </button>
-          </div>
-        </form>
         </Card>
       </div>
 
@@ -448,14 +378,7 @@ export default function AdvanceOrdersApp() {
           <option value="delivered">Delivered</option>
           <option value="cancelled">Cancelled</option>
         </select>
-      </div>
-
-      {loading ? (
-        <EmptyNote>Loading advance orders…</EmptyNote>
-      ) : orders.length === 0 ? (
-        <EmptyNote>No advance orders yet.</EmptyNote>
-      ) : (
-        <div className="mb-4">
+        {orders.length > 0 ? (
           <input
             className={inputCls}
             type="search"
@@ -465,11 +388,16 @@ export default function AdvanceOrdersApp() {
             aria-label="Search advance orders"
             style={{ maxWidth: 360 }}
           />
-        </div>
-      )}
-      {!loading && orders.length > 0 && visibleOrders.length === 0 ? (
+        ) : null}
+      </div>
+
+      {loading ? (
+        <EmptyNote>Loading advance orders…</EmptyNote>
+      ) : orders.length === 0 ? (
+        <EmptyNote>No advance orders yet. Use “+ New order” to take the first one.</EmptyNote>
+      ) : visibleOrders.length === 0 ? (
         <EmptyNote>No advance order matches this search.</EmptyNote>
-      ) : !loading && orders.length > 0 ? (
+      ) : (
         <div className={tableWrapCls}>
           <table className="w-full text-sm">
             <thead className={theadCls}>
@@ -500,7 +428,14 @@ export default function AdvanceOrdersApp() {
                     <Pill tone={statusTone(o.status)}>{o.status}</Pill>
                   </td>
                   <td className={tdCls}>
-                    <button className={btnGhostCls} onClick={() => setSelectedId(o.id)}>
+                    <button
+                      className={btnGhostCls}
+                      onClick={() => {
+                        setSelectedId(o.id);
+                        setPopupError(null);
+                        setPopup("detail");
+                      }}
+                    >
                       View
                     </button>
                   </td>
@@ -509,17 +444,127 @@ export default function AdvanceOrdersApp() {
             </tbody>
           </table>
         </div>
+      )}
+      </div>
+
+      {popup === "create" ? (
+        <BakeryPopup
+          title="New advance order"
+          subtitle="Pick the customer, the delivery day and the items. Prices are saved from the list at order time."
+          onClose={() => setPopup(null)}
+          onSubmit={() => void createOrder()}
+          submitLabel="Create order"
+          busy={creating}
+          error={popupError}
+          size="lg"
+        >
+          <div className="grid gap-3 md:grid-cols-2">
+            <Field label="Customer (name + mobile required)">
+              <select
+                className={selectCls}
+                value={customerId}
+                onChange={(e) => setCustomerId(e.target.value)}
+              >
+                <option value="">Select a customer…</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} — {c.phone}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Delivery date">
+              <input
+                type="date"
+                className={inputCls}
+                value={deliveryDate}
+                onChange={(e) => setDeliveryDate(e.target.value)}
+                required
+              />
+            </Field>
+            <div className="md:col-span-2">
+              <span className="mb-1 block text-sm font-medium">Items (price snapshotted at order time)</span>
+              {formItems.map((it, idx) => (
+                <div key={idx} className="mb-2 flex gap-2">
+                  <select
+                    className={selectCls}
+                    value={it.productId}
+                    onChange={(e) => {
+                      const next = [...formItems];
+                      next[idx] = { ...next[idx], productId: e.target.value };
+                      setFormItems(next);
+                    }}
+                  >
+                    <option value="">Select a product…</option>
+                    {products.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} — {rs(p.retail_price_paisa)}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.001"
+                    className={inputCls}
+                    style={{ maxWidth: 120 }}
+                    value={it.qty}
+                    onChange={(e) => {
+                      const next = [...formItems];
+                      next[idx] = { ...next[idx], qty: e.target.value };
+                      setFormItems(next);
+                    }}
+                    aria-label="Quantity"
+                  />
+                  <button
+                    type="button"
+                    className={btnGhostCls}
+                    onClick={() => setFormItems(formItems.filter((_, i) => i !== idx))}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                className={btnGhostCls}
+                onClick={() => setFormItems([...formItems, { productId: "", qty: "1" }])}
+              >
+                + Add item
+              </button>
+              <p className="mt-2 text-sm text-slate-600">
+                Order total (preview): <strong>{rs(formTotal)}</strong> — the
+                server snapshots the catalog prices when the order is created.
+              </p>
+            </div>
+            <Field label="Cake size (optional)">
+              <input className={inputCls} value={cakeSize} onChange={(e) => setCakeSize(e.target.value)} placeholder="e.g. 2 kg" />
+            </Field>
+            <Field label="Cake flavour (optional)">
+              <input className={inputCls} value={cakeFlavour} onChange={(e) => setCakeFlavour(e.target.value)} placeholder="e.g. Chocolate" />
+            </Field>
+            <div className="md:col-span-2">
+              <Field label="Message on cake (optional)">
+                <input className={inputCls} value={messageOnCake} onChange={(e) => setMessageOnCake(e.target.value)} placeholder="e.g. Happy Birthday Ayesha" />
+              </Field>
+            </div>
+            <div className="md:col-span-2">
+              <Field label="Notes (optional)">
+                <input className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} />
+              </Field>
+            </div>
+          </div>
+        </BakeryPopup>
       ) : null}
 
-      {selected ? (
-        <div className="mt-6">
-          <Card title={`${selected.orderNo} — ${selected.customerName}`}>
-          <p className="mb-3 text-sm text-slate-600">
-            Delivery {selected.deliveryDate}
-            {selected.cakeSize ? ` · ${selected.cakeSize}` : ""}
-            {selected.cakeFlavour ? ` · ${selected.cakeFlavour}` : ""}
-            {selected.messageOnCake ? ` · “${selected.messageOnCake}”` : ""}
-          </p>
+      {popup === "detail" && selected ? (
+        <BakeryPopup
+          title={`${selected.orderNo} — ${selected.customerName}`}
+          subtitle={`Delivery ${selected.deliveryDate}${selected.cakeSize ? ` · ${selected.cakeSize}` : ""}${selected.cakeFlavour ? ` · ${selected.cakeFlavour}` : ""}${selected.messageOnCake ? ` · “${selected.messageOnCake}”` : ""}`}
+          onClose={() => setPopup(null)}
+          error={popupError}
+          size="lg"
+        >
           <div className={tableWrapCls}>
             <table className="w-full text-sm">
               <thead className={theadCls}>
@@ -571,79 +616,130 @@ export default function AdvanceOrdersApp() {
             Advance orders do not reserve stock — stock is checked on the delivery day.
           </p>
           {(selected.status === "open" || selected.status === "partial") ? (
-            <div className="mt-4 grid gap-4 md:grid-cols-2">
-              <div>
-                <h3 className="mb-2 text-sm font-semibold">Collect advance</h3>
-                <div className="flex gap-2">
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    className={inputCls}
-                    placeholder="Amount (Rs)"
-                    value={collectAmount}
-                    onChange={(e) => setCollectAmount(e.target.value)}
-                    aria-label="Advance amount in rupees"
-                  />
-                  <select
-                    className={selectCls}
-                    value={collectMethod}
-                    onChange={(e) => setCollectMethod(e.target.value)}
-                    aria-label="Payment method"
-                  >
-                    <option value="cash">Cash</option>
-                    <option value="card">Card</option>
-                    <option value="bank">Bank</option>
-                  </select>
-                  <button className={btnCls} disabled={acting} onClick={() => void collect(selected)}>
-                    Collect
-                  </button>
-                </div>
-              </div>
-              <div>
-                <h3 className="mb-2 text-sm font-semibold">Deliver (creates one normal sale)</h3>
-                <div className="flex gap-2">
-                  <select
-                    className={selectCls}
-                    value={balanceMethod}
-                    onChange={(e) => setBalanceMethod(e.target.value)}
-                    aria-label="Balance settlement"
-                  >
-                    <option value="cash">Balance paid in cash</option>
-                    <option value="card">Balance paid by card</option>
-                    <option value="credit">Balance stays on credit</option>
-                  </select>
-                  <input
-                    type="password"
-                    className={inputCls}
-                    placeholder="Supervisor PIN (only if over the credit limit)"
-                    value={approvalPin}
-                    onChange={(e) => setApprovalPin(e.target.value)}
-                  />
-                  <button className={btnCls} disabled={acting} onClick={() => void deliver(selected)}>
-                    Deliver
-                  </button>
-                </div>
-                <p className="mt-1 text-xs text-slate-500">
-                  Delivery needs a credit limit of at least the balance due on this customer — set it in the Credit Ledger first if delivery is refused.
-                </p>
-              </div>
-              <div>
-                <button className={btnDangerCls} disabled={acting} onClick={() => void cancel(selected)}>
-                  Cancel order (advance stays as credit)
-                </button>
-              </div>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={btnCls}
+                onClick={() => {
+                  setPopupError(null);
+                  setPopup("collect");
+                }}
+              >
+                Collect advance
+              </button>
+              <button
+                type="button"
+                className={btnCls}
+                onClick={() => {
+                  setPopupError(null);
+                  setPopup("deliver");
+                }}
+              >
+                Deliver order
+              </button>
+              <button
+                type="button"
+                className={btnDangerCls}
+                onClick={() => {
+                  setPopupError(null);
+                  setPopup("cancel");
+                }}
+              >
+                Cancel order
+              </button>
             </div>
           ) : null}
-          <div className="mt-4">
-            <button className={btnGhostCls} onClick={() => setSelectedId(null)}>
-              Close
-            </button>
-          </div>
-          </Card>
-        </div>
+        </BakeryPopup>
       ) : null}
-      </div>
+
+      {popup === "collect" && selected ? (
+        <BakeryPopup
+          title={`Collect advance — ${selected.orderNo}`}
+          subtitle={`Balance due now: ${rs(selected.balanceDuePaisa)}. The advance is posted once to the customer ledger.`}
+          onClose={() => setPopup("detail")}
+          onSubmit={() => void collect(selected)}
+          submitLabel="Collect"
+          busy={acting}
+          error={popupError}
+        >
+          <div className="flex gap-2">
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              className={inputCls}
+              placeholder="Amount (Rs)"
+              value={collectAmount}
+              onChange={(e) => setCollectAmount(e.target.value)}
+              aria-label="Advance amount in rupees"
+            />
+            <select
+              className={selectCls}
+              value={collectMethod}
+              onChange={(e) => setCollectMethod(e.target.value)}
+              aria-label="Payment method"
+            >
+              <option value="cash">Cash</option>
+              <option value="card">Card</option>
+              <option value="bank">Bank</option>
+            </select>
+          </div>
+        </BakeryPopup>
+      ) : null}
+
+      {popup === "deliver" && selected ? (
+        <BakeryPopup
+          title={`Deliver — ${selected.orderNo}`}
+          subtitle="Delivering creates one normal sale for the full total; the advance is applied once against it."
+          onClose={() => setPopup("detail")}
+          onSubmit={() => void deliver(selected)}
+          submitLabel="Deliver"
+          busy={acting}
+          error={popupError}
+        >
+          <div className="grid gap-3">
+            <Field label="Balance settlement">
+              <select
+                className={selectCls}
+                value={balanceMethod}
+                onChange={(e) => setBalanceMethod(e.target.value)}
+              >
+                <option value="cash">Balance paid in cash</option>
+                <option value="card">Balance paid by card</option>
+                <option value="credit">Balance stays on credit</option>
+              </select>
+            </Field>
+            <Field label="Supervisor PIN (only if over the credit limit)">
+              <input
+                type="password"
+                className={inputCls}
+                value={approvalPin}
+                onChange={(e) => setApprovalPin(e.target.value)}
+              />
+            </Field>
+            <p className="text-xs text-slate-500">
+              Delivery needs a credit limit of at least the balance due on this customer — set it in the Credit Ledger first if delivery is refused.
+            </p>
+          </div>
+        </BakeryPopup>
+      ) : null}
+
+      {popup === "cancel" && selected ? (
+        <BakeryPopup
+          title={`Cancel — ${selected.orderNo}`}
+          subtitle={`${selected.orderNo} will be cancelled and the advance of ${rs(selected.advancePaisa)} will stay as customer credit (no refund).`}
+          onClose={() => setPopup("detail")}
+          onSubmit={() => void cancel(selected)}
+          submitLabel="Cancel this order"
+          busy={acting}
+          error={popupError}
+        >
+          <p className="text-sm text-slate-600">
+            This cannot be undone. The customer keeps the advance as credit
+            for a future order.
+          </p>
+        </BakeryPopup>
+      ) : null}
     </div>
   );
 }

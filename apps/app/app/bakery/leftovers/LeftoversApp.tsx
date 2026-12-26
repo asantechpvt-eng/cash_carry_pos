@@ -7,8 +7,9 @@
 // plan reads on-hand stock, so a write-off lowers tomorrow's
 // suggestion — the loop learns.
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiPost, errorText } from "@/lib/client";
+import { BakeryPopup } from "@/lib/bakery-popup";
 import {
   Card,
   EmptyNote,
@@ -69,8 +70,12 @@ export default function LeftoversApp() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [qty, setQty] = useState<Record<string, string>>({});
-  const [reason, setReason] = useState<Record<string, string>>({});
+  const [popupError, setPopupError] = useState<string | null>(null);
+  // The write-off is entered in a popup on this page — no inline
+  // form in the shelf table.
+  const [writeoffRow, setWriteoffRow] = useState<ShelfRow | null>(null);
+  const [woQty, setWoQty] = useState("");
+  const [woReason, setWoReason] = useState("Unsold");
 
   const load = useCallback(async () => {
     setError(null);
@@ -95,24 +100,24 @@ export default function LeftoversApp() {
     load();
   }, [load]);
 
-  async function writeOff(row: ShelfRow, e: FormEvent) {
-    e.preventDefault();
-    const key = row.batchId ?? row.productId;
-    const q = Number(qty[key] ?? "");
+  async function writeOff() {
+    const row = writeoffRow;
+    if (!row) return;
+    const q = Number(woQty);
     if (!q || q <= 0) {
-      setError(`Write off how much ${row.productName}? Enter a quantity first.`);
+      setPopupError(`Write off how much ${row.productName}? Enter a quantity first.`);
       return;
     }
     if (q > row.qtyOnHand) {
-      setError(`Only ${fmtQty(row.qtyOnHand)} ${row.baseUnit} of ${row.productName} is left — write off that much or less.`);
+      setPopupError(`Only ${fmtQty(row.qtyOnHand)} ${row.baseUnit} of ${row.productName} is left — write off that much or less.`);
       return;
     }
-    const r = (reason[key] ?? "Unsold").trim();
+    const r = woReason.trim();
     if (!r) {
-      setError("A write-off needs a reason.");
+      setPopupError("A write-off needs a reason.");
       return;
     }
-    setError(null);
+    setPopupError(null);
     setNotice(null);
     setBusy(true);
     try {
@@ -126,10 +131,11 @@ export default function LeftoversApp() {
       setNotice(
         `${fmtQty(q)} ${row.baseUnit} of ${row.productName} written off (${r}) — tomorrow's bake plan will suggest less.`,
       );
-      setQty((m) => ({ ...m, [key]: "" }));
+      setWriteoffRow(null);
+      setWoQty("");
       await load();
     } catch (e2) {
-      setError(errorText(e2, "Could not write off the leftovers"));
+      setPopupError(errorText(e2, "Could not write off the leftovers"));
     } finally {
       setBusy(false);
     }
@@ -144,9 +150,37 @@ export default function LeftoversApp() {
     <div className="retail-neat retail-fit">
       <PageHeader
         title="Leftovers"
-        subtitle="Evening closing: what is left on the shelf, and write it off with a reason."
+        subtitle="Simple steps: check what is left on the shelf, then write it off with a reason. Tomorrow's bake plan learns from it."
         back="sidebar"
       />
+      <div className="mb-3 flex flex-wrap items-end gap-3">
+        <Field label="Closing day">
+          <input
+            type="date"
+            className={inputCls}
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+          />
+        </Field>
+        <Field label="Find a product">
+          <input
+            type="search"
+            className={inputCls}
+            placeholder="Search the shelf…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </Field>
+        {[
+          { label: "Products on shelf", value: String(shelf.length) },
+          { label: "Written off today", value: String(writeoffs.length) },
+        ].map((st) => (
+          <div key={st.label} className="rounded-xl border border-line bg-panel px-3 py-2">
+            <span className="text-xs text-muted">{st.label}: </span>
+            <span className="text-sm font-bold">{st.value}</span>
+          </div>
+        ))}
+      </div>
       <div className="retail-scroll">
       <ErrorBox error={error} />
       {notice && (
@@ -166,25 +200,6 @@ export default function LeftoversApp() {
       ) : (
         <>
           <Card title="Left on the shelf">
-            <div className="mb-4 flex flex-wrap items-end gap-3">
-              <Field label="Closing day">
-                <input
-                  type="date"
-                  className={inputCls}
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                />
-              </Field>
-              <Field label="Find a product">
-                <input
-                  type="search"
-                  className={inputCls}
-                  placeholder="Search the shelf…"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-              </Field>
-            </div>
             {visible.length === 0 ? (
               <EmptyNote>
                 Nothing left on the shelf — everything sold, or nothing was
@@ -198,7 +213,7 @@ export default function LeftoversApp() {
                       <th className={thCls}>Product</th>
                       <th className={thCls}>Batch / expiry</th>
                       <th className={thNumCls}>Left on shelf</th>
-                      <th className={thCls}>Write off — quantity + reason</th>
+                      <th className={thCls}>Action</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -223,41 +238,19 @@ export default function LeftoversApp() {
                             {fmtQty(row.qtyOnHand)} {row.baseUnit}
                           </td>
                           <td className={tdCls}>
-                            <form
-                              onSubmit={(e) => writeOff(row, e)}
-                              className="flex items-center gap-2"
+                            <button
+                              type="button"
+                              className={btnCls}
+                              disabled={busy}
+                              onClick={() => {
+                                setWriteoffRow(row);
+                                setWoQty("");
+                                setWoReason("Unsold");
+                                setPopupError(null);
+                              }}
                             >
-                              <input
-                                type="number"
-                                min={0.001}
-                                step="0.001"
-                                max={row.qtyOnHand}
-                                className={`${inputCls} w-24 text-right`}
-                                placeholder="Qty"
-                                value={qty[key] ?? ""}
-                                onChange={(e) =>
-                                  setQty((m) => ({ ...m, [key]: e.target.value }))
-                                }
-                                aria-label={`Quantity to write off for ${row.productName}`}
-                              />
-                              <select
-                                className={selectCls}
-                                value={reason[key] ?? "Unsold"}
-                                onChange={(e) =>
-                                  setReason((m) => ({ ...m, [key]: e.target.value }))
-                                }
-                                aria-label={`Reason for ${row.productName}`}
-                              >
-                                {REASONS.map((r) => (
-                                  <option key={r} value={r}>
-                                    {r}
-                                  </option>
-                                ))}
-                              </select>
-                              <button type="submit" className={btnCls} disabled={busy}>
-                                Write off
-                              </button>
-                            </form>
+                              Write off
+                            </button>
                           </td>
                         </tr>
                       );
@@ -302,6 +295,48 @@ export default function LeftoversApp() {
         </>
       )}
       </div>
+
+      {writeoffRow ? (
+        <BakeryPopup
+          title={`Write off — ${writeoffRow.productName}`}
+          subtitle={`${fmtQty(writeoffRow.qtyOnHand)} ${writeoffRow.baseUnit} left on the shelf${writeoffRow.batchNo ? ` · batch ${writeoffRow.batchNo}` : ""}. The batch is deducted from stock.`}
+          onClose={() => setWriteoffRow(null)}
+          onSubmit={() => void writeOff()}
+          submitLabel="Write off"
+          busy={busy}
+          error={popupError}
+        >
+          <div className="grid gap-3">
+            <Field label="Quantity to write off">
+              <input
+                type="number"
+                min={0.001}
+                step="0.001"
+                max={writeoffRow.qtyOnHand}
+                className={inputCls}
+                placeholder="Qty"
+                value={woQty}
+                onChange={(e) => setWoQty(e.target.value)}
+                aria-label={`Quantity to write off for ${writeoffRow.productName}`}
+              />
+            </Field>
+            <Field label="Reason">
+              <select
+                className={selectCls}
+                value={woReason}
+                onChange={(e) => setWoReason(e.target.value)}
+                aria-label={`Reason for ${writeoffRow.productName}`}
+              >
+                {REASONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+        </BakeryPopup>
+      ) : null}
     </div>
   );
 }

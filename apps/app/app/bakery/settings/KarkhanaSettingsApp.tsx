@@ -147,7 +147,7 @@ export default function KarkhanaSettingsApp() {
   }
 
   return (
-    <div className="retail-neat retail-fit space-y-4">
+    <div className="retail-neat retail-fit">
       <PageHeader
         title="Production Settings"
         subtitle="Extra fields for production records — add a field, rename it, or change its unit. The fields appear on the matching forms."
@@ -155,7 +155,11 @@ export default function KarkhanaSettingsApp() {
       />
       <div className="retail-scroll space-y-4">
       <ErrorBox error={error} />
-      {notice ? <p style={{ color: "var(--success, green)" }}>{notice}</p> : null}
+      {notice ? (
+        <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700">
+          {notice}
+        </div>
+      ) : null}
       {!loaded ? (
         <EmptyNote>Loading settings…</EmptyNote>
       ) : (

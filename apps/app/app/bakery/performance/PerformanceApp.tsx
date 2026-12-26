@@ -67,16 +67,13 @@ export default function PerformanceApp() {
   const t = data?.totals;
 
   return (
-    <div className="retail-neat retail-fit space-y-4">
+    <div className="retail-neat retail-fit">
       <PageHeader
         title="Baker Performance"
-        subtitle="Who made what in Production — orders completed, units made, and wastage. Completed orders count on the day the work finished."
+        subtitle="Read-only: who made what in Production — orders completed, units made, and wastage. Completed orders count on the day the work finished."
         back="sidebar"
       />
-      <div className="retail-scroll space-y-4">
-      <ErrorBox error={error} />
-
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         {PRESETS.map((p) => (
           <button
             key={p.key}
@@ -89,9 +86,8 @@ export default function PerformanceApp() {
         ))}
         <span className="text-sm text-muted">{data ? `${data.from} to ${data.to.slice(0, 10)}` : ""}</span>
       </div>
-
       {t && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="mb-3 flex flex-wrap gap-2">
           {[
             { label: "Bakers", value: String(t.karigars) },
             { label: "Orders completed", value: String(t.completedOrders) },
@@ -99,12 +95,15 @@ export default function PerformanceApp() {
             { label: "Units wasted", value: String(t.unitsWasted) },
             { label: "Wastage", value: `${t.wastagePct.toFixed(1)}%` },
           ].map((s) => (
-            <Card key={s.label} title={s.label}>
-              <p className="text-2xl font-bold">{s.value}</p>
-            </Card>
+            <div key={s.label} className="rounded-xl border border-line bg-panel px-3 py-2">
+              <span className="text-xs text-muted">{s.label}: </span>
+              <span className="text-sm font-bold">{s.value}</span>
+            </div>
           ))}
         </div>
       )}
+      <div className="retail-scroll space-y-4">
+      <ErrorBox error={error} />
 
       <Card title="Per baker">
         <div className="mb-3 max-w-xs">
