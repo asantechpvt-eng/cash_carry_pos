@@ -22,6 +22,7 @@ import {
   fetchCashSession,
   fetchCounterDrawerExpected,
   fetchPendingPreviousCloses,
+  forceClearStuckShift,
   openCashSession,
   reopenCashSession,
   resolveCloseBranchId,
@@ -218,7 +219,15 @@ export async function GET(req: Request) {
       ),
     };
   });
-  return NextResponse.json({ date, counter_no: counter, branch_id: branchId, ...data });
+  return NextResponse.json({
+    date,
+    counter_no: counter,
+    branch_id: branchId,
+    // (Owner Dec 27, 2026) Only the owner gets the one-click
+    // "clear this stuck shift" escape in the session card.
+    can_clear_stuck: role === "owner",
+    ...data,
+  });
 }
 
 export async function POST(req: Request) {
@@ -228,8 +237,50 @@ export async function POST(req: Request) {
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const action = body.action;
-  if (action !== "open" && action !== "reopen") {
-    return badRequest('action must be "open" or "reopen"');
+  if (action !== "open" && action !== "reopen" && action !== "clear_stuck") {
+    return badRequest('action must be "open", "reopen" or "clear_stuck"');
+  }
+  if (action === "clear_stuck") {
+    // (Owner Dec 27, 2026) The owner's one-click escape for a
+    // previous shift that will not close: settles the exact stale
+    // row at its own drawer figure, no counting, no held-bill or
+    // float guard in the way. Owner role only — the server
+    // enforces it even if a screen shows the button wrongly.
+    const role = await sessionRole(session);
+    if (role !== "owner") {
+      return forbidden("Only the owner can clear a stuck shift.");
+    }
+    const countId =
+      typeof body.countId === "string" && body.countId !== "" ? body.countId : null;
+    if (!countId) return badRequest("countId is required");
+    try {
+      const outcome = await withTenant(session.tenantId, async (client) => {
+        const cleared = await forceClearStuckShift(
+          client,
+          session.tenantId,
+          session.userId,
+          countId,
+        );
+        if ("error" in cleared) return cleared;
+        await audit(client, session, "retail.session.clear_stuck", "retail_cash_count", countId, {
+          counter_no: cleared.count.counter_no,
+          branch_id: (cleared.count.branch_id as string | null) ?? null,
+          business_date: String(cleared.count.business_date).slice(0, 10),
+          counted_cash_paisa: cleared.count.counted_cash_paisa,
+          expected_cash_paisa: cleared.count.expected_cash_paisa,
+          cleared_count_ids: cleared.cleared_count_ids,
+        });
+        return cleared;
+      });
+      if ("error" in outcome) {
+        return NextResponse.json({ error: outcome.error }, { status: outcome.status });
+      }
+      return NextResponse.json(outcome);
+    } catch (err) {
+      const pg = pgErrorResponse(err);
+      if (pg) return pg;
+      throw err;
+    }
   }
   const date =
     typeof body.businessDate === "string" && DATE_RE.test(body.businessDate)

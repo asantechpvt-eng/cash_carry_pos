@@ -143,7 +143,7 @@ class FakeDb {
     if (s.includes("FROM tenant_settings")) return this.q([]);
     // fetchPendingPreviousCloses: still-open earlier sessions of
     // this bucket, with their float.
-    if (s.includes("opened_at IS NOT NULL AND counted_cash_paisa IS NULL")) {
+    if (s.includes("s.opened_at IS NOT NULL AND s.counted_cash_paisa IS NULL")) {
       const [date, counterNo, branchId] = p as [string, number, string | null];
       const rows = this.counts
         .filter(

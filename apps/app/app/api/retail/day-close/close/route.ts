@@ -172,7 +172,16 @@ export async function POST(req: Request) {
           depositBankId,
           nextFloatPaisa: disposition.next_float_paisa,
         },
-        { floatCorrectionAllowed },
+        {
+          floatCorrectionAllowed,
+          // (Owner Dec 27, 2026) The previous-shift closing step
+          // names the exact stale row on screen — the save must
+          // land on THAT row, not the bucket's latest row.
+          targetCountId:
+            typeof body.countId === "string" && body.countId !== ""
+              ? body.countId
+              : null,
+        },
       );
       const countId = count.id as string;
       // (Dec 12) The close lands on the branch whose session was

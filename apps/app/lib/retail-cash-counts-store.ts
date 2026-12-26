@@ -291,7 +291,17 @@ export async function submitCashCount(
   // (Mixfix A5) Float guard: only an owner/supervisor correction
   // may rewrite the session float at close; a blind submit never
   // touches an open session's float. Defaults preserve.
-  opts?: { floatCorrectionAllowed?: boolean; preserveOpenFloat?: boolean },
+  // (Owner Dec 27, 2026) targetCountId: the previous-shift closing
+  // step names the EXACT stale row it is closing. A bucket lookup
+  // (latest row wins) can land the save on a different row than
+  // the one on screen — the closing "saved" but the shown shift
+  // stayed open forever. When the id is given and matches this
+  // date+counter, that row is the one updated.
+  opts?: {
+    floatCorrectionAllowed?: boolean;
+    preserveOpenFloat?: boolean;
+    targetCountId?: string | null;
+  },
 ): Promise<Record<string, unknown>> {
   // (Dec 12) A branch-less close (owner Day Close, "All
   // branches") lands on the branch whose session is actually
@@ -328,7 +338,7 @@ export async function submitCashCount(
   // (213) The session row is updated in place — float-only (open)
   // or already counted (re-close). Inserting a second counted row
   // on re-close double-counted the close deposit.
-  const existing = await client.query(
+  let existing = await client.query(
     `SELECT * FROM retail_cash_counts
       WHERE business_date = $1::date AND counter_no = $2
         AND branch_id IS NOT DISTINCT FROM $3
@@ -336,6 +346,18 @@ export async function submitCashCount(
       ORDER BY created_at DESC LIMIT 1`,
     [input.business_date, input.counter_no, branchId, cashCountOriginForRuntime()],
   );
+  // (Owner Dec 27, 2026) The previous-shift step closes ONE named
+  // row: if the caller passed its id and it is this date+counter's
+  // row, that row wins over the bucket's latest row.
+  if (opts?.targetCountId) {
+    const targeted = await client.query(
+      `SELECT * FROM retail_cash_counts
+        WHERE id = $1 AND business_date = $2::date AND counter_no = $3
+          AND origin = $4`,
+      [opts.targetCountId, input.business_date, input.counter_no, cashCountOriginForRuntime()],
+    );
+    if (targeted.rowCount) existing = targeted;
+  }
   const floatPaisa = resolveSubmitFloatPaisa({
     submittedFloatPaisa: input.float_paisa,
     existingFloatPaisa: existing.rowCount
@@ -804,12 +826,28 @@ export async function fetchPendingPreviousCloses(
   args: { businessDate: string; counterNo: number; branchId: string | null },
 ): Promise<PendingPreviousClose[]> {
   const stale = await client.query(
-    `SELECT id, business_date, branch_id, float_paisa FROM retail_cash_counts
-      WHERE business_date < $1::date AND counter_no = $2
-        AND (branch_id IS NOT DISTINCT FROM $3 OR branch_id IS NULL)
-        AND origin = $4
-        AND opened_at IS NOT NULL AND counted_cash_paisa IS NULL
-      ORDER BY business_date ASC, created_at ASC`,
+    `SELECT id, business_date, branch_id, float_paisa FROM retail_cash_counts s
+      WHERE s.business_date < $1::date AND s.counter_no = $2
+        AND (s.branch_id IS NOT DISTINCT FROM $3 OR s.branch_id IS NULL)
+        AND s.origin = $4
+        AND s.opened_at IS NOT NULL AND s.counted_cash_paisa IS NULL
+        -- (Owner Dec 27, 2026) Pending is a BUCKET fact, not a
+        -- row fact: when any counted row already closed this
+        -- date+counter bucket (a duplicate session row, or a
+        -- branch-less close that landed beside a branch-stamped
+        -- row), the day IS closed — an older uncounted duplicate
+        -- must not keep the till blocked forever with a closing
+        -- screen whose saves land on the counted row.
+        AND NOT EXISTS (
+          SELECT 1 FROM retail_cash_counts c
+           WHERE c.business_date = s.business_date
+             AND c.counter_no = s.counter_no
+             AND c.origin = s.origin
+             AND c.counted_cash_paisa IS NOT NULL
+             AND (c.branch_id IS NOT DISTINCT FROM s.branch_id
+                  OR c.branch_id IS NULL OR s.branch_id IS NULL)
+        )
+      ORDER BY s.business_date ASC, s.created_at ASC`,
     [args.businessDate, args.counterNo, args.branchId, cashCountOriginForRuntime()],
   );
   const pending: PendingPreviousClose[] = [];
@@ -837,6 +875,112 @@ export async function fetchPendingPreviousCloses(
     });
   }
   return pending;
+}
+
+export interface StuckShiftClearResult {
+  count: Record<string, unknown>;
+  cleared_count_ids: string[];
+}
+
+/**
+ * (Owner Dec 27, 2026) One-click clear of a STUCK previous shift,
+ * by the owner himself, from the session popup. A stale session
+ * row can reach a state where the normal closing screen can never
+ * settle it (duplicate rows in the bucket, a branch-less legacy
+ * row beside branch-stamped closes, held-bill guards from the
+ * testing era) — the till then stays blocked day after day and
+ * the shop's work stops. This settles the EXACT row the owner is
+ * looking at (plus duplicate opened rows of the same bucket) at
+ * that day's own drawer figure — "cash you should have" — so the
+ * variance is 0 and no Cash Shortage / Cash Extra journal hit is
+ * created; a negative expected settles at counted Rs 0 with the
+ * variance recorded on the row, exactly like the bulk clear-all.
+ * The kept cash becomes the next float, the close is stamped with
+ * the owner's id and a plain note, and the route writes the audit
+ * entry. It never touches a row that is already counted, and it
+ * never opens or closes any other day.
+ */
+export async function forceClearStuckShift(
+  client: PoolClient,
+  tenantId: string,
+  userId: string,
+  countId: string,
+): Promise<StuckShiftClearResult | { error: string; status: number }> {
+  const targetRes = await client.query(
+    `SELECT * FROM retail_cash_counts
+      WHERE id = $1 AND opened_at IS NOT NULL AND origin = $2`,
+    [countId, cashCountOriginForRuntime()],
+  );
+  if (!targetRes.rowCount) {
+    return { error: "That shift could not be found on this system.", status: 404 } as const;
+  }
+  const target = targetRes.rows[0] as Record<string, unknown>;
+  if (target.counted_cash_paisa !== null && target.counted_cash_paisa !== undefined) {
+    return { error: "That shift is already closed.", status: 409 } as const;
+  }
+  const targetDate =
+    target.business_date instanceof Date
+      ? target.business_date.toISOString().slice(0, 10)
+      : String(target.business_date).slice(0, 10);
+  const targetCounter = num(target.counter_no);
+  const targetBranch = (target.branch_id as string | null) ?? null;
+  await lockCashSessionBucket(client, tenantId, targetDate, targetCounter, targetBranch);
+  // Duplicate opened rows of the same bucket clear together —
+  // same date+counter+origin, branch-compatible with the target
+  // (identical branch, or a branch-less legacy duplicate). A
+  // different branch's own session is never swept in.
+  const siblings = await client.query(
+    `SELECT id, branch_id FROM retail_cash_counts
+      WHERE business_date = $1::date AND counter_no = $2
+        AND origin = $3
+        AND opened_at IS NOT NULL AND counted_cash_paisa IS NULL
+        AND (branch_id IS NOT DISTINCT FROM $4 OR branch_id IS NULL)
+      ORDER BY created_at ASC`,
+    [targetDate, targetCounter, cashCountOriginForRuntime(), targetBranch],
+  );
+  const clearedIds: string[] = [];
+  let targetRow: Record<string, unknown> | null = null;
+  for (const sib of siblings.rows as Record<string, unknown>[]) {
+    const sibBranch = (sib.branch_id as string | null) ?? null;
+    const drawer = await fetchCounterDrawerExpected(
+      client,
+      targetDate,
+      targetCounter,
+      sibBranch,
+    );
+    const expected = drawer.expected_paisa;
+    // Counted is physical cash — it floors at Rs 0 (a negative
+    // expected settles at counted 0, variance recorded, exactly
+    // like the Dec 26 bulk clear-all). The expected figure itself
+    // is stored unclamped.
+    const counted = expected > 0 ? expected : 0;
+    const res = await client.query(
+      `UPDATE retail_cash_counts
+          SET counted_cash_paisa = $2, expected_cash_paisa = $3,
+              variance_paisa = $4, counted_by = $5,
+              deposit_paisa = 0, deposit_bank_id = NULL,
+              next_float_paisa = $2, closed_at = now(),
+              note = COALESCE(note, $6), updated_at = now()
+        WHERE id = $1 AND counted_cash_paisa IS NULL
+        RETURNING *`,
+      [
+        sib.id as string,
+        counted,
+        expected,
+        counted - expected,
+        userId,
+        "Stuck shift cleared by the owner in one click — settled at the cash it should have.",
+      ],
+    );
+    if (res.rowCount) {
+      clearedIds.push(sib.id as string);
+      if ((sib.id as string) === countId) targetRow = shape(res.rows[0]);
+    }
+  }
+  if (!targetRow) {
+    return { error: "That shift is already closed.", status: 409 } as const;
+  }
+  return { count: targetRow, cleared_count_ids: clearedIds };
 }
 
 /** Open the day's session with the opening float. One open session

@@ -1633,6 +1633,7 @@ export function PreviousShiftCloseStep({
   branchId,
   blind,
   manageCounter = false,
+  canClearStuck = false,
   onClosed,
 }: {
   pending: PendingPreviousCloseInfo;
@@ -1644,13 +1645,46 @@ export function PreviousShiftCloseStep({
   branchId: string;
   blind: boolean;
   manageCounter?: boolean;
+  /** (Owner Dec 27, 2026) The owner-only one-click escape shows
+   *  only for the owner; the server enforces the same rule. */
+  canClearStuck?: boolean;
   onClosed: (closed: { countedPaisa: number; nextFloatPaisa: number | null }) => void;
 }) {
   const [countedRs, setCountedRs] = useState("");
   const [depositRs, setDepositRs] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [clearArmed, setClearArmed] = useState(false);
+  const [clearBusy, setClearBusy] = useState(false);
   const countedPaisa = countedRs.trim() === "" ? null : rupeesToPaisa(countedRs);
+
+  async function clearStuckShift() {
+    setErr(null);
+    setClearBusy(true);
+    try {
+      const res = await apiPost<{
+        count: EasyCount;
+        cleared_count_ids: string[];
+      }>("/api/retail/day-close/session", {
+        action: "clear_stuck",
+        countId: pending.count_id,
+      });
+      try {
+        window.dispatchEvent(new Event(RETAIL_DAY_CLOSE_COMPLETED_EVENT));
+      } catch {
+        /* voice is best-effort */
+      }
+      onClosed({
+        countedPaisa: res.count.counted_cash_paisa,
+        nextFloatPaisa: res.count.next_float_paisa ?? null,
+      });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "This shift could not be cleared. Try again.");
+      setClearArmed(false);
+    } finally {
+      setClearBusy(false);
+    }
+  }
 
   async function closePreviousShift() {
     setErr(null);
@@ -1673,6 +1707,8 @@ export function PreviousShiftCloseStep({
         businessDate: pending.business_date,
         counterNo,
         manageCounter,
+        // (Owner Dec 27, 2026) Close THIS row — the one on screen.
+        countId: pending.count_id,
         ...(pending.branch_id
           ? { branchId: pending.branch_id }
           : branchId !== "all"
@@ -1771,6 +1807,46 @@ export function PreviousShiftCloseStep({
           </div>
         </li>
       </ol>
+      {canClearStuck && (
+        <div className="mt-4 border-t border-line pt-3">
+          <p className="text-sm text-muted">
+            <strong className="text-ink">Owner — is this old shift stuck?</strong>{" "}
+            Clear it in one click at the cash it should have (
+            {formatPaisa(Math.max(pending.expected_paisa, 0))}). The day is
+            settled as it is, with no difference, and the clear is written in
+            the audit log. No counting is needed.
+          </p>
+          {clearArmed ? (
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={btnCls}
+                disabled={clearBusy}
+                onClick={() => void clearStuckShift()}
+              >
+                {clearBusy ? "Clearing…" : "Yes, clear this shift"}
+              </button>
+              <button
+                type="button"
+                className={btnCls}
+                disabled={clearBusy}
+                onClick={() => setClearArmed(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className={`${btnCls} mt-2`}
+              disabled={busy}
+              onClick={() => setClearArmed(true)}
+            >
+              Clear this stuck shift (owner)
+            </button>
+          )}
+        </div>
+      )}
       {err && (
         <p className="mt-3 rounded-xl border border-red-500/30 bg-red-500/[0.06] px-3 py-2 text-sm text-red-500">
           {err}
@@ -1848,6 +1924,7 @@ export function SessionCard({
   // form below stays hidden until every one is closed by hand.
   const [pendingCloses, setPendingCloses] = useState<PendingPreviousCloseInfo[]>([]);
   const [blindClose, setBlindClose] = useState(false);
+  const [canClearStuck, setCanClearStuck] = useState(false);
   const [justClosed, setJustClosed] = useState<{
     countedPaisa: number;
     nextFloatPaisa: number | null;
@@ -1868,10 +1945,12 @@ export function SessionCard({
         opening_float_locked_paisa?: number | null;
         pending_previous_close?: PendingPreviousCloseInfo[];
         blind_close_enabled?: boolean;
+        can_clear_stuck?: boolean;
       }>(`/api/retail/day-close/session?${query.toString()}`);
       if (typeof res.counter_no === "number") setServerCounterNo(res.counter_no);
       setPendingCloses(res.pending_previous_close ?? []);
       setBlindClose(res.blind_close_enabled === true);
+      setCanClearStuck(res.can_clear_stuck === true);
       setSession(res.session);
       if (res.session.state === "open") onAlreadyOpenRef.current?.(res.session.float_paisa);
       setSuggested(res.suggested_float_paisa ?? 0);
@@ -1954,6 +2033,7 @@ export function SessionCard({
           branchId={branchId}
           blind={blindClose}
           manageCounter={manageCounter}
+          canClearStuck={canClearStuck}
           onClosed={(closedInfo) => {
             setJustClosed(closedInfo);
             void load();
