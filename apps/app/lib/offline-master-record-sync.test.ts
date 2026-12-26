@@ -128,6 +128,127 @@ test("master tie: same updated_at, different content — live wins, no overwrite
   assert.ok(!client.queries.some((q) => q.sql.includes("INSERT INTO users")));
 });
 
+test("master Date-object updated_at: pg Date on the live row still beats a stale string copy (Owner 2 third time, Dec 27)", async () => {
+  // ROOT CAUSE of the third deactivation: node-pg returns
+  // timestamptz as JS Date objects. The old ts() only parsed
+  // strings, so the live row's updated_at became NaN, every
+  // newer-wins comparison silently failed, and the receiver fell
+  // through to the upsert — the stale deleted copy overwrote a
+  // repair whose updated_at WAS bumped. Mock clients in the older
+  // tests returned strings, which is why they never caught it.
+  const client = fakeClient((sql) => {
+    if (sql.includes("information_schema")) {
+      return COLUMNS.map((column_name) => ({ column_name }));
+    }
+    if (sql.includes("SELECT * FROM users")) {
+      return [{
+        id: uuid(7), tenant_id: TENANT, full_name: "Owner 2",
+        email: "owner2@alkareemcashandcarry.local", staff_code: "O002",
+        is_active: true, till_counter_no: 98,
+        updated_at: new Date("2026-12-27T03:04:00.000Z"),
+      }];
+    }
+    return [];
+  });
+  const out = await receiveOfflineMaster(client as never, {
+    tenantId: TENANT,
+    payload: {
+      table: "users",
+      pk: { id: uuid(7) },
+      changedAt: "2026-12-27T04:00:00.000Z",
+      row: {
+        id: uuid(7), tenant_id: TENANT, full_name: "Owner 2",
+        email: "deleted-1797626925566-owner2@alkareemcashandcarry.local",
+        staff_code: "O002", is_active: false, till_counter_no: null,
+        updated_at: "2026-12-18T20:49:36.270Z",
+      },
+    },
+  });
+  assert.equal(out.duplicate, true);
+  assert.equal(out.conflict?.winner, "live");
+  assert.ok(client.queries.some((q) => q.sql.includes("INSERT INTO sync_conflicts")));
+  assert.ok(!client.queries.some((q) => q.sql.includes("INSERT INTO users")));
+});
+
+test("master users freeze: even a NEWER offline copy cannot change an existing live user (owner Dec 27)", async () => {
+  const client = fakeClient((sql) => {
+    if (sql.includes("information_schema")) {
+      return COLUMNS.map((column_name) => ({ column_name }));
+    }
+    if (sql.includes("SELECT * FROM users")) {
+      return [{
+        id: uuid(7), tenant_id: TENANT, full_name: "Owner 2",
+        email: "owner2@alkareemcashandcarry.local", staff_code: "O002",
+        is_active: true, till_counter_no: 98,
+        updated_at: new Date("2026-12-27T03:04:00.000Z"),
+      }];
+    }
+    return [];
+  });
+  const out = await receiveOfflineMaster(client as never, {
+    tenantId: TENANT,
+    payload: {
+      table: "users",
+      pk: { id: uuid(7) },
+      changedAt: "2026-12-27T05:00:00.000Z",
+      row: {
+        id: uuid(7), tenant_id: TENANT, full_name: "Owner 2 Renamed",
+        email: "owner2@alkareemcashandcarry.local",
+        staff_code: "O002", is_active: true, till_counter_no: 98,
+        updated_at: "2026-12-27T05:00:00.000Z",
+      },
+    },
+  });
+  assert.equal(out.duplicate, true);
+  assert.equal(out.conflict?.winner, "live");
+  assert.ok(!client.queries.some((q) => q.sql.includes("INSERT INTO users")));
+});
+
+test("master users freeze: sync tombstone never deletes an existing live user", async () => {
+  const client = fakeClient((sql) => {
+    if (sql.includes("information_schema")) {
+      return COLUMNS.map((column_name) => ({ column_name }));
+    }
+    if (sql.includes("SELECT * FROM users")) {
+      return [{
+        id: uuid(7), tenant_id: TENANT, full_name: "Owner 2",
+        is_active: false, updated_at: new Date("2026-12-20T00:00:00.000Z"),
+      }];
+    }
+    return [];
+  });
+  const out = await receiveOfflineMaster(client as never, {
+    tenantId: TENANT,
+    payload: { table: "users", pk: { id: uuid(7) }, changedAt: "2026-12-27T05:00:00.000Z", deleted: true },
+  });
+  assert.equal(out.duplicate, true);
+  assert.ok(!client.queries.some((q) => q.sql.includes("DELETE FROM users")));
+});
+
+test("master Date-object updated_at on products: live Date beats older offline string", async () => {
+  const client = fakeClient((sql) => {
+    if (sql.includes("information_schema")) {
+      return COLUMNS.map((column_name) => ({ column_name }));
+    }
+    if (sql.includes("SELECT * FROM products")) {
+      return [{ id: uuid(1), sku: "9001", name: "Live Tea", updated_at: new Date("2026-12-22T13:00:00.000Z") }];
+    }
+    return [];
+  });
+  const out = await receiveOfflineMaster(client as never, {
+    tenantId: TENANT,
+    payload: {
+      table: "products",
+      pk: { id: uuid(1) },
+      changedAt: "2026-12-22T14:00:00.000Z",
+      row: { id: uuid(1), sku: "9001", name: "Offline Tea", updated_at: "2026-12-22T12:00:00.000Z" },
+    },
+  });
+  assert.equal(out.duplicate, true);
+  assert.equal(out.conflict?.winner, "live");
+  assert.ok(!client.queries.some((q) => q.sql.includes("INSERT INTO products")));
+});
+
 test("master tie tombstone: delete at the same timestamp as the live edit does not delete", async () => {
   const T = "2026-12-22T12:00:00.000Z";
   const client = fakeClient((sql) => {

@@ -107,8 +107,23 @@ export interface MasterSyncOutcome {
 }
 
 function ts(v: unknown): number {
+  // pg returns timestamptz columns as JS Date objects, NOT strings
+  // (owner Dec 27, 2026 — Owner 2 teesri dafa band hua): the old
+  // string-only parse turned every live row's updated_at into NaN,
+  // every comparison below silently failed, and the receiver fell
+  // through to the upsert — a stale offline copy overwrote live
+  // repairs no matter how fresh their updated_at was. The unit
+  // tests never caught it because their mock client returns
+  // strings. Accept Date, number and string alike.
+  if (v instanceof Date) return v.getTime();
+  if (typeof v === "number") return Number.isFinite(v) ? v : NaN;
   const n = Date.parse(typeof v === "string" ? v : "");
   return Number.isFinite(n) ? n : NaN;
+}
+
+function tsText(v: unknown): string | null {
+  if (v instanceof Date) return v.toISOString();
+  return typeof v === "string" ? v : null;
 }
 
 async function logConflict(
@@ -131,8 +146,8 @@ async function logConflict(
       tenantId, table, uuid,
       winner === "live" ? "live" : "offline-main",
       winner === "live" ? "offline-main" : "live",
-      typeof winnerAt === "string" ? winnerAt : null,
-      typeof loserAt === "string" ? loserAt : null,
+      tsText(winnerAt),
+      tsText(loserAt),
       loserData ? JSON.stringify(loserData) : null,
     ],
   ).catch(() => {});
@@ -199,6 +214,18 @@ export async function receiveOfflineMaster(
   // tie-break as the upsert path below.
   if (p.deleted === true || !p.row) {
     if (!existing) return { duplicate: true, id: entityId };
+    // Hard guard (owner Dec 27, 2026): sync must NEVER delete a
+    // live user account or its credentials — users har haal mein
+    // mehfooz hain. Account band/delete sirf live ke Users page
+    // se hoga, kisi purani offline copy se kabhi nahi. Owner bar
+    // bar isi par phansa hai.
+    if (table === "users" || table === "user_credentials") {
+      await logConflict(client, args.tenantId, table, entityId, "live", existing.updated_at, changedAt, null);
+      return {
+        duplicate: true, id: entityId,
+        conflict: { entity: table, entityId, winner: "live", winnerAt: tsText(existing.updated_at), loserAt: changedAt },
+      };
+    }
     const existingAt = existing.updated_at;
     if (ts(existingAt) >= ts(changedAt)) {
       await logConflict(client, args.tenantId, table, entityId, "live", existingAt, changedAt, null);
@@ -226,6 +253,26 @@ export async function receiveOfflineMaster(
   for (const col of pkCols) incoming[col] = pk[col];
 
   const incomingAt = incoming.updated_at ?? changedAt;
+  // Hard guard (owner Dec 27, 2026): users har haal mein mehfooz
+  // hain — sync kisi maujooda live user account ya us ke
+  // credentials ko change, band ya overwrite NAHI kar sakta,
+  // timestamps kuch bhi hon. Owner 2 isi se teen dafa band hua
+  // (purani deleted copy sync se live par charh gayi). Naya user
+  // sync se ban sakta hai (existing na ho to insert chalega),
+  // lekin jo account live par maujood hai usay sirf live ke
+  // Users page se badla jayega. Aisi har koshish conflict log
+  // mein darj hoti hai aur live jeet-ta hai.
+  if ((table === "users" || table === "user_credentials") && existing) {
+    const same = Object.keys(incoming).every(
+      (k) => JSON.stringify(existing[k] ?? null) === JSON.stringify(incoming[k] ?? null),
+    );
+    if (same) return { duplicate: true, id: entityId };
+    await logConflict(client, args.tenantId, table, entityId, "live", existing.updated_at, incomingAt, incoming);
+    return {
+      duplicate: true, id: entityId,
+      conflict: { entity: table, entityId, winner: "live", winnerAt: tsText(existing.updated_at), loserAt: tsText(incomingAt) },
+    };
+  }
   if (existing && columns.has("updated_at")) {
     const existingAt = existing.updated_at;
     if (ts(existingAt) > ts(incomingAt)) {
