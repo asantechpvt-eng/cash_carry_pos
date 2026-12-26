@@ -1,12 +1,18 @@
 "use client";
 
 // Retail Shift Close screen (Retail POS C2) — one day, every counter.
-// Top: the easy close (owner Dec 3 ~18:40) — 1-2-3 steps card +
-// plain "Today's Summary" ending in "Cash you should have"
-// (./EasyDayClose.tsx). Below, unchanged: per-counter cards with
-// their cashiers, the per-cashier summary (Theft-Radar-style,
-// flagged against the tenant's Theft Radar limits), and the day's
-// sales with a PIN-approved Void action.
+// REDESIGN (owner Dec 26, 2026): the old page was one long scroll
+// and the owner could not tell what to do. Now TWO views:
+//   "Close Shift" (default) — ONE screen, no long scroll: left =
+//   Today's Summary (compact figures, ending in "Cash you should
+//   have"), right = Session card + the numbered steps card
+//   (1 count, 2 write counted cash, 3 deposit optional, 4 press
+//   Shift Close). Everything needed to close is visible at once.
+//   "Day Details" — the old long sections (Cash Drawer Note, cash
+//   movements, Z report, per-branch / per-counter / per-cashier
+//   tables, the day's sales with PIN Void) behind one tab, so the
+//   close itself is never buried under them.
+// No figure, formula or endpoint changed — layout only.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiGet, apiPost } from "@/lib/client";
@@ -260,6 +266,9 @@ export default function DayCloseApp() {
       window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
   }, []);
   const [counter, setCounter] = useState<string>("");
+  // (Owner Dec 26, 2026 redesign) Two views: "close" = the one-
+  // screen close (summary + steps); "details" = the long tables.
+  const [view, setView] = useState<"close" | "details">("close");
   // Search (Nov 2026): the Sales list is capped server-side at the
   // 200 most recent, so the search runs in the API (?q=) over the
   // whole day before that cap. Debounced 300ms so typing does not
@@ -347,7 +356,7 @@ export default function DayCloseApp() {
     <div className="retail-neat retail-fit">
       <PageHeader
         title="Shift Close"
-        subtitle="Close the day in 3 easy steps: count the cash, write it, press Shift Close. Today's full summary is below."
+        subtitle="3 easy steps: 1) Count the cash in the drawer. 2) Write it in the box. 3) Press Shift Close. Full tables are under Day Details."
         back="sidebar"
         tone="light"
         actions={
@@ -422,39 +431,67 @@ export default function DayCloseApp() {
           Showing your branch only — branch switching is the owner&apos;s right.
         </p>
       )}
-      {/* Easy day close FIRST (owner Dec 3 ~18:40-18:42): the
-          1-2-3 steps at the very top — how to close must be
-          obvious before anything else — then today's plain
-          summary ending in ONE line, "Cash you should have". */}
-      {data && c && (
+      {/* (Owner Dec 26, 2026 redesign) View tabs: the close itself
+          on ONE screen; every long table under Day Details. */}
+      <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Shift Close views">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "close"}
+          className={view === "close" ? btnCls : btnGhostCls}
+          onClick={() => setView("close")}
+        >
+          Close Shift — 3 steps
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "details"}
+          className={view === "details" ? btnCls : btnGhostCls}
+          onClick={() => setView("details")}
+        >
+          Day Details (tables)
+        </button>
+      </div>
+      {/* CLOSE VIEW — one screen: left the plain summary ending in
+          ONE line "Cash you should have"; right the session card
+          and the numbered steps. Nothing else competes with it. */}
+      {view === "close" && data && c && (
+        <div className="mb-4 grid items-start gap-4 lg:grid-cols-5">
+          <div className="lg:col-span-3">
+            <Card title="Today's Summary">
+              <EasySummary bucket={c} easy={data.easy} compact />
+            </Card>
+          </div>
+          <div className="flex flex-col gap-4 lg:col-span-2">
+            <SessionCard
+              date={date}
+              counterNo={counter.trim() === "" ? (data.till_counter_no ?? 1) : Number(counter) || 1}
+              manageCounter={counter.trim() !== ""}
+              branchId={branch}
+              onChanged={() => void load()}
+            />
+            <DayCloseSteps
+              date={date}
+              branchId={branch}
+              counters={(() => {
+                const own = counter.trim() === "" ? (data.till_counter_no ?? 1) : Number(counter) || 1;
+                const all = data.counters.map((ct) => ct.counter_no);
+                return [own, ...all.filter((n) => n !== own)];
+              })()}
+              easy={data.easy}
+              ownCounterNo={counter.trim() === "" ? (data.till_counter_no ?? null) : Number(counter) || null}
+              onClosed={() => setReloadKey((k) => k + 1)}
+            />
+          </div>
+        </div>
+      )}
+      {/* DETAILS VIEW — the long sections live here now, never
+          above or below the close: Cash Drawer Note (owner Dec 8:
+          count the drawer by notes/coins, difference at a
+          glance), cash movements + Z report. */}
+      {view === "details" && data && c && (
         <div className="mb-4 flex flex-col gap-4">
-          <SessionCard
-            date={date}
-            counterNo={counter.trim() === "" ? (data.till_counter_no ?? 1) : Number(counter) || 1}
-            manageCounter={counter.trim() !== ""}
-            branchId={branch}
-            onChanged={() => void load()}
-          />
-          <DayCloseSteps
-            date={date}
-            branchId={branch}
-            counters={(() => {
-              const own = counter.trim() === "" ? (data.till_counter_no ?? 1) : Number(counter) || 1;
-              const all = data.counters.map((ct) => ct.counter_no);
-              return [own, ...all.filter((n) => n !== own)];
-            })()}
-            easy={data.easy}
-            ownCounterNo={counter.trim() === "" ? (data.till_counter_no ?? null) : Number(counter) || null}
-            onClosed={() => setReloadKey((k) => k + 1)}
-          />
-          <Card title="Today's Summary">
-            <EasySummary bucket={c} easy={data.easy} />
-          </Card>
-          {/* Cash Drawer Note (owner Dec 8 ~05:17): count the drawer
-              by notes/coins, difference at a glance — replaces the
-              old blind-only BlindCashCard, whose float-only /
-              counted / reveal / list flow all live here now, for
-              both blind and open shops. */}
           <CashDrawerNote
             date={date}
             branchId={branch}
@@ -466,19 +503,13 @@ export default function DayCloseApp() {
             ownCounterNo={counter.trim() === "" ? (data.till_counter_no ?? null) : Number(counter) || null}
             onSaved={() => setReloadKey((k) => k + 1)}
           />
+          <CashMovementsCard date={date} branch={branch} counter={counter} />
+          <ZReportButton date={date} branch={branch} counter={counter} />
         </div>
       )}
-      {/* Cash truth (165, Phase 2): safe drops + bank deposits and
-          the printed Z slip — the same day and filters as above. */}
-      <div className="mb-4">
-        <CashMovementsCard date={date} branch={branch} counter={counter} />
-      </div>
-      <div className="mb-4">
-        <ZReportButton date={date} branch={branch} counter={counter} />
-      </div>
       {loading && !data && <p className="mt-4 text-sm text-muted">Loading day close…</p>}
 
-      {data && c && (
+      {view === "details" && data && c && (
         <div className="mt-2 flex flex-col gap-4">
           {/* Per-branch cards (D2) — one row per branch, each with
               its counters. The branch totals sum to the consolidated
@@ -741,7 +772,7 @@ export default function DayCloseApp() {
         </div>
       )}
 
-      {data ? <DepartmentStockIssuedToday date={date} /> : null}
+      {view === "details" && data ? <DepartmentStockIssuedToday date={date} /> : null}
       </div>
 
       {/* Void confirmation dialog — supervisor PIN required */}
