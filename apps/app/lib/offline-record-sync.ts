@@ -833,6 +833,11 @@ export async function receiveOfflineRecord(
   },
 ): Promise<RecordSyncOutcome> {
   const ctx: Ctx = { tenantId: args.tenantId, syncUserId: args.syncUserId, deps: args.deps };
+  // Same silence as the master receiver: sync-applied deletes
+  // never enter the live tombstone log (migration 265).
+  await client
+    .query("SELECT set_config('app.sync_tombstone_mute', '1', true)")
+    .catch(() => {});
   const p = args.payload ?? {};
   switch (args.entity) {
     case "purchase_return": return receivePurchaseReturn(client, ctx, p);

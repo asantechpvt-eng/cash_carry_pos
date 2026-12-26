@@ -46,6 +46,12 @@ BEGIN
   IF current_setting('app.sync_import', true) = '1' THEN
     RETURN COALESCE(NEW, OLD);
   END IF;
+  -- Data Reset stays per-side (owner Dec 27, 2026): the reset
+  -- store mutes capture for its whole transaction, so a local
+  -- reset never queues tombstones that would wipe live.
+  IF current_setting('app.sync_tombstone_mute', true) = '1' THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
   row_json := to_jsonb(COALESCE(NEW, OLD));
   FOREACH col IN ARRAY TG_ARGV[1:array_length(TG_ARGV, 1) - 1] LOOP
     pk_json := pk_json || jsonb_build_object(col, row_json -> col);

@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
 import { deviceAuthorized } from "../push/route";
 import { offlineSyncTable } from "@/lib/offline-sync-tables";
+import {
+  TOMBSTONE_PULL_TABLE,
+  listSyncTombstones,
+} from "@/lib/offline-sync-tombstones";
 
 // Offline POS pull — live master data down to the main (owner)
 // computer. Owner Dec 15, 2026: live data sara offline (products,
@@ -101,6 +105,49 @@ export async function GET(req: Request) {
       },
       { headers: NO_STORE },
     );
+  }
+
+  // Delete channel (owner Dec 27, 2026: record-level delete
+  // dono taraf): hard deletes recorded by migration 265's
+  // triggers travel down as their own pseudo-table, paged with
+  // the same snapshot/cursor contract as the data tables.
+  if (tableName === TOMBSTONE_PULL_TABLE) {
+    const tLimit = Math.min(1000, Math.max(1, Number(url.searchParams.get("limit")) || 500));
+    try {
+      const result = await withTenant(tenantId, async (client) => {
+        const snapshotAt =
+          url.searchParams.get("until") ??
+          (await client.query("SELECT now() AS now")).rows[0].now.toISOString();
+        const page = await listSyncTombstones(client as never, {
+          tenantId,
+          since: url.searchParams.get("since"),
+          until: snapshotAt,
+          cursor: url.searchParams.get("cursor"),
+          limit: tLimit,
+        });
+        return { snapshotAt, ...page };
+      });
+      return NextResponse.json(
+        {
+          ok: true,
+          table: TOMBSTONE_PULL_TABLE,
+          sourceTenantId: tenantId,
+          snapshotAt: result.snapshotAt,
+          rows: result.rows,
+          hasMore: result.hasMore,
+          nextCursor: result.nextCursor,
+        },
+        { headers: NO_STORE },
+      );
+    } catch (e) {
+      if (e instanceof Error && e.message === "bad-cursor") {
+        return NextResponse.json(
+          { ok: false, error: "bad-cursor" },
+          { status: 400, headers: NO_STORE },
+        );
+      }
+      throw e;
+    }
   }
 
   const spec = offlineSyncTable(tableName);

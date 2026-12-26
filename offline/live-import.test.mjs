@@ -140,10 +140,13 @@ test("first sync full-imports paginated, maps tenant, archives demo; second is d
   // Local Waqas login preserved (owner Dec 16): no deactivation of
   // @offline.local accounts anywhere in the import.
   assert.ok(!db.updates.some((u) => u.sql.includes("SET is_active = false") && u.sql.includes("@offline.local")));
-  // All allowlisted tables were visited exactly in order (+repairs).
+  // All allowlisted tables were visited exactly in order
+  // (+repairs), and the delete channel was checked last
+  // (owner Dec 27, 2026: record-level delete dono taraf — the
+  // "__tombstones" pseudo-table is fetched once per import).
   assert.deepEqual(
     [...new Set(calls.map((c) => c.table))],
-    [...new Set(IMPORT_TABLES.map((t) => t.table))],
+    [...new Set(IMPORT_TABLES.map((t) => t.table)), "__tombstones"],
   );
 
   calls.length = 0;
@@ -158,6 +161,9 @@ test("first sync full-imports paginated, maps tenant, archives demo; second is d
   // reconcile can see an override removed on live.
   for (const call of calls) {
     if (["stock_batches", "tenant_settings", "credit_transactions", "supplier_transactions", "retail_held_receipts", "offline_sync_settings", "retail_branch_prices", "retail_customer_prices"].includes(call.table)) assert.equal(call.since, null);
+    // The delete channel carries its own cursor (null until a
+    // live delete has been applied here), not the pull stamp.
+    else if (call.table === "__tombstones") assert.equal(call.since, null);
     else assert.equal(call.since, SNAPSHOT);
   }
 });

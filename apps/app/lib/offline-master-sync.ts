@@ -160,6 +160,13 @@ export async function receiveOfflineMaster(
     payload: Record<string, unknown>;
   },
 ): Promise<MasterSyncOutcome> {
+  // Sync-applied writes are not live-origin deletes: the
+  // migration-265 tombstone triggers stay silent for anything
+  // this receiver does, so an offline delete arriving by sync
+  // is never re-recorded as a live delete and echoed back.
+  await client
+    .query("SELECT set_config('app.sync_tombstone_mute', '1', true)")
+    .catch(() => {});
   const p = args.payload ?? {};
   const table = typeof p.table === "string" ? p.table : "";
   const pkCols = MASTER_SYNC_TABLES[table];

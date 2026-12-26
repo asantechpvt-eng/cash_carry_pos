@@ -209,6 +209,14 @@ export async function runDataReset(
   session: SessionClaims,
   parsed: ParsedDataReset,
 ): Promise<DataResetResult> {
+  // Data Reset stays strictly per-side (owner Dec 27, 2026):
+  // its deletes must never enter the sync tombstone log
+  // (migration 265), or one side's reset would wipe the other
+  // side on the next sync. The flag is transaction-local and
+  // this whole reset runs in the caller's one transaction.
+  await client
+    .query("SELECT set_config('app.sync_tombstone_mute', '1', true)")
+    .catch(() => {});
   const { categories, scope } = parsed;
   const branchId = parsed.branchId ?? null;
   const ordered = canonicalCategories(categories);
@@ -489,6 +497,12 @@ export async function restoreLastReset(
   client: PoolClient,
   session: SessionClaims,
 ): Promise<RestoreOutcome> {
+  // Same per-side rule as the reset itself: a restore clears
+  // and re-inserts this side's rows only — its deletes never
+  // enter the sync tombstone log.
+  await client
+    .query("SELECT set_config('app.sync_tombstone_mute', '1', true)")
+    .catch(() => {});
   const res = await client.query(
     `SELECT id, categories, payload FROM retail_data_reset_snapshots
       WHERE restored_at IS NULL

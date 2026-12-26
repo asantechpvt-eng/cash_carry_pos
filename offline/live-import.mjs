@@ -30,6 +30,13 @@ import {
   pullEnabled,
 } from "./sync-categories.mjs";
 import { logSyncConflict } from "./master-queue.mjs";
+import {
+  TOMBSTONE_SKIP_TABLES,
+  advanceTombstoneCursor,
+  decideTombstone,
+  encodeTombstoneCursor,
+  orderTombstonesForApply,
+} from "./sync-tombstones.mjs";
 
 export const IMPORT_TABLES = [
   { table: "tenants", pk: ["id"] },
@@ -125,6 +132,142 @@ export const IMPORT_TABLES = [
   { table: "departments", pk: ["id"], key: "departments#repair" },
   { table: "customers", pk: ["id"], key: "customers#repair" },
 ];
+
+const PULL_PK_BY_TABLE = new Map(
+  IMPORT_TABLES.map((s) => [s.table, s.pk]),
+);
+
+/**
+ * Apply the live -> offline delete channel (owner Dec 27,
+ * 2026: record-level delete dono taraf). Tombstones arrive
+ * through the pull route's "__tombstones" pseudo-table in
+ * (deleted_at, id) order inside this run's snapshot; each is
+ * decided by the pure planner in sync-tombstones.mjs and the
+ * stored cursor only advances over the longest resolved
+ * prefix, so an unappliable delete is retried next sync —
+ * never lost, never echoed (the whole phase runs under
+ * app.sync_import=1, so the local capture triggers stay
+ * silent and nothing travels back).
+ */
+async function applyPulledTombstones({
+  client, fetchPage, log, snapshotAt, sourceTenantId, storedCursor, localTenantId,
+}) {
+  const stats = { applied: 0, gone: 0, keptNewer: 0, skippedTable: 0 };
+  let stored = storedCursor ?? null;
+  let blocked = false;
+  let pageCursor = stored
+    ? encodeTombstoneCursor(stored.at, stored.id)
+    : null;
+  for (;;) {
+    const page = await fetchPage("__tombstones", {
+      since: stored ? stored.at : null,
+      until: snapshotAt,
+      cursor: pageCursor,
+      limit: 500,
+    });
+    if (!page || page.ok === false) {
+      throw new Error(`live import __tombstones: ${page?.error || "no response"}`);
+    }
+    if (page.snapshotAt !== snapshotAt) {
+      throw new Error("live import __tombstones: snapshot changed mid-import");
+    }
+    if (sourceTenantId && page.sourceTenantId !== sourceTenantId) {
+      throw new Error("live import: server shop changed — import stopped, nothing mixed");
+    }
+    const rows = page.rows ?? [];
+    if (!rows.length) break;
+    const resolved = new Set();
+    await client.query("BEGIN");
+    try {
+      await client.query("SELECT set_config('app.sync_import', '1', true)")
+        .catch(() => {});
+      for (const t of orderTombstonesForApply(rows)) {
+        if (TOMBSTONE_SKIP_TABLES.has(t.table)) {
+          stats.skippedTable += 1;
+          resolved.add(String(t.id));
+          continue;
+        }
+        const pkCols = PULL_PK_BY_TABLE.get(t.table);
+        if (!pkCols) {
+          // A table this build does not hold: nothing to do,
+          // and never let it block the cursor forever.
+          resolved.add(String(t.id));
+          continue;
+        }
+        const pkVals = pkCols.map((c) =>
+          c === "tenant_id" ? localTenantId : t.pk?.[c],
+        );
+        if (pkVals.some((v) => v === null || v === undefined || v === "")) {
+          resolved.add(String(t.id));
+          continue;
+        }
+        const where = pkCols.map((c, i) => `${c} = $${i + 1}`).join(" AND ");
+        await client.query("SAVEPOINT pulled_tombstone");
+        try {
+          const cols = await localColumns(client, t.table);
+          if (!cols.size) {
+            resolved.add(String(t.id));
+            await client.query("RELEASE SAVEPOINT pulled_tombstone");
+            continue;
+          }
+          const stampCol = cols.has("updated_at")
+            ? "updated_at"
+            : cols.has("created_at")
+              ? "created_at"
+              : null;
+          const found = await client.query(
+            `SELECT ${stampCol ? `${stampCol} AS stamp` : "NULL AS stamp"}
+               FROM ${t.table} WHERE ${where}`,
+            pkVals,
+          );
+          const local = found.rows[0];
+          const decision = decideTombstone(
+            t,
+            local ? (local.stamp instanceof Date ? local.stamp.toISOString() : local.stamp) : null,
+          );
+          if (decision === "gone") {
+            stats.gone += 1;
+          } else if (decision === "keep-newer") {
+            stats.keptNewer += 1;
+            log(
+              `[sync] live deleted ${t.table} ${pkVals.join("|")} but this computer edited it later — local copy kept, it will go back up`,
+            );
+          } else {
+            await client.query(`DELETE FROM ${t.table} WHERE ${where}`, pkVals);
+            stats.applied += 1;
+          }
+          await client.query("RELEASE SAVEPOINT pulled_tombstone");
+          resolved.add(String(t.id));
+        } catch (e) {
+          await client.query("ROLLBACK TO SAVEPOINT pulled_tombstone").catch(() => {});
+          log(
+            `[sync] live delete for ${t.table} could not apply yet (${e.message}) — will retry next sync`,
+          );
+        }
+      }
+      if (!blocked) {
+        stored = advanceTombstoneCursor(rows, resolved, stored);
+      }
+      if (resolved.size < rows.length) blocked = true;
+      await client.query(
+        `UPDATE offline_sync_state SET tombstone_cursor = $1 WHERE id = 1`,
+        [stored ? JSON.stringify(stored) : null],
+      );
+      await client.query("COMMIT");
+    } catch (e) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw e;
+    }
+    pageCursor = page.nextCursor ?? null;
+    if (!page.hasMore) break;
+  }
+  if (stats.applied || stats.gone || stats.keptNewer || stats.skippedTable) {
+    log(
+      `[sync] live deletes applied: ${stats.applied} removed, ${stats.gone} already gone, ${stats.keptNewer} kept (edited here later), ${stats.skippedTable} protected (users)`,
+    );
+  }
+  return { stats, cursor: stored };
+}
 
 // Secondary unique keys that a leftover demo/default local row
 // could collide with. The local row is archived (renamed +
@@ -906,6 +1049,7 @@ export async function importLiveData({
        ADD COLUMN IF NOT EXISTS source_tenant_id uuid,
        ADD COLUMN IF NOT EXISTS full_import_completed_at timestamptz,
        ADD COLUMN IF NOT EXISTS import_progress jsonb,
+       ADD COLUMN IF NOT EXISTS tombstone_cursor jsonb,
        ADD COLUMN IF NOT EXISTS category_pull_at jsonb`,
   );
   await client.query(
@@ -933,7 +1077,7 @@ export async function importLiveData({
   const state = (
     await client.query(
       `SELECT last_pull_at, source_tenant_id, full_import_completed_at,
-              import_progress, category_pull_at
+              import_progress, category_pull_at, tombstone_cursor
          FROM offline_sync_state WHERE id = 1`,
     )
   ).rows[0] ?? {};
@@ -1128,6 +1272,25 @@ export async function importLiveData({
     if (cat) completedCategories.add(cat);
   }
 
+  // Live -> offline deletes (owner Dec 27, 2026): after the
+  // rows, apply the tombstones recorded on live inside this
+  // same snapshot, so a record deleted on live leaves this
+  // computer in the same sync it would have arrived in. The
+  // settings-only probe (every pull OFF) never deletes.
+  let tombstoneStats = { applied: 0, gone: 0, keptNewer: 0, skippedTable: 0 };
+  if (snapshotAt && IMPORT_TABLES.some((s) => pullEnabled(cats, s.table))) {
+    const applied = await applyPulledTombstones({
+      client,
+      fetchPage,
+      log,
+      snapshotAt,
+      sourceTenantId,
+      storedCursor: state.tombstone_cursor ?? null,
+      localTenantId,
+    });
+    tombstoneStats = applied.stats;
+  }
+
   // Advance watermarks only for categories that pulled whole
   // with no FK-held rows. Skipped/held categories keep their
   // watermark and catch up exact on a later sync.
@@ -1181,6 +1344,7 @@ export async function importLiveData({
     mode,
     imported,
     counts,
+    tombstones: tombstoneStats,
     snapshotAt,
     sourceTenantId,
     skippedCategories: [...skippedCategories],
