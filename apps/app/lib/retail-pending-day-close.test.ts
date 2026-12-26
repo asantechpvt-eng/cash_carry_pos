@@ -8,6 +8,7 @@ import {
   addDaysIso,
   pendingDayCloses,
   pendingDaySettle,
+  pendingSettleScope,
   type PendingDayFigures,
 } from "./retail-pending-day-close.ts";
 
@@ -142,6 +143,65 @@ test("legacy NULL-branch counted row covers a single-branch counter", () => {
   });
   assert.equal(amb.closed, false);
   assert.equal(amb.unsettled.length, 2);
+});
+
+// (Owner Dec 26, 2026 — offline-local Nov din v1.1.171 par bhi
+// settle nahi ho rahe thay) A NULL-branch SELLING bucket (purani
+// offline-local rows, branch stamp kabhi laga hi nahi) ka settle
+// target counter sahi deta hai lekin branch NULL rehta hai. Popup
+// ka scope: aisi din par page ki selected branch (default Branch 1)
+// filter nahi ban sakti — day-close sales query NULL-branch sales
+// ko bahar kar deti hai (popup sab Rs 0) aur close bhi ghalat
+// bucket par record hota hai (din hamesha pending). Scope "all"
+// hona chahiye; server close ko session ke asal (NULL) branch par
+// resolve karta hai, jo selling bucket ko exact cover karta hai.
+test("NULL-branch selling day settles unscoped, never on the page branch", () => {
+  const cov = pendingDaySettle({
+    selling: [{ branch_id: null, counter_no: 1 }],
+    counted: [{ branch_id: null, counter_no: 98 }],
+    openSessions: [],
+  });
+  assert.equal(cov.closed, false);
+  assert.deepEqual(cov.settle, { branch_id: null, counter_no: 1 });
+  assert.deepEqual(
+    pendingSettleScope({
+      settle_counter_no: cov.settle?.counter_no,
+      settle_branch_id: cov.settle?.branch_id,
+      till_counter_no: 98,
+      page_branch: "b1",
+    }),
+    { counterNo: 1, branchId: "all" },
+  );
+  // Us din ki counted row jab NULL branch + usi counter par aa
+  // jaye to din band ho jata hai (jo "all" scope wala close deta
+  // hai).
+  const done = pendingDaySettle({
+    selling: [{ branch_id: null, counter_no: 1 }],
+    counted: [{ branch_id: null, counter_no: 1 }],
+    openSessions: [],
+  });
+  assert.equal(done.closed, true);
+});
+
+test("settle scope: stamped branch rides through; no target keeps the old fallback", () => {
+  assert.deepEqual(
+    pendingSettleScope({
+      settle_counter_no: 1,
+      settle_branch_id: "b2",
+      till_counter_no: 98,
+      page_branch: "b1",
+    }),
+    { counterNo: 1, branchId: "b2" },
+  );
+  assert.deepEqual(
+    pendingSettleScope({
+      settle_counter_no: null,
+      settle_branch_id: null,
+      till_counter_no: 98,
+      page_branch: "b1",
+    }),
+    { counterNo: 98, branchId: "b1" },
+  );
 });
 
 // A day with money activity but no sales settles by closing its

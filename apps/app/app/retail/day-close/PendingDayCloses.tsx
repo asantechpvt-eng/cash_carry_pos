@@ -22,6 +22,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiGet } from "@/lib/client";
 import { formatPaisa } from "@/lib/money";
 import { DayClosePopup } from "./EasyDayClose";
+import { pendingSettleScope } from "@/lib/retail-pending-day-close";
 
 interface PendingDay {
   date: string;
@@ -215,9 +216,12 @@ export function PendingDayCloses({
             onSettle={(day) =>
               setSettle({
                 date: day.date,
-                counterNo:
-                  day.settle_counter_no ?? data.till_counter_no ?? 1,
-                branchId: day.settle_branch_id ?? branch,
+                ...pendingSettleScope({
+                  settle_counter_no: day.settle_counter_no,
+                  settle_branch_id: day.settle_branch_id,
+                  till_counter_no: data.till_counter_no,
+                  page_branch: branch,
+                }),
               })
             }
           />
