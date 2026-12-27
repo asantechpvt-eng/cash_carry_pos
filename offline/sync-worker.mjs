@@ -49,7 +49,7 @@ import { buildSaleSyncPayload } from "./sale-payload.mjs";
 import { queueLocalMoney } from "./money-queue.mjs";
 
 export { queueLocalMoney };
-import { importLiveData } from "./live-import.mjs";
+import { importLiveData, importWasStarted } from "./live-import.mjs";
 import {
   SYNC_HISTORY_FILE,
   SYNC_PROGRESS_FILE,
@@ -259,6 +259,14 @@ export async function syncStatus(adminUrl) {
   await client.connect();
   try {
     await ensureOutboxQuarantineColumns(client).catch(() => {});
+    // Waiting means REAL missing data only (owner Dec 28,
+    // 2026): queue entries whose local record is gone (a Data
+    // Reset, a restored backup, a reconciled delete) are
+    // settled/dropped BEFORE counting, every time the status
+    // is computed — the number the owner reads can never again
+    // be inflated by dead entries that would never travel.
+    await pruneStaleMasterOutbox(client, () => {}).catch(() => {});
+    await pruneStaleOutbox(client, () => {}).catch(() => {});
     const pending = await client.query(
       `SELECT count(*)::int AS n FROM offline_outbox
         WHERE synced_at IS NULL AND parked_at IS NULL`,
@@ -671,6 +679,23 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
         handledRequestAt,
       });
     }
+    if (decision.wait && mode === "auto") {
+      // Auto-resume (owner Dec 28, 2026): a first import the
+      // owner STARTED (he pressed Import All / Sync Now) and
+      // that stopped mid-way — worker killed, app closed, PC
+      // restarted — resumes BY ITSELF on the next automatic
+      // run; it never sits at "Preparing" or at the choice
+      // gate again. The choice was his; only the finishing
+      // was interrupted. An import that was never started
+      // still waits for his first choice, exactly as before.
+      const progressRow = await client
+        .query(`SELECT import_progress FROM offline_sync_state WHERE id = 1`)
+        .catch(() => ({ rows: [] }));
+      if (importWasStarted(progressRow.rows[0]?.import_progress)) {
+        decision = { mode: "import-all", request: null };
+        log("[sync] resuming the owner's unfinished import automatically — it continues where it left off");
+      }
+    }
     if (decision.wait) {
       // Truthful wait message (owner Dec 27, 2026): "waiting
       // for the owner's first sync choice" is only true when
@@ -683,9 +708,8 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       const progressRow = await client
         .query(`SELECT import_progress FROM offline_sync_state WHERE id = 1`)
         .catch(() => ({ rows: [] }));
-      const importInProgress = Boolean(
-        progressRow.rows[0]?.import_progress &&
-        Object.keys(progressRow.rows[0].import_progress?.tables ?? {}).length,
+      const importInProgress = importWasStarted(
+        progressRow.rows[0]?.import_progress,
       );
       const waitError = importInProgress
         ? "The first import did not finish — press Import All from Live in the Sync popup; it will resume where it stopped. Nothing was sent or imported by this automatic run."

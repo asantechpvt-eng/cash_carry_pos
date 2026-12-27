@@ -162,6 +162,45 @@ export function pendingSettleScope(input: {
 /** How far back pending days are looked for. */
 export const PENDING_DAY_CLOSE_LOOKBACK_DAYS = 31;
 
+/**
+ * The pending floor (owner Dec 28, 2026 — "din bohat purana ho"
+ * bhi clear hona chahiye): the 31-day window above is only the
+ * MINIMUM look-back. A day older than the window that is still
+ * unclosed must still surface in the pending list — a day the
+ * owner cannot SEE is a day he can never clear, and it silently
+ * blocked nothing but itself while looking "gone". Given every
+ * candidate date's bucket sets (distinct selling / counted /
+ * open-session buckets plus whether the day had any money
+ * activity), the floor is the earliest date that is not closed
+ * under the same coverage rule the list itself uses. The DB
+ * layer widens the figure window back to this date, so an
+ * ancient pending day appears — and clears — exactly like a
+ * recent one.
+ */
+export function pendingFloorDate(
+  days: {
+    date: string;
+    hasActivity: boolean;
+    selling: PendingBucket[];
+    counted: PendingBucket[];
+    openSessions: PendingBucket[];
+  }[],
+): string | null {
+  const sorted = [...days].sort((a, b) =>
+    a.date < b.date ? -1 : a.date > b.date ? 1 : 0,
+  );
+  for (const d of sorted) {
+    if (!d.hasActivity && d.openSessions.length === 0) continue;
+    const cov = pendingDaySettle({
+      selling: d.selling,
+      counted: d.counted,
+      openSessions: d.openSessions,
+    });
+    if (!cov.closed) return d.date;
+  }
+  return null;
+}
+
 /** YYYY-MM-DD minus n days (UTC-noon anchored, DST-proof). */
 export function addDaysIso(iso: string, delta: number): string {
   const d = new Date(`${iso}T12:00:00Z`);

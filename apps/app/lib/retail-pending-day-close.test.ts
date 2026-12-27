@@ -8,6 +8,7 @@ import {
   addDaysIso,
   pendingDayCloses,
   pendingDaySettle,
+  pendingFloorDate,
   pendingSettleScope,
   type PendingDayFigures,
 } from "./retail-pending-day-close.ts";
@@ -239,4 +240,53 @@ test("activity-only day: open session is the settle target", () => {
     openSessions: [],
   });
   assert.equal(done.closed, true);
+});
+
+// The pending floor (owner Dec 28, 2026): an unclosed day older
+// than the 31-day window must still surface — the floor is the
+// earliest date that is not closed under the coverage rule.
+test("pending floor: a very old unclosed day is the floor", () => {
+  const floor = pendingFloorDate([
+    { date: "2026-06-15", hasActivity: true, selling: [{ branch_id: null, counter_no: 1 }], counted: [], openSessions: [] },
+    { date: "2026-12-20", hasActivity: true, selling: [{ branch_id: null, counter_no: 1 }], counted: [], openSessions: [] },
+  ]);
+  assert.equal(floor, "2026-06-15");
+});
+
+test("pending floor: closed old days are skipped, no unclosed day = null", () => {
+  assert.equal(
+    pendingFloorDate([
+      { date: "2026-06-15", hasActivity: true, selling: [{ branch_id: null, counter_no: 1 }], counted: [{ branch_id: null, counter_no: 1 }], openSessions: [] },
+      { date: "2026-12-20", hasActivity: true, selling: [], counted: [{ branch_id: null, counter_no: 2 }], openSessions: [] },
+    ]),
+    null,
+  );
+});
+
+test("pending floor: an open-session-only day counts; an untouched day does not", () => {
+  assert.equal(
+    pendingFloorDate([
+      { date: "2026-06-15", hasActivity: false, selling: [], counted: [], openSessions: [] },
+      { date: "2026-07-01", hasActivity: false, selling: [], counted: [], openSessions: [{ branch_id: null, counter_no: 1 }] },
+    ]),
+    "2026-07-01",
+  );
+});
+
+test("pending floor: partial coverage (one of two counters counted) is still unclosed", () => {
+  assert.equal(
+    pendingFloorDate([
+      {
+        date: "2026-06-15",
+        hasActivity: true,
+        selling: [
+          { branch_id: null, counter_no: 1 },
+          { branch_id: null, counter_no: 2 },
+        ],
+        counted: [{ branch_id: null, counter_no: 1 }],
+        openSessions: [],
+      },
+    ]),
+    "2026-06-15",
+  );
 });

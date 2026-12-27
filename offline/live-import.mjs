@@ -1057,6 +1057,22 @@ async function upsertBatch(client, spec, tenantId, rows, idMaps) {
 // fetchPage(table, { since, until, cursor, limit }) must resolve
 // to the pull API response { rows, hasMore, nextCursor,
 // snapshotAt, sourceTenantId }.
+/**
+ * Was a full import ever STARTED (and not yet completed)?
+ * (Owner Dec 28, 2026.) True when the saved progress carries
+ * the start marker, or any per-table progress at all. Before
+ * the marker existed, an import that died before its first
+ * page committed — at "Preparing…" — left no trace: the sync
+ * gate then claimed the owner had never made his first sync
+ * choice and automatic runs waited forever instead of
+ * resuming the import he had already asked for.
+ */
+export function importWasStarted(progress) {
+  if (!progress || typeof progress !== "object") return false;
+  if (progress.startedAt) return true;
+  return Object.keys(progress.tables ?? {}).length > 0;
+}
+
 export async function importLiveData({
   client,
   fetchPage,
@@ -1149,6 +1165,27 @@ export async function importLiveData({
       state.import_progress?.forced !== true)
       ? state.import_progress
       : { mode, snapshotAt: null, tables: {}, forced: forceFull === true };
+  // Import-start marker (owner Dec 28, 2026): a full import
+  // records that it STARTED before anything is fetched or
+  // archived, so a worker that dies at "Preparing…" — before
+  // the first page could commit any progress — still leaves
+  // proof the owner chose and the import began. The next
+  // automatic run resumes from it (sync-worker) instead of
+  // reporting a first choice that was in fact already made.
+  if (
+    mode === "full" &&
+    markFullComplete &&
+    !state.full_import_completed_at &&
+    !progress.startedAt
+  ) {
+    progress = { ...progress, startedAt: new Date().toISOString() };
+    await client
+      .query(
+        `UPDATE offline_sync_state SET import_progress = $1 WHERE id = 1`,
+        [JSON.stringify(progress)],
+      )
+      .catch(() => {});
+  }
   let snapshotAt = progress.snapshotAt ?? null;
   let sourceTenantId = state.source_tenant_id ?? null;
   const counts = {};
@@ -1290,6 +1327,7 @@ export async function importLiveData({
           mode,
           forced: forceFull === true,
           snapshotAt,
+          ...(progress.startedAt ? { startedAt: progress.startedAt } : {}),
           tables: {
             ...progress.tables,
             [key]: { cursor, done, count, ...(spec.fullSnapshot ? { ids: snapshotIds } : {}) },

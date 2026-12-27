@@ -32,7 +32,16 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { apiGet, apiPost } from "@/lib/client";
+import { apiGet, apiPost, apiPut } from "@/lib/client";
+import {
+  buildProductPayload,
+  emptyProductDraft,
+  productToDraft,
+  validateProductDraft,
+  type DraftErrors,
+  type RetailProductDraft,
+  type RetailProductRow,
+} from "@/lib/retail-catalog";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import {
   ProductPager,
@@ -41,6 +50,8 @@ import {
 import { GRN_WIZARD_BOTTOM_CLEARANCE_CLASS } from "@/lib/retail-grn-wizard-layout";
 import {
   filterRetailProductSearch,
+  isExactRetailProductCode,
+  isNumericProductQuery,
   retailProductDisplayName,
 } from "@/lib/retail-product-search";
 import { supplierSuggestions } from "@/lib/retail-supplier-search";
@@ -237,6 +248,277 @@ function GrnFoldSection({
   );
 }
 
+/** (owner Dec 28, 2026) Product Definition INSIDE Add Purchase:
+ *  a popup over this screen — the purchase underneath is never
+ *  closed, navigated away from or reset. Search a product, edit
+ *  it (rates first-class), save, close the popup and the same
+ *  half-filled purchase is still there; the picker list is
+ *  refreshed by the parent, so adding the item afterwards uses
+ *  the NEW rate. The edit runs through the catalog's own draft
+ *  machinery (productToDraft / validateProductDraft /
+ *  buildProductPayload / PUT /api/retail/products/<id>) — the
+ *  full draft rides along, so fields this popup does not show
+ *  (units, grouping, taxes, BOM) are preserved exactly. */
+function ProductDefinitionPopup({
+  onClose,
+  onSaved,
+}: {
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<RetailProductRow[] | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<RetailProductDraft | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<DraftErrors>({});
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [savedName, setSavedName] = useState<string | null>(null);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) {
+      setResults(null);
+      return;
+    }
+    let live = true;
+    const t = setTimeout(async () => {
+      try {
+        const data = await apiGet<{ products: RetailProductRow[] }>(
+          `/api/retail/products?q=${encodeURIComponent(q)}&limit=50`,
+        );
+        if (live) setResults(data.products ?? []);
+      } catch {
+        if (live) setResults([]);
+      }
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [query]);
+
+  async function pickProduct(row: RetailProductRow) {
+    setError(null);
+    setSavedName(null);
+    try {
+      // The full row (the light list row can omit fields the
+      // draft must carry through untouched).
+      const data = await apiGet<{ product: RetailProductRow }>(
+        `/api/retail/products/${row.id}`,
+      );
+      setEditingId(row.id);
+      setDraft(productToDraft(data.product));
+      setFieldErrors({});
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load that product.");
+    }
+  }
+
+  function startNew() {
+    setError(null);
+    setSavedName(null);
+    setEditingId(null);
+    setDraft({ ...emptyProductDraft });
+    setFieldErrors({});
+  }
+
+  function set<K extends keyof RetailProductDraft>(key: K, value: RetailProductDraft[K]) {
+    setDraft((cur) => (cur ? { ...cur, [key]: value } : cur));
+  }
+
+  async function save() {
+    if (!draft) return;
+    const errs = validateProductDraft(draft);
+    setFieldErrors(errs);
+    if (Object.keys(errs).length > 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const payload = buildProductPayload(draft);
+      if (editingId) {
+        await apiPut(`/api/retail/products/${editingId}`, payload);
+      } else {
+        await apiPost("/api/retail/products", payload);
+      }
+      setSavedName(draft.name.trim());
+      setDraft(null);
+      setEditingId(null);
+      setQuery("");
+      setResults(null);
+      // The parent refreshes its picker list — the item added
+      // after this popup closes carries the new rate.
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save the product.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const fieldCls = "mt-1";
+  const errText = (msg?: string) =>
+    msg ? <span className="mt-0.5 block text-[11px] font-medium text-red-400">{msg}</span> : null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-3 sm:p-5"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Product Definition"
+    >
+      <div className="w-full max-w-2xl rounded-2xl border border-line bg-panel shadow-2xl">
+        <div className="flex items-center justify-between border-b border-line px-4 py-3">
+          <div>
+            <h2 className="text-[15px] font-semibold text-ink">Product Definition</h2>
+            <p className="text-xs text-muted">
+              The purchase underneath stays exactly as you left it — edit, save, close, and carry on.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="rounded-md px-2 text-lg leading-none text-muted transition hover:text-ink"
+            aria-label="Close Product Definition"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="space-y-3 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-56 flex-1">
+              <input
+                className={inputCls}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search a product by name, SKU or barcode"
+                aria-label="Search products to edit"
+                autoFocus
+              />
+            </div>
+            <button type="button" className={btnGhostCls} onClick={startNew}>
+              + New product
+            </button>
+          </div>
+
+          {savedName && (
+            <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[13px] text-emerald-300">
+              “{savedName}” saved. Close this popup and add it to the purchase — the new rate applies.
+            </p>
+          )}
+          {error && (
+            <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[13px] text-red-300">{error}</p>
+          )}
+
+          {query.trim() && results !== null && draft === null && (
+            <div className="max-h-52 overflow-y-auto rounded-xl border border-line">
+              {results.length === 0 ? (
+                <p className="px-3 py-2 text-[13px] text-muted">No products found for this search.</p>
+              ) : (
+                results.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => void pickProduct(p)}
+                    className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition hover:bg-inset/60"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-[13px] font-medium text-ink">{retailProductDisplayName(p)}</span>
+                      <span className="block truncate text-[11px] text-muted">
+                        {p.sku}
+                        {p.barcode ? ` · ${p.barcode}` : ""}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-[12px] text-muted">
+                      Cost {formatPaisa(p.cost_paisa)} · Retail {formatPaisa(p.retail_price_paisa)}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+
+          {draft && (
+            <div className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs font-medium text-ink2">
+                  Product name
+                  <input className={`${inputCls} ${fieldCls}`} value={draft.name} onChange={(e) => set("name", e.target.value)} aria-label="Product name" />
+                  {errText(fieldErrors.name)}
+                </label>
+                <label className="block text-xs font-medium text-ink2">
+                  SKU
+                  <input className={`${inputCls} ${fieldCls}`} value={draft.sku} onChange={(e) => set("sku", e.target.value)} aria-label="Product SKU" />
+                  {errText(fieldErrors.sku)}
+                </label>
+                <label className="block text-xs font-medium text-ink2">
+                  Barcode
+                  <input className={`${inputCls} ${fieldCls}`} value={draft.barcode} onChange={(e) => set("barcode", e.target.value)} aria-label="Product barcode" />
+                </label>
+                <label className="block text-xs font-medium text-ink2">
+                  Brand
+                  <input className={`${inputCls} ${fieldCls}`} value={draft.brand} onChange={(e) => set("brand", e.target.value)} aria-label="Product brand" />
+                </label>
+                <label className="block text-xs font-medium text-ink2">
+                  Category
+                  <input className={`${inputCls} ${fieldCls}`} value={draft.category} onChange={(e) => set("category", e.target.value)} aria-label="Product category" />
+                </label>
+                <label className="block text-xs font-medium text-ink2">
+                  Base unit
+                  <input className={`${inputCls} ${fieldCls}`} value={draft.baseUnit} onChange={(e) => set("baseUnit", e.target.value)} aria-label="Product base unit" />
+                </label>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <label className="block text-xs font-medium text-ink2">
+                  Cost price (Rs)
+                  <input className={`${inputCls} ${fieldCls}`} value={draft.costPrice} onChange={(e) => set("costPrice", e.target.value)} inputMode="decimal" aria-label="Cost price" />
+                  {errText(fieldErrors.costPrice)}
+                </label>
+                <label className="block text-xs font-medium text-ink2">
+                  Retail price (Rs)
+                  <input className={`${inputCls} ${fieldCls}`} value={draft.retailPrice} onChange={(e) => set("retailPrice", e.target.value)} inputMode="decimal" aria-label="Retail price" />
+                  {errText(fieldErrors.retailPrice)}
+                </label>
+                <label className="block text-xs font-medium text-ink2">
+                  Wholesale price (Rs)
+                  <input className={`${inputCls} ${fieldCls}`} value={draft.wholesalePrice} onChange={(e) => set("wholesalePrice", e.target.value)} inputMode="decimal" aria-label="Wholesale price" />
+                </label>
+              </div>
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="block text-xs font-medium text-ink2">
+                  Low-stock alert (blank = shop default)
+                  <input className={`${inputCls} ${fieldCls} w-36`} value={draft.lowStockAlert} onChange={(e) => set("lowStockAlert", e.target.value)} inputMode="numeric" aria-label="Low-stock alert" />
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 pt-4 text-[13px] text-ink2">
+                  <input type="checkbox" checked={draft.isActive} onChange={(e) => set("isActive", e.target.checked)} />
+                  Active (can be sold)
+                </label>
+              </div>
+              <div className="flex items-center justify-end gap-2 border-t border-line pt-3">
+                <button type="button" className={btnGhostCls} onClick={() => { setDraft(null); setEditingId(null); }} disabled={busy}>
+                  Back to search
+                </button>
+                <button type="button" className={btnCls} onClick={() => void save()} disabled={busy}>
+                  {busy ? "Saving…" : editingId ? "Save product" : "Add product"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {draft === null && (
+            <div className="flex items-center justify-end border-t border-line pt-3">
+              <button type="button" className={btnGhostCls} onClick={onClose}>
+                Close — back to the purchase
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const COLS_STORAGE_KEY = "retail-grn-columns-v1";
 const DEFAULT_COLS: Record<ColKey, boolean> = {
   batch: true,
@@ -318,6 +600,19 @@ export default function ReceiveApp() {
   // the till search) — they never take layout height, so the one
   // screen never has to scroll to reach the grid or the totals.
   const [pickerOpen, setPickerOpen] = useState(false);
+  // (owner Dec 28, 2026) Product Definition popup over this
+  // screen — the purchase state below is untouched while it is
+  // open; on save the picker list reloads so a re-added item
+  // carries the new rate.
+  const [defOpen, setDefOpen] = useState(false);
+  // (owner Dec 28, 2026) Full keyboard flow on the item picker,
+  // exactly like the till and like the supplier field above:
+  // typing a code/barcode and pressing Enter adds the exact
+  // product straight to the lines; typing a name shows the
+  // suggestions and ArrowUp/Down + Enter adds the highlighted
+  // one — no mouse needed anywhere in the flow.
+  const [pickerHighlight, setPickerHighlight] = useState(0);
+  const pickerListRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   // (172, Candela C4) GRN header depth — invoice/bill/due/payment/
@@ -327,7 +622,11 @@ export default function ReceiveApp() {
   const [billNo, setBillNo] = useState("");
   const [billDate, setBillDate] = useState("");
   const [dueDate, setDueDate] = useState("");
-  const [paymentMode, setPaymentMode] = useState("");
+  // (owner Dec 28, 2026) Payment Mode opens on Credit, every
+  // time — the shop buys on credit by default, so nobody has
+  // to select it by hand on each purchase. Fully changeable
+  // in the select; resetPurchase restores the same default.
+  const [paymentMode, setPaymentMode] = useState("credit");
   const [grnComments, setGrnComments] = useState("");
   const [poId, setPoId] = useState("");
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderRow[]>([]);
@@ -493,6 +792,7 @@ export default function ReceiveApp() {
     // hand while the old results stay open over the grid.
     setSearch("");
     setPickerOpen(false);
+    setPickerHighlight(0);
     searchInputRef.current?.focus();
   }
 
@@ -775,7 +1075,7 @@ export default function ReceiveApp() {
     setBillNo("");
     setBillDate("");
     setDueDate("");
-    setPaymentMode("");
+    setPaymentMode("credit");
     setGrnComments("");
     setPoId("");
     setLoadingRs("");
@@ -1049,9 +1349,52 @@ export default function ReceiveApp() {
               this same row. */}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <div className="w-full max-w-xl sm:w-auto sm:min-w-64 sm:flex-1">
-              <input ref={searchInputRef} className={inputCls} placeholder="Scan barcode or search by name" value={search} onChange={(e) => { setSearch(e.target.value); setPickerOpen(true); }} onFocus={() => setPickerOpen(true)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); setPickerOpen(true); paged.reload(); } if (e.key === "Escape") setPickerOpen(false); }} aria-label="Search products" />
+              <input ref={searchInputRef} className={inputCls} placeholder="Scan barcode or search by name" value={search} onChange={(e) => { setSearch(e.target.value); setPickerOpen(true); setPickerHighlight(0); }} onFocus={() => setPickerOpen(true)} onKeyDown={(e) => {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (!pickerOpen) { setPickerOpen(true); return; }
+                  if (visibleProducts.length === 0) return;
+                  setPickerHighlight((h) => {
+                    const next = e.key === "ArrowDown"
+                      ? Math.min(h + 1, visibleProducts.length - 1)
+                      : Math.max(h - 1, 0);
+                    pickerListRef.current
+                      ?.querySelector(`[data-picker-idx="${next}"]`)
+                      ?.scrollIntoView({ block: "nearest" });
+                    return next;
+                  });
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  // (owner Dec 28, 2026) Enter ADDS, like the
+                  // till: an exact code/barcode adds that exact
+                  // product (the shared filter only ever returns
+                  // the exact code row for a digits query, and
+                  // isExactRetailProductCode double-checks it);
+                  // a name search adds the highlighted
+                  // suggestion. When nothing can be added yet
+                  // (results still loading / no match), Enter
+                  // just opens/refreshes the results as before.
+                  const q = search.trim();
+                  const exact = isNumericProductQuery(q)
+                    ? visibleProducts.find((p) => isExactRetailProductCode(p, q))
+                    : undefined;
+                  const pick = exact ?? (pickerOpen ? visibleProducts[Math.min(pickerHighlight, visibleProducts.length - 1)] : undefined);
+                  const alreadyAdded = pick ? lines.some((l) => l.product.id === pick.id) : false;
+                  if (pick && !alreadyAdded) {
+                    addProduct(pick);
+                  } else {
+                    setPickerOpen(true);
+                    paged.reload();
+                  }
+                } else if (e.key === "Escape") {
+                  setPickerOpen(false);
+                }
+              }} aria-label="Search products" role="combobox" aria-expanded={pickerOpen && visibleProducts.length > 0} aria-controls="add-purchase-product-list" />
             </div>
             <button type="button" className={btnGhostCls} onClick={() => { setPickerOpen(true); paged.reload(); }}>Search</button>
+            <button type="button" className={btnGhostCls} onClick={() => setDefOpen(true)}>Product Definition</button>
             <span className="text-xs font-medium text-ink2">Columns:</span>
             {COLUMNS.map((c) => (
               <label key={c.key} className="flex cursor-pointer items-center gap-1 text-xs text-ink2">
@@ -1086,15 +1429,16 @@ export default function ReceiveApp() {
           {pickerOpen && searchActive && products !== null && (
             <div className="absolute inset-x-0 top-full z-30 mt-1 max-w-3xl rounded-xl border border-line bg-panel shadow-2xl">
               <div className="flex items-center justify-between border-b border-line px-3 py-1.5">
-                <span className="text-xs font-medium text-muted">{visibleProducts.length === 0 ? "No products found for this search — add the product in the retail catalog first." : "Click a product to add it to this delivery."}</span>
+                <span className="text-xs font-medium text-muted">{visibleProducts.length === 0 ? "No products found for this search — add the product in the retail catalog first." : "Enter adds the highlighted product — use ↑ ↓ to choose, or click."}</span>
                 <button type="button" className="rounded-md px-1.5 text-sm leading-none text-muted transition hover:text-ink" aria-label="Close product results" onClick={() => setPickerOpen(false)}>×</button>
               </div>
               {visibleProducts.length > 0 && (
-                <div className="grid max-h-56 gap-1 overflow-y-auto p-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {visibleProducts.map((p) => {
+                <div ref={pickerListRef} id="add-purchase-product-list" role="listbox" className="grid max-h-56 gap-1 overflow-y-auto p-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {visibleProducts.map((p, idx) => {
                     const added = lines.some((l) => l.product.id === p.id);
+                    const highlighted = idx === Math.min(pickerHighlight, visibleProducts.length - 1);
                     return (
-                      <button key={p.id} type="button" disabled={added} onClick={() => addProduct(p)} className="rounded-lg border border-line bg-inset/40 px-2.5 py-1.5 text-left transition brand-hover-border disabled:opacity-50">
+                      <button key={p.id} type="button" disabled={added} data-picker-idx={idx} aria-selected={highlighted} onMouseEnter={() => setPickerHighlight(idx)} onClick={() => addProduct(p)} className={`rounded-lg border px-2.5 py-1.5 text-left transition brand-hover-border disabled:opacity-50 ${highlighted ? "border-ink/40 bg-inset" : "border-line bg-inset/40"}`}>
                         <span className="block truncate text-[13px] font-medium text-ink">{retailProductDisplayName(p)}</span>
                         <span className="block truncate text-[11px] text-muted">{p.sku}{p.barcode ? ` · ${p.barcode}` : ""} · {formatPaisa(netRetailPaisa(p))} · per {p.base_unit}{formatPacks(p.units ?? []) !== "—" ? ` · Pack: ${formatPacks(p.units ?? [])}` : ""}</span>
                         <span className="block text-[11px] font-semibold text-emerald-300">{added ? "Added" : "Add to this delivery"}</span>
@@ -1357,6 +1701,16 @@ export default function ReceiveApp() {
           Nothing is saved yet. “Confirm &amp; Receive Stock” creates the GRN and receives it in the same action — stock and the supplier payable move at once. “Hold” saves a draft without adding stock.
         </p>
       </Card>
+
+      {defOpen && (
+        <ProductDefinitionPopup
+          onClose={() => {
+            setDefOpen(false);
+            searchInputRef.current?.focus();
+          }}
+          onSaved={() => paged.reload()}
+        />
+      )}
 
       {/* Pinned footer — always on screen, right-aligned so the
           bottom-left Asan FAB dock can never cover the actions. */}

@@ -23,7 +23,7 @@
 // IS the retail Sales report (same figures as
 // /api/retail/reports/sales).
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { tillLabel } from "@/lib/retail-device-counter";
 import Link from "next/link";
 import { apiGet } from "@/lib/client";
@@ -70,6 +70,10 @@ import { ExportButtons } from "../components/ReportSections";
 import { OriginTag } from "../components/OriginTag";
 import DailySummaryButton from "../components/DailySummaryButton";
 import { currentShiftDate } from "@/lib/retail-shift-time";
+import {
+  SESSIONS_AUTO_REFRESH_MS,
+  shouldAutoRefreshSessions,
+} from "@/lib/retail-sessions-autorefresh";
 import { SessionCard } from "../day-close/EasyDayClose";
 import { FilterDateRange, PremiumFilterBar } from "../components/PremiumFilterBar";
 import { dateRangeLabel, shiftIsoDays } from "@/lib/retail-date-filter";
@@ -930,12 +934,13 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
       window.removeEventListener(RETAIL_BRANCH_CHANGED_EVENT, onChange);
   }, []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const dataRef = useRef<DashboardResponse | null>(null);
+  const loadCore = useCallback(async () => {
+    const params = new URLSearchParams({ from, to, ch_from: chRange.from, ch_to: chRange.to, section: mode });
+    if (branch !== "all") params.set("branch", branch);
     try {
-      const params = new URLSearchParams({ from, to, ch_from: chRange.from, ch_to: chRange.to, section: mode });
-      if (branch !== "all") params.set("branch", branch);
       const res = await apiGet<DashboardResponse>(`/api/retail/dashboard?${params.toString()}`);
+      dataRef.current = res;
       setData(res);
       setError(null);
     } catch (e) {
@@ -947,15 +952,65 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
         setBranch("all");
         return;
       }
-      setError(message);
+      throw e instanceof Error ? e : new Error(message);
+    }
+  }, [branch, from, to, chRange, mode, setBranch]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      await loadCore();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load the dashboard");
     } finally {
       setLoading(false);
     }
-  }, [branch, from, to, chRange, mode]);
+  }, [loadCore]);
 
   useEffect(() => {
     void load();
   }, [load, reloadKey]);
+
+  // (owner Dec 28, 2026) Auto-refresh — ONLY this page
+  // (Counter History / Sessions). Every 20 seconds the same
+  // data reloads silently in the background: counters'
+  // sessions, sales, expected drawer and the session history
+  // stay current without the owner ever pressing refresh.
+  // Silent means: no loading spinner, no scroll reset, no
+  // focus change — the figures simply update in place (the
+  // history pagination is clamped in render, so a data swap
+  // can never strand the page). A tick is SKIPPED while the
+  // tab is hidden, while a popup on this page is open (the
+  // session-open / disconnect-confirm states), or while the
+  // owner is typing in a field — the next tick lands the data
+  // instead. A failed tick keeps the last good data on screen
+  // and says nothing. No other page auto-refreshes.
+  const silentLoad = useCallback(async () => {
+    try {
+      await loadCore();
+    } catch (e) {
+      if (!dataRef.current) {
+        setError(e instanceof Error ? e.message : "Failed to load the dashboard");
+      }
+    }
+  }, [loadCore]);
+  useEffect(() => {
+    if (mode !== "counter_history") return;
+    const timer = window.setInterval(() => {
+      const active = document.activeElement;
+      if (
+        !shouldAutoRefreshSessions({
+          documentHidden: document.hidden,
+          popupOpen: sessionOpenFor !== null || disconnectTarget !== null,
+          activeElementTag: active ? active.tagName : null,
+        })
+      ) {
+        return;
+      }
+      void silentLoad();
+    }, SESSIONS_AUTO_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [mode, silentLoad, sessionOpenFor, disconnectTarget]);
 
   // Header refresh button: re-fetch the dashboard figures in place.
   useRetailRefresh(() => load());

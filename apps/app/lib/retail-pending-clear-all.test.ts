@@ -8,9 +8,18 @@
 // the same chokepoint the Shift Close popup uses — at
 // counted = the bucket's own expected figure (variance 0),
 // a negative-expected bucket counting Rs 0. Owner role only.
-// GET and POST share computePendingDays, so the clear settles
+// GET and POST share computePendingDays (lib/
+// retail-pending-day-close-db.ts), so the clear settles
 // exactly the days the banner shows, and the response reports
 // the recomputed pending count afterwards.
+//
+// (Owner Dec 28, 2026 — the solid guarantee) The same POST
+// also carries { forceClearDate }: the owner's special clear
+// for ONE stuck day. It tries the normal close per bucket
+// first and, on ANY refusal, writes the counted close
+// directly (forceSettleCashBucket) with the reason kept — so
+// no pending day can trap the shop. The pending window also
+// reaches back to the earliest unclosed day, however old.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -22,6 +31,14 @@ const routeSrc = readFileSync(
   join(here, "../app/api/retail/day-close/pending/route.ts"),
   "utf8",
 );
+const dbSrc = readFileSync(
+  join(here, "retail-pending-day-close-db.ts"),
+  "utf8",
+);
+const storeSrc = readFileSync(
+  join(here, "retail-cash-counts-store.ts"),
+  "utf8",
+);
 const bannerSrc = readFileSync(
   join(here, "../app/retail/day-close/PendingDayCloses.tsx"),
   "utf8",
@@ -30,47 +47,87 @@ const bannerSrc = readFileSync(
 test("POST clear-all is owner-only and needs the explicit flag", () => {
   assert.match(routeSrc, /export async function POST/);
   assert.match(routeSrc, /requireRole\(session, \["owner"\]\)/);
-  assert.match(routeSrc, /body\.clearAll !== true/);
+  assert.match(routeSrc, /body\.clearAll !== true && !forceDate/);
 });
 
 test("clear settles every bucket through submitCashCount at its own expected", () => {
-  assert.match(routeSrc, /day\.unsettled_counters/);
-  assert.match(routeSrc, /fetchCounterDrawerExpected\(/);
+  assert.match(dbSrc, /day\.unsettled_counters/);
+  assert.match(dbSrc, /fetchCounterDrawerExpected\(/);
   assert.match(
-    routeSrc,
+    dbSrc,
     /counted_cash_paisa: Math\.max\(settleExpected, 0\)/,
   );
-  assert.match(routeSrc, /settleExpected,\s*\n\s*null,\s*\n\s*\)/);
   assert.match(routeSrc, /retail\.day_close\.pending_clear_all/);
+  assert.match(routeSrc, /clearAllPendingDays\(client, \{/);
 });
 
 test("one failing bucket never blocks the rest: per-bucket SAVEPOINT + named failures (owner Dec 27)", () => {
-  assert.match(routeSrc, /SAVEPOINT pending_clear_bucket/);
-  assert.match(routeSrc, /ROLLBACK TO SAVEPOINT pending_clear_bucket/);
-  assert.match(routeSrc, /failures\.push\(/);
-  assert.match(routeSrc, /clearAllFailureReason/);
+  assert.match(dbSrc, /SAVEPOINT pending_clear_bucket/);
+  assert.match(dbSrc, /ROLLBACK TO SAVEPOINT pending_clear_bucket/);
+  assert.match(dbSrc, /failures\.push\(/);
+  assert.match(dbSrc, /clearAllFailureReason/);
   assert.match(bannerSrc, /res\.failures/);
   assert.match(bannerSrc, /Could not clear: /);
 });
 
 test("activity-only day (no sale, no session) settles on the fallback till bucket with the DAY figure — never a silent skip (owner Dec 27)", () => {
-  assert.match(routeSrc, /fallbackCounterNo/);
-  assert.match(routeSrc, /ensureTillCounterNo\(/);
-  assert.match(routeSrc, /fallbackDay\s*\?\s*day\.cash_expected_paisa/);
+  assert.match(dbSrc, /fallbackCounterNo/);
+  assert.match(dbSrc, /ensureTillCounterNo\(/);
+  assert.match(dbSrc, /fallbackDay\s*\n\s*\? day\.cash_expected_paisa/);
   assert.match(
-    routeSrc,
+    dbSrc,
     /cannot be settled automatically/,
   );
 });
 
 test("GET and POST share one pending computation; POST reports the recount", () => {
-  assert.match(routeSrc, /async function computePendingDays\(/);
-  assert.equal(routeSrc.match(/computePendingDays\(client, \{/g)?.length, 3);
-  assert.match(routeSrc, /pending_count_after: after\.length/);
+  assert.match(dbSrc, /export async function computePendingDays\(/);
+  assert.match(routeSrc, /computePendingDays\(client, \{/);
+  assert.match(dbSrc, /pending_count_after: after\.length/);
 });
 
 test("banner shows the clear-all button only when the page allows it", () => {
   assert.match(bannerSrc, /Clear all pending days/);
   assert.match(bannerSrc, /canClearAll/);
   assert.match(bannerSrc, /clearAll: true/);
+});
+
+test("force clear: owner-only per-day road that tries the normal close, then writes directly (owner Dec 28)", () => {
+  assert.match(routeSrc, /forceClearDate/);
+  assert.match(routeSrc, /forceClearPendingDay\(client, \{/);
+  assert.match(routeSrc, /retail\.day_close\.pending_force_clear/);
+  // Normal close first, per bucket, inside a savepoint...
+  assert.match(dbSrc, /export async function forceClearPendingDay\(/);
+  assert.match(dbSrc, /SAVEPOINT pending_force_bucket/);
+  // ...and on refusal the direct write, with the reason kept.
+  assert.match(dbSrc, /forceSettleCashBucket\(client, tenantId, userId, \{/);
+  assert.match(dbSrc, /via: "force"/);
+  assert.match(dbSrc, /via: "normal"/);
+  // The verdict is recomputed — cleared only when really gone.
+  assert.match(dbSrc, /stillPending/);
+});
+
+test("forceSettleCashBucket writes the close directly: no held-bills guard, no variance journal (owner Dec 28)", () => {
+  const start = storeSrc.indexOf("export async function forceSettleCashBucket");
+  assert.ok(start > 0);
+  const body = storeSrc.slice(start, start + 4200);
+  assert.match(body, /lockCashSessionBucket\(/);
+  assert.match(body, /input\.expectedPaisa > 0 \? input\.expectedPaisa : 0/);
+  assert.match(body, /counted - input\.expectedPaisa/);
+  assert.doesNotMatch(body, /assertNoHeldBillsForShiftClose/);
+  assert.doesNotMatch(body, /syncCashVarianceHit/);
+  assert.match(body, /already_counted: true/);
+});
+
+test("pending window reaches the earliest unclosed day, however old (owner Dec 28)", () => {
+  assert.match(dbSrc, /findPendingFloorDate\(client, \{ branchId, shift, today \}\)/);
+  assert.match(dbSrc, /floorDate && floorDate < args\.from \? floorDate : args\.from/);
+  // A still-open session makes its day pending on its own.
+  assert.match(dbSrc, /a\.activity = true;\n    a\.openSessions\.push/);
+});
+
+test("banner carries the per-day owner force clear (owner Dec 28)", () => {
+  assert.match(bannerSrc, /Force clear \(owner\)/);
+  assert.match(bannerSrc, /forceClearDate: d\.date/);
+  assert.match(bannerSrc, /canClearAll/);
 });

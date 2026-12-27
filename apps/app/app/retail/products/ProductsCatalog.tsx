@@ -2450,8 +2450,22 @@ export default function ProductsCatalog({
           </div>
         }
       >
+        {/* Search FIRST (owner Dec 28, 2026): the search bar is
+            the very first thing in the list — the screen opens
+            on it, focused and ready to type; the category chips
+            and every filter sit below it. */}
+        <div className="mb-4">
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className={inputCls}
+            placeholder="Search by name, SKU, barcode, brand, category, sub-category, group or supplier"
+            aria-label="Search products"
+            autoFocus
+          />
+        </div>
         {/* Category chips (owner Dec 8, 2026: "upar ak choti bar"
-            — one slim line on top: All (N) + one chip per category
+            — one slim line: All (N) + one chip per category
             with its count; the bar scrolls horizontally inside
             itself, so the page never grows taller. The collapsible
             picker below is the way to reach any of 177 categories
@@ -2496,15 +2510,6 @@ export default function ProductsCatalog({
           />
         </PremiumFilterBar>
         <div className="mb-4 flex flex-wrap items-end gap-3">
-          <div className="min-w-[280px] flex-1">
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className={inputCls}
-              placeholder="Search by name, SKU, barcode, brand, category, sub-category, group or supplier"
-              aria-label="Search products"
-            />
-          </div>
           {suppliers.length > 0 && (
             <FilterSelect
               label="Supplier"

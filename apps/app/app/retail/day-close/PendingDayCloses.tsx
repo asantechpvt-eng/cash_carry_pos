@@ -76,9 +76,22 @@ function Money({ paisa, strong }: { paisa: number; strong?: boolean }) {
 function PendingDayRow({
   d,
   onSettle,
+  canForce = false,
+  forceState = "idle",
+  onForceAsk,
+  onForceConfirm,
+  onForceCancel,
 }: {
   d: PendingDay;
   onSettle: (d: PendingDay) => void;
+  /** Owner only: the special force clear for this one day
+   *  (owner Dec 28, 2026) — the road that always works when
+   *  the normal close is blocked for a technical reason. */
+  canForce?: boolean;
+  forceState?: "idle" | "confirm" | "busy";
+  onForceAsk?: (d: PendingDay) => void;
+  onForceConfirm?: (d: PendingDay) => void;
+  onForceCancel?: () => void;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-line bg-panel px-4 py-3">
@@ -101,7 +114,7 @@ function PendingDayRow({
         <span className="text-muted">Cash you should have </span>
         <Money paisa={d.cash_expected_paisa} strong />
       </div>
-      <div className="ml-auto">
+      <div className="ml-auto flex flex-col items-end gap-1.5">
         {d.settleable ? (
           <button
             type="button"
@@ -115,6 +128,35 @@ function PendingDayRow({
             Settle the oldest day first
           </span>
         )}
+        {canForce ? (
+          forceState === "confirm" ? (
+            <span className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onForceConfirm?.(d)}
+                className="inline-flex h-7 items-center rounded-lg bg-red-600 px-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-red-700"
+              >
+                Yes, force clear this day
+              </button>
+              <button
+                type="button"
+                onClick={() => onForceCancel?.()}
+                className="inline-flex h-7 items-center rounded-lg border border-line bg-panel px-2.5 text-xs font-bold text-ink shadow-sm transition hover:bg-amber-500/10"
+              >
+                Cancel
+              </button>
+            </span>
+          ) : (
+            <button
+              type="button"
+              disabled={forceState === "busy"}
+              onClick={() => onForceAsk?.(d)}
+              className="inline-flex h-7 items-center rounded-lg border border-red-400/60 bg-panel px-2.5 text-xs font-bold text-red-600 shadow-sm transition hover:bg-red-500/10 disabled:opacity-60"
+            >
+              {forceState === "busy" ? "Clearing…" : "Force clear (owner)"}
+            </button>
+          )
+        ) : null}
       </div>
     </div>
   );
@@ -154,6 +196,11 @@ export function PendingDayCloses({
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [clearError, setClearError] = useState<string | null>(null);
+  // Owner force clear for ONE day (owner Dec 28, 2026): the
+  // special road when a day is stuck for a technical reason.
+  const [forceConfirmDate, setForceConfirmDate] = useState<string | null>(null);
+  const [forceBusyDate, setForceBusyDate] = useState<string | null>(null);
+  const [forceMsg, setForceMsg] = useState<string | null>(null);
 
   // Default open/closed is decided once, from the first load only, so
   // a reload after settling a day never flips the user's choice.
@@ -208,6 +255,51 @@ export function PendingDayCloses({
       setClearing(false);
     }
   }, [branch, load, onSettled]);
+
+  const forceClear = useCallback(
+    async (d: PendingDay) => {
+      setForceBusyDate(d.date);
+      setForceConfirmDate(null);
+      setForceMsg(null);
+      setClearError(null);
+      try {
+        const q = new URLSearchParams({ branch });
+        const res = await apiPost<{
+          cleared?: boolean;
+          error?: string;
+          buckets?: { via?: string; reason?: string }[];
+        }>(`/api/retail/day-close/pending?${q.toString()}`, {
+          forceClearDate: d.date,
+        });
+        await load();
+        onSettled?.();
+        if (res?.cleared) {
+          const forced = (res.buckets ?? []).filter((b) => b.via === "force");
+          if (forced.length > 0) {
+            setForceMsg(
+              `Force cleared ${dateLabel(d.date)} — the normal close was blocked (${forced
+                .map((b) => b.reason)
+                .filter(Boolean)
+                .join(" · ")}) so the day was closed directly at the cash it should have.`,
+            );
+          } else {
+            setForceMsg(`Cleared ${dateLabel(d.date)}.`);
+          }
+        } else {
+          setClearError(
+            res?.error ?? `${dateLabel(d.date)} could not be cleared.`,
+          );
+        }
+      } catch (err) {
+        setClearError(
+          err instanceof Error ? err.message : "Could not clear that day.",
+        );
+      } finally {
+        setForceBusyDate(null);
+      }
+    },
+    [branch, load, onSettled],
+  );
 
   useEffect(() => {
     if (data && !defaultDecided) {
@@ -289,12 +381,28 @@ export function PendingDayCloses({
           {clearError}
         </p>
       ) : null}
+      {forceMsg ? (
+        <p className="mt-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+          {forceMsg}
+        </p>
+      ) : null}
 
       <div className="mt-4 flex flex-col gap-2.5">
         {visible.map((d) => (
           <PendingDayRow
             key={d.date}
             d={d}
+            canForce={canClearAll}
+            forceState={
+              forceBusyDate === d.date
+                ? "busy"
+                : forceConfirmDate === d.date
+                  ? "confirm"
+                  : "idle"
+            }
+            onForceAsk={(day) => setForceConfirmDate(day.date)}
+            onForceConfirm={(day) => void forceClear(day)}
+            onForceCancel={() => setForceConfirmDate(null)}
             onSettle={(day) =>
               setSettle({
                 date: day.date,

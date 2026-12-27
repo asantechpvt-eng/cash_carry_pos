@@ -983,6 +983,131 @@ export async function forceClearStuckShift(
   return { count: targetRow, cleared_count_ids: clearedIds };
 }
 
+export interface ForceSettleBucketResult {
+  id: string;
+  counted_paisa: number;
+  already_counted: boolean;
+}
+
+/**
+ * (Owner Dec 28, 2026 — the SOLID pending-day guarantee) The
+ * owner's special clear for ONE till bucket of a pending day,
+ * used only after the normal close (submitCashCount) was tried
+ * and refused: held-bills guard on the tenant, a variance hit
+ * that cannot post into a closed accounting period, a legacy
+ * constraint — whatever the technical reason, a pending day
+ * must never be able to trap the shop. This writes the counted
+ * close DIRECTLY at the bucket's own expected figure ("cash you
+ * should have"): counted = that figure, floored at Rs 0 for a
+ * negative day, the expected snapshot stored unclamped and the
+ * variance recorded on the row (counted − expected, the locked
+ * formula) — exactly the row the stuck-shift clear writes. It
+ * deliberately does NOT run the held-bills guard and does NOT
+ * post a Cash Shortage / Cash Extra journal hit: the caller
+ * (the pending force-clear route) has already tried the normal
+ * path, and records in its audit entry that the force path was
+ * used and why the normal path refused. An already-counted
+ * bucket is left untouched and reported as such. A bucket with
+ * no row at all (a selling day whose session row is gone) gets
+ * a fresh counted row — no pending day is left without a road.
+ */
+export async function forceSettleCashBucket(
+  client: PoolClient,
+  tenantId: string,
+  userId: string,
+  input: {
+    businessDate: string;
+    counterNo: number;
+    branchId: string | null;
+    expectedPaisa: number;
+    floatPaisa: number;
+    note: string;
+  },
+): Promise<ForceSettleBucketResult> {
+  await lockCashSessionBucket(
+    client,
+    tenantId,
+    input.businessDate,
+    input.counterNo,
+    input.branchId,
+  );
+  const existing = await client.query(
+    `SELECT * FROM retail_cash_counts
+      WHERE business_date = $1::date AND counter_no = $2
+        AND branch_id IS NOT DISTINCT FROM $3
+        AND origin = $4
+      ORDER BY created_at DESC LIMIT 1`,
+    [
+      input.businessDate,
+      input.counterNo,
+      input.branchId,
+      cashCountOriginForRuntime(),
+    ],
+  );
+  // Counted cash is a physical pile of notes — it cannot be
+  // negative, and the row's CHECK requires counted >= 0 — so a
+  // negative day's counted lands on 0. The EXPECTED figure is
+  // stored exactly as computed (unclamped, below): the variance
+  // keeps the full negative so the hisaab still ties.
+  const counted = input.expectedPaisa > 0 ? input.expectedPaisa : 0;
+  if (existing.rowCount) {
+    const row = existing.rows[0] as Record<string, unknown>;
+    if (row.counted_cash_paisa !== null && row.counted_cash_paisa !== undefined) {
+      return {
+        id: row.id as string,
+        counted_paisa: num(row.counted_cash_paisa),
+        already_counted: true,
+      };
+    }
+    const res = await client.query(
+      `UPDATE retail_cash_counts
+          SET counted_cash_paisa = $2, expected_cash_paisa = $3,
+              variance_paisa = $4, counted_by = $5,
+              deposit_paisa = 0, deposit_bank_id = NULL,
+              next_float_paisa = $2, closed_at = now(),
+              note = COALESCE(note, $6), updated_at = now()
+        WHERE id = $1 AND counted_cash_paisa IS NULL
+        RETURNING *`,
+      [
+        row.id as string,
+        counted,
+        input.expectedPaisa,
+        counted - input.expectedPaisa,
+        userId,
+        input.note,
+      ],
+    );
+    if (res.rowCount) {
+      return { id: res.rows[0].id as string, counted_paisa: counted, already_counted: false };
+    }
+    // Raced with another close: the bucket is counted now.
+    return { id: row.id as string, counted_paisa: counted, already_counted: true };
+  }
+  const res = await client.query(
+    `INSERT INTO retail_cash_counts
+       (tenant_id, branch_id, counter_no, business_date, float_paisa,
+        counted_cash_paisa, expected_cash_paisa, variance_paisa,
+        counted_by, note, closed_at, deposit_paisa, deposit_bank_id,
+        next_float_paisa, origin)
+     VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,now(),0,NULL,$6,$11)
+     RETURNING *`,
+    [
+      tenantId,
+      input.branchId,
+      input.counterNo,
+      input.businessDate,
+      Math.max(input.floatPaisa, 0),
+      counted,
+      input.expectedPaisa,
+      counted - input.expectedPaisa,
+      userId,
+      input.note,
+      cashCountOriginForRuntime(),
+    ],
+  );
+  return { id: res.rows[0].id as string, counted_paisa: counted, already_counted: false };
+}
+
 /** Open the day's session with the opening float. One open session
  *  per counter/branch/day: opening again while open updates the
  *  float only before any sale is punched is NOT allowed — the

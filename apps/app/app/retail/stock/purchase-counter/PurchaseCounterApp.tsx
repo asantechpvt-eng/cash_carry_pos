@@ -28,6 +28,12 @@ import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { fetchProductsByCodes } from "../../components/usePagedProducts";
 import { supplierSuggestions } from "@/lib/retail-supplier-search";
 import {
+  arrowsTargetGrid,
+  qtyAfterStep,
+  qtyStepForKey,
+  stepIndex,
+} from "@/lib/retail-purchase-keyboard";
+import {
   Card,
   DialogCloseButton,
   EmptyNote,
@@ -91,6 +97,16 @@ export default function PurchaseCounterApp() {
   const [search, setSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const [lines, setLines] = useState<Line[]>([]);
+  // (owner Dec 28, 2026) Keyboard-first purchase entry: the
+  // search dropdown carries a highlight (ArrowUp/Down + Enter,
+  // like the till), the delivery grid carries a SELECTED row,
+  // and + / − step the selected row's quantity — the whole
+  // purchase can be keyed without touching the mouse. The pure
+  // decisions live in lib/retail-purchase-keyboard.ts.
+  const [dropHighlight, setDropHighlight] = useState(0);
+  const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
+  const dropListRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
   const [supplierName, setSupplierName] = useState("");
   const [supplierId, setSupplierId] = useState<string | null>(null);
   const [suppliers, setSuppliers] = useState<SupplierRow[]>([]);
@@ -161,6 +177,50 @@ export default function PurchaseCounterApp() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // (owner Dec 28, 2026) + / − step the SELECTED delivery
+  // row's quantity from anywhere the keys are not busy typing
+  // (lib/retail-purchase-keyboard decides) — right after an
+  // add the search box sits empty and focused, so the rhythm
+  // is: Enter adds → + + + sets the qty → F2/type the next
+  // item. No mouse anywhere in the flow.
+  useEffect(() => {
+    const onQtyKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName ?? "";
+      const step = qtyStepForKey({
+        key: e.key,
+        searchText: search,
+        targetIsSearch: target === searchRef.current,
+        targetIsField: tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT",
+      });
+      if (step === 0) return;
+      const line =
+        lines.find((l) => l.product.id === selectedLineId) ??
+        lines[lines.length - 1];
+      if (!line) return;
+      e.preventDefault();
+      updateLine(line.product.id, { qty: qtyAfterStep(line.qty, step) });
+    };
+    window.addEventListener("keydown", onQtyKey);
+    return () => window.removeEventListener("keydown", onQtyKey);
+  }, [lines, selectedLineId, search]);
+
+  /** Move the grid selection by one row and keep it visible. */
+  function stepGridSelection(delta: 1 | -1) {
+    if (lines.length === 0) return;
+    const current = Math.max(
+      0,
+      lines.findIndex((l) => l.product.id === selectedLineId),
+    );
+    const next = stepIndex(current, delta, lines.length);
+    const line = lines[next];
+    if (!line) return;
+    setSelectedLineId(line.product.id);
+    gridRef.current
+      ?.querySelector(`[data-line-id="${line.product.id}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }
+
   useEffect(() => {
     const q = search.trim();
     if (!q) {
@@ -214,6 +274,9 @@ export default function PurchaseCounterApp() {
         },
       ];
     });
+    // The just-added row becomes the selected grid row, so
+    // + / − and the grid arrows act on it straight away.
+    setSelectedLineId(p.id);
   }
 
   /** Add + clear the entry box + put focus back on it, ready for
@@ -244,10 +307,19 @@ export default function PurchaseCounterApp() {
     } catch {
       /* fall through to the first match */
     }
-    const first = matches.find(
-      (p) => p.is_active && !lines.some((l) => l.product.id === p.id),
-    );
-    if (first) addAndRefocus(first);
+    // No exact code: Enter adds the HIGHLIGHTED dropdown match
+    // (the arrows chose it); an already-added or inactive
+    // highlight falls back to the first addable match.
+    const highlighted = dropdownMatches[Math.min(dropHighlight, dropdownMatches.length - 1)];
+    const pick =
+      highlighted &&
+      highlighted.is_active &&
+      !lines.some((l) => l.product.id === highlighted.id)
+        ? highlighted
+        : matches.find(
+            (p) => p.is_active && !lines.some((l) => l.product.id === p.id),
+          );
+    if (pick) addAndRefocus(pick);
   }
 
   function updateLine(id: string, patch: Partial<Line>) {
@@ -428,9 +500,31 @@ export default function PurchaseCounterApp() {
             autoFocus
             placeholder="Scan barcode or search by name — Enter adds the item"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setDropHighlight(0);
+            }}
             onKeyDown={(e) => {
-              if (e.key === "Enter") void onSearchEnter();
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                e.stopPropagation();
+                const delta = e.key === "ArrowDown" ? 1 : -1;
+                if (arrowsTargetGrid(dropdownMatches.length === 0)) {
+                  // No matches showing: the arrows walk the
+                  // delivery grid's selected row instead.
+                  stepGridSelection(delta as 1 | -1);
+                  return;
+                }
+                setDropHighlight((h) => {
+                  const next = stepIndex(h, delta as 1 | -1, dropdownMatches.length);
+                  dropListRef.current
+                    ?.querySelector(`[data-drop-idx="${next}"]`)
+                    ?.scrollIntoView({ block: "nearest" });
+                  return next;
+                });
+              } else if (e.key === "Enter") {
+                void onSearchEnter();
+              }
             }}
             data-enter-next="off"
             aria-label="Scan barcode or search by name (press F2 to focus)"
@@ -442,16 +536,20 @@ export default function PurchaseCounterApp() {
             F2
           </kbd>
           {dropdownMatches.length > 0 && (
-            <div className="absolute inset-x-0 top-full z-30 mt-1.5 max-h-[320px] overflow-y-auto rounded-xl border border-line bg-panel shadow-xl">
-              {dropdownMatches.map((p) => {
+            <div ref={dropListRef} className="absolute inset-x-0 top-full z-30 mt-1.5 max-h-[320px] overflow-y-auto rounded-xl border border-line bg-panel shadow-xl">
+              {dropdownMatches.map((p, idx) => {
                 const added = lines.some((l) => l.product.id === p.id);
+                const highlighted = idx === Math.min(dropHighlight, dropdownMatches.length - 1);
                 return (
                   <button
                     key={p.id}
                     type="button"
                     disabled={added || !p.is_active}
+                    data-drop-idx={idx}
+                    aria-selected={highlighted}
+                    onMouseEnter={() => setDropHighlight(idx)}
                     onClick={() => addAndRefocus(p)}
-                    className="flex w-full items-center gap-3 px-3 py-2 text-left transition hover:bg-inset/60 disabled:opacity-50"
+                    className={`flex w-full items-center gap-3 px-3 py-2 text-left transition disabled:opacity-50 ${highlighted ? "bg-inset" : "hover:bg-inset/60"}`}
                   >
                     <span className="min-w-0 flex-1">
                       <span className="block break-words text-[13px] font-medium leading-snug text-ink">
@@ -624,8 +722,20 @@ export default function PurchaseCounterApp() {
         </div>
 
         <div
+          ref={gridRef}
           className="mt-2 max-h-[55vh] min-h-0 flex-1 overflow-x-auto px-2 pb-2 lg:max-h-none"
-          onKeyDown={(e) => handleEnterToNextField(e, () => {})}
+          onKeyDown={(e) => {
+            handleEnterToNextField(e, () => {});
+            // Arrows walk the selected row when they are not
+            // busy inside a field (a number field keeps its
+            // own native arrow stepping).
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              const tag = (e.target as HTMLElement)?.tagName ?? "";
+              if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+              e.preventDefault();
+              stepGridSelection(e.key === "ArrowDown" ? 1 : -1);
+            }
+          }}
         >
           <div className="min-w-[980px]">
             {/* Header row — sticky so column names stay visible
@@ -660,7 +770,12 @@ export default function PurchaseCounterApp() {
               lines.map((l, i) => (
                 <div
                   key={l.product.id}
-                  className={`grid ${GRID_COLS} items-center gap-2 border-b border-line/60 px-2 py-1.5`}
+                  data-line-id={l.product.id}
+                  aria-selected={l.product.id === selectedLineId}
+                  onClick={() => setSelectedLineId(l.product.id)}
+                  className={`grid ${GRID_COLS} items-center gap-2 border-b border-line/60 px-2 py-1.5 ${
+                    l.product.id === selectedLineId ? "rounded-lg bg-inset/70" : ""
+                  }`}
                 >
                   <span className="tnum text-[12px] text-faint">{i + 1}</span>
                   <span className="min-w-0">
@@ -676,11 +791,10 @@ export default function PurchaseCounterApp() {
                       type="button"
                       aria-label="Decrease quantity"
                       className="h-8 w-8 shrink-0 rounded-lg border border-line bg-panel text-sm font-bold text-ink"
-                      onClick={() =>
-                        updateLine(l.product.id, {
-                          qty: Math.max(0, Math.round((l.qty - 1) * 1000) / 1000),
-                        })
-                      }
+                      onClick={() => {
+                        setSelectedLineId(l.product.id);
+                        updateLine(l.product.id, { qty: qtyAfterStep(l.qty, -1) });
+                      }}
                     >
                       −
                     </button>
@@ -697,11 +811,10 @@ export default function PurchaseCounterApp() {
                       type="button"
                       aria-label="Increase quantity"
                       className="h-8 w-8 shrink-0 rounded-lg border border-line bg-panel text-sm font-bold text-ink"
-                      onClick={() =>
-                        updateLine(l.product.id, {
-                          qty: Math.round((l.qty + 1) * 1000) / 1000,
-                        })
-                      }
+                      onClick={() => {
+                        setSelectedLineId(l.product.id);
+                        updateLine(l.product.id, { qty: qtyAfterStep(l.qty, 1) });
+                      }}
                     >
                       +
                     </button>
