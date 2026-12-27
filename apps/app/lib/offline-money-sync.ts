@@ -241,6 +241,59 @@ function sessionFor(ctx: Ctx, userId: string): MoneySyncSession {
   return { tenantId: ctx.tenantId, userId, pinVerified: false, role: null };
 }
 
+/** The pinned sync user is only a fallback actor, but if its id is
+ *  wrong or the account was deactivated, every journal leg that
+ *  falls back to it dies on the journal_entries posted_by FK and
+ *  the whole sync run stops on a 500 (live incident Dec 27, 2026:
+ *  OFFLINE_SYNC_USER_ID pointed at a user id that does not exist
+ *  on live, so 93 waiting expenses could not move). Self-heal:
+ *  a pinned id that is not an ACTIVE user of this tenant falls
+ *  back to the tenant's active owner, then to the earliest
+ *  active user — a configuration slip can never strand the queue
+ *  again. */
+export async function resolveEffectiveSyncUserId(
+  client: QueryClient,
+  tenantId: string,
+  pinnedId: string,
+): Promise<string> {
+  const users = await client.query(
+    `SELECT id, role_id, is_active FROM users
+      WHERE tenant_id = $1 ORDER BY created_at ASC`,
+    [tenantId],
+  );
+  const active = users.rows.filter((r) => r.is_active !== false);
+  if (pinnedId && active.some((r) => r.id === pinnedId)) return pinnedId;
+  const roles = await client.query(
+    `SELECT id, name FROM roles WHERE tenant_id = $1`,
+    [tenantId],
+  );
+  const ownerRoleIds = new Set(
+    roles.rows
+      .filter((r) => String(r.name ?? "").toLowerCase() === "owner")
+      .map((r) => r.id),
+  );
+  const owner = active.find((r) => ownerRoleIds.has(r.role_id as string));
+  if (owner) return owner.id as string;
+  if (active[0]) return active[0].id as string;
+  return pinnedId;
+}
+
+/** A foreign-key failure (PG 23503) while replaying ONE offline
+ *  entry means that entry points at a record the live server
+ *  does not have — a per-entry problem, never a server fault.
+ *  It parks with its reason like every other entry-level
+ *  refusal; the rest of the run keeps moving. */
+export function isMissingLiveRecordError(err: unknown): boolean {
+  return (
+    !!err &&
+    typeof err === "object" &&
+    (err as { code?: unknown }).code === "23503"
+  );
+}
+
+export const MISSING_LIVE_RECORD_PARK =
+  "This entry points to a record that is not on the live server — parked for checking, nothing was lost";
+
 interface QueryClient {
   query: (
     sql: string,
@@ -1544,10 +1597,27 @@ export async function receiveOfflineMoney(
     deps: args.deps,
   };
   const p = args.payload ?? {};
-  if (args.action === "delete") {
-    return receiveMoneyDelete(client, ctx, args.entity, p);
+  try {
+    return await dispatchOfflineMoney(client, ctx, args.entity, args.action, p);
+  } catch (err) {
+    if (isMissingLiveRecordError(err)) {
+      throw new MoneySyncParkError(MISSING_LIVE_RECORD_PARK);
+    }
+    throw err;
   }
-  switch (args.entity) {
+}
+
+async function dispatchOfflineMoney(
+  client: QueryClient,
+  ctx: Ctx,
+  entity: string,
+  action: string,
+  p: Record<string, unknown>,
+): Promise<MoneySyncOutcome> {
+  if (action === "delete") {
+    return receiveMoneyDelete(client, ctx, entity, p);
+  }
+  switch (entity) {
     case "expense":
       return receiveExpense(client, ctx, p);
     case "supplier_entry":
@@ -1564,7 +1634,7 @@ export async function receiveOfflineMoney(
       return receiveSaleVoid(client, ctx, p);
     default:
       return {
-        error: `entity-not-yet-supported:${args.entity}`,
+        error: `entity-not-yet-supported:${entity}`,
         status: 422,
       };
   }

@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import {
   MoneySyncParkError,
   receiveOfflineMoney,
+  resolveEffectiveSyncUserId,
   type MoneySyncDeps,
 } from "./offline-money-sync.ts";
 
@@ -638,4 +639,82 @@ test("Counter 3 sync money lands in Counter 3 drawer; made-up counter parks (Dec
     assert.equal("error" in parked && parked.status, 422, `counter ${counterNo}`);
   }
   assert.equal(db.table("retail_cash_movements").length, 1);
+});
+
+// Dec 27, 2026 incident: live OFFLINE_SYNC_USER_ID pointed at a
+// user id that does not exist on live. An expense whose stamped
+// creator is not on live fell back to that pinned id, the journal
+// insert died on journal_entries_posted_by_fkey (PG 23503), the
+// route answered 500 and the WHOLE sync run stopped with 202
+// records still waiting. Two pins: (1) a 23503 inside one entry
+// parks THAT entry alone as a MoneySyncParkError — never a throw
+// the route turns into a run-stopping 500; (2) the effective
+// sync user self-heals to the tenant's active owner when the
+// pinned id is missing or deactivated.
+test("expense journal FK failure parks the entry alone, never a 500", async () => {
+  const db = fakeDb({
+    ...baseSeed(),
+    accounts: [
+      { id: uuid(50), tenant_id: TENANT, code: "5050", name: "Diesel", type: "expense" },
+    ],
+    expense_categories: [
+      { id: uuid(51), tenant_id: TENANT, name: "Diesel", account_id: uuid(50) },
+    ],
+  });
+  const { deps } = fakeDeps();
+  deps.journalExpense = (async () => {
+    const err = new Error(
+      'insert or update on table "journal_entries" violates foreign key constraint "journal_entries_posted_by_fkey"',
+    ) as Error & { code?: string };
+    err.code = "23503";
+    throw err;
+  }) as never;
+  const payload = {
+    version: 1, id: uuid(401), branchId: BRANCH, amountPaisa: 5000,
+    expenseDate: "2026-12-26", note: "Tea", status: "active",
+    paidFrom: "cash", paidTo: "Shop", tillCounterNo: null,
+    createdBy: uuid(499),
+    createdAt: "2026-12-26T10:00:00.000Z",
+    category: { id: uuid(61), name: "Diesel" },
+    account: { id: uuid(60), code: "5050", name: "Diesel", type: "expense" },
+    hOfficeAccount: null,
+  };
+  await assert.rejects(push(db, deps, "expense", payload), (err: unknown) => {
+    assert.ok(err instanceof MoneySyncParkError);
+    assert.match((err as Error).message, /not on the live server/);
+    return true;
+  });
+  // Nothing half-landed: the expense row was never inserted.
+  assert.equal(db.table("expenses").length, 0);
+});
+
+test("effective sync user: pinned missing or inactive falls back to active owner", async () => {
+  const OWNER = uuid(601);
+  const OTHER = uuid(602);
+  const db = fakeDb({
+    users: [
+      { id: OTHER, tenant_id: TENANT, role_id: uuid(611), is_active: true },
+      { id: OWNER, tenant_id: TENANT, role_id: uuid(610), is_active: true },
+      { id: uuid(603), tenant_id: TENANT, role_id: uuid(610), is_active: false },
+    ],
+    roles: [
+      { id: uuid(610), tenant_id: TENANT, name: "owner" },
+      { id: uuid(611), tenant_id: TENANT, name: "cashier" },
+    ],
+  });
+  // Pinned id does not exist at all -> owner.
+  assert.equal(
+    await resolveEffectiveSyncUserId(db as never, TENANT, uuid(699)),
+    OWNER,
+  );
+  // Pinned id exists but is deactivated -> owner.
+  assert.equal(
+    await resolveEffectiveSyncUserId(db as never, TENANT, uuid(603)),
+    OWNER,
+  );
+  // Pinned id exists and is active -> pinned wins.
+  assert.equal(
+    await resolveEffectiveSyncUserId(db as never, TENANT, OTHER),
+    OTHER,
+  );
 });

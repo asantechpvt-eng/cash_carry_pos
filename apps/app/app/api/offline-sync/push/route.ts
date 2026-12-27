@@ -36,9 +36,12 @@ import { resolveDefaultGrnLocationId } from "@/lib/retail-stock-store";
 import { voidRetailSale } from "@/lib/retail-sale-void";
 import {
   MONEY_SYNC_ENTITIES,
+  MISSING_LIVE_RECORD_PARK,
   MoneySyncParkError,
   ensureSyncCustomer,
+  isMissingLiveRecordError,
   receiveOfflineMoney,
+  resolveEffectiveSyncUserId,
 } from "@/lib/offline-money-sync";
 import { resolveOfflineSaleCashier } from "@/lib/offline-sale-cashier-guard";
 
@@ -178,6 +181,13 @@ export async function POST(req: Request) {
         { status: 422 },
       );
     }
+    // Self-heal the pinned sync user (Dec 27, 2026 incident):
+    // a wrong/deactivated OFFLINE_SYNC_USER_ID must never strand
+    // the queue on a journal posted_by FK 500 — resolve to the
+    // tenant's active owner when the pinned id is not usable.
+    const effectiveUserId = await withTenant(tenantId, (client) =>
+      resolveEffectiveSyncUserId(client as never, tenantId, userId),
+    ).catch(() => userId);
     try {
       // Master rows (products/prices, customers, suppliers,
       // users/permissions, settings/themes) and record rows
@@ -194,7 +204,7 @@ export async function POST(req: Request) {
               })
             : receiveOfflineRecord(client as never, {
                 tenantId,
-                syncUserId: userId,
+                syncUserId: effectiveUserId,
                 entity,
                 action: typeof body.action === "string" ? body.action : "upsert",
                 payload: (body.payload ?? {}) as Record<string, unknown>,
@@ -217,7 +227,7 @@ export async function POST(req: Request) {
       const outcome = await withTenant(tenantId, (client) =>
         receiveOfflineMoney(client as never, {
           tenantId,
-          syncUserId: userId,
+          syncUserId: effectiveUserId,
           entity: String(body.entity),
           action: typeof body.action === "string" ? body.action : "upsert",
           payload: (body.payload ?? {}) as Record<string, unknown>,
@@ -253,6 +263,16 @@ export async function POST(req: Request) {
       if (err instanceof MoneySyncParkError || err instanceof OfflineSyncParkError) {
         return NextResponse.json(
           { ok: false, error: err.message },
+          { status: 422 },
+        );
+      }
+      // A foreign-key failure while replaying ONE entry means
+      // that entry points at a record the live server does not
+      // have — park that entry alone with its reason, never a
+      // 500 that stops the whole run (Dec 27, 2026 incident).
+      if (isMissingLiveRecordError(err)) {
+        return NextResponse.json(
+          { ok: false, error: MISSING_LIVE_RECORD_PARK },
           { status: 422 },
         );
       }
