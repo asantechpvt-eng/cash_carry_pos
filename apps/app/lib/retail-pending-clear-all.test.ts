@@ -38,10 +38,29 @@ test("clear settles every bucket through submitCashCount at its own expected", (
   assert.match(routeSrc, /fetchCounterDrawerExpected\(/);
   assert.match(
     routeSrc,
-    /counted_cash_paisa: Math\.max\(drawer\.expected_paisa, 0\)/,
+    /counted_cash_paisa: Math\.max\(settleExpected, 0\)/,
   );
-  assert.match(routeSrc, /drawer\.expected_paisa,\s*\n\s*null,\s*\n\s*\)/);
+  assert.match(routeSrc, /settleExpected,\s*\n\s*null,\s*\n\s*\)/);
   assert.match(routeSrc, /retail\.day_close\.pending_clear_all/);
+});
+
+test("one failing bucket never blocks the rest: per-bucket SAVEPOINT + named failures (owner Dec 27)", () => {
+  assert.match(routeSrc, /SAVEPOINT pending_clear_bucket/);
+  assert.match(routeSrc, /ROLLBACK TO SAVEPOINT pending_clear_bucket/);
+  assert.match(routeSrc, /failures\.push\(/);
+  assert.match(routeSrc, /clearAllFailureReason/);
+  assert.match(bannerSrc, /res\.failures/);
+  assert.match(bannerSrc, /Could not clear: /);
+});
+
+test("activity-only day (no sale, no session) settles on the fallback till bucket with the DAY figure — never a silent skip (owner Dec 27)", () => {
+  assert.match(routeSrc, /fallbackCounterNo/);
+  assert.match(routeSrc, /ensureTillCounterNo\(/);
+  assert.match(routeSrc, /fallbackDay\s*\?\s*day\.cash_expected_paisa/);
+  assert.match(
+    routeSrc,
+    /cannot be settled automatically/,
+  );
 });
 
 test("GET and POST share one pending computation; POST reports the recount", () => {

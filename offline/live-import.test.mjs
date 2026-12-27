@@ -339,3 +339,58 @@ test("theme: newer offline owner theme survives sync, newer live theme wins", ()
     liveNewer.color_scheme,
   );
 });
+
+test("import heartbeat: onProgress fires per committed page with the running total (owner Dec 27)", async () => {
+  const db = fakeDb();
+  const fetchPage = async (table, opts) => {
+    if (table === "products" && !opts.cursor) {
+      return page(
+        [{ id: "p1", tenant_id: LIVE_TENANT, sku: "1001", barcode: "111", name: "Tea" }],
+        { hasMore: true, nextCursor: "c1" },
+      );
+    }
+    if (table === "products") {
+      return page([{ id: "p2", tenant_id: LIVE_TENANT, sku: "2002", barcode: "222", name: "Sugar" }]);
+    }
+    return page([]);
+  };
+  const seen = [];
+  const res = await importLiveData({
+    client: db,
+    fetchPage,
+    pageSize: 1,
+    onProgress: (n) => seen.push(n),
+  });
+  assert.equal(res.counts.products, 2);
+  // At least the two product pages reported, totals only grow,
+  // and the last heartbeat equals the run's imported total.
+  assert.ok(seen.length >= 2, `heartbeats: ${seen}`);
+  for (let i = 1; i < seen.length; i++) assert.ok(seen[i] >= seen[i - 1]);
+  assert.equal(seen.at(-1), res.imported);
+});
+
+test("archiveConflicts is bulk: one UPDATE per unique field per page, first value wins (owner Dec 27)", async () => {
+  const db = fakeDb();
+  const fetchPage = async (table) => {
+    if (table === "products") {
+      return page([
+        { id: "p1", tenant_id: LIVE_TENANT, sku: "1001", barcode: "111", name: "Tea" },
+        { id: "p2", tenant_id: LIVE_TENANT, sku: "1001", barcode: "222", name: "Tea Twin" },
+        { id: "p3", tenant_id: LIVE_TENANT, sku: "3003", barcode: "333", name: "Rice" },
+      ]);
+    }
+    return page([]);
+  };
+  await importLiveData({ client: db, fetchPage });
+  const archiveUpdates = db.updates.filter((u) => u.sql.includes("UPDATE products tgt"));
+  // sku + barcode = exactly two set-based updates for the page
+  // (the old code issued one query per row per field = six).
+  assert.equal(archiveUpdates.length, 2);
+  const skuUpdate = archiveUpdates.find((u) => u.sql.includes("sku = s.archived"));
+  assert.ok(skuUpdate, "sku archive update present");
+  // Duplicate sku 1001 enters once (first row wins), values
+  // travel as arrays, archived values ride alongside.
+  assert.deepEqual(skuUpdate.params[0], ["1001", "3003"]);
+  assert.deepEqual(skuUpdate.params[1], ["1001-OFFLINE-DEMO", "3003-OFFLINE-DEMO"]);
+  assert.ok(skuUpdate.sql.includes("unnest"));
+});

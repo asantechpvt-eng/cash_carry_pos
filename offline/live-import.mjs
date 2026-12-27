@@ -343,27 +343,55 @@ async function archiveConflicts(client, spec, tenantId, rows, columns) {
   const fields = (UNIQUE_FIELDS[spec.table] ?? []).filter((f) => columns.has(f));
   if (!fields.length) return;
   const hasActive = columns.has("is_active");
-  for (const row of rows) {
-    for (const field of fields) {
+  // Bulk form (owner Dec 27, 2026): the old loop ran one UPDATE
+  // per row per unique field — a 1,000-row products page meant
+  // ~2,000 sequential queries, and a full first import ran into
+  // lakhs of them. Under that load the local database starved
+  // the app server itself (screens timed out at 30s, "The
+  // server did not answer", Products showed 0) and pages took
+  // so long the run died before finishing. Now ONE set-based
+  // UPDATE per field per page, with the exact same semantics:
+  // a local row holding an incoming row's unique value (under a
+  // different pk) gets the archived value and is deactivated.
+  // Within one page the first row wins a duplicated value —
+  // the old sequential loop archived the holder on the first
+  // row already, so later duplicates matched nothing either.
+  for (const field of fields) {
+    const seen = new Set();
+    const vals = [];
+    const archived = [];
+    const pkParts = spec.pk.map(() => []);
+    for (const row of rows) {
       const value = row[field];
       if (value == null || value === "") continue;
-      const pkWhere = spec.pk.map((c, i) => `${c}::text <> $${i + 3}`).join(" AND ");
-      const match =
-        spec.table === "retail_banks" && field === "name"
-          ? "lower(btrim(name)) = lower(btrim($2))"
-          : `${field}::text = $2`;
-      await client.query(
-        `UPDATE ${spec.table}
-            SET ${field} = $1 ${hasActive ? ", is_active = false" : ""}
-          WHERE tenant_id = $${spec.pk.length + 3} AND ${match} AND ${pkWhere}`,
-        [
-          archivedValue(field, value),
-          String(value),
-          ...spec.pk.map((c) => String(row[c])),
-          tenantId,
-        ],
-      );
+      const v = String(value);
+      if (seen.has(v)) continue;
+      seen.add(v);
+      vals.push(v);
+      archived.push(archivedValue(field, value));
+      spec.pk.forEach((c, i) => pkParts[i].push(String(row[c])));
     }
+    if (!vals.length) continue;
+    const n = spec.pk.length;
+    const fromCols = [
+      "unnest($1::text[]) AS v",
+      "unnest($2::text[]) AS archived",
+      ...spec.pk.map((c, i) => `unnest($${3 + i}::text[]) AS pk${i}`),
+    ].join(", ");
+    const match =
+      spec.table === "retail_banks" && field === "name"
+        ? "lower(btrim(tgt.name)) = lower(btrim(s.v))"
+        : `tgt.${field}::text = s.v`;
+    const pkWhere = spec.pk
+      .map((c, i) => `tgt.${c}::text <> s.pk${i}`)
+      .join(" AND ");
+    await client.query(
+      `UPDATE ${spec.table} tgt
+          SET ${field} = s.archived ${hasActive ? ", is_active = false" : ""}
+         FROM (SELECT ${fromCols}) s
+        WHERE tgt.tenant_id = $${3 + n} AND ${match} AND ${pkWhere}`,
+      [vals, archived, ...pkParts, tenantId],
+    );
   }
 }
 
@@ -1042,6 +1070,17 @@ export async function importLiveData({
   // Settings-only fetch (checking for a live Import All request)
   // must not mark the first import complete or archive the seed.
   markFullComplete = true,
+  // Per-page progress heartbeat (owner Dec 27, 2026): called
+  // with the running received total after EVERY committed page.
+  // The desktop shell kills a sync worker after 15 minutes
+  // without a progress-file update; the old import only let the
+  // reporter write at run start and run end, so a long, slow
+  // first import (tens of thousands of rows over a weak PC disk)
+  // could be killed mid-import even while it was moving — and
+  // the owner saw the run die at "Preparing…". A page callback
+  // keeps the heartbeat honest: it fires only when a page has
+  // actually committed.
+  onProgress = null,
 }) {
   const cats = normalizeCategorySettings(categories);
   await client.query(
@@ -1113,6 +1152,7 @@ export async function importLiveData({
   let snapshotAt = progress.snapshotAt ?? null;
   let sourceTenantId = state.source_tenant_id ?? null;
   const counts = {};
+  let receivedTotal = 0;
   const idMaps = {
     retail_cash_counts: new Map(),
     sales: new Map(),
@@ -1184,6 +1224,7 @@ export async function importLiveData({
           .catch(() => {});
         const result = await upsertBatch(client, spec, localTenantId, page.rows ?? [], idMaps);
         count += result.upserted;
+        receivedTotal += result.upserted;
         if (result.skipped > 0 && cat) heldCategories.add(cat);
         // Ledger full-snapshot reconcile (owner Dec 21, 2026):
         // rows deleted on live must also leave the offline
@@ -1266,6 +1307,11 @@ export async function importLiveData({
         throw e;
       }
       log(`[sync] ${mode} import ${spec.table}: ${count}`);
+      // Heartbeat AFTER the page commit — the progress file may
+      // only claim movement that is safely in the local DB.
+      if (typeof onProgress === "function") {
+        try { onProgress(receivedTotal); } catch { /* display only */ }
+      }
       if (done) break;
     }
     counts[key] = count;

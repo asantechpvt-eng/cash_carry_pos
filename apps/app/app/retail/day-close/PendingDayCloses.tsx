@@ -39,6 +39,9 @@ interface PendingDay {
    *  till counter (activity-only day with no open session). */
   settle_counter_no?: number | null;
   settle_branch_id?: string | null;
+  /** Selling buckets still unsettled (owner Dec 26). Empty +
+   *  no settle counter = activity-only day (Dec 27 fix). */
+  unsettled_counters?: { branch_id: string | null; counter_no: number }[];
 }
 
 interface PendingData {
@@ -178,13 +181,25 @@ export function PendingDayCloses({
     setClearError(null);
     try {
       const q = new URLSearchParams({ branch });
-      await apiPost(
+      const res = await apiPost<{
+        failures?: { date: string; counter_no: number; error: string }[];
+      }>(
         `/api/retail/day-close/pending?${q.toString()}`,
         { clearAll: true },
       );
       setConfirmClear(false);
       await load();
       onSettled?.();
+      // Days that could not clear are named with their reason
+      // (owner Dec 27, 2026) — a part-failed clear never reads
+      // as a silent success.
+      if (res?.failures && res.failures.length > 0) {
+        setClearError(
+          `Could not clear: ${res.failures
+            .map((f) => `${f.date} — ${f.error}`)
+            .join("  ·  ")}`,
+        );
+      }
     } catch (err) {
       setClearError(
         err instanceof Error ? err.message : "Could not clear the pending days.",
@@ -288,6 +303,9 @@ export function PendingDayCloses({
                   settle_branch_id: day.settle_branch_id,
                   till_counter_no: data.till_counter_no,
                   page_branch: branch,
+                  activity_only:
+                    day.settle_counter_no == null &&
+                    (day.unsettled_counters ?? []).length === 0,
                 }),
               })
             }

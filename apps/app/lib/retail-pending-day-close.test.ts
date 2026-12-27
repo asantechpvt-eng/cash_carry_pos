@@ -204,6 +204,24 @@ test("settle scope: stamped branch rides through; no target keeps the old fallba
   );
 });
 
+// Activity-only day (owner Dec 27, 2026): no sale, no session —
+// the single Settle must land on the same real bucket the bulk
+// clear uses: the viewer's till counter, UNSCOPED. On the page
+// branch it wrote a branch-scoped close with the wrong figures
+// and the day stayed pending behind a "successful" settle.
+test("settle scope: activity-only day opens unscoped on the till counter", () => {
+  assert.deepEqual(
+    pendingSettleScope({
+      settle_counter_no: null,
+      settle_branch_id: null,
+      till_counter_no: 98,
+      page_branch: "b1",
+      activity_only: true,
+    }),
+    { counterNo: 98, branchId: "all" },
+  );
+});
+
 // A day with money activity but no sales settles by closing its
 // still-open session; with no counted row at all it is pending,
 // with one it is closed.

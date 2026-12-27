@@ -35,6 +35,7 @@ import {
   RESET_CATEGORIES,
   describeScope,
   type ParsedDataReset,
+  type ResetCategory,
   type ResetScope,
   type ResetTableStep,
 } from "./retail-data-reset.ts";
@@ -202,6 +203,68 @@ export interface DataResetResult {
   counts: Record<string, number>;
   categoryCounts: Record<string, number>;
   stockShortfall: number;
+}
+
+/** Non-master sync entities each reset category produces in
+ *  the offline outbox (master-data entries are matched by
+ *  their payload table instead — see clearSyncQueueForReset). */
+const RESET_SYNC_ENTITIES: Record<string, string[]> = {
+  sales: ["sale", "sale_void"],
+  credit: ["customer_entry"],
+  supplier: ["supplier_entry"],
+  purchase_returns: ["purchase_return"],
+  grns: ["grn", "stock_transfer"],
+  stock: ["stock_adjustment", "stock_count"],
+  expenses: ["expense", "cash_movement"],
+  cash: ["session_open", "session_close", "cash_movement"],
+  held: ["held_receipt"],
+};
+
+/** Clear this tenant's pending offline sync queue for a FULL
+ *  reset (see step 3b in runDataReset). Only rows still waiting
+ *  (never synced, never parked) are removed; synced history is
+ *  the record that the data once travelled and stays. When the
+ *  reset covers EVERY category, the local sync state also
+ *  restarts its pull bookkeeping (progress, per-category
+ *  watermarks, tombstone cursor, last pull) so the next Import
+ *  All is one clean full pull of the fresh live data — the
+ *  completion stamp and the chosen server stay untouched, so
+ *  the owner's first-sync choice is never asked again. */
+async function clearSyncQueueForReset(
+  client: PoolClient,
+  ordered: ResetCategory[],
+  tenantId: string,
+): Promise<void> {
+  const outbox = await client.query(
+    `SELECT to_regclass('offline_outbox') AS t`,
+  );
+  if (!outbox.rows[0]?.t) return;
+  const tables = [...new Set(ordered.flatMap((c) => c.tables.map((s) => s.table)))];
+  const entities = [
+    ...new Set(ordered.flatMap((c) => RESET_SYNC_ENTITIES[c.key] ?? [])),
+  ];
+  await client.query(
+    `DELETE FROM offline_outbox
+      WHERE tenant_id = $1 AND synced_at IS NULL AND parked_at IS NULL
+        AND (
+          (entity = 'master' AND payload ->> 'table' = ANY($2::text[]))
+          OR entity = ANY($3::text[])
+        )`,
+    [tenantId, tables, entities],
+  );
+  if (ordered.length >= RESET_CATEGORIES.length) {
+    const state = await client.query(
+      `SELECT to_regclass('offline_sync_state') AS t`,
+    );
+    if (state.rows[0]?.t) {
+      await client.query(
+        `UPDATE offline_sync_state
+            SET import_progress = NULL, category_pull_at = '{}'::jsonb,
+                tombstone_cursor = NULL, last_pull_at = NULL
+          WHERE id = 1`,
+      );
+    }
+  }
 }
 
 export async function runDataReset(
@@ -376,6 +439,25 @@ export async function runDataReset(
       const ids = (payload[step.table] ?? []).map((r) => String(r.id));
       if (ids.length > 0) await deleteByIds(client, step.table, ids);
     }
+  }
+
+  // ---- 3b. Sync queue leaves with the data (owner Dec 27,
+  // 2026). A FULL reset (all dates, all branches) used to clear
+  // the rows but leave their pending sync-queue entries behind:
+  // the owner reset his offline data and "Waiting to sync"
+  // still showed 74,246 — the dead entries then sat in front of
+  // every sync run. The reset is per-side, so its queue entries
+  // must die with it, in this same transaction: master entries
+  // for the reset categories' tables and the record/money
+  // entries those categories produce. A partial (date-range or
+  // branch) reset does NOT touch the queue — its entries carry
+  // no reliable date/branch scope, and the sync worker's stale
+  // sweep settles entries whose rows vanished, set-based, on
+  // the next run. The offline queue tables exist only in the
+  // offline app's local database; on the live server this is a
+  // no-op, and any failure here must never fail the reset.
+  if (scope.type === "all" && !branchId) {
+    await clearSyncQueueForReset(client, ordered, session.tenantId).catch(() => {});
   }
 
   await audit(client, session, "retail.data_reset", "retail_data_reset_snapshot", snapshotId, {

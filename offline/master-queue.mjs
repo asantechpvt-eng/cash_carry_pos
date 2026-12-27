@@ -352,6 +352,52 @@ export async function settleMasterTombstones(client, presence, log = console.log
   return settled;
 }
 
+/**
+ * Stale master sweep (owner Dec 27, 2026): a pending master
+ * UPSERT whose local row no longer exists is stale queue, not
+ * work. It appears when the local data was cleared underneath
+ * the queue (a Data Reset deletes the rows; the reset is
+ * per-side, so its deletes never queue — but the entries that
+ * were ALREADY waiting for those rows stayed behind: the owner
+ * reset his offline data and "Waiting" still showed 74,246).
+ * Left alone, every run first wades through the dead entries —
+ * refreshMasterPayloads rewrites them into delete tombstones
+ * 1,000 at a time, and the push then tries to send deletes for
+ * rows the reset deliberately kept per-side. The sweep settles
+ * them locally, set-based, one UPDATE per table: the entry is
+ * marked synced WITHOUT travelling, exactly like the presence
+ * settle for rows already on live. Entries already carrying
+ * deleted=true keep the normal tombstone flow (a real local
+ * delete the owner made outside a reset still travels), and
+ * entries whose row still exists are never touched.
+ */
+export async function pruneStaleMasterOutbox(client, log = console.log) {
+  let settled = 0;
+  for (const table of MASTER_SYNC_TABLES) {
+    const cols = masterPk(table);
+    const exists = cols
+      .map((c) => `t.${c}::text = o.payload -> 'pk' ->> '${c}'`)
+      .join(" AND ");
+    const r = await client
+      .query(
+        `UPDATE offline_outbox o
+            SET synced_at = now(), last_error = NULL
+          WHERE o.entity = 'master'
+            AND o.synced_at IS NULL AND o.parked_at IS NULL
+            AND o.payload ->> 'table' = $1
+            AND COALESCE((o.payload ->> 'deleted')::boolean, false) IS NOT TRUE
+            AND NOT EXISTS (SELECT 1 FROM ${table} t WHERE ${exists})`,
+        [table],
+      )
+      .catch(() => ({ rowCount: 0 }));
+    settled += r.rowCount ?? 0;
+  }
+  if (settled) {
+    log(`[sync] ${settled} stale master queue entr(ies) settled — their records are no longer on this computer (not sent)`);
+  }
+  return settled;
+}
+
 /** Demo-seed identities never travel to live. */
 export function isDemoMasterRow(table, row) {
   if (!row) return false;

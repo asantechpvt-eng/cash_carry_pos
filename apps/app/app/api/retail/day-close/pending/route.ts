@@ -549,11 +549,41 @@ async function computePendingDays(
 // (counted cash can never be negative; its expected snapshot
 // stays honestly negative — migration 263 — and the variance
 // follows the locked counted − expected formula, exactly the
-// close the owner tried by hand on Sun, 13 Dec). Everything
-// runs in ONE transaction: any failure rolls the whole clear
-// back, nothing half-settles. The response reports how many
-// days/buckets cleared and the pending count afterwards,
+// close the owner tried by hand on Sun, 13 Dec). Every bucket
+// settles in its own SAVEPOINT inside the one transaction
+// (owner Dec 27, 2026): one bucket's failure rolls back only
+// itself and is reported by day name with its reason — it can
+// never again block every other day. An activity-only day
+// (no sale, no open session) settles on the owner's till
+// bucket carrying the day's own expected figure — never a
+// silent skip. The response reports how many days/buckets
+// cleared, the failures, and the pending count afterwards,
 // recomputed with the same GET computation.
+/** Plain-English reason one clear-all bucket could not settle,
+ *  named per day in the response (owner Dec 27, 2026: a failed
+ *  clear must say WHICH day and WHY, never fail whole in
+ *  silence). Known error shapes keep their own wording; a raw
+ *  database error is summarised, never dumped. */
+function clearAllFailureReason(e: unknown): string {
+  if (e instanceof CashVarianceHitError) {
+    return String(e.payload.error ?? "The cash difference for this day could not be recorded.");
+  }
+  if (e instanceof HeldBillsPendingError) {
+    return String(
+      (e as { payload?: { error?: unknown } }).payload?.error ??
+        "Held bills are still pending — retrieve or clear them first, then clear the days.",
+    );
+  }
+  const code = (e as { code?: string } | null)?.code;
+  if (code === "23514") {
+    return "A figure was outside its allowed range — this app copy is missing the negative-expected update. Update the app, then clear again.";
+  }
+  if (code === "23503" || code === "23505" || code === "23502") {
+    return "A linked record for this day could not be written. Nothing for this day was changed.";
+  }
+  return "This day could not be settled. Nothing for this day was changed.";
+}
+
 export async function POST(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
@@ -610,6 +640,37 @@ export async function POST(req: Request) {
         today,
       });
       let clearedBuckets = 0;
+      let clearedDays = 0;
+      // Fallback bucket counter (owner Dec 27, 2026): an
+      // activity-only day — money moved (expenses / payments /
+      // receiving) but NO bill was sold and NO session was ever
+      // opened — has no selling bucket and no open session, so
+      // pendingDaySettle gives it no settle target at all. The
+      // old loop turned that into ZERO buckets and silently
+      // skipped the day while reporting success (the owner's
+      // 20 Dec −Rs 50,001 and 22 Dec −Rs 6,845 days: pending
+      // count stayed 2 forever, by every route). Such a day
+      // closes on the owner's own till counter, unscoped — a
+      // no-sale day is closed by ANY counted close for the
+      // date (the coverage rule), and the close carries the
+      // DAY's own expected figure the banner showed, so the
+      // snapshot and the variance hit match the screen exact.
+      const fallbackCounterNo = await ensureTillCounterNo(
+        client,
+        session.tenantId,
+        session.userId,
+      ).catch(() => null);
+      // Per-bucket isolation (owner Dec 27, 2026): the clear
+      // used to run as one all-or-nothing transaction — ONE
+      // bucket that could not settle (his two negative-expected
+      // days, 20 Dec −Rs 50,001 and 22 Dec −Rs 6,845) rolled
+      // EVERY day back, so "Clear all" failed whole and no day
+      // moved, by any route. Each bucket now settles inside
+      // its own SAVEPOINT: a failure rolls back only that
+      // bucket, is recorded with its plain reason, and the
+      // rest still clear. The response names the days that
+      // could not clear and why — never a silent whole-fail.
+      const failures: { date: string; counter_no: number; error: string }[] = [];
       for (const day of days) {
         const buckets: PendingBucket[] =
           day.unsettled_counters && day.unsettled_counters.length > 0
@@ -622,31 +683,69 @@ export async function POST(req: Request) {
                   },
                 ]
               : [];
-        for (const bucket of buckets) {
-          const drawer = await fetchCounterDrawerExpected(
-            client,
-            day.date,
-            bucket.counter_no,
-            bucket.branch_id,
-          );
-          await submitCashCount(
-            client,
-            session.tenantId,
-            session.userId,
-            {
-              counter_no: bucket.counter_no,
-              business_date: day.date,
-              branch_id: bucket.branch_id,
-              float_paisa: drawer.float_paisa,
-              counted_cash_paisa: Math.max(drawer.expected_paisa, 0),
-              note: "Pending days cleared in bulk by the owner (testing days, Dec 26, 2026).",
-              denominations_paisa: null,
-            },
-            drawer.expected_paisa,
-            null,
-          );
-          clearedBuckets++;
+        // Activity-only day with no bucket of its own: fall
+        // back to the owner's till bucket (above). No fallback
+        // available = a named failure, NEVER a silent skip.
+        const fallbackDay = buckets.length === 0;
+        if (fallbackDay && fallbackCounterNo != null) {
+          buckets.push({ branch_id: null, counter_no: fallbackCounterNo });
         }
+        if (fallbackDay && fallbackCounterNo == null) {
+          failures.push({
+            date: day.date,
+            counter_no: 0,
+            error: "This day had money activity but no sale and no open session, and no till counter is set for your user — it cannot be settled automatically.",
+          });
+        }
+        let dayFailed = fallbackDay && fallbackCounterNo == null;
+        for (const bucket of buckets) {
+          await client.query("SAVEPOINT pending_clear_bucket");
+          try {
+            const drawer = await fetchCounterDrawerExpected(
+              client,
+              day.date,
+              bucket.counter_no,
+              bucket.branch_id,
+            );
+            // A fallback bucket carries the DAY's expected
+            // figure (the one the banner showed); a real bucket
+            // carries its own drawer's figure. Counted follows
+            // the same figure, variance 0 — except a negative
+            // figure counts Rs 0 (counted cash is never
+            // negative; the variance follows counted − expected).
+            const settleExpected = fallbackDay
+              ? day.cash_expected_paisa
+              : drawer.expected_paisa;
+            await submitCashCount(
+              client,
+              session.tenantId,
+              session.userId,
+              {
+                counter_no: bucket.counter_no,
+                business_date: day.date,
+                branch_id: bucket.branch_id,
+                float_paisa: drawer.float_paisa,
+                counted_cash_paisa: Math.max(settleExpected, 0),
+                note: "Pending days cleared in bulk by the owner (testing days, Dec 26, 2026).",
+                denominations_paisa: null,
+              },
+              settleExpected,
+              null,
+            );
+            await client.query("RELEASE SAVEPOINT pending_clear_bucket");
+            clearedBuckets++;
+          } catch (e) {
+            await client.query("ROLLBACK TO SAVEPOINT pending_clear_bucket").catch(() => {});
+            await client.query("RELEASE SAVEPOINT pending_clear_bucket").catch(() => {});
+            dayFailed = true;
+            failures.push({
+              date: day.date,
+              counter_no: bucket.counter_no,
+              error: clearAllFailureReason(e),
+            });
+          }
+        }
+        if (!dayFailed) clearedDays++;
       }
       const after = await computePendingDays(client, {
         branchId,
@@ -662,17 +761,19 @@ export async function POST(req: Request) {
         "retail_cash_count",
         null,
         {
-          cleared_days: days.length,
+          cleared_days: clearedDays,
           cleared_buckets: clearedBuckets,
           dates: days.map((d) => d.date),
           pending_count_after: after.length,
+          failures,
         },
       );
       return {
-        cleared_days: days.length,
+        cleared_days: clearedDays,
         cleared_buckets: clearedBuckets,
         pending_count_after: after.length,
         pending_after: after.map((d) => d.date),
+        failures,
       };
     });
     return NextResponse.json(outcome, { status: 201 });

@@ -182,6 +182,7 @@ import {
 } from "@/lib/retail-classic-print";
 import {
   classifyActiveElement,
+  elementInsideDialog,
   shouldFocusEntryAfterClick,
   shouldReclaimEntryFocus,
   shouldWatchdogReclaimEntryFocus,
@@ -2538,6 +2539,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
             ),
             popupOpen: popupOpenNow(),
             gateBlocking: false,
+            activeInsideDialog: elementInsideDialog(document.activeElement),
           })
         ) {
           entryRef.current.focus();
@@ -2578,6 +2580,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           ),
           popupOpen: popupOpenNow(),
           gateBlocking: false,
+          activeInsideDialog: elementInsideDialog(document.activeElement),
           windowFocused: document.hasFocus(),
           pointerHeld,
         })

@@ -58,12 +58,40 @@ export interface EntryFocusSnapshot {
   popupOpen: boolean;
   /** The session gate or the idle lock covers the till. */
   gateBlocking: boolean;
+  /** Focus sits INSIDE a dialog (owner Dec 27, 2026: the
+   *  Shift Close popup's counted-cash field would not take
+   *  the cursor — click and typing dead). The label-scan
+   *  popupOpen check reads aria-labels; a dialog it does not
+   *  know (the Shift Close popup among them, whenever the
+   *  label list and the open popup disagree for a frame) left
+   *  the guard free to treat focus on a plain dialog element
+   *  as "nowhere" and yank it back to the till entry field —
+   *  the popup's field could never hold the cursor. This flag
+   *  is structural instead: focus inside ANY dialog element
+   *  is a real focus holder, whatever the element is, and is
+   *  never reclaimed. */
+  activeInsideDialog?: boolean;
+}
+
+/** Structural dialog check: the element itself can answer it
+ *  (tests pass plain objects with a stub). */
+export interface DialogProbeLike {
+  closest?: ((selectors: string) => unknown) | null;
+}
+
+export function elementInsideDialog(el: DialogProbeLike | null): boolean {
+  if (!el || typeof el.closest !== "function") return false;
+  try {
+    return el.closest('[role="dialog"], [role="alertdialog"]') != null;
+  } catch {
+    return false;
+  }
 }
 
 /** Reclaim the entry/search focus only when it has fallen to
  *  nowhere and nothing else owns the screen. */
 export function shouldReclaimEntryFocus(s: EntryFocusSnapshot): boolean {
-  if (s.popupOpen || s.gateBlocking) return false;
+  if (s.popupOpen || s.gateBlocking || s.activeInsideDialog) return false;
   return s.activeKind === "none";
 }
 

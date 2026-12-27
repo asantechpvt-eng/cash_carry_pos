@@ -137,12 +137,25 @@ export function pendingSettleScope(input: {
   settle_branch_id?: string | null;
   till_counter_no?: number | null;
   page_branch: string;
+  /** Activity-only day (owner Dec 27, 2026): money moved but
+   *  no bill was sold and no session was opened, so the day
+   *  has NO settle target of its own. Its single Settle must
+   *  land on the same real bucket the bulk clear uses — the
+   *  viewer's till counter, UNSCOPED ("all"): opening it on
+   *  the page's selected branch wrote the close onto a
+   *  branch-scoped bucket with that branch's figures while
+   *  the day's activity sat unscoped, and the day could stay
+   *  pending behind a "successful" settle. Unscoped, the
+   *  server resolves the close onto the day itself. */
+  activity_only?: boolean;
 }): { counterNo: number; branchId: string } {
   return {
     counterNo: input.settle_counter_no ?? input.till_counter_no ?? 1,
     branchId:
       input.settle_branch_id ??
-      (input.settle_counter_no != null ? "all" : input.page_branch),
+      (input.settle_counter_no != null || input.activity_only
+        ? "all"
+        : input.page_branch),
   };
 }
 

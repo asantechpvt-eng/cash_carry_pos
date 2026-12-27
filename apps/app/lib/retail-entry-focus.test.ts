@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   classifyActiveElement,
+  elementInsideDialog,
   shouldFocusEntryAfterClick,
   shouldReclaimEntryFocus,
   shouldWatchdogReclaimEntryFocus,
@@ -48,6 +49,19 @@ test("reclaim ONLY when focus fell to nowhere and no popup/gate owns the screen"
     shouldReclaimEntryFocus({ activeKind: "none", popupOpen: false, gateBlocking: true }),
     false,
   );
+  // Focus inside ANY dialog is a real holder even when the
+  // element itself classifies as "none" and the label-based
+  // popup scan missed the dialog (owner Dec 27, 2026: Shift
+  // Close counted-cash field could not hold the cursor).
+  assert.equal(
+    shouldReclaimEntryFocus({
+      activeKind: "none",
+      popupOpen: false,
+      gateBlocking: false,
+      activeInsideDialog: true,
+    }),
+    false,
+  );
 });
 
 test("watchdog: same narrow rule + window focused + pointer free (owner Dec 27: cursor bilkul active nahi hota tha)", () => {
@@ -85,6 +99,24 @@ test("watchdog: same narrow rule + window focused + pointer free (owner Dec 27: 
   );
   assert.equal(
     shouldWatchdogReclaimEntryFocus({ ...base, gateBlocking: true }),
+    false,
+  );
+});
+
+test("elementInsideDialog: structural closest() probe, safe on plain objects", () => {
+  const inDialog = {
+    closest: (sel: string) => (sel.includes("dialog") ? {} : null),
+  };
+  assert.equal(elementInsideDialog(inDialog), true);
+  assert.equal(elementInsideDialog({ closest: () => null }), false);
+  assert.equal(elementInsideDialog({}), false);
+  assert.equal(elementInsideDialog(null), false);
+  assert.equal(
+    elementInsideDialog({
+      closest: () => {
+        throw new Error("detached");
+      },
+    }),
     false,
   );
 });

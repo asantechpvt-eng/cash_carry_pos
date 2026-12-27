@@ -19,7 +19,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import pg from "pg";
-import { pushOutbox, httpBatchSender, ensureOutboxQuarantineColumns, parkedOutboxCount, pendingOutboxByEntity, pendingCountForAllow } from "./sync.mjs";
+import { pushOutbox, httpBatchSender, ensureOutboxQuarantineColumns, parkedOutboxCount, pendingOutboxByEntity, pendingCountForAllow, pruneStaleOutbox } from "./sync.mjs";
 import {
   allCategoriesOn,
   decideSyncRun,
@@ -32,6 +32,7 @@ import {
 import {
   ensureMasterSyncTriggers,
   logSyncConflict,
+  pruneStaleMasterOutbox,
   queueAllMasters,
   recentSyncConflicts,
   refreshMasterPayloads,
@@ -227,10 +228,25 @@ function makeRunReporter(dataDir, log, runMode = "selected") {
         try {
           list = parseSyncHistory(readFileSync(join(dataDir, SYNC_HISTORY_FILE), "utf8"));
         } catch { /* first run */ }
-        writeFileSync(
-          join(dataDir, SYNC_HISTORY_FILE),
-          JSON.stringify(appendSyncHistory(list, entry), null, 2),
-        );
+        // Repeat dedupe (owner Dec 27, 2026): Auto Sync hitting
+        // the same gate every few minutes (e.g. the first-import
+        // wait) appended an identical "Needs attention" entry
+        // every time, and the movement report filled with copies
+        // of one line. The same outcome inside 10 minutes is ONE
+        // entry — the newest copy already in the file stands.
+        const newest = list[0];
+        const duplicate =
+          newest &&
+          entry.error &&
+          newest.error === entry.error &&
+          newest.ok === entry.ok &&
+          Date.now() - new Date(newest.at).getTime() < 10 * 60_000;
+        if (!duplicate) {
+          writeFileSync(
+            join(dataDir, SYNC_HISTORY_FILE),
+            JSON.stringify(appendSyncHistory(list, entry), null, 2),
+          );
+        }
       } catch (e) {
         log(`[sync] history write failed: ${e.message}`);
       }
@@ -552,6 +568,21 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
     await ensureMasterSyncTriggers(client).catch((e) =>
       log(`[sync] master triggers: ${e.message}`),
     );
+    // Stale queue sweep (owner Dec 27, 2026): entries whose
+    // local record was cleared underneath them (a Data Reset
+    // leaves the queue behind — the owner reset his offline
+    // data and Waiting still showed 74,246) are settled/dropped
+    // HERE, before any queueing, pushing or importing, so no
+    // run ever starts by wading through tens of thousands of
+    // dead entries and no reset record can ever travel. Rows
+    // that still exist are never touched; the queue builders
+    // below re-queue anything real from the current data.
+    await pruneStaleMasterOutbox(client, log).catch((e) =>
+      log(`[sync] stale master sweep: ${e.message}`),
+    );
+    await pruneStaleOutbox(client, log).catch((e) =>
+      log(`[sync] stale queue sweep: ${e.message}`),
+    );
     // Invoice series relabel (owner Dec 24, migration 260):
     // this worker only ever runs against the LOCAL database,
     // where a sale with no printed_invoice_no was punched on
@@ -641,6 +672,24 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       });
     }
     if (decision.wait) {
+      // Truthful wait message (owner Dec 27, 2026): "waiting
+      // for the owner's first sync choice" is only true when
+      // no import was ever started. If a first import began and
+      // stopped mid-way, its per-page progress is still saved —
+      // the owner HAS chosen; what he needs is "press Import
+      // All again, it resumes", not a message that says he
+      // never chose (his movement report filled with the wrong
+      // line while Auto Sync kept hitting this gate).
+      const progressRow = await client
+        .query(`SELECT import_progress FROM offline_sync_state WHERE id = 1`)
+        .catch(() => ({ rows: [] }));
+      const importInProgress = Boolean(
+        progressRow.rows[0]?.import_progress &&
+        Object.keys(progressRow.rows[0].import_progress?.tables ?? {}).length,
+      );
+      const waitError = importInProgress
+        ? "The first import did not finish — press Import All from Live in the Sync popup; it will resume where it stopped. Nothing was sent or imported by this automatic run."
+        : "Waiting for the owner's first sync choice — nothing was sent or imported.";
       const result = {
         ok: false, reason: decision.reason, pushed: null, pulled: 0,
         importMode: null, pending: before.pending ?? 0,
@@ -658,9 +707,11 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
         ok: false,
         receivedCounts: null,
         pendingAfter: before.pending ?? 0,
-        error: "Waiting for the owner's first sync choice — nothing was sent or imported.",
+        error: waitError,
       });
-      log("[sync] waiting for owner import choice; nothing imported");
+      log(importInProgress
+        ? "[sync] first import unfinished — auto run waits; owner resumes it with Import All"
+        : "[sync] waiting for owner import choice; nothing imported");
       return result;
     }
     const runMode = decision.mode;
@@ -961,6 +1012,10 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       imported = await importLiveData({
         client, fetchPage, log, categories,
         forceFull: firstSyncPending && Boolean(before.fullImportCompletedAt),
+        // Per-page heartbeat: every committed page rewrites the
+        // progress file, so the desktop shell's 15-minute
+        // no-progress kill can never fire on a live import.
+        onProgress: (n) => reporter.receiving(n),
       });
     }
     if (pushEnabled(categories, "sale")) {
@@ -1005,6 +1060,7 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       fetchPage,
       log,
       categories,
+      onProgress: (n) => reporter.receiving((imported?.imported ?? 0) + n),
       reconcileLedgers: (pendingCat.money ?? 0) === 0,
       reconcileHeld: (pendingCat.held ?? 0) === 0,
       skipStockSnapshot,

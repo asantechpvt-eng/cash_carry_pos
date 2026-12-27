@@ -123,6 +123,17 @@ class FakeDb {
     stock_batches: [],
     retail_data_reset_snapshots: [],
     retail_closed_months: [],
+    offline_outbox: [] as Row[],
+    offline_sync_state: [
+      {
+        id: 1,
+        import_progress: { mode: "full", tables: { products: { done: false } } },
+        category_pull_at: { products: "2026-12-20T00:00:00Z" },
+        tombstone_cursor: { at: "2026-12-20T00:00:00Z" },
+        last_pull_at: "2026-12-20T00:00:00Z",
+        full_import_completed_at: "2026-12-19T00:00:00Z",
+      },
+    ] as Row[],
     products: [{ id: P1, tenant_id: TENANT, name: "Sugar 1kg" }],
     customers: [{ id: CUST1, tenant_id: TENANT, name: "Bilal Kiryana" }],
     audit_log: [],
@@ -146,6 +157,39 @@ class FakeDb {
   async query(sql: string, params: unknown[] = []) {
     const s = sql.replace(/\s+/g, " ").trim();
     const p = params as never[];
+
+    // ---- offline sync queue (Dec 27, 2026: reset clears it) ----
+    if (s.startsWith("SELECT to_regclass('offline_outbox')")) {
+      return this.q([{ t: "offline_outbox" }]);
+    }
+    if (s.startsWith("SELECT to_regclass('offline_sync_state')")) {
+      return this.q([{ t: "offline_sync_state" }]);
+    }
+    if (s.startsWith("DELETE FROM offline_outbox")) {
+      const tables = new Set((p[1] as unknown as string[]).map(String));
+      const entities = new Set((p[2] as unknown as string[]).map(String));
+      const before = this.tables.offline_outbox.length;
+      this.tables.offline_outbox = this.tables.offline_outbox.filter((r) => {
+        if (String(r.tenant_id) !== String(p[0])) return true;
+        if (r.synced_at || r.parked_at) return true;
+        const payload = (r.payload ?? {}) as Row;
+        const hit =
+          (r.entity === "master" && tables.has(String(payload.table))) ||
+          entities.has(String(r.entity));
+        return !hit;
+      });
+      return { rows: [], rowCount: before - this.tables.offline_outbox.length };
+    }
+    if (s.startsWith("UPDATE offline_sync_state") && s.includes("import_progress = NULL")) {
+      const st = this.tables.offline_sync_state[0];
+      if (st) {
+        st.import_progress = null;
+        st.category_pull_at = {};
+        st.tombstone_cursor = null;
+        st.last_pull_at = null;
+      }
+      return this.q([]);
+    }
 
     if (s.includes("INSERT INTO audit_log")) {
       this.tables.audit_log.push({
@@ -1019,4 +1063,73 @@ test("zero-start preset keeps Products + Stock, clears everything else", () => {
     assert.ok(ZERO_START_CATEGORIES.includes(key), key);
   }
   assert.equal(ZERO_START_CATEGORIES.length, RESET_CATEGORIES.length - 2);
+});
+
+test("reset: FULL reset clears the pending sync queue with the data (owner Dec 27)", async () => {
+  const db = new FakeDb();
+  seedSale(db, "sale-q", "2026-11-10", 5000);
+  const outboxRow = (entity: string, table: string | null, extra: Row = {}): Row => ({
+    tenant_id: TENANT,
+    entity,
+    entity_id: `${entity}-${table ?? "x"}`,
+    action: "upsert",
+    payload: table ? { table } : {},
+    synced_at: null,
+    parked_at: null,
+    ...extra,
+  });
+  db.tables.offline_outbox.push(
+    outboxRow("master", "products"),
+    outboxRow("master", "customers"),
+    outboxRow("sale", null),
+    outboxRow("expense", null),
+    // Users are never reset — their queue entries stay.
+    outboxRow("master", "users"),
+    // Parked rows stay visible with their reason.
+    outboxRow("expense", null, { entity_id: "expense-parked", parked_at: "2026-12-20T00:00:00Z" }),
+    // Synced history stays — it records what once travelled.
+    outboxRow("sale", null, { entity_id: "sale-old", synced_at: "2026-12-20T00:00:00Z" }),
+  );
+  const client = db.asClient();
+  await runDataReset(client, session(), {
+    categories: RESET_CATEGORIES.map((c) => c.key),
+    scope: { type: "all" },
+    branchId: null,
+    pin: "4709",
+  });
+  const left = db.tables.offline_outbox;
+  assert.deepEqual(
+    left.map((r) => r.entity_id).sort(),
+    ["expense-parked", "master-users", "sale-old"],
+  );
+  // Full reset also restarts the pull bookkeeping; the first
+  // import completion stamp (the owner's choice) stays.
+  const st = db.tables.offline_sync_state[0];
+  assert.equal(st.import_progress, null);
+  assert.equal(st.last_pull_at, null);
+  assert.deepEqual(st.category_pull_at, {});
+  assert.equal(st.full_import_completed_at, "2026-12-19T00:00:00Z");
+});
+
+test("reset: range-scoped reset never touches the sync queue", async () => {
+  const db = new FakeDb();
+  seedSale(db, "sale-r", "2026-11-10", 5000);
+  db.tables.offline_outbox.push({
+    tenant_id: TENANT,
+    entity: "sale",
+    entity_id: "sale-r",
+    action: "upsert",
+    payload: {},
+    synced_at: null,
+    parked_at: null,
+  });
+  const client = db.asClient();
+  await runDataReset(client, session(), {
+    categories: ["sales"],
+    scope: { type: "range", from: "2026-11-01", to: "2026-11-30" },
+    branchId: null,
+    pin: "4709",
+  });
+  assert.equal(db.tables.offline_outbox.length, 1);
+  assert.ok(db.tables.offline_sync_state[0].import_progress);
 });

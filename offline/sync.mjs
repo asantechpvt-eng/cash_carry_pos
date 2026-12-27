@@ -167,6 +167,63 @@ export async function parkedOutboxCount(client) {
   return { parked: r.rows[0].n, lastError: r.rows[0].last_error ?? null };
 }
 
+/** Source table + identity column for every non-master outbox
+ *  entity: the local row a pending upsert was queued from. */
+export const OUTBOX_ENTITY_SOURCES = {
+  sale: ["retail_sales", "client_ref"],
+  sale_void: ["retail_sales", "client_ref"],
+  expense: ["expenses", "id"],
+  cash_movement: ["retail_cash_movements", "id"],
+  customer_entry: ["credit_transactions", "id"],
+  supplier_entry: ["supplier_transactions", "id"],
+  session_open: ["retail_cash_counts", "id"],
+  session_close: ["retail_cash_counts", "id"],
+  held_receipt: ["retail_held_receipts", "id"],
+  grn: ["retail_grns", "id"],
+  purchase_return: ["retail_purchase_returns", "id"],
+  stock_adjustment: ["retail_stock_adjustments", "id"],
+  stock_count: ["retail_stock_counts", "id"],
+  stock_transfer: ["stock_transfers", "id"],
+};
+
+/**
+ * Stale queue sweep, non-master entities (owner Dec 27, 2026):
+ * a pending UPSERT whose source row no longer exists on this
+ * computer is dead weight from a local Data Reset (the reset
+ * is per-side: its rows leave quietly, but queue entries made
+ * before the reset stayed and kept "Waiting" in the tens of
+ * thousands, and every run had to wade through them before
+ * real work). Sending one would resurrect data the owner
+ * deliberately cleared on this side, so the entry is dropped
+ * — the queue functions rebuild entries from live local rows
+ * every run, so anything that still exists re-queues itself
+ * exact. Delete-action rows are NEVER touched (an intentional
+ * delete still travels), parked rows are left for the owner
+ * to see, and an entity whose source table is missing on an
+ * older local schema is skipped, never an error.
+ */
+export async function pruneStaleOutbox(client, log = console.log) {
+  let dropped = 0;
+  for (const [entity, [table, keyCol]] of Object.entries(OUTBOX_ENTITY_SOURCES)) {
+    const r = await client
+      .query(
+        `DELETE FROM offline_outbox o
+          WHERE o.entity = $1 AND o.action = 'upsert'
+            AND o.synced_at IS NULL AND o.parked_at IS NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM ${table} s WHERE s.${keyCol}::text = o.entity_id::text
+            )`,
+        [entity],
+      )
+      .catch(() => ({ rowCount: 0 }));
+    dropped += r.rowCount ?? 0;
+  }
+  if (dropped) {
+    log(`[sync] dropped ${dropped} stale queue entr(ies) — their records are no longer on this computer (not sent)`);
+  }
+  return dropped;
+}
+
 /** Is this send failure one the server will keep giving for this
  *  exact payload (park after attempts), or a transient/config
  *  failure that must stop the push and retry later untouched? */

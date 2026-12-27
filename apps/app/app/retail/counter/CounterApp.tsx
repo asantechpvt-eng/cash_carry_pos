@@ -310,6 +310,7 @@ import {
 } from "@/lib/retail-classic-print";
 import {
   classifyActiveElement,
+  elementInsideDialog,
   shouldFocusEntryAfterClick,
   shouldReclaimEntryFocus,
   shouldWatchdogReclaimEntryFocus,
@@ -3402,8 +3403,15 @@ export default function CounterApp() {
         document.activeElement,
         searchRef.current,
       ),
-      popupOpen: openCounterPopupLabels().length > 0,
+      // (Owner Dec 27, 2026) Shift Close / My Today popup state
+      // rides along with the DOM dialog scan, and focus inside
+      // ANY dialog is a real holder (lib pin) — the counted-cash
+      // field must never lose the cursor to this guard.
+      popupOpen:
+        openCounterPopupLabels().length > 0 ||
+        dayClosePopupRef.current !== null,
       gateBlocking: sessionBlocking || locked,
+      activeInsideDialog: elementInsideDialog(document.activeElement),
     });
     const onFocusOut = () => {
       requestAnimationFrame(() => {
