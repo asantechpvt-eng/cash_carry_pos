@@ -123,13 +123,14 @@ export async function findPendingFloorDate(
     hasActivity: boolean;
     selling: Map<string, PendingBucket>;
     counted: PendingBucket[];
+    countedAny: PendingBucket[];
     openSessions: PendingBucket[];
   }
   const days = new Map<string, FloorDay>();
   const acc = (date: string) => {
     let a = days.get(date);
     if (!a) {
-      a = { hasActivity: false, selling: new Map(), counted: [], openSessions: [] };
+      a = { hasActivity: false, selling: new Map(), counted: [], countedAny: [], openSessions: [] };
       days.set(date, a);
     }
     return a;
@@ -174,6 +175,24 @@ export async function findPendingFloorDate(
       if (branchId !== null && !r.branch_id) {
         a.counted.push({ branch_id: branchId, counter_no: num(r.counter_no) });
       }
+    }
+  }
+  // Counted buckets in ANY branch scope (owner Dec 28, 2026):
+  // an activity-only day is closed by a counted close for its
+  // date wherever that close is stamped — the floor probe must
+  // apply the same scope-blind rule as the full computation,
+  // or an ancient day closed on a foreign branch would widen
+  // the window for a day the list itself calls closed.
+  {
+    const res = await client.query(
+      `SELECT DISTINCT business_date AS d, branch_id, counter_no
+         FROM retail_cash_counts
+        WHERE counted_cash_paisa IS NOT NULL
+          AND business_date < $1::date`,
+      [today],
+    );
+    for (const r of res.rows) {
+      acc(dateOf(r.d)).countedAny.push(bucketOf(r));
     }
   }
   // Still-open sessions.
@@ -272,6 +291,7 @@ export async function findPendingFloorDate(
       hasActivity: a.hasActivity,
       selling: [...a.selling.values()],
       counted: a.counted,
+      countedAnyScope: a.countedAny,
       openSessions: a.openSessions,
     })),
   );
@@ -585,6 +605,31 @@ export async function computePendingDays(
       list.push({ branch_id: branchId, counter_no: num(r.counter_no) });
     }
   }
+  // Counted closes for the window in ANY branch scope (owner
+  // Dec 28, 2026): the scope-blind coverage set for days with
+  // no selling buckets — see pendingDaySettle. Without this a
+  // close stamped on another branch (a synced row, an
+  // all-branches close) left the day pending in this scope
+  // forever while force-clear in the wider scope called the
+  // same day already closed.
+  const countedAnyByDate = new Map<string, PendingBucket[]>();
+  {
+    const anyRes = await client.query(
+      `SELECT DISTINCT business_date, branch_id, counter_no FROM retail_cash_counts
+        WHERE business_date >= $1::date AND business_date <= $2::date
+          AND counted_cash_paisa IS NOT NULL`,
+      [from, yesterday],
+    );
+    for (const r of anyRes.rows) {
+      const d = dateOf(r.business_date);
+      let list = countedAnyByDate.get(d);
+      if (!list) { list = []; countedAnyByDate.set(d, list); }
+      list.push({
+        branch_id: (r.branch_id as string | null) ?? null,
+        counter_no: num(r.counter_no),
+      });
+    }
+  }
   // Still-open sessions (an activity-only day settles by
   // closing that session). A still-open session also makes
   // the day pending on its own (owner Dec 28, 2026): a shift
@@ -615,6 +660,7 @@ export async function computePendingDays(
     const cov = pendingDaySettle({
       selling: [...a.counters.values()],
       counted: countedByDate.get(date) ?? [],
+      countedAnyScope: countedAnyByDate.get(date) ?? [],
       openSessions: a.openSessions,
     });
     coverageByDate.set(date, cov);
@@ -655,8 +701,14 @@ export async function computePendingDays(
 /** Plain-English reason one clear bucket could not settle,
  *  named per day in the response (owner Dec 27, 2026: a failed
  *  clear must say WHICH day and WHY, never fail whole in
- *  silence). Known error shapes keep their own wording; a raw
- *  database error is summarised, never dumped. */
+ *  silence). Known error shapes keep their own wording. A raw
+ *  database error keeps its code AND its constraint name in
+ *  the reason (owner Dec 28, 2026): the old wording hid both
+ *  behind "a linked record could not be written", so the
+ *  owner's real days failed on a constraint nobody could name
+ *  from the screen — the next failure must name the record
+ *  that blocked it. The full error is also logged at the
+ *  catch sites below. */
 export function clearAllFailureReason(e: unknown): string {
   if (e instanceof CashVarianceHitError) {
     return String(e.payload.error ?? "The cash difference for this day could not be recorded.");
@@ -672,9 +724,27 @@ export function clearAllFailureReason(e: unknown): string {
     return "A figure was outside its allowed range — this app copy is missing the negative-expected update. Update the app, then clear again.";
   }
   if (code === "23503" || code === "23505" || code === "23502") {
-    return "A linked record for this day could not be written. Nothing for this day was changed.";
+    const constraint = (e as { constraint?: string } | null)?.constraint;
+    const blockedBy = constraint
+      ? ` (blocked by: ${constraint})`
+      : ` (database code ${code})`;
+    return `A linked record for this day could not be written${blockedBy}. Nothing for this day was changed.`;
   }
   return "This day could not be settled. Nothing for this day was changed.";
+}
+
+/** The raw error behind a failed clear bucket, logged in full
+ *  (owner Dec 28, 2026) — the banner carries the plain reason,
+ *  the server log carries the code, constraint and message, so
+ *  a failure on the owner's real data can always be diagnosed
+ *  after the fact instead of guessed at. */
+function logClearFailure(where: string, date: string, counterNo: number, e: unknown): void {
+  const err = e as { code?: string; constraint?: string; table?: string; message?: string } | null;
+  console.error(
+    `[pending-clear] ${where} failed for ${date} counter ${counterNo}: ` +
+      `code=${err?.code ?? "-"} constraint=${err?.constraint ?? "-"} ` +
+      `table=${err?.table ?? "-"} message=${err?.message ?? String(e)}`,
+  );
 }
 
 /**
@@ -806,12 +876,14 @@ export async function clearAllPendingDays(
           },
           settleExpected,
           null,
+          { noAdoptCountedBranch: true },
         );
         await client.query("RELEASE SAVEPOINT pending_clear_bucket");
         clearedBuckets++;
       } catch (e) {
         await client.query("ROLLBACK TO SAVEPOINT pending_clear_bucket").catch(() => {});
         await client.query("RELEASE SAVEPOINT pending_clear_bucket").catch(() => {});
+        logClearFailure("clear-all", day.date, bucket.counter_no, e);
         dayFailed = true;
         failures.push({
           date: day.date,
@@ -938,6 +1010,7 @@ export async function forceClearPendingDay(
         },
         settleExpected,
         null,
+        { noAdoptCountedBranch: true },
       );
       await client.query("RELEASE SAVEPOINT pending_force_bucket");
       outcomes.push({
@@ -948,6 +1021,7 @@ export async function forceClearPendingDay(
     } catch (e) {
       await client.query("ROLLBACK TO SAVEPOINT pending_force_bucket").catch(() => {});
       await client.query("RELEASE SAVEPOINT pending_force_bucket").catch(() => {});
+      logClearFailure("force-clear normal close", day.date, bucket.counter_no, e);
       const reason = clearAllFailureReason(e);
       await forceSettleCashBucket(client, tenantId, userId, {
         businessDate: day.date,

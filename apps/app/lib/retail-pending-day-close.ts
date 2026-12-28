@@ -60,6 +60,19 @@ export function pendingBucketKey(b: PendingBucket): string {
  *   close; a day with no sales is closed when any counted close
  *   exists for the date (same rule the pending route always
  *   used).
+ * - (Owner Dec 28, 2026 — the pending list vs force-clear
+ *   contradiction) For a day with NO selling buckets, that
+ *   "any counted close" is scope-blind: a counted row stamped
+ *   on ANOTHER branch (it arrived by sync, or was written from
+ *   the all-branches view) closes the day in EVERY scope. The
+ *   owner's 20/22 Dec days carried exactly such a row (Branch
+ *   2, counter 98): the Branch-1 list could not see it, so the
+ *   day stayed "pending" there, while force-clear from the
+ *   all-branches scope saw the same row and answered "already
+ *   closed" — and clear-all kept rewriting that foreign row
+ *   without ever covering the day in the list's scope. A day
+ *   WITH selling buckets keeps per-bucket coverage: one
+ *   counter's close never hides another counter's day.
  * - A legacy counted row with branch_id NULL covers a counter's
  *   bucket when that counter sold in exactly ONE branch that
  *   day: the row predates branch stamping, so that one branch
@@ -76,6 +89,12 @@ export function pendingDaySettle(input: {
   selling: PendingBucket[];
   counted: PendingBucket[];
   openSessions: PendingBucket[];
+  /** Counted closes for the date in ANY branch scope (owner
+   *  Dec 28, 2026): only consulted for a day with no selling
+   *  buckets — such a day is closed when a counted close for
+   *  the date exists anywhere, so the list, clear-all and
+   *  force-clear can never disagree about it again. */
+  countedAnyScope?: PendingBucket[];
 }): {
   closed: boolean;
   unsettled: PendingBucket[];
@@ -104,7 +123,8 @@ export function pendingDaySettle(input: {
     .sort((a, b) => a.counter_no - b.counter_no);
   const closed =
     input.selling.length === 0
-      ? input.counted.length > 0
+      ? input.counted.length > 0 ||
+        (input.countedAnyScope?.length ?? 0) > 0
       : unsettled.length === 0;
   const settle = unsettled[0] ?? input.openSessions[0] ?? null;
   return { closed, unsettled, settle };
@@ -184,6 +204,7 @@ export function pendingFloorDate(
     selling: PendingBucket[];
     counted: PendingBucket[];
     openSessions: PendingBucket[];
+    countedAnyScope?: PendingBucket[];
   }[],
 ): string | null {
   const sorted = [...days].sort((a, b) =>
@@ -195,6 +216,7 @@ export function pendingFloorDate(
       selling: d.selling,
       counted: d.counted,
       openSessions: d.openSessions,
+      countedAnyScope: d.countedAnyScope,
     });
     if (!cov.closed) return d.date;
   }

@@ -126,6 +126,33 @@ test("pending window reaches the earliest unclosed day, however old (owner Dec 2
   assert.match(dbSrc, /a\.activity = true;\n    a\.openSessions\.push/);
 });
 
+test("pending coverage is scope-blind for activity-only days; settles never adopt a counted foreign row (owner Dec 28)", () => {
+  // The list, clear-all and force-clear share one coverage
+  // rule: a day with no selling buckets is closed by a counted
+  // close for its date in ANY branch scope (the owner's 20/22
+  // Dec days were closed on Branch 2 while the Branch-1 list
+  // still showed them pending and force said "already
+  // closed").
+  assert.match(dbSrc, /countedAnyScope: countedAnyByDate\.get\(date\)/);
+  assert.match(dbSrc, /countedAnyScope: a\.countedAny/);
+  // And the settle write itself: the pending roads pass
+  // noAdoptCountedBranch, so submitCashCount adopts only an
+  // OPEN session's branch — never the foreign counted row it
+  // used to rewrite while the day stayed pending.
+  assert.match(dbSrc, /noAdoptCountedBranch: true/);
+  assert.match(storeSrc, /resolveOpenSessionBranchId/);
+  assert.match(storeSrc, /opts\?\.noAdoptCountedBranch/);
+});
+
+test("a failed clear names the blocking constraint, never a bare 'linked record' (owner Dec 28)", () => {
+  // The reason carries the PG constraint name, and the raw
+  // error is logged at both catch sites — a failure on real
+  // data can be diagnosed, not guessed at.
+  assert.match(dbSrc, /blocked by: \$\{constraint\}/);
+  assert.match(dbSrc, /logClearFailure\("clear-all"/);
+  assert.match(dbSrc, /logClearFailure\("force-clear normal close"/);
+});
+
 test("banner carries the per-day owner force clear (owner Dec 28)", () => {
   assert.match(bannerSrc, /Force clear \(owner\)/);
   assert.match(bannerSrc, /forceClearDate: d\.date/);

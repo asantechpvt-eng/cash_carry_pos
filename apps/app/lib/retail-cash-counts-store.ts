@@ -269,6 +269,47 @@ export async function resolveCloseBranchId(
   return res.rows[0]?.branch_id ?? null;
 }
 
+/**
+ * (Owner Dec 28, 2026 — pending-scope fix) The OPEN-session
+ * variant of resolveCloseBranchId, for the pending-day roads
+ * (clear-all / force-clear). resolveCloseBranchId falls back
+ * to the latest COUNTED row when no session is open, adopting
+ * that row's branch — right for a Day Close re-close, wrong
+ * for a pending settle: the counted row it adopted could sit
+ * on a FOREIGN branch (a synced close, an all-branches close),
+ * so the settle rewrote that foreign row and the pending
+ * list's own scope never gained a covering row — the day
+ * stayed pending on every road while each road reported its
+ * own success. This variant adopts ONLY an open session's
+ * branch (the session the settle is really closing); when no
+ * session is open it returns NULL and the caller writes a
+ * fresh NULL-branch counted row, which covers an
+ * activity-only day in every scope.
+ */
+export async function resolveOpenSessionBranchId(
+  client: PoolClient,
+  tenantId: string,
+  businessDate: string,
+  counterNo: number,
+): Promise<string | null> {
+  const main = await client.query<{ id: string }>(
+    `SELECT id FROM branches WHERE tenant_id = $1
+       ORDER BY created_at, name LIMIT 1`,
+    [tenantId],
+  );
+  const mainBranchId = main.rows[0]?.id ?? null;
+  const res = await client.query<{ branch_id: string | null }>(
+    `SELECT branch_id FROM retail_cash_counts
+       WHERE tenant_id = $1 AND business_date = $2::date AND counter_no = $3
+         AND origin = $5 AND counted_cash_paisa IS NULL
+         AND opened_at IS NOT NULL
+       ORDER BY (branch_id IS NOT DISTINCT FROM $4) DESC, created_at DESC
+       LIMIT 1`,
+    [tenantId, businessDate, counterNo, mainBranchId, cashCountOriginForRuntime()],
+  );
+  return res.rows[0]?.branch_id ?? null;
+}
+
 export async function submitCashCount(
   client: PoolClient,
   tenantId: string,
@@ -301,6 +342,11 @@ export async function submitCashCount(
     floatCorrectionAllowed?: boolean;
     preserveOpenFloat?: boolean;
     targetCountId?: string | null;
+    /** (Owner Dec 28, 2026) Pending-day roads only: a
+     *  branch-less counted submit adopts ONLY an open
+     *  session's branch, never an already-counted row's —
+     *  see resolveOpenSessionBranchId. */
+    noAdoptCountedBranch?: boolean;
   },
 ): Promise<Record<string, unknown>> {
   // (Dec 12) A branch-less close (owner Day Close, "All
@@ -324,7 +370,9 @@ export async function submitCashCount(
   }
   const branchId =
     input.counted_cash_paisa !== null && input.branch_id === null
-      ? await resolveCloseBranchId(client, tenantId, input.business_date, input.counter_no)
+      ? opts?.noAdoptCountedBranch
+        ? await resolveOpenSessionBranchId(client, tenantId, input.business_date, input.counter_no)
+        : await resolveCloseBranchId(client, tenantId, input.business_date, input.counter_no)
       : input.branch_id;
   // (Mixfix A7) One writer per drawer bucket per transaction —
   // duplicate close/deposit races serialize here.

@@ -146,6 +146,43 @@ test("legacy NULL-branch counted row covers a single-branch counter", () => {
   assert.equal(amb.unsettled.length, 2);
 });
 
+// (Owner Dec 28, 2026 — the list vs force-clear contradiction)
+// An activity-only day (no selling buckets) whose counted close
+// sits on ANOTHER branch: in the branch scope the counted set
+// is empty, so the day used to stay pending there forever,
+// while the all-branches force-clear saw the row and answered
+// "already closed". With the any-scope counted set the day is
+// closed in EVERY scope — the three roads can never disagree.
+test("activity-only day closes on a counted row from any branch scope", () => {
+  const cov = pendingDaySettle({
+    selling: [],
+    counted: [],
+    countedAnyScope: [{ branch_id: "b2", counter_no: 98 }],
+    openSessions: [],
+  });
+  assert.equal(cov.closed, true);
+  // No counted row anywhere: still pending, settle falls back
+  // to the open session as before.
+  const open = pendingDaySettle({
+    selling: [],
+    counted: [],
+    countedAnyScope: [],
+    openSessions: [{ branch_id: "b1", counter_no: 1 }],
+  });
+  assert.equal(open.closed, false);
+  assert.deepEqual(open.settle, { branch_id: "b1", counter_no: 1 });
+  // A day WITH selling buckets is NOT covered by a foreign
+  // branch's counted row — per-bucket coverage still rules.
+  const selling = pendingDaySettle({
+    selling: [{ branch_id: "b1", counter_no: 1 }],
+    counted: [],
+    countedAnyScope: [{ branch_id: "b2", counter_no: 1 }],
+    openSessions: [],
+  });
+  assert.equal(selling.closed, false);
+  assert.deepEqual(selling.unsettled, [{ branch_id: "b1", counter_no: 1 }]);
+});
+
 // (Owner Dec 26, 2026 — offline-local Nov din v1.1.171 par bhi
 // settle nahi ho rahe thay) A NULL-branch SELLING bucket (purani
 // offline-local rows, branch stamp kabhi laga hi nahi) ka settle

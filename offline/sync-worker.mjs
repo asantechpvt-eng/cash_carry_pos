@@ -429,8 +429,12 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
   reporter.start();
   const base = cfg.serverUrl.replace(/\/$/, "");
   const client = new pg.Client({ connectionString: adminUrl });
-  await client.connect();
+  // Snapshot of the queue taken at run start — declared out
+  // here so the failure path below can still report how much
+  // was waiting when the run stopped.
+  let before = {};
   try {
+    await client.connect();
     const fetchPage = async (table, { since, until, cursor, limit }) => {
       const q = new URLSearchParams({ table, limit: String(limit) });
       if (since) q.set("since", since);
@@ -568,7 +572,7 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       return out;
     };
 
-    const before = await syncStatus(adminUrl).catch(() => ({}));
+    before = await syncStatus(adminUrl).catch(() => ({}));
     let imported = null;
     // Master change capture triggers (local DB only): installed
     // before anything else so no offline master edit is missed
@@ -1192,7 +1196,50 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       error: result.ok ? null : (runError ?? result.lastError ?? result.reason ?? "sync-incomplete"),
     });
     return result;
+  } catch (e) {
+    // A run must never die in silence (owner Dec 28, 2026):
+    // an import page that failed to fetch or apply used to
+    // throw straight out of this function — the worker process
+    // exited, and the desktop shell stamped only the generic
+    // "the sync worker stopped before finishing" line into the
+    // progress file. The owner stood at "Preparing…" with no
+    // reason on screen while the real error sat in a log file
+    // he never sees. Now the REAL error is the run's result:
+    // it is logged in full, written into sync-status.json, and
+    // finished into the progress file + movement history, so
+    // the Sync popup shows exactly what stopped the run (for
+    // example "live import products: http-500") and what to do
+    // next. Nothing is marked complete; the next press resumes.
+    const msg = e?.message || String(e);
+    log(`[sync] run stopped: ${e?.stack || msg}`);
+    const failure = {
+      ok: false,
+      reason: "worker-error",
+      error: msg,
+      pushed: null,
+      pulled: 0,
+      importMode: null,
+      pending: before.pending ?? 0,
+      pendingByCategory: before.pendingByCategory ?? {},
+      fullImportCompletedAt: before.fullImportCompletedAt ?? null,
+      firstSyncPending: !before.fullImportCompletedAt,
+      importServerUrl: before.serverUrl ?? null,
+    };
+    try {
+      writeFileSync(
+        join(dataDir, "sync-status.json"),
+        JSON.stringify({ ...before, lastRunAt: new Date().toISOString(), ...failure }, null, 2),
+      );
+    } catch { /* the progress finish below still carries it */ }
+    reporter.finish({
+      mode,
+      ok: false,
+      receivedCounts: null,
+      pendingAfter: failure.pending,
+      error: `Sync stopped: ${msg} — press the sync button again; nothing was lost, unsynced work stays on this computer.`,
+    });
+    return failure;
   } finally {
-    await client.end();
+    await client.end().catch(() => {});
   }
 }

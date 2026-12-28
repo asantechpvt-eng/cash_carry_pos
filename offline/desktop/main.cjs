@@ -2140,9 +2140,17 @@ function syncNow(manual, mode = "selected", opts = {}) {
       OFFLINE_ADMIN_URL: `postgres://postgres@127.0.0.1:${activePgPort()}/cash_carry_offline` },
   });
   let out = "";
+  let errTail = "";
   let lastOutAt = Date.now();
   child.stdout.on("data", (d) => { out += d; lastOutAt = Date.now(); });
-  child.stderr.on("data", (d) => log(`[sync] ${String(d).trim()}`));
+  child.stderr.on("data", (d) => {
+    // Keep the worker's own last error line (owner Dec 28,
+    // 2026): when a worker dies hard, the stamp below carries
+    // this line onto the screen — the owner reads WHY it
+    // stopped, not only that it stopped.
+    errTail = (errTail + String(d)).slice(-2000);
+    log(`[sync] ${String(d).trim()}`);
+  });
   // Worker lifetime (owner Dec 26, 2026): a first upload of a
   // whole shop (74k+ records, one request per record) cannot
   // finish inside the old flat 15-minute kill — the worker was
@@ -2182,11 +2190,13 @@ function syncNow(manual, mode = "selected", opts = {}) {
     try { parsed = JSON.parse(out.trim().split("\n").pop()); } catch { /* no result line */ }
     if (!parsed || code !== 0) {
       try {
+        const lastErrLine = errTail
+          .split("\n").map((x) => x.trim()).filter(Boolean).pop();
         writeFileSync(join(DATA_DIR, "sync-progress.json"), JSON.stringify({
           at: new Date().toISOString(),
           phase: "error",
           ok: false,
-          error: "The sync worker stopped before finishing. Press the sync button again — nothing was lost, unsynced work stays on this computer.",
+          error: `The sync worker stopped before finishing${lastErrLine ? ` — ${lastErrLine}` : ""}. Press the sync button again — nothing was lost, unsynced work stays on this computer.`,
         }, null, 2));
       } catch { /* display only */ }
     }
@@ -2210,7 +2220,9 @@ function syncNow(manual, mode = "selected", opts = {}) {
             ? `Sync done. Stock quantities will refresh after the pending bills/work (${r.pending ?? 0}) sync. Nothing is lost.`
             : r.reason === "waiting-import-choice"
               ? "Nothing imported yet. Press Sync in the top header and choose Sync Now, Import All, or Full Everything."
-              : "Sync is not connected yet — press Sync in the top header and sign in with the live owner account.";
+              : r.reason === "worker-error"
+                ? `Sync stopped: ${r.error || "the sync worker hit an error"}. Nothing was lost — press the sync button again to resume.`
+                : "Sync is not connected yet — press Sync in the top header and sign in with the live owner account.";
       } catch { msg = "Sync could not run — please check the internet connection. Bills are safe and sync will retry."; }
       dialog.showMessageBox({ message: msg });
     }
