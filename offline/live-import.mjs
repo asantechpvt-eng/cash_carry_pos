@@ -385,14 +385,117 @@ async function archiveConflicts(client, spec, tenantId, rows, columns) {
     const pkWhere = spec.pk
       .map((c, i) => `tgt.${c}::text <> s.pk${i}`)
       .join(" AND ");
-    await client.query(
+    // Chain gap (owner Dec 28, 2026 — Import All "Preparing…"
+    // par hi mar jata tha): live data carries rows archived by
+    // EARLIER import cycles ("owner (offline demo)"), and one
+    // page can hold both a value and its own archived form. The
+    // single bulk rename above lands the local holder of
+    // "owner" exactly on "owner (offline demo)" — a name the
+    // SAME page then inserts under a different id, and the
+    // page's INSERT died on the unique constraint
+    // (roles_tenant_id_name_key), killing the whole first
+    // import four records in, before products were ever
+    // reached. The pre-bulk sequential loop survived this by
+    // renaming the holder AGAIN when the archived value's turn
+    // came. The passes below restore that: after the bulk
+    // rename, any local row STILL holding an incoming value
+    // under a different pk is renamed once more — from its
+    // CURRENT value, so chains resolve exactly like the old
+    // loop — and a final pk-suffixed rename (unique by
+    // construction) clears whatever is left. All set-based:
+    // the extra passes run only when a chained collision
+    // actually exists, so a normal page still costs exactly
+    // one UPDATE per field.
+    const pairCols = [
+      "unnest($1::text[]) AS v",
+      ...spec.pk.map((c, i) => `unnest($${2 + i}::text[]) AS pk${i}`),
+    ].join(", ");
+    const pairParams = [vals, ...pkParts, tenantId];
+    const pairTenant = `$${2 + n}`;
+    const countHolders = async () => {
+      const r = await client.query(
+        `SELECT count(*)::int AS n FROM ${spec.table} tgt
+           JOIN (SELECT ${pairCols}) s ON ${match} AND ${pkWhere}
+          WHERE tgt.tenant_id = ${pairTenant}`,
+        pairParams,
+      );
+      return r.rows[0]?.n ?? 0;
+    };
+    const renameHolders = (setExpr) => client.query(
       `UPDATE ${spec.table} tgt
-          SET ${field} = s.archived ${hasActive ? ", is_active = false" : ""}
-         FROM (SELECT ${fromCols}) s
-        WHERE tgt.tenant_id = $${3 + n} AND ${match} AND ${pkWhere}`,
-      [vals, archived, ...pkParts, tenantId],
+          SET ${field} = ${setExpr} ${hasActive ? ", is_active = false" : ""}
+         FROM (SELECT ${pairCols}) s
+        WHERE tgt.tenant_id = ${pairTenant} AND ${match} AND ${pkWhere}`,
+      pairParams,
     );
+    const isUniqueClash = (e) => e?.code === "23505";
+    let pass1Clash = false;
+    try {
+      await client.query(
+        `UPDATE ${spec.table} tgt
+            SET ${field} = s.archived ${hasActive ? ", is_active = false" : ""}
+           FROM (SELECT ${fromCols}) s
+          WHERE tgt.tenant_id = $${3 + n} AND ${match} AND ${pkWhere}`,
+        [vals, archived, ...pkParts, tenantId],
+      );
+    } catch (e) {
+      if (!isUniqueClash(e)) throw e;
+      // The archived target itself is already held by another
+      // local row that is not in this page — go straight to
+      // the by-construction-unique rename below.
+      pass1Clash = true;
+    }
+    if (!pass1Clash) {
+      for (let round = 0; round < 8; round++) {
+        if (!(await countHolders())) break;
+        try {
+          await renameHolders(chainArchivedExpr(field));
+        } catch (e) {
+          if (!isUniqueClash(e)) throw e;
+          break; // unique rename below clears it
+        }
+      }
+    }
+    if (await countHolders()) {
+      await renameHolders(uniqueArchivedExpr(field, spec));
+    }
   }
+}
+
+/** Next archived value in a chain, derived from the holder's
+ *  CURRENT value — the same step the old per-row loop took
+ *  when an already-archived name came in again. */
+function chainArchivedExpr(field) {
+  const cur = `tgt.${field}`;
+  if (field === "email") {
+    return `CASE WHEN position('@' in ${cur}) > 0
+              THEN replace(${cur}, '@', '+offline-demo@')
+              ELSE ${cur} || '+offline-demo' END`;
+  }
+  if (field === "phone_normalized" || field === "card_no") return "NULL";
+  if (field === "sku" || field === "barcode" || field === "staff_code") {
+    return `${cur} || '-OFFLINE-DEMO'`;
+  }
+  return `${cur} || ' (offline demo)'`;
+}
+
+/** Last-resort archived value: carries the holder's own pk
+ *  fragment, so it cannot collide with any other row's value
+ *  or with an incoming one. Used only when plain chain
+ *  renames still leave a holder behind. */
+function uniqueArchivedExpr(field, spec) {
+  const cur = `tgt.${field}`;
+  const frag = `left(tgt.${spec.pk[0]}::text, 8)`;
+  if (field === "email") {
+    return `CASE WHEN position('@' in ${cur}) > 0
+              THEN replace(${cur}, '@', '+offline-demo-' || ${frag} || '@')
+              ELSE ${cur} || '-offline-demo-' || ${frag} END`;
+  }
+  if (field === "phone_normalized" || field === "card_no") return "NULL";
+  if (field === "sku" || field === "barcode" || field === "staff_code") {
+    return `${cur} || '-OFFLINE-DEMO-' || ${frag}`;
+  }
+  return `${cur} || ' (offline demo) ' || ${frag}`;
 }
 
 function rowValues(spec, row, columns, localTenantId) {

@@ -394,3 +394,110 @@ test("archiveConflicts is bulk: one UPDATE per unique field per page, first valu
   assert.deepEqual(skuUpdate.params[1], ["1001-OFFLINE-DEMO", "3003-OFFLINE-DEMO"]);
   assert.ok(skuUpdate.sql.includes("unnest"));
 });
+
+test("archive chain: a page holding a value AND its archived form cannot kill the import (owner Dec 28)", async () => {
+  // The owner's real state, reproduced: the local seed holds
+  // roles "owner"/"counter"; live carries those same roles
+  // under different ids PLUS the rows an earlier import cycle
+  // archived ("owner (offline demo)"). The old single bulk
+  // rename landed the local "owner" holder exactly on
+  // "owner (offline demo)" — which the same page then inserts
+  // — and the page died on roles_tenant_id_name_key four
+  // records into the first import, at "Preparing…", every
+  // time. This stub simulates the local roles table and the
+  // (tenant_id, name) unique constraint honestly: pass-1
+  // renames are computed from the pre-statement snapshot, the
+  // holder count and chain renames run against live state,
+  // and the INSERT enforces the constraint like Postgres.
+  const db = fakeDb();
+  const localRoles = [
+    { id: "local-owner", name: "owner" },
+    { id: "local-counter", name: "counter" },
+  ];
+  const liveRoles = [
+    { id: "live-owner", tenant_id: LIVE_TENANT, name: "owner" },
+    { id: "live-owner-arch", tenant_id: LIVE_TENANT, name: "owner (offline demo)" },
+    { id: "live-counter", tenant_id: LIVE_TENANT, name: "counter" },
+    { id: "live-counter-arch", tenant_id: LIVE_TENANT, name: "counter (offline demo)" },
+  ];
+  const pairsOf = (params) => {
+    // Archive-family params: [vals, (archived,) pkArrays..., tenantId]
+    const hasArchived = Array.isArray(params[1]) && params[1].some((v) => typeof v === "string" && v.includes("offline demo") || v === null);
+    const vals = params[0];
+    const pks = hasArchived ? params[2] : params[1];
+    return vals.map((v, i) => ({ v, pk: pks[i] }));
+  };
+  const holderIdx = (pairs) =>
+    localRoles.filter((r) => pairs.some((p) => p.v === r.name && p.pk !== r.id));
+  const baseQuery = db.query.bind(db);
+  db.query = async (sql, params = []) => {
+    if (sql.includes("FROM roles tgt")) {
+      const n = holderIdx(pairsOf(params)).length;
+      return { rows: [{ n }], rowCount: 1 };
+    }
+    if (sql.includes("UPDATE roles tgt")) {
+      const pairs = pairsOf(params);
+      if (sql.includes("SET name = s.archived")) {
+        // Pass 1, Postgres statement semantics: matches are
+        // read from the pre-update snapshot, then applied.
+        const archivedById = new Map();
+        for (const p of pairs) {
+          for (const r of localRoles) {
+            if (r.name === p.v && r.id !== p.pk) {
+              archivedById.set(r.id, params[1][pairs.indexOf(p)]);
+            }
+          }
+        }
+        for (const [id, name] of archivedById) {
+          if (localRoles.some((r) => r.id !== id && r.name === name)) {
+            throw Object.assign(new Error('duplicate key value violates unique constraint "roles_tenant_id_name_key"'), { code: "23505" });
+          }
+        }
+        for (const r of localRoles) {
+          if (archivedById.has(r.id)) r.name = archivedById.get(r.id);
+        }
+        return { rows: [], rowCount: archivedById.size };
+      }
+      // Chain / unique renames act on the CURRENT value.
+      const unique = sql.includes("left(tgt.id::text, 8)");
+      for (const r of holderIdx(pairs)) {
+        r.name = unique
+          ? `${r.name} (offline demo) ${r.id.slice(0, 8)}`
+          : `${r.name} (offline demo)`;
+      }
+      return { rows: [], rowCount: 1 };
+    }
+    if (sql.startsWith("INSERT INTO roles")) {
+      // Prepared rows travel as [id, tenant_id, name] triples.
+      for (let i = 0; i < params.length; i += 3) {
+        const [id, , name] = params.slice(i, i + 3);
+        if (localRoles.some((r) => r.id !== id && r.name === name)) {
+          throw Object.assign(new Error('duplicate key value violates unique constraint "roles_tenant_id_name_key"'), { code: "23505" });
+        }
+      }
+      for (let i = 0; i < params.length; i += 3) {
+        localRoles.push({ id: params[i], name: params[i + 2] });
+      }
+      db.inserts.push({ sql, params });
+      return { rows: [], rowCount: liveRoles.length };
+    }
+    return baseQuery(sql, params);
+  };
+  const fetchPage = async (table) => {
+    if (table === "roles") return page(liveRoles);
+    return page([]);
+  };
+  const res = await importLiveData({ client: db, fetchPage });
+  assert.equal(res.counts.roles, 4);
+  // All four live roles landed; the two seed roles survive
+  // only as doubly-archived leftovers, never as a clash.
+  const names = localRoles.map((r) => r.name).sort();
+  assert.deepEqual(names, [
+    "counter",
+    "counter (offline demo)",
+    "counter (offline demo) (offline demo)",
+    "owner",
+    "owner (offline demo)",
+    "owner (offline demo) (offline demo)",
+  ]);
+});
