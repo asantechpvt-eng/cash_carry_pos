@@ -134,6 +134,47 @@ export default function LoginClient({
   const [hasSavedLoginBridge, setHasSavedLoginBridge] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [forgotOpen, setForgotOpen] = useState(false);
+  // Owner recovery (owner Dec 28, 2026): only the offline
+  // desktop build asks its own local server whether recovery is
+  // available on this computer (zero-owner create, or verified
+  // reset) and whether a login-name change notice is pending.
+  // Live web never calls it — the route 404s there anyway.
+  const [recovery, setRecovery] = useState<{
+    mode: "create" | "verify";
+    loginNameNotice: string | null;
+  } | null>(null);
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_OFFLINE_POS !== "1") return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const r = await fetch("/api/offline-owner-recovery", {
+          signal: AbortSignal.timeout(3000),
+        });
+        if (!r.ok) return;
+        const data = (await r.json().catch(() => null)) as {
+          mode?: unknown;
+          loginNameNotice?: unknown;
+        } | null;
+        if (cancelled || !data) return;
+        if (data.mode === "create" || data.mode === "verify") {
+          setRecovery({
+            mode: data.mode,
+            loginNameNotice:
+              typeof data.loginNameNotice === "string"
+                ? data.loginNameNotice
+                : null,
+          });
+        }
+      } catch {
+        /* recovery simply stays hidden */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   // Premium one-flow PIN step (owner order, 6 Dec 2026: "yaha pr
   // pin likhny ka option ay login k bd") — for the branded tenant,
   // a PIN-required sign-in swaps THIS card to the PIN entry in
@@ -737,6 +778,14 @@ export default function LoginClient({
         </p>
       )}
 
+      {recovery?.loginNameNotice && (
+        <p className="mb-4 rounded-xl border border-sky-500/25 bg-sky-500/10 px-3.5 py-2.5 text-sm text-sky-200">
+          Your login name is now{" "}
+          <strong className="font-semibold">{recovery.loginNameNotice}</strong>{" "}
+          — sign in with that name and your usual password.
+        </p>
+      )}
+
       <form
         onSubmit={onSubmit}
         className="panel-sheen rounded-3xl border border-line bg-panel p-7 shadow-2xl"
@@ -859,6 +908,28 @@ export default function LoginClient({
           ? "Powered by asanaipos.com"
           : "Powered by AsanAI POS · AsanTech (Pvt) Ltd"}
       </p>
+      {recovery && (
+        <p className="mt-3 text-center">
+          <button
+            type="button"
+            onClick={() => setRecoveryOpen(true)}
+            className="text-sm font-medium text-[#0b6e35] transition hover:underline"
+          >
+            Locked out? Recover owner access
+          </button>
+        </p>
+      )}
+      {recovery && recoveryOpen && (
+        <OwnerRecoveryDialog
+          mode={recovery.mode}
+          onClose={() => setRecoveryOpen(false)}
+          onDone={(username) => {
+            setRecoveryOpen(false);
+            setEmail(username);
+            setError(null);
+          }}
+        />
+      )}
     </>
   );
 
@@ -959,5 +1030,292 @@ export default function LoginClient({
         {loginColumn}
       </div>
     </main>
+  );
+}
+
+/** Owner recovery popup (owner Dec 28, 2026) — one popup on the
+ *  login screen, offline desktop build only. Create mode (no
+ *  active owner on this computer) takes name + plain username +
+ *  password + PIN, all typed by the owner. Verify mode first
+ *  proves the owner — this PC's login-file password/PIN, or a
+ *  live owner sign-in on the shop's sync server — then takes
+ *  the owner's own NEW password/PIN. The server re-checks every
+ *  gate; this form is only the door. */
+function OwnerRecoveryDialog({
+  mode,
+  onClose,
+  onDone,
+}: {
+  mode: "create" | "verify";
+  onClose: () => void;
+  onDone: (username: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const [fullName, setFullName] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [pin, setPin] = useState("");
+  const [method, setMethod] = useState<"file" | "live">("file");
+  const [filePassword, setFilePassword] = useState("");
+  const [filePin, setFilePin] = useState("");
+  const [liveUsername, setLiveUsername] = useState("");
+  const [livePassword, setLivePassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newPin, setNewPin] = useState("");
+
+  const inputCls =
+    "mt-1.5 w-full rounded-xl border border-line bg-inset px-3.5 py-2.5 text-base text-ink field-inset placeholder:text-faint outline-none transition duration-200 hover:border-line2 field-focus focus:ring-2";
+  const labelCls = "block text-left text-sm font-medium text-ink2";
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const body =
+        mode === "create"
+          ? { action: "create", fullName, username, password, pin }
+          : {
+              action: "reset",
+              method,
+              filePassword,
+              filePin,
+              liveUsername,
+              livePassword,
+              newPassword,
+              newPin,
+            };
+      const r = await fetch("/api/offline-owner-recovery", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = (await r.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+        username?: string;
+      } | null;
+      if (!r.ok || !data?.ok) {
+        setError(data?.error ?? "Recovery is not available right now.");
+        return;
+      }
+      setDone(
+        mode === "create"
+          ? "Your owner account is ready. Sign in with your new username and password."
+          : "Your password and PIN are updated. Sign in with them now.",
+      );
+      if (data.username) {
+        window.setTimeout(() => onDone(data.username ?? ""), 1200);
+      }
+    } catch {
+      setError("Recovery is not available right now.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Recover owner access"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
+      <form
+        onSubmit={submit}
+        className="panel-sheen max-h-[92vh] w-full max-w-md overflow-y-auto rounded-3xl border border-line bg-panel p-7 shadow-2xl"
+      >
+        <h2 className="text-xl font-bold tracking-tight text-ink">
+          Recover owner access
+        </h2>
+        <p className="mt-1 text-sm text-muted">
+          {mode === "create"
+            ? "No owner account is active on this computer. Create yours here — it works only on this main computer."
+            : "Prove this shop is yours, then set your own new password and PIN."}
+        </p>
+
+        {done ? (
+          <p className="mt-4 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 text-sm text-emerald-200">
+            {done}
+          </p>
+        ) : mode === "create" ? (
+          <div className="mt-4 space-y-3.5">
+            <label className={labelCls}>
+              Full name
+              <input
+                className={inputCls}
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                autoComplete="name"
+                required
+              />
+            </label>
+            <label className={labelCls}>
+              Username (no @, no spaces)
+              <input
+                className={inputCls}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoComplete="username"
+                required
+              />
+            </label>
+            <label className={labelCls}>
+              Password (at least 4 characters)
+              <input
+                type="password"
+                className={inputCls}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="new-password"
+                required
+              />
+            </label>
+            <label className={labelCls}>
+              PIN (4 digits)
+              <input
+                inputMode="numeric"
+                className={inputCls}
+                value={pin}
+                onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                autoComplete="off"
+                required
+              />
+            </label>
+          </div>
+        ) : (
+          <div className="mt-4 space-y-3.5">
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setMethod("file")}
+                className={
+                  method === "file"
+                    ? "flex-1 rounded-xl bg-grad-primary py-2 text-sm font-semibold text-white"
+                    : "flex-1 rounded-xl border border-line bg-inset py-2 text-sm font-medium text-ink2"
+                }
+              >
+                Login file on this PC
+              </button>
+              <button
+                type="button"
+                onClick={() => setMethod("live")}
+                className={
+                  method === "live"
+                    ? "flex-1 rounded-xl bg-grad-primary py-2 text-sm font-semibold text-white"
+                    : "flex-1 rounded-xl border border-line bg-inset py-2 text-sm font-medium text-ink2"
+                }
+              >
+                Live owner sign-in
+              </button>
+            </div>
+            {method === "file" ? (
+              <>
+                <label className={labelCls}>
+                  Password written in your login file
+                  <input
+                    type="password"
+                    className={inputCls}
+                    value={filePassword}
+                    onChange={(e) => setFilePassword(e.target.value)}
+                    autoComplete="off"
+                    required
+                  />
+                </label>
+                <label className={labelCls}>
+                  PIN written in your login file
+                  <input
+                    inputMode="numeric"
+                    className={inputCls}
+                    value={filePin}
+                    onChange={(e) => setFilePin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    autoComplete="off"
+                    required
+                  />
+                </label>
+              </>
+            ) : (
+              <>
+                <label className={labelCls}>
+                  Live owner username
+                  <input
+                    className={inputCls}
+                    value={liveUsername}
+                    onChange={(e) => setLiveUsername(e.target.value)}
+                    autoComplete="username"
+                    required
+                  />
+                </label>
+                <label className={labelCls}>
+                  Live owner password
+                  <input
+                    type="password"
+                    className={inputCls}
+                    value={livePassword}
+                    onChange={(e) => setLivePassword(e.target.value)}
+                    autoComplete="current-password"
+                    required
+                  />
+                </label>
+              </>
+            )}
+            <label className={labelCls}>
+              New password (at least 4 characters)
+              <input
+                type="password"
+                className={inputCls}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                autoComplete="new-password"
+                required
+              />
+            </label>
+            <label className={labelCls}>
+              New PIN (4 digits)
+              <input
+                inputMode="numeric"
+                className={inputCls}
+                value={newPin}
+                onChange={(e) => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                autoComplete="off"
+                required
+              />
+            </label>
+          </div>
+        )}
+
+        {error && (
+          <p className="mt-4 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-sm text-red-300">
+            {error}
+          </p>
+        )}
+
+        <div className="mt-6 flex gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 rounded-xl border border-line bg-inset py-3 text-base font-medium text-ink2 transition hover:border-line2"
+          >
+            Cancel
+          </button>
+          {!done && (
+            <button
+              type="submit"
+              disabled={busy}
+              className="flex-1 rounded-xl bg-grad-primary py-3 text-base font-semibold text-white shadow-glow ring-1 ring-inset ring-white/15 transition duration-200 active:scale-[0.99] disabled:opacity-50"
+            >
+              {busy
+                ? "Working…"
+                : mode === "create"
+                  ? "Create owner account"
+                  : "Set new password & PIN"}
+            </button>
+          )}
+        </div>
+      </form>
+    </div>
   );
 }

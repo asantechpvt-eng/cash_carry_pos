@@ -1189,6 +1189,16 @@ export async function importLiveData({
   // Settings-only fetch (checking for a live Import All request)
   // must not mark the first import complete or archive the seed.
   markFullComplete = true,
+  // This computer's login.txt contents (owner Dec 28, 2026):
+  // the end-of-import heal must judge password and PIN against
+  // the file separately, and must protect the file's owner
+  // entry — without it the heal only had the password-blind
+  // path that stranded the owner at the PIN step.
+  loginFileText = null,
+  // Called with the new login name when the heal had to retire
+  // this PC's owner login for the live same-name account — the
+  // caller persists the notice next to login.txt.
+  onLoginNameChanged = null,
   // Per-page progress heartbeat (owner Dec 27, 2026): called
   // with the running received total after EVERY committed page.
   // The desktop shell kills a sync worker after 15 minutes
@@ -1504,7 +1514,18 @@ export async function importLiveData({
       ).catch(() => {});
     }
     // Local logins preserved/healed on every import (owner Dec 16).
-    await healLocalLogins(client, localTenantId);
+    const healed = await healLocalLogins(client, localTenantId, loginFileText);
+    // Login-name-changed notice (owner Dec 28, 2026): persist
+    // which login name works now, so the login screen can say
+    // "Your login name is now …" instead of a silent change.
+    const noticeMarker = healed.find((h) => h.startsWith("notice:login-name:"));
+    if (noticeMarker) {
+      const loginName = noticeMarker.slice("notice:login-name:".length);
+      log(`[import] login name changed: ${loginName}`);
+      if (onLoginNameChanged) {
+        await onLoginNameChanged(loginName).catch(() => {});
+      }
+    }
     // Branch mapping (owner Dec 16): rows still pointing at the
     // archived seed branch (or no branch) map onto live Branch 1,
     // so no screen can land on "Branch not found" after import.

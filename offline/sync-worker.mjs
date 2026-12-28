@@ -427,6 +427,20 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
   let categories = settings.categories;
   const reporter = makeRunReporter(dataDir, log, mode);
   reporter.start();
+  // login.txt (owner Dec 28, 2026): the end-of-import heal
+  // judges password/PIN against this file separately and
+  // protects its owner entry; a login-name change is persisted
+  // next to it so the login screen can announce the new name.
+  const loginFileText = (() => {
+    try { return readFileSync(join(dataDir, "login.txt"), "utf8"); } catch { return null; }
+  })();
+  const onLoginNameChanged = (loginName) => {
+    writeFileSync(
+      join(dataDir, "login-name-notice.json"),
+      JSON.stringify({ loginName, at: new Date().toISOString() }),
+      { mode: 0o600 },
+    );
+  };
   const base = cfg.serverUrl.replace(/\/$/, "");
   const client = new pg.Client({ connectionString: adminUrl });
   // Snapshot of the queue taken at run start — declared out
@@ -672,6 +686,7 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       );
       await importLiveData({
         client, fetchPage, log, categories: noneOn, markFullComplete: false,
+        loginFileText, onLoginNameChanged,
       })
         .catch(() => null);
       settings = await reconcileSyncSettings(client, dataDir, log)
@@ -1044,6 +1059,7 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
         // progress file, so the desktop shell's 15-minute
         // no-progress kill can never fire on a live import.
         onProgress: (n) => reporter.receiving(n),
+        loginFileText, onLoginNameChanged,
       });
     }
     if (pushEnabled(categories, "sale")) {
@@ -1089,6 +1105,7 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       log,
       categories,
       onProgress: (n) => reporter.receiving((imported?.imported ?? 0) + n),
+      loginFileText, onLoginNameChanged,
       reconcileLedgers: (pendingCat.money ?? 0) === 0,
       reconcileHeld: (pendingCat.held ?? 0) === 0,
       skipStockSnapshot,

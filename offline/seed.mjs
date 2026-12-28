@@ -208,7 +208,22 @@ export async function seedShop(adminUrl, offlineDir) {
         const loginText = existsSync(join(offlineDir, "login.txt"))
           ? readFileSync(join(offlineDir, "login.txt"), "utf8")
           : null;
-        await healLocalLogins(client, tenantId, loginText);
+        const healed = await healLocalLogins(client, tenantId, loginText);
+        // Login-name-changed notice (owner Dec 28, 2026): when
+        // heal retired this PC's owner login in favour of the
+        // live same-name account, persist WHICH name works now
+        // so the login screen can say so — never a silent change.
+        const noticeMarker = healed.find((h) => h.startsWith("notice:login-name:"));
+        if (noticeMarker) {
+          writeFileSync(
+            join(offlineDir, "login-name-notice.json"),
+            JSON.stringify({
+              loginName: noticeMarker.slice("notice:login-name:".length),
+              at: new Date().toISOString(),
+            }),
+            { mode: 0o600 },
+          );
+        }
       } catch { /* login heal is best-effort, never blocks start */ }
       // Branch mapping repair (owner Dec 16): existing installs
       // heal on update — users/locations/local rows pointing at
