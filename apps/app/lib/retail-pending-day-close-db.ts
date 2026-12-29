@@ -829,7 +829,18 @@ export async function clearAllPendingDays(
   },
 ): Promise<ClearAllPendingOutcome> {
   const { tenantId, userId, branchId, shift, from, yesterday, today } = args;
-  const days = await computePendingDays(client, { branchId, shift, from, yesterday, today });
+  let days = await computePendingDays(client, { branchId, shift, from, yesterday, today });
+  // (Owner Dec 29, 2026) "Clear all" means ALL: pressed from a
+  // branch scope it must still settle days that are pending
+  // only in the wider scope (their selling bucket sits on
+  // another branch) — the same union rule as the per-day force
+  // clear. A scoped pass that silently skipped such a day
+  // reported success while the day stayed pending.
+  if (branchId) {
+    const wider = await computePendingDays(client, { branchId: null, shift, from, yesterday, today });
+    const seen = new Set(days.map((d) => d.date));
+    days = [...days, ...wider.filter((d) => !seen.has(d.date))];
+  }
   let clearedBuckets = 0;
   let clearedDays = 0;
   const fallbackCounterNo = await ensureTillCounterNo(
@@ -899,7 +910,10 @@ export async function clearAllPendingDays(
     }
     if (!dayFailed) clearedDays++;
   }
-  const after = await computePendingDays(client, { branchId, shift, from, yesterday, today });
+  // The after-count is the truth the button reports: with a
+  // branch scope it is the wider count, so "all clear" is only
+  // ever said when nothing is pending anywhere.
+  const after = await computePendingDays(client, { branchId: null, shift, from, yesterday, today });
   return {
     cleared_days: clearedDays,
     cleared_buckets: clearedBuckets,

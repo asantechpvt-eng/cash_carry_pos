@@ -142,15 +142,14 @@ class FakeDb {
     if (s.includes("pg_advisory_xact_lock")) return this.q([]);
     if (s.includes("FROM tenant_settings")) return this.q([]);
     // fetchPendingPreviousCloses: still-open earlier sessions of
-    // this bucket, with their float.
+    // this counter on ANY branch bucket (Dec 29), with float.
     if (s.includes("s.opened_at IS NOT NULL AND s.counted_cash_paisa IS NULL")) {
-      const [date, counterNo, branchId] = p as [string, number, string | null];
+      const [date, counterNo] = p as [string, number];
       const rows = this.counts
         .filter(
           (c) =>
             String(c.business_date) < date &&
             c.counter_no === counterNo &&
-            ((c.branch_id ?? null) === (branchId ?? null) || c.branch_id === null) &&
             c.opened_at !== null &&
             c.counted_cash_paisa === null,
         )

@@ -908,8 +908,8 @@ export interface PendingPreviousClose {
  * Sales Rs 2,370 = Expected Rs 7,370).
  *
  * This reader only REPORTS the still-open earlier sessions of
- * the same counter+branch+origin (oldest first, with each day's
- * own drawer figures). It writes nothing. openCashSession
+ * the same counter+origin on ANY branch bucket (oldest first,
+ * with each day's own drawer figures). It writes nothing. openCashSession
  * refuses to open while this list is non-empty, and the session
  * card shows the closing step for the oldest one first.
  * Carried-float rows (never opened) and closed rows are not
@@ -919,11 +919,18 @@ export async function fetchPendingPreviousCloses(
   client: PoolClient,
   args: { businessDate: string; counterNo: number; branchId: string | null },
 ): Promise<PendingPreviousClose[]> {
+  // (Owner Dec 29, 2026) A counter has ONE live session: a
+  // stale open row on ANY branch bucket blocks the next open
+  // and must be offered as the close-first step. Filtering by
+  // the requested branch hid exactly the split-bucket rows
+  // that stranded the owner — he had to force the session on
+  // by hand because the counter never showed him the old
+  // shift's closing step. The stale row's own branch still
+  // drives its drawer figures below.
   const stale = await client.query(
     `SELECT id, business_date, branch_id, float_paisa FROM retail_cash_counts s
       WHERE s.business_date < $1::date AND s.counter_no = $2
-        AND (s.branch_id IS NOT DISTINCT FROM $3 OR s.branch_id IS NULL)
-        AND s.origin = $4
+        AND s.origin = $3
         AND s.opened_at IS NOT NULL AND s.counted_cash_paisa IS NULL
         -- (Owner Dec 27, 2026) Pending is a BUCKET fact, not a
         -- row fact: when any counted row already closed this
@@ -942,7 +949,7 @@ export async function fetchPendingPreviousCloses(
                   OR c.branch_id IS NULL OR s.branch_id IS NULL)
         )
       ORDER BY s.business_date ASC, s.created_at ASC`,
-    [args.businessDate, args.counterNo, args.branchId, cashCountOriginForRuntime()],
+    [args.businessDate, args.counterNo, cashCountOriginForRuntime()],
   );
   const pending: PendingPreviousClose[] = [];
   for (const row of stale.rows as Record<string, unknown>[]) {

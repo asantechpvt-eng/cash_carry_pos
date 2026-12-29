@@ -142,13 +142,12 @@ class FakeDb {
     // fetchPendingPreviousCloses: bucket-aware — a bucket with a
     // counted sibling is closed, duplicate or not.
     if (s.includes("s.opened_at IS NOT NULL AND s.counted_cash_paisa IS NULL")) {
-      const [date, counterNo, branchId] = p as [string, number, string | null];
+      const [date, counterNo] = p as [string, number];
       const rows = this.counts
         .filter(
           (c) =>
             String(c.business_date) < date &&
             c.counter_no === counterNo &&
-            ((c.branch_id ?? null) === (branchId ?? null) || c.branch_id === null) &&
             c.opened_at !== null &&
             c.counted_cash_paisa === null,
         )
