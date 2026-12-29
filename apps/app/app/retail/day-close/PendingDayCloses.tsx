@@ -45,6 +45,19 @@ interface PendingDay {
   /** Selling buckets still unsettled (owner Dec 26). Empty +
    *  no settle counter = activity-only day (Dec 27 fix). */
   unsettled_counters?: { branch_id: string | null; counter_no: number }[];
+  /** (Owner Dec 29, 2026) Session rows of this day still OPEN
+   *  — a stuck shift on its counter, even when a counted row
+   *  sits in the same bucket. */
+  stuck_sessions?: { branch_id: string | null; counter_no: number; count_id?: string | null }[];
+  /** The buckets the owner's clear popup settles, with each
+   *  drawer's own figure. */
+  clear_buckets?: {
+    counter_no: number;
+    branch_id: string | null;
+    count_id: string | null;
+    expected_paisa: number;
+    float_paisa: number;
+  }[];
 }
 
 interface PendingData {
@@ -79,22 +92,20 @@ function Money({ paisa, strong }: { paisa: number; strong?: boolean }) {
 function PendingDayRow({
   d,
   onSettle,
-  canForce = false,
-  forceState = "idle",
-  onForceAsk,
-  onForceConfirm,
-  onForceCancel,
+  canClear = false,
+  onClearAsk,
 }: {
   d: PendingDay;
   onSettle: (d: PendingDay) => void;
-  /** Owner only: the special force clear for this one day
-   *  (owner Dec 28, 2026) — the road that always works when
-   *  the normal close is blocked for a technical reason. */
-  canForce?: boolean;
-  forceState?: "idle" | "confirm" | "busy";
-  onForceAsk?: (d: PendingDay) => void;
-  onForceConfirm?: (d: PendingDay) => void;
-  onForceCancel?: () => void;
+  /** Owner only: the ONE simple clear for this day (owner
+   *  Dec 29, 2026) — one popup, the counted cash per counter
+   *  or a reason, and the stuck rows settle wherever they sit.
+   *  It replaces the old separate force-clear button: the
+   *  popup itself tries the normal close first and writes
+   *  directly only when that is blocked, so the owner needs
+   *  exactly one road, not two. */
+  canClear?: boolean;
+  onClearAsk?: (d: PendingDay) => void;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-line bg-panel px-4 py-3">
@@ -103,6 +114,14 @@ function PendingDayRow({
         <div className="text-xs font-semibold text-amber-600 dark:text-amber-400">
           Not settled
         </div>
+        {(d.stuck_sessions ?? []).length > 0 ? (
+          <div className="text-xs font-semibold text-red-500">
+            Shift still open on{" "}
+            {(d.stuck_sessions ?? [])
+              .map((s) => `Counter ${s.counter_no}`)
+              .join(", ")}
+          </div>
+        ) : null}
       </div>
       <div className="text-sm">
         <span className="text-muted">Sale </span>
@@ -131,34 +150,14 @@ function PendingDayRow({
             Settle the oldest day first
           </span>
         )}
-        {canForce ? (
-          forceState === "confirm" ? (
-            <span className="inline-flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => onForceConfirm?.(d)}
-                className="inline-flex h-7 items-center rounded-lg bg-red-600 px-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-red-700"
-              >
-                Yes, force clear this day
-              </button>
-              <button
-                type="button"
-                onClick={() => onForceCancel?.()}
-                className="inline-flex h-7 items-center rounded-lg border border-line bg-panel px-2.5 text-xs font-bold text-ink shadow-sm transition hover:bg-amber-500/10"
-              >
-                Cancel
-              </button>
-            </span>
-          ) : (
-            <button
-              type="button"
-              disabled={forceState === "busy"}
-              onClick={() => onForceAsk?.(d)}
-              className="inline-flex h-7 items-center rounded-lg border border-red-400/60 bg-panel px-2.5 text-xs font-bold text-red-600 shadow-sm transition hover:bg-red-500/10 disabled:opacity-60"
-            >
-              {forceState === "busy" ? "Clearing…" : "Force clear (owner)"}
-            </button>
-          )
+        {canClear ? (
+          <button
+            type="button"
+            onClick={() => onClearAsk?.(d)}
+            className="inline-flex h-8 items-center rounded-lg border border-red-400/60 bg-panel px-3 text-xs font-bold text-red-600 shadow-sm transition hover:bg-red-500/10"
+          >
+            Clear this day (owner)
+          </button>
         ) : null}
       </div>
     </div>
@@ -200,11 +199,14 @@ export function PendingDayCloses({
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [clearError, setClearError] = useState<string | null>(null);
-  // Owner force clear for ONE day (owner Dec 28, 2026): the
-  // special road when a day is stuck for a technical reason.
-  const [forceConfirmDate, setForceConfirmDate] = useState<string | null>(null);
-  const [forceBusyDate, setForceBusyDate] = useState<string | null>(null);
-  const [forceMsg, setForceMsg] = useState<string | null>(null);
+  // The owner's ONE simple clear (owner Dec 29, 2026): one
+  // popup per stuck day — counted cash per counter (prefilled
+  // with what each drawer should have) and one optional reason.
+  const [clearDay, setClearDay] = useState<PendingDay | null>(null);
+  const [clearCounted, setClearCounted] = useState<Record<string, string>>({});
+  const [clearReason, setClearReason] = useState("");
+  const [clearBusy, setClearBusy] = useState(false);
+  const [clearMsg, setClearMsg] = useState<string | null>(null);
 
   // Default open/closed is decided once, from the first load only, so
   // a reload after settling a day never flips the user's choice.
@@ -260,50 +262,69 @@ export function PendingDayCloses({
     }
   }, [branch, load, onSettled]);
 
-  const forceClear = useCallback(
-    async (d: PendingDay) => {
-      setForceBusyDate(d.date);
-      setForceConfirmDate(null);
-      setForceMsg(null);
-      setClearError(null);
-      try {
-        const q = new URLSearchParams({ branch });
-        const res = await apiPost<{
-          cleared?: boolean;
-          error?: string;
-          buckets?: { via?: string; reason?: string }[];
-        }>(`/api/retail/day-close/pending?${q.toString()}`, {
-          forceClearDate: d.date,
-        });
-        await load();
-        onSettled?.();
-        if (res?.cleared) {
-          const forced = (res.buckets ?? []).filter((b) => b.via === "force");
-          if (forced.length > 0) {
-            setForceMsg(
-              `Force cleared ${dateLabel(d.date)} — the normal close was blocked (${forced
+  const openClear = useCallback((d: PendingDay) => {
+    const prefill: Record<string, string> = {};
+    for (const b of d.clear_buckets ?? []) {
+      prefill[`${b.branch_id ?? ""}::${b.counter_no}`] =
+        b.expected_paisa % 100 === 0
+          ? String(b.expected_paisa / 100)
+          : (b.expected_paisa / 100).toFixed(2);
+    }
+    setClearCounted(prefill);
+    setClearReason("");
+    setClearError(null);
+    setClearDay(d);
+  }, []);
+
+  const submitClear = useCallback(async () => {
+    if (!clearDay) return;
+    setClearBusy(true);
+    setClearError(null);
+    try {
+      const q = new URLSearchParams({ branch });
+      const counted = (clearDay.clear_buckets ?? []).map((b) => {
+        const raw = clearCounted[`${b.branch_id ?? ""}::${b.counter_no}`] ?? "";
+        const rupees = Number(raw);
+        return {
+          counter_no: b.counter_no,
+          branch_id: b.branch_id,
+          counted_paisa: Number.isFinite(rupees) ? Math.round(rupees * 100) : b.expected_paisa,
+        };
+      });
+      const res = await apiPost<{
+        cleared?: boolean;
+        error?: string;
+        buckets?: { via?: string; reason?: string }[];
+      }>(`/api/retail/day-close/pending?${q.toString()}`, {
+        clearDay: clearDay.date,
+        counted,
+        reason: clearReason.trim() || null,
+      });
+      const label = dateLabel(clearDay.date);
+      setClearDay(null);
+      await load();
+      onSettled?.();
+      if (res?.cleared) {
+        const forced = (res.buckets ?? []).filter((b) => b.via === "force");
+        setClearMsg(
+          forced.length > 0
+            ? `Cleared ${label} — the normal close was blocked (${forced
                 .map((b) => b.reason)
                 .filter(Boolean)
-                .join(" · ")}) so the day was closed directly at the cash it should have.`,
-            );
-          } else {
-            setForceMsg(`Cleared ${dateLabel(d.date)}.`);
-          }
-        } else {
-          setClearError(
-            res?.error ?? `${dateLabel(d.date)} could not be cleared.`,
-          );
-        }
-      } catch (err) {
-        setClearError(
-          err instanceof Error ? err.message : "Could not clear that day.",
+                .join(" · ")}), so the day was closed directly at the counted cash.`
+            : `Cleared ${label}.`,
         );
-      } finally {
-        setForceBusyDate(null);
+      } else {
+        setClearError(res?.error ?? `${label} could not be cleared.`);
       }
-    },
-    [branch, load, onSettled],
-  );
+    } catch (err) {
+      setClearError(
+        err instanceof Error ? err.message : "Could not clear that day.",
+      );
+    } finally {
+      setClearBusy(false);
+    }
+  }, [branch, clearDay, clearCounted, clearReason, load, onSettled]);
 
   useEffect(() => {
     if (data && !defaultDecided) {
@@ -385,9 +406,9 @@ export function PendingDayCloses({
           {clearError}
         </p>
       ) : null}
-      {forceMsg ? (
+      {clearMsg ? (
         <p className="mt-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
-          {forceMsg}
+          {clearMsg}
         </p>
       ) : null}
 
@@ -396,17 +417,8 @@ export function PendingDayCloses({
           <PendingDayRow
             key={d.date}
             d={d}
-            canForce={canClearAll}
-            forceState={
-              forceBusyDate === d.date
-                ? "busy"
-                : forceConfirmDate === d.date
-                  ? "confirm"
-                  : "idle"
-            }
-            onForceAsk={(day) => setForceConfirmDate(day.date)}
-            onForceConfirm={(day) => void forceClear(day)}
-            onForceCancel={() => setForceConfirmDate(null)}
+            canClear={canClearAll}
+            onClearAsk={(day) => openClear(day)}
             onSettle={(day) =>
               setSettle({
                 date: day.date,
@@ -430,6 +442,99 @@ export function PendingDayCloses({
           Oldest day shown above — settle it first, then the next day
           appears.
         </p>
+      ) : null}
+
+      {clearDay ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-3xl border border-line bg-panel p-5 shadow-xl">
+            <h3 className="text-lg font-bold text-ink">
+              Clear {dateLabel(clearDay.date)} — owner
+            </h3>
+            <p className="mt-1 text-sm text-muted">
+              This settles the stuck shift right here — no need to go to
+              the counter machine. Check the counted cash for each
+              counter, or leave it as shown.
+            </p>
+            <div className="mt-4 flex flex-col gap-3">
+              {(clearDay.clear_buckets ?? []).length > 0 ? (
+                (clearDay.clear_buckets ?? []).map((b) => {
+                  const key = `${b.branch_id ?? ""}::${b.counter_no}`;
+                  return (
+                    <div
+                      key={key}
+                      className="rounded-2xl border border-line px-4 py-3"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="font-bold text-ink">
+                          Counter {b.counter_no}
+                          {b.count_id ? (
+                            <span className="ml-2 text-xs font-semibold text-red-500">
+                              shift still open
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="text-sm text-muted">
+                          Cash you should have{" "}
+                          <Money paisa={b.expected_paisa} strong />
+                        </span>
+                      </div>
+                      <label className="mt-2 flex items-center gap-2 text-sm font-semibold text-ink">
+                        Counted cash (Rs)
+                        <input
+                          type="number"
+                          min={0}
+                          step="any"
+                          value={clearCounted[key] ?? ""}
+                          onChange={(e) =>
+                            setClearCounted((prev) => ({
+                              ...prev,
+                              [key]: e.target.value,
+                            }))
+                          }
+                          className="h-10 w-36 rounded-xl border border-line bg-panel px-3 text-right font-bold text-ink"
+                        />
+                      </label>
+                    </div>
+                  );
+                })
+              ) : (
+                <p className="text-sm text-muted">
+                  Cash you should have{" "}
+                  <Money paisa={clearDay.cash_expected_paisa} strong /> — this
+                  day is cleared at that figure.
+                </p>
+              )}
+              <label className="flex flex-col gap-1 text-sm font-semibold text-ink">
+                Reason (optional)
+                <input
+                  type="text"
+                  value={clearReason}
+                  onChange={(e) => setClearReason(e.target.value)}
+                  placeholder="Why is this day being cleared?"
+                  className="h-10 rounded-xl border border-line bg-panel px-3 font-normal text-ink"
+                />
+              </label>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={clearBusy}
+                onClick={() => setClearDay(null)}
+                className="inline-flex h-10 items-center rounded-xl border border-line bg-panel px-4 text-sm font-bold text-ink shadow-sm transition hover:bg-amber-500/10 disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={clearBusy}
+                onClick={() => void submitClear()}
+                className="inline-flex h-10 items-center rounded-xl bg-red-600 px-5 text-sm font-bold text-white shadow-sm transition hover:bg-red-700 disabled:opacity-60"
+              >
+                {clearBusy ? "Clearing…" : "Clear this day"}
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
 
       {settle ? (

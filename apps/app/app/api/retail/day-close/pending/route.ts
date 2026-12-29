@@ -28,6 +28,7 @@ import {
   clearAllPendingDays,
   computePendingDays,
   forceClearPendingDay,
+  ownerClearPendingDay,
 } from "@/lib/retail-pending-day-close-db";
 import { CashVarianceHitError } from "@/lib/retail-cash-variance-hit-store";
 import { HeldBillsPendingError } from "@/lib/retail-held-receipts";
@@ -152,14 +153,42 @@ export async function POST(req: Request) {
   const body = await readJson(req);
   const forceDate =
     body && typeof body.forceClearDate === "string" ? body.forceClearDate : null;
-  if (!body || (body.clearAll !== true && !forceDate)) {
+  // (Owner Dec 29, 2026) The owner's one simple clear from
+  // MAIN: { clearDay, counted: [{counter_no, branch_id,
+  // counted_paisa}], reason } — he names the day, types the
+  // counted cash per counter (prefilled with what each drawer
+  // should have) or a reason, and the stuck rows are settled
+  // wherever they sit. No visit to the counter's machine.
+  const clearDay =
+    body && typeof body.clearDay === "string" ? body.clearDay : null;
+  if (!body || (body.clearAll !== true && !forceDate && !clearDay)) {
     return badRequest(
-      "Send { clearAll: true } to clear every pending day, or { forceClearDate } for one day.",
+      "Send { clearAll: true } to clear every pending day, { forceClearDate } for one day, or { clearDay } for the owner's simple clear.",
     );
   }
   if (forceDate && !/^\d{4}-\d{2}-\d{2}$/.test(forceDate)) {
     return badRequest("forceClearDate must be a date (YYYY-MM-DD).");
   }
+  if (clearDay && !/^\d{4}-\d{2}-\d{2}$/.test(clearDay)) {
+    return badRequest("clearDay must be a date (YYYY-MM-DD).");
+  }
+  const countedInput: { counter_no: number; branch_id: string | null; counted_paisa: number }[] = [];
+  if (clearDay && body && Array.isArray(body.counted)) {
+    for (const c of body.counted as Record<string, unknown>[]) {
+      const counterNo = Number(c?.counter_no);
+      const countedPaisa = Number(c?.counted_paisa);
+      if (!Number.isInteger(counterNo) || counterNo < 0 || !Number.isFinite(countedPaisa) || countedPaisa < 0) {
+        return badRequest("counted entries need a counter number and a counted cash of 0 or more.");
+      }
+      countedInput.push({
+        counter_no: counterNo,
+        branch_id: typeof c?.branch_id === "string" ? c.branch_id : null,
+        counted_paisa: Math.round(countedPaisa),
+      });
+    }
+  }
+  const clearReason =
+    body && typeof body.reason === "string" ? body.reason.slice(0, 300) : null;
   const branchParam = new URL(req.url).searchParams.get("branch");
   const scope = await resolvePendingScope(session, branchParam);
   if ("error" in scope) return scope.error;
@@ -171,8 +200,44 @@ export async function POST(req: Request) {
   if (forceDate && forceDate >= today) {
     return badRequest("Only a past day can be force-cleared.");
   }
+  if (clearDay && clearDay >= today) {
+    return badRequest("Only a past day can be cleared this way.");
+  }
 
   try {
+    if (clearDay) {
+      const outcome = await withTenant(session.tenantId, async (client) => {
+        const result = await ownerClearPendingDay(client, {
+          tenantId: session.tenantId,
+          userId: session.userId,
+          branchId,
+          shift,
+          date: clearDay,
+          from,
+          yesterday,
+          today,
+          counted: countedInput,
+          reason: clearReason,
+        });
+        await audit(
+          client,
+          session,
+          "retail.day_close.pending_owner_clear",
+          "retail_cash_count",
+          null,
+          {
+            date: clearDay,
+            cleared: result.cleared,
+            buckets: result.buckets,
+            reason: clearReason,
+            pending_count_after: result.pending_count_after,
+            error: result.error ?? null,
+          },
+        );
+        return result;
+      });
+      return NextResponse.json(outcome, { status: outcome.cleared ? 201 : 200 });
+    }
     if (forceDate) {
       const outcome = await withTenant(session.tenantId, async (client) => {
         const result = await forceClearPendingDay(client, {

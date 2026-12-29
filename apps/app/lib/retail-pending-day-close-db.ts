@@ -8,10 +8,12 @@ import { splitLegsFromStored } from "@/lib/retail-split";
 import { cashYouShouldHavePaisa } from "@/lib/retail-day-close-easy";
 import {
   addDaysIso,
+  pendingBucketKey,
   pendingDayCloses,
   pendingDaySettle,
   pendingFloorDate,
   type PendingBucket,
+  type PendingClearBucket,
   type PendingDay,
   type PendingDayFigures,
 } from "@/lib/retail-pending-day-close";
@@ -21,6 +23,7 @@ import {
   type ShiftSettings,
 } from "@/lib/retail-shift-time";
 import {
+  cashCountOriginForRuntime,
   fetchCounterDrawerExpected,
   forceSettleCashBucket,
   submitCashCount,
@@ -676,6 +679,34 @@ export async function computePendingDays(
     if (!a.activity) continue;
     const summary = summarizeDayClose(a.sales, a.manualReturns);
     const cov = coverageByDate.get(date);
+    // (Owner Dec 29, 2026) The owner's one-popup clear works on
+    // named buckets: every unsettled selling bucket plus every
+    // still-open session row (the stuck shift itself), each with
+    // its own drawer's "cash you should have" — so the popup the
+    // owner sees and the rows the clear writes are the same
+    // list, computed here once.
+    const clearBuckets: PendingClearBucket[] = [];
+    {
+      const byKey = new Map<string, PendingBucket>();
+      for (const b of cov?.unsettled ?? []) byKey.set(pendingBucketKey(b), b);
+      for (const b of cov?.stuckSessions ?? []) byKey.set(pendingBucketKey(b), b);
+      for (const b of byKey.values()) {
+        const drawer = await fetchCounterDrawerExpected(
+          client,
+          date,
+          b.counter_no,
+          b.branch_id,
+        );
+        clearBuckets.push({
+          counter_no: b.counter_no,
+          branch_id: b.branch_id,
+          count_id: b.count_id ?? null,
+          expected_paisa: drawer.expected_paisa,
+          float_paisa: drawer.float_paisa,
+        });
+      }
+      clearBuckets.sort((x, y) => x.counter_no - y.counter_no);
+    }
     activity.push({
       date,
       bills: summary.consolidated.bills,
@@ -684,6 +715,8 @@ export async function computePendingDays(
       expenses_paisa: a.expensesPaisa,
       float_paisa: a.floatPaisa,
       unsettled_counters: cov?.unsettled ?? [],
+      stuck_sessions: cov?.stuckSessions ?? [],
+      clear_buckets: clearBuckets,
       settle_counter_no: cov?.settle?.counter_no ?? null,
       settle_branch_id: cov?.settle?.branch_id ?? null,
       settle_count_id: cov?.settle?.count_id ?? null,
@@ -1081,6 +1114,202 @@ export async function forceClearPendingDay(
     pending_count_after: await recount(),
     ...(stillPending
       ? { error: "This day is still pending after the force clear — nothing was hidden; please report this day." }
+      : {}),
+  };
+}
+
+export interface OwnerClearBucketOutcome {
+  counter_no: number;
+  branch_id: string | null;
+  via: "normal" | "force";
+  counted_paisa: number;
+  reason?: string;
+}
+
+export interface OwnerClearPendingOutcome {
+  date: string;
+  cleared: boolean;
+  buckets: OwnerClearBucketOutcome[];
+  pending_count_after: number;
+  error?: string;
+}
+
+/**
+ * The owner's ONE simple clear for a stuck day, run from MAIN
+ * (owner Dec 29, 2026 — "owner ko access do ke owner b clear kr
+ * sky; shift open close ko easy kro, pacheeda na kro"). The
+ * owner never has to visit the counter's machine: this finds
+ * the day's real stuck rows WHEREVER they sit — any branch, any
+ * counter, an open session hiding beside a counted row in the
+ * same bucket — and settles those exact rows, at the counted
+ * figure the OWNER typed in the popup (or the drawer's own
+ * "cash you should have" when he leaves the field as shown),
+ * with his reason written on the close and in the audit.
+ *
+ * Per bucket the NORMAL close is tried first (targeted at the
+ * open row itself when there is one); when it refuses for any
+ * technical reason the counted close is written directly onto
+ * that same row. Duplicate open rows of a settled bucket are
+ * swept with it — a day never stays half-cleared behind a
+ * parallel row. `cleared` is true only when the recomputed
+ * pending list no longer holds the day — never a false success.
+ */
+export async function ownerClearPendingDay(
+  client: PoolClient,
+  args: {
+    tenantId: string;
+    userId: string;
+    branchId: string | null;
+    shift: ShiftSettings;
+    date: string;
+    from: string;
+    yesterday: string;
+    today: string;
+    counted?: { counter_no: number; branch_id: string | null; counted_paisa: number }[];
+    reason?: string | null;
+  },
+): Promise<OwnerClearPendingOutcome> {
+  const { tenantId, userId, shift, date, from, yesterday, today } = args;
+  const reason = (args.reason ?? "").trim().slice(0, 300);
+  let effectiveBranchId = args.branchId;
+  let dayWindow = { branchId: effectiveBranchId, shift, from: date, yesterday: date, today: addDaysIso(date, 1) };
+  let found = await computePendingDays(client, dayWindow);
+  let day = found.find((d) => d.date === date);
+  if (!day && effectiveBranchId !== null) {
+    effectiveBranchId = null;
+    dayWindow = { branchId: effectiveBranchId, shift, from: date, yesterday: date, today: addDaysIso(date, 1) };
+    found = await computePendingDays(client, dayWindow);
+    day = found.find((d) => d.date === date);
+  }
+  const recount = async () =>
+    (await computePendingDays(client, { branchId: effectiveBranchId, shift, from, yesterday, today })).length;
+  if (!day) {
+    return {
+      date,
+      cleared: false,
+      buckets: [],
+      pending_count_after: await recount(),
+      error: "That day is not pending — it is already closed.",
+    };
+  }
+  const ownerCounted = new Map<string, number>();
+  for (const c of args.counted ?? []) {
+    ownerCounted.set(`${c.branch_id ?? ""}::${c.counter_no}`, c.counted_paisa);
+  }
+  let buckets: PendingClearBucket[] = day.clear_buckets ?? [];
+  let fallbackDay = false;
+  if (buckets.length === 0) {
+    // Activity-only day: no bucket of its own — the clear lands
+    // on the owner's till bucket at the day's own figure, the
+    // same fallback clear-all and force-clear use.
+    const fallbackCounterNo = await ensureTillCounterNo(client, tenantId, userId).catch(() => null);
+    if (fallbackCounterNo == null) {
+      return {
+        date,
+        cleared: false,
+        buckets: [],
+        pending_count_after: await recount(),
+        error: "This day had money activity but no sale and no open session, and no till counter is set for your user — it cannot be settled automatically.",
+      };
+    }
+    fallbackDay = true;
+    buckets = [{
+      counter_no: fallbackCounterNo,
+      branch_id: null,
+      count_id: null,
+      expected_paisa: day.cash_expected_paisa,
+      float_paisa: day.float_paisa,
+    }];
+  }
+  const noteBase = reason
+    ? `Cleared by the owner from MAIN — ${reason}`
+    : "Cleared by the owner from MAIN in one click.";
+  const outcomes: OwnerClearBucketOutcome[] = [];
+  const settledCounters = new Set<number>();
+  for (const bucket of buckets) {
+    const key = `${bucket.branch_id ?? ""}::${bucket.counter_no}`;
+    const typed = ownerCounted.get(key);
+    const counted = Math.max(typed != null ? Math.round(typed) : bucket.expected_paisa, 0);
+    settledCounters.add(bucket.counter_no);
+    await client.query("SAVEPOINT owner_clear_bucket");
+    try {
+      await submitCashCount(
+        client,
+        tenantId,
+        userId,
+        {
+          counter_no: bucket.counter_no,
+          business_date: day.date,
+          branch_id: bucket.branch_id,
+          float_paisa: bucket.float_paisa,
+          counted_cash_paisa: counted,
+          note: noteBase,
+          denominations_paisa: null,
+        },
+        bucket.expected_paisa,
+        null,
+        {
+          noAdoptCountedBranch: true,
+          ...(bucket.count_id ? { targetCountId: bucket.count_id } : {}),
+        },
+      );
+      await client.query("RELEASE SAVEPOINT owner_clear_bucket");
+      outcomes.push({ counter_no: bucket.counter_no, branch_id: bucket.branch_id, via: "normal", counted_paisa: counted });
+    } catch (e) {
+      await client.query("ROLLBACK TO SAVEPOINT owner_clear_bucket").catch(() => {});
+      await client.query("RELEASE SAVEPOINT owner_clear_bucket").catch(() => {});
+      logClearFailure("owner-clear normal close", day.date, bucket.counter_no, e);
+      const why = clearAllFailureReason(e);
+      await forceSettleCashBucket(client, tenantId, userId, {
+        businessDate: day.date,
+        counterNo: bucket.counter_no,
+        branchId: bucket.branch_id,
+        countId: bucket.count_id,
+        expectedPaisa: bucket.expected_paisa,
+        countedPaisa: counted,
+        floatPaisa: bucket.float_paisa,
+        note: `${noteBase} The normal close was blocked (${why}), so this close was written directly.`,
+      });
+      outcomes.push({ counter_no: bucket.counter_no, branch_id: bucket.branch_id, via: "force", counted_paisa: counted, reason: why });
+    }
+  }
+  // Parallel open rows of a settled counter (duplicate session
+  // rows of the same bucket, branch-compatible) clear with the
+  // day at their own drawer figure — a stuck twin row must not
+  // keep the counter blocked after its day was cleared.
+  for (const counterNo of settledCounters) {
+    const openRows = await client.query(
+      `SELECT id, branch_id FROM retail_cash_counts
+        WHERE business_date = $1::date AND counter_no = $2
+          AND origin = $3 AND opened_at IS NOT NULL
+          AND counted_cash_paisa IS NULL
+        ORDER BY created_at ASC`,
+      [day.date, counterNo, cashCountOriginForRuntime()],
+    );
+    for (const row of openRows.rows as Record<string, unknown>[]) {
+      const rowBranch = (row.branch_id as string | null) ?? null;
+      const drawer = await fetchCounterDrawerExpected(client, day.date, counterNo, rowBranch);
+      await forceSettleCashBucket(client, tenantId, userId, {
+        businessDate: day.date,
+        counterNo,
+        branchId: rowBranch,
+        countId: row.id as string,
+        expectedPaisa: drawer.expected_paisa,
+        floatPaisa: drawer.float_paisa,
+        note: `${noteBase} (Parallel open shift row of the same day, cleared with it.)`,
+      });
+    }
+  }
+  void fallbackDay;
+  const after = await computePendingDays(client, dayWindow);
+  const stillPending = after.some((d) => d.date === date);
+  return {
+    date,
+    cleared: !stillPending,
+    buckets: outcomes,
+    pending_count_after: await recount(),
+    ...(stillPending
+      ? { error: "This day is still pending after the clear — nothing was hidden; please report this day." }
       : {}),
   };
 }

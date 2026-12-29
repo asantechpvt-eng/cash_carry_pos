@@ -24,6 +24,19 @@ export interface PendingBucket {
   count_id?: string | null;
 }
 
+/** One bucket the owner's clear popup shows and settles: a
+ *  counter's unsettled drawer or its still-open (stuck) session
+ *  row, with that drawer's own "cash you should have". */
+export interface PendingClearBucket {
+  counter_no: number;
+  branch_id: string | null;
+  /** The still-open session row's id when this bucket IS that
+   *  row — the clear writes onto this exact row. */
+  count_id: string | null;
+  expected_paisa: number;
+  float_paisa: number;
+}
+
 export interface PendingDayFigures {
   /** YYYY-MM-DD (Asia/Karachi business date). */
   date: string;
@@ -40,6 +53,19 @@ export interface PendingDayFigures {
    *  no counted close yet — the day stays pending until EVERY
    *  one of them is settled. */
   unsettled_counters?: PendingBucket[];
+  /** (Owner Dec 29, 2026 — the parallel-rows corner) Session
+   *  rows of this day that are still OPEN, whatever counted
+   *  rows sit beside them. A day carrying one is never closed:
+   *  that open row is a shift still running on its counter, and
+   *  it blocks that counter's next shift until it is settled —
+   *  so the day stays on this list, with the open row named as
+   *  a settle target, until the row itself is closed. */
+  stuck_sessions?: PendingBucket[];
+  /** Every bucket the owner's one-popup clear settles for this
+   *  day, with figures (owner Dec 29, 2026). Empty on an
+   *  activity-only day, whose clear lands on the owner's own
+   *  till bucket at the day figure. */
+  clear_buckets?: PendingClearBucket[];
   /** The bucket the Settle popup must open for this day: the
    *  oldest unsettled selling bucket, else the day's still-open
    *  session. NEVER the viewer's own till counter by default —
@@ -111,6 +137,7 @@ export function pendingDaySettle(input: {
   closed: boolean;
   unsettled: PendingBucket[];
   settle: PendingBucket | null;
+  stuckSessions: PendingBucket[];
 } {
   const countedKeys = new Set(input.counted.map(pendingBucketKey));
   const branchesByCounter = new Map<number, Set<string>>();
@@ -133,11 +160,24 @@ export function pendingDaySettle(input: {
   const unsettled = input.selling
     .filter((s) => !countedKeys.has(pendingBucketKey(s)))
     .sort((a, b) => a.counter_no - b.counter_no);
+  // (Owner Dec 29, 2026 — parallel rows in one bucket) A counted
+  // row beside a still-OPEN session row of the same day does NOT
+  // close the day. The counted row closed an empty bucket (the
+  // Dec 29 MAIN Rs 0 close); the open row is the counter's real
+  // shift, still running, still blocking that counter's next
+  // shift. Coverage by counted rows alone hid exactly this day
+  // from the pending list while the counter stayed stuck — so
+  // any still-open session row keeps its day pending, and the
+  // open row is the settle target, until the row itself closes.
+  const stuckSessions = [...input.openSessions].sort(
+    (a, b) => a.counter_no - b.counter_no,
+  );
   const closed =
-    input.selling.length === 0
+    stuckSessions.length === 0 &&
+    (input.selling.length === 0
       ? input.counted.length > 0 ||
         (input.countedAnyScope?.length ?? 0) > 0
-      : unsettled.length === 0;
+      : unsettled.length === 0);
   // (Owner Dec 29, 2026) The settle target is the bucket the
   // close must land on: when the oldest unsettled counter has
   // a session still OPEN, that open row's bucket wins over the
@@ -150,7 +190,7 @@ export function pendingDaySettle(input: {
     ? input.openSessions.find((o) => o.counter_no === firstUnsettled.counter_no)
     : undefined;
   const settle = openForFirst ?? firstUnsettled ?? input.openSessions[0] ?? null;
-  return { closed, unsettled, settle };
+  return { closed, unsettled, settle, stuckSessions };
 }
 
 export interface PendingDay extends PendingDayFigures {

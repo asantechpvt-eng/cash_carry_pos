@@ -1123,6 +1123,16 @@ export async function forceSettleCashBucket(
     expectedPaisa: number;
     floatPaisa: number;
     note: string;
+    /** (Owner Dec 29, 2026) The owner's own counted figure from
+     *  the clear popup, when he typed one: the row settles at
+     *  HIS count, not the expected figure. Absent = the classic
+     *  behaviour (counted = expected). */
+    countedPaisa?: number | null;
+    /** (Owner Dec 29, 2026) Settle THIS row by id — the stuck
+     *  open session itself — never the bucket's latest row: a
+     *  parallel counted row in the same bucket must not absorb
+     *  the clear while the open row stays open. */
+    countId?: string | null;
   },
 ): Promise<ForceSettleBucketResult> {
   await lockCashSessionBucket(
@@ -1132,25 +1142,44 @@ export async function forceSettleCashBucket(
     input.counterNo,
     input.branchId,
   );
-  const existing = await client.query(
-    `SELECT * FROM retail_cash_counts
-      WHERE business_date = $1::date AND counter_no = $2
-        AND branch_id IS NOT DISTINCT FROM $3
-        AND origin = $4
-      ORDER BY created_at DESC LIMIT 1`,
-    [
-      input.businessDate,
-      input.counterNo,
-      input.branchId,
-      cashCountOriginForRuntime(),
-    ],
-  );
+  const existing = input.countId
+    ? await client.query(
+        `SELECT * FROM retail_cash_counts
+          WHERE id = $1 AND business_date = $2::date AND counter_no = $3
+            AND origin = $4`,
+        [
+          input.countId,
+          input.businessDate,
+          input.counterNo,
+          cashCountOriginForRuntime(),
+        ],
+      )
+    : await client.query(
+        `SELECT * FROM retail_cash_counts
+          WHERE business_date = $1::date AND counter_no = $2
+            AND branch_id IS NOT DISTINCT FROM $3
+            AND origin = $4
+          ORDER BY created_at DESC LIMIT 1`,
+        [
+          input.businessDate,
+          input.counterNo,
+          input.branchId,
+          cashCountOriginForRuntime(),
+        ],
+      );
   // Counted cash is a physical pile of notes — it cannot be
   // negative, and the row's CHECK requires counted >= 0 — so a
   // negative day's counted lands on 0. The EXPECTED figure is
   // stored exactly as computed (unclamped, below): the variance
-  // keeps the full negative so the hisaab still ties.
-  const counted = input.expectedPaisa > 0 ? input.expectedPaisa : 0;
+  // keeps the full negative so the hisaab still ties. The
+  // owner's own typed count, when given, replaces the expected
+  // figure as the counted (floored at 0 the same way).
+  const counted =
+    input.countedPaisa != null
+      ? Math.max(Math.round(input.countedPaisa), 0)
+      : input.expectedPaisa > 0
+        ? input.expectedPaisa
+        : 0;
   if (existing.rowCount) {
     const row = existing.rows[0] as Record<string, unknown>;
     if (row.counted_cash_paisa !== null && row.counted_cash_paisa !== undefined) {

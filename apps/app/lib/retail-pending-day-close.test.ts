@@ -183,6 +183,43 @@ test("activity-only day closes on a counted row from any branch scope", () => {
   assert.deepEqual(selling.unsettled, [{ branch_id: "b1", counter_no: 1 }]);
 });
 
+// (Owner Dec 29, 2026 — the parallel-rows corner the review
+// named) A counted row in the SAME bucket as a still-open
+// session row does not close the day: the counted row closed an
+// empty bucket, the open row is the counter's real shift, still
+// running and blocking its next shift. The day stays pending,
+// the open row is named stuck, and it is the settle target.
+test("parallel rows in one bucket: a counted row never hides a still-open session", () => {
+  const cov = pendingDaySettle({
+    selling: [{ branch_id: "b1", counter_no: 1 }],
+    counted: [{ branch_id: "b1", counter_no: 1 }],
+    countedAnyScope: [{ branch_id: "b1", counter_no: 1 }],
+    openSessions: [{ branch_id: "b1", counter_no: 1, count_id: "row-open" }],
+  });
+  assert.equal(cov.closed, false);
+  assert.deepEqual(cov.unsettled, []);
+  assert.deepEqual(cov.stuckSessions, [
+    { branch_id: "b1", counter_no: 1, count_id: "row-open" },
+  ]);
+  assert.deepEqual(cov.settle, { branch_id: "b1", counter_no: 1, count_id: "row-open" });
+  // Same for an activity-only day: any-scope counted coverage
+  // yields to a still-open session row.
+  const act = pendingDaySettle({
+    selling: [],
+    counted: [],
+    countedAnyScope: [{ branch_id: "b2", counter_no: 98 }],
+    openSessions: [{ branch_id: "b2", counter_no: 98, count_id: "row-open-2" }],
+  });
+  assert.equal(act.closed, false);
+  // Once the open row itself is closed, the day closes as before.
+  const done = pendingDaySettle({
+    selling: [{ branch_id: "b1", counter_no: 1 }],
+    counted: [{ branch_id: "b1", counter_no: 1 }],
+    openSessions: [],
+  });
+  assert.equal(done.closed, true);
+});
+
 // (Owner Dec 26, 2026 — offline-local Nov din v1.1.171 par bhi
 // settle nahi ho rahe thay) A NULL-branch SELLING bucket (purani
 // offline-local rows, branch stamp kabhi laga hi nahi) ka settle

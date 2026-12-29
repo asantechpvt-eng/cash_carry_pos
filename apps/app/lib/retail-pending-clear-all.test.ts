@@ -110,10 +110,16 @@ test("force clear: owner-only per-day road that tries the normal close, then wri
 test("forceSettleCashBucket writes the close directly: no held-bills guard, no variance journal (owner Dec 28)", () => {
   const start = storeSrc.indexOf("export async function forceSettleCashBucket");
   assert.ok(start > 0);
-  const body = storeSrc.slice(start, start + 4200);
+  const body = storeSrc.slice(start, start + 6500);
   assert.match(body, /lockCashSessionBucket\(/);
-  assert.match(body, /input\.expectedPaisa > 0 \? input\.expectedPaisa : 0/);
+  // Counted defaults to the expected figure (floored at 0);
+  // the owner's own typed count replaces it when given
+  // (owner Dec 29, 2026 — the one-popup clear from MAIN).
+  assert.match(body, /input\.countedPaisa != null/);
+  assert.match(body, /input\.expectedPaisa > 0/);
   assert.match(body, /counted - input\.expectedPaisa/);
+  // A named row id settles THAT row, never the bucket's latest.
+  assert.match(body, /input\.countId/);
   assert.doesNotMatch(body, /assertNoHeldBillsForShiftClose/);
   assert.doesNotMatch(body, /syncCashVarianceHit/);
   assert.match(body, /already_counted: true/);
@@ -154,7 +160,24 @@ test("a failed clear names the blocking constraint, never a bare 'linked record'
 });
 
 test("banner carries the per-day owner force clear (owner Dec 28)", () => {
-  assert.match(bannerSrc, /Force clear \(owner\)/);
-  assert.match(bannerSrc, /forceClearDate: d\.date/);
+  // The API road stays (route + db function); the banner's
+  // button was folded into the one simple clear popup on
+  // Dec 29, 2026 — see the next test.
+  assert.match(routeSrc, /forceClearDate/);
+  assert.match(dbSrc, /export async function forceClearPendingDay\(/);
   assert.match(bannerSrc, /canClearAll/);
+});
+
+test("banner carries the owner's ONE simple clear popup (owner Dec 29)", () => {
+  // One road, not two: the popup takes the counted cash per
+  // counter plus an optional reason and posts { clearDay } —
+  // the server settles the stuck rows wherever they sit.
+  assert.match(bannerSrc, /Clear this day \(owner\)/);
+  assert.match(bannerSrc, /clearDay: clearDay\.date/);
+  assert.match(bannerSrc, /counted_paisa/);
+  assert.match(bannerSrc, /Reason \(optional\)/);
+  assert.match(bannerSrc, /shift still open/);
+  assert.match(routeSrc, /ownerClearPendingDay\(client, \{/);
+  assert.match(routeSrc, /retail\.day_close\.pending_owner_clear/);
+  assert.match(dbSrc, /export async function ownerClearPendingDay\(/);
 });
