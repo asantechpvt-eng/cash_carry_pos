@@ -286,20 +286,30 @@ export async function resolveCloseBranchId(
  * fresh NULL-branch counted row, which covers an
  * activity-only day in every scope.
  */
-export async function resolveOpenSessionBranchId(
+/**
+ * (Owner Dec 29, 2026 — the session-identity rule) THE open
+ * session row of one counter for one day in this runtime's
+ * origin, whichever branch bucket it sits on: a counter has
+ * exactly ONE live session per day, so every close, every
+ * settle and every state display must resolve to this row.
+ * Preference mirrors resolveCloseBranchId: the main branch's
+ * open session first, else the latest open row. Null when the
+ * counter has no open session that day.
+ */
+export async function fetchOpenSessionRow(
   client: PoolClient,
   tenantId: string,
   businessDate: string,
   counterNo: number,
-): Promise<string | null> {
+): Promise<{ id: string; branch_id: string | null } | null> {
   const main = await client.query<{ id: string }>(
     `SELECT id FROM branches WHERE tenant_id = $1
        ORDER BY created_at, name LIMIT 1`,
     [tenantId],
   );
   const mainBranchId = main.rows[0]?.id ?? null;
-  const res = await client.query<{ branch_id: string | null }>(
-    `SELECT branch_id FROM retail_cash_counts
+  const res = await client.query<{ id: string; branch_id: string | null }>(
+    `SELECT id, branch_id FROM retail_cash_counts
        WHERE tenant_id = $1 AND business_date = $2::date AND counter_no = $3
          AND origin = $5 AND counted_cash_paisa IS NULL
          AND opened_at IS NOT NULL
@@ -307,7 +317,17 @@ export async function resolveOpenSessionBranchId(
        LIMIT 1`,
     [tenantId, businessDate, counterNo, mainBranchId, cashCountOriginForRuntime()],
   );
-  return res.rows[0]?.branch_id ?? null;
+  return res.rows[0] ?? null;
+}
+
+export async function resolveOpenSessionBranchId(
+  client: PoolClient,
+  tenantId: string,
+  businessDate: string,
+  counterNo: number,
+): Promise<string | null> {
+  const row = await fetchOpenSessionRow(client, tenantId, businessDate, counterNo);
+  return row?.branch_id ?? null;
 }
 
 export async function submitCashCount(
@@ -368,12 +388,38 @@ export async function submitCashCount(
   if (input.counted_cash_paisa !== null) {
     await assertNoHeldBillsForShiftClose(client, tenantId);
   }
-  const branchId =
+  let branchId =
     input.counted_cash_paisa !== null && input.branch_id === null
       ? opts?.noAdoptCountedBranch
         ? await resolveOpenSessionBranchId(client, tenantId, input.business_date, input.counter_no)
         : await resolveCloseBranchId(client, tenantId, input.business_date, input.counter_no)
       : input.branch_id;
+  // (Owner Dec 29, 2026 — MAIN asal ON row ke hote hue band kar
+  // hi na sakay) A counted submit IS a close, and a close lands
+  // on the counter's ONE live session: when a session row is
+  // still OPEN for this date+counter+origin on a DIFFERENT
+  // branch bucket than the one named, the close adopts that
+  // open row's branch — it can never write a parallel counted
+  // row on an empty bucket while the real session stays open
+  // (the Dec 29 failure: MAIN's Rs 0 close landed on a Branch 2
+  // row, Counter 1's real Branch 1 session stayed ON, the day
+  // stayed pending and every other screen called it closed).
+  // An explicit targetCountId names its row and wins, exactly
+  // as before (the previous-shift closing step).
+  if (input.counted_cash_paisa !== null && !opts?.targetCountId) {
+    const openRow = await fetchOpenSessionRow(
+      client,
+      tenantId,
+      input.business_date,
+      input.counter_no,
+    );
+    if (
+      openRow &&
+      (openRow.branch_id ?? null) !== (branchId ?? null)
+    ) {
+      branchId = openRow.branch_id;
+    }
+  }
   // (Mixfix A7) One writer per drawer bucket per transaction —
   // duplicate close/deposit races serialize here.
   await lockCashSessionBucket(

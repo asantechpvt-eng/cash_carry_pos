@@ -17,6 +17,11 @@
 export interface PendingBucket {
   branch_id: string | null;
   counter_no: number;
+  /** (Owner Dec 29, 2026) When this bucket is a still-open
+   *  session, the session row's own id — the Settle popup
+   *  carries it to the close so the save lands on THAT row,
+   *  never on a bucket the scope happens to resolve to. */
+  count_id?: string | null;
 }
 
 export interface PendingDayFigures {
@@ -45,6 +50,10 @@ export interface PendingDayFigures {
    *  pending forever and blocked every later day. */
   settle_counter_no?: number | null;
   settle_branch_id?: string | null;
+  /** (Owner Dec 29, 2026) The still-open session row the
+   *  Settle popup must close, when the settle target is one:
+   *  the popup passes it as the close's target row id. */
+  settle_count_id?: string | null;
 }
 
 /** Branch-qualified bucket key, same shape as the drawer key. */
@@ -81,6 +90,9 @@ export function pendingBucketKey(b: PendingBucket): string {
  *   view (which maps NULL rows onto the scoped branch) showed
  *   them closed.
  * - `settle` is the bucket the Settle popup must open: the
+ *   oldest unsettled counter's STILL-OPEN session when it has
+ *   one (owner Dec 29, 2026 — the close must land on the real
+ *   session row, not on the selling bucket's scope), else the
  *   oldest unsettled selling bucket, else the day's still-open
  *   session (an activity-only day settles by closing that
  *   session), else null.
@@ -126,7 +138,18 @@ export function pendingDaySettle(input: {
       ? input.counted.length > 0 ||
         (input.countedAnyScope?.length ?? 0) > 0
       : unsettled.length === 0;
-  const settle = unsettled[0] ?? input.openSessions[0] ?? null;
+  // (Owner Dec 29, 2026) The settle target is the bucket the
+  // close must land on: when the oldest unsettled counter has
+  // a session still OPEN, that open row's bucket wins over the
+  // selling bucket — the popup opens the real session (its own
+  // branch, its own figures, its row id), and the close saves
+  // onto that exact row. Selling bucket only when no session
+  // is open for the counter.
+  const firstUnsettled = unsettled[0];
+  const openForFirst = firstUnsettled
+    ? input.openSessions.find((o) => o.counter_no === firstUnsettled.counter_no)
+    : undefined;
+  const settle = openForFirst ?? firstUnsettled ?? input.openSessions[0] ?? null;
   return { closed, unsettled, settle };
 }
 

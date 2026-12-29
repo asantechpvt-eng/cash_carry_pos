@@ -644,6 +644,29 @@ export async function GET(req: Request) {
         ? [date, scope.branchId, cashCountOriginForRuntime()]
         : [date, cashCountOriginForRuntime()],
     );
+    // (Owner Dec 29, 2026) A counted row on another branch
+    // bucket never makes a counter "closed" while that
+    // counter's real session is still OPEN: MAIN's stray Rs 0
+    // close on Branch 2 sat in this list, the Shift Close
+    // popup picked it by counter number and announced
+    // "Session OFF" over Counter 1's live Branch 1 session.
+    // A counter with an open session row on a different
+    // bucket is NOT closed — its counted rows are hidden here
+    // until the real session itself closes (the close now
+    // always lands on that open row, see submitCashCount).
+    const openRowsRes = await client.query(
+      `SELECT branch_id, counter_no FROM retail_cash_counts
+        WHERE business_date = $1::date AND counted_cash_paisa IS NULL
+          AND opened_at IS NOT NULL AND origin = $2`,
+      [date, cashCountOriginForRuntime()],
+    );
+    const openBucketByCounter = new Map<number, Set<string>>();
+    for (const r of openRowsRes.rows) {
+      const cn = num(r.counter_no);
+      let set = openBucketByCounter.get(cn);
+      if (!set) { set = new Set(); openBucketByCounter.set(cn, set); }
+      set.add(drawerCounterKey((r.branch_id as string | null) ?? null, cn));
+    }
     const latestCounts: Record<string, unknown>[] = [];
     const seenCounters = new Set<string>();
     for (const r of countsRes.rows) {
@@ -652,6 +675,8 @@ export async function GET(req: Request) {
       // into a cashier's My Today (mix audit Dec 17).
       if (viewCounters !== null && !viewCounters.includes(cn)) continue;
       const key = drawerCounterKey((r.branch_id as string | null) ?? null, cn);
+      const openBuckets = openBucketByCounter.get(cn);
+      if (openBuckets && !openBuckets.has(key)) continue;
       if (seenCounters.has(key)) continue;
       seenCounters.add(key);
       latestCounts.push({

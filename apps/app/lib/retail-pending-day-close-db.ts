@@ -637,7 +637,7 @@ export async function computePendingDays(
   // no money moved — the owner sees it here and can clear it
   // by any of the three roads, like every other pending day.
   const openRes = await client.query(
-    `SELECT business_date, branch_id, counter_no FROM retail_cash_counts
+    `SELECT id, business_date, branch_id, counter_no FROM retail_cash_counts
       WHERE business_date >= $1::date AND business_date <= $2::date
         AND counted_cash_paisa IS NULL AND opened_at IS NOT NULL
       ORDER BY business_date ASC, created_at ASC`,
@@ -649,6 +649,10 @@ export async function computePendingDays(
     a.openSessions.push({
       branch_id: (r.branch_id as string | null) ?? null,
       counter_no: num(r.counter_no),
+      // (Owner Dec 29, 2026) The open session's own row id:
+      // when this bucket becomes the settle target, the popup
+      // closes exactly this row.
+      count_id: (r.id as string | null) ?? null,
     });
   }
   const closedDates: string[] = [];
@@ -682,6 +686,7 @@ export async function computePendingDays(
       unsettled_counters: cov?.unsettled ?? [],
       settle_counter_no: cov?.settle?.counter_no ?? null,
       settle_branch_id: cov?.settle?.branch_id ?? null,
+      settle_count_id: cov?.settle?.count_id ?? null,
       cash_expected_paisa: cashYouShouldHavePaisa({
         floatPaisa: a.floatPaisa,
         cashSalePaisa: summary.consolidated.cash_paisa,
@@ -953,11 +958,25 @@ export async function forceClearPendingDay(
   },
 ): Promise<ForceClearPendingOutcome> {
   const { tenantId, userId, branchId, shift, date, from, yesterday, today } = args;
-  const dayWindow = { branchId, shift, from: date, yesterday: date, today: addDaysIso(date, 1) };
-  const found = await computePendingDays(client, dayWindow);
-  const day = found.find((d) => d.date === date);
+  // (Owner Dec 29, 2026) The owner names ONE day: when that day
+  // is not pending in the caller's branch scope but IS pending
+  // in the all-branches scope, the force clear works on the
+  // wider scope — the same day the pending list shows. "That
+  // day is not pending — it is already closed" is only ever
+  // answered when the day is closed in EVERY scope; a scope
+  // the day never touched can no longer contradict the list.
+  let effectiveBranchId = branchId;
+  let dayWindow = { branchId: effectiveBranchId, shift, from: date, yesterday: date, today: addDaysIso(date, 1) };
+  let found = await computePendingDays(client, dayWindow);
+  let day = found.find((d) => d.date === date);
+  if (!day && effectiveBranchId !== null) {
+    effectiveBranchId = null;
+    dayWindow = { branchId: effectiveBranchId, shift, from: date, yesterday: date, today: addDaysIso(date, 1) };
+    found = await computePendingDays(client, dayWindow);
+    day = found.find((d) => d.date === date);
+  }
   const recount = async () =>
-    (await computePendingDays(client, { branchId, shift, from, yesterday, today })).length;
+    (await computePendingDays(client, { branchId: effectiveBranchId, shift, from, yesterday, today })).length;
   if (!day) {
     return {
       date,

@@ -56,6 +56,7 @@ import {
   voidRefundElsewhereSql,
 } from "@/lib/retail-drawer-attribution-store";
 import {
+  canonicalCurrentSessionRows,
   counterHistoryMoneyBySession,
   counterHistorySaleBuckets,
   counterSessionKey,
@@ -988,7 +989,12 @@ export async function GET(req: Request) {
           ORDER BY c.created_at DESC`,
         currentVals,
       );
-      currentSessions = currentRes.rows.map((r) => {
+      // (Owner Dec 29, 2026) Current state is ONE row per
+      // (date, counter, origin) — the canonical row (a real
+      // open session beats a stray counted row on another
+      // branch bucket), so MAIN's Sessions state for a counter
+      // is always the state the counter itself sees.
+      currentSessions = canonicalCurrentSessionRows(currentRes.rows).map((r) => {
         const base = {
           id: r.id as string,
           branch_id: (r.branch_id as string | null) ?? null,

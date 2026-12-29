@@ -260,6 +260,43 @@ test("settle scope: activity-only day opens unscoped on the till counter", () =>
   );
 });
 
+// (Owner Dec 29, 2026 — the third pending failure) A selling
+// day whose counter ALSO has a session still open on another
+// bucket: the settle target is the OPEN session's bucket (with
+// its row id), never the selling bucket — the close must land
+// on the real session row. A foreign counted row still does
+// NOT cover the selling bucket while that session is open
+// (the Dec 28 per-bucket pin above holds unchanged).
+test("settle target is the still-open session of the unsettled counter (Dec 29)", () => {
+  const cov = pendingDaySettle({
+    selling: [{ branch_id: "b1", counter_no: 1 }],
+    counted: [{ branch_id: "b2", counter_no: 1 }],
+    countedAnyScope: [{ branch_id: "b2", counter_no: 1 }],
+    openSessions: [{ branch_id: "b1", counter_no: 1, count_id: "row-open-1" }],
+  });
+  assert.equal(cov.closed, false);
+  assert.deepEqual(cov.unsettled, [{ branch_id: "b1", counter_no: 1 }]);
+  assert.deepEqual(cov.settle, { branch_id: "b1", counter_no: 1, count_id: "row-open-1" });
+  // Open session on a DIFFERENT bucket than the selling
+  // bucket: that bucket is the target — it is the row the
+  // close must land on.
+  const cross = pendingDaySettle({
+    selling: [{ branch_id: "b1", counter_no: 1 }],
+    counted: [],
+    openSessions: [{ branch_id: "b2", counter_no: 1, count_id: "row-open-2" }],
+  });
+  assert.equal(cross.closed, false);
+  assert.deepEqual(cross.settle, { branch_id: "b2", counter_no: 1, count_id: "row-open-2" });
+  // Another counter's open session never becomes this
+  // counter's target.
+  const other = pendingDaySettle({
+    selling: [{ branch_id: "b1", counter_no: 1 }],
+    counted: [],
+    openSessions: [{ branch_id: "b1", counter_no: 2, count_id: "row-open-3" }],
+  });
+  assert.deepEqual(other.settle, { branch_id: "b1", counter_no: 1 });
+});
+
 // A day with money activity but no sales settles by closing its
 // still-open session; with no counted row at all it is pending,
 // with one it is closed.

@@ -39,6 +39,9 @@ interface PendingDay {
    *  till counter (activity-only day with no open session). */
   settle_counter_no?: number | null;
   settle_branch_id?: string | null;
+  /** (Owner Dec 29, 2026) The still-open session row the
+   *  Settle popup must close, when the target is one. */
+  settle_count_id?: string | null;
   /** Selling buckets still unsettled (owner Dec 26). Empty +
    *  no settle counter = activity-only day (Dec 27 fix). */
   unsettled_counters?: { branch_id: string | null; counter_no: number }[];
@@ -191,6 +194,7 @@ export function PendingDayCloses({
     date: string;
     counterNo: number;
     branchId: string;
+    countId: string | null;
   } | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -406,6 +410,7 @@ export function PendingDayCloses({
             onSettle={(day) =>
               setSettle({
                 date: day.date,
+                countId: day.settle_count_id ?? null,
                 ...pendingSettleScope({
                   settle_counter_no: day.settle_counter_no,
                   settle_branch_id: day.settle_branch_id,
@@ -433,6 +438,7 @@ export function PendingDayCloses({
           counterNo={settle.counterNo}
           manageCounter
           branchId={settle.branchId}
+          countId={settle.countId}
           date={settle.date}
           onClose={() => {
             setSettle(null);

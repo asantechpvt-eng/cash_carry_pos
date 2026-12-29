@@ -572,12 +572,19 @@ export function DayCloseSteps({
   manageAll = false,
   heldBillsPending,
   onOpenHeldBills,
+  targetCountId,
 }: {
   date: string;
   /** Apni till identity — is se alag counter select ho to
    *  explicit management close (server manage flag). */
   ownCounterNo?: number | null;
   manageAll?: boolean;
+  /** (Owner Dec 29, 2026) The exact session row this close
+   *  must land on (the pending Settle popup names the day's
+   *  still-open session row). The close routes already honour
+   *  it as targetCountId — the save can never drift onto a
+   *  different bucket's row. */
+  targetCountId?: string | null;
   /** Branch id or "all" (page picker value). */
   branchId: string;
   /** Counter numbers with activity today (for the selector). */
@@ -646,8 +653,21 @@ export function DayCloseSteps({
   }, [counters, counterNo, ownCounterNo]);
 
   const existingClose = useMemo(
-    () => easy.counts.find((c) => c.counter_no === counterNo) ?? null,
-    [easy.counts, counterNo],
+    () =>
+      // (Owner Dec 29, 2026) The recorded close must be THIS
+      // bucket's close: matching by counter number alone let a
+      // counted row from another branch bucket announce
+      // "Session OFF" (with its Rs 0 figures) over the real,
+      // still-open session. On a named branch only that
+      // branch's row counts; "all" keeps the counter pick (the
+      // server already hides a stray row while the real
+      // session is open).
+      easy.counts.find(
+        (c) =>
+          c.counter_no === counterNo &&
+          (branchId === "all" || (c.branch_id ?? null) === branchId),
+      ) ?? null,
+    [easy.counts, counterNo, branchId],
   );
   const showClosed = (closedNow ?? existingClose) && !again;
   const countedPaisa = countedRs.trim() === "" ? null : rupeesToPaisa(countedRs);
@@ -683,6 +703,7 @@ export function DayCloseSteps({
         counterNo,
         manageCounter: manageAll || (ownCounterNo != null && counterNo !== ownCounterNo),
         ...(closeBranchId ? { branchId: closeBranchId } : {}),
+        ...(targetCountId ? { countId: targetCountId } : {}),
         countedCashPaisa: countedPaisa,
         depositPaisa,
         ...(depositPaisa > 0 && depositBankId ? { depositBankId } : {}),
@@ -901,9 +922,14 @@ export function DayClosePopup({
   manageCounter = false,
   heldBillsPending,
   onOpenHeldBills,
+  countId,
 }: {
   mode: "close" | "today";
   counterNo: number;
+  /** (Owner Dec 29, 2026) The exact session row this popup's
+   *  close must land on — the pending Settle popup passes the
+   *  day's still-open session row id. */
+  countId?: string | null;
   /** Management surface (pending settle / owner page): selected
    *  counter hi close ho, identity force na ho. Till popup me
    *  false — apni till identity jeet-ti hai. */
@@ -1025,6 +1051,7 @@ export function DayClosePopup({
                 easy={data.easy}
                 ownCounterNo={counterNo}
                 manageAll={manageCounter}
+                targetCountId={countId ?? null}
                 heldBillsPending={heldBillsPending}
                 onOpenHeldBills={onOpenHeldBills}
                 onClosed={(closed) => {

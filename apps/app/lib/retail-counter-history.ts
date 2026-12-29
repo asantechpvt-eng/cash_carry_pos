@@ -379,6 +379,53 @@ export function normalizeSessionStatuses(
   });
 }
 
+/**
+ * (Owner Dec 29, 2026) The ONE current session row per
+ * (business date, counter, origin) — the canonical row every
+ * state surface must agree on. A counter has exactly one live
+ * session per day; when stray rows sit on other branch buckets
+ * (an empty close MAIN once wrote on Branch 2), the row that
+ * decides the counter's state is: a genuinely OPEN row first
+ * (counted empty, opened_at set — the session the counter
+ * itself sees), then the latest counted row, then the latest
+ * carried-float row. Branch is NOT part of the key: the state
+ * of Counter 1 is one fact, however many buckets carry rows
+ * for it, so MAIN and the counter can never read different
+ * states for the same counter again.
+ */
+export function canonicalCurrentSessionRows<
+  T extends {
+    counter_no: number;
+    business_date: string;
+    origin?: string | null;
+    counted_cash_paisa: unknown;
+    opened_at: unknown;
+    created_at?: unknown;
+  },
+>(rows: readonly T[]): T[] {
+  const rank = (r: T): number =>
+    r.counted_cash_paisa === null || r.counted_cash_paisa === undefined
+      ? r.opened_at
+        ? 0 // genuinely open — the live session wins
+        : 2 // carried-float / float-only row
+      : 1; // counted (closed) row
+  const stamp = (v: unknown): string =>
+    v instanceof Date ? v.toISOString() : v == null ? "" : String(v);
+  const byKey = new Map<string, T>();
+  for (const row of rows) {
+    const key = `${row.business_date}::${row.counter_no}::${row.origin ?? "live"}`;
+    const prev = byKey.get(key);
+    if (
+      !prev ||
+      rank(row) < rank(prev) ||
+      (rank(row) === rank(prev) && stamp(row.created_at) > stamp(prev.created_at))
+    ) {
+      byKey.set(key, row);
+    }
+  }
+  return [...byKey.values()];
+}
+
 /** Session key: branch + counter + business date. Origin
  *  (owner Dec 24) separates the series WITHOUT renaming the
  *  historic live key: live keeps the plain key, offline gets

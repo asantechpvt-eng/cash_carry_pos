@@ -2,6 +2,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import {
+  canonicalCurrentSessionRows,
   normalizeSessionStatuses,
   sessionDrawerExpectedPaisa,
   summarizeCounterHistory,
@@ -205,4 +206,27 @@ test("Session History rows: purani ON rows Closed, sirf aaj latest khuli ON (Dec
   });
   // Figures untouched.
   assert.equal(rows.find((r) => r.id === "old-open")!.net_sales_paisa, 300000);
+});
+
+// (Owner Dec 29, 2026) Current state is ONE canonical row per
+// (date, counter, origin) across ALL branch buckets: the real
+// open session beats a stray counted row on another branch, so
+// MAIN's Sessions state for a counter is the state the counter
+// itself sees.
+test("canonical current session: the open row beats a stray counted row on another branch", () => {
+  const rows = canonicalCurrentSessionRows([
+    { id: "stray", counter_no: 1, business_date: "2026-12-27", origin: "offline", branch_id: "b2", counted_cash_paisa: 0, opened_at: null, created_at: "2026-12-28T07:00:00Z" },
+    { id: "real-open", counter_no: 1, business_date: "2026-12-27", origin: "offline", branch_id: "b1", counted_cash_paisa: null, opened_at: "2026-12-27T04:05:00Z", created_at: "2026-12-27T04:05:00Z" },
+    { id: "c2-closed", counter_no: 2, business_date: "2026-12-27", origin: "offline", branch_id: "b1", counted_cash_paisa: 500, opened_at: "2026-12-27T04:00:00Z", created_at: "2026-12-27T04:00:00Z" },
+    { id: "c1-live", counter_no: 1, business_date: "2026-12-27", origin: "live", branch_id: "b1", counted_cash_paisa: 900, opened_at: "2026-12-27T03:00:00Z", created_at: "2026-12-27T03:00:00Z" },
+  ]);
+  const byKey = Object.fromEntries(rows.map((r) => [`${r.counter_no}:${r.origin}`, r.id]));
+  assert.deepEqual(byKey, { "1:offline": "real-open", "2:offline": "c2-closed", "1:live": "c1-live" });
+  // No open row anywhere: the latest counted row is canonical;
+  // a carried-float row never beats a counted one.
+  const closed = canonicalCurrentSessionRows([
+    { id: "carried", counter_no: 1, business_date: "2026-12-27", origin: "offline", branch_id: "b1", counted_cash_paisa: null, opened_at: null, created_at: "2026-12-27T09:00:00Z" },
+    { id: "counted", counter_no: 1, business_date: "2026-12-27", origin: "offline", branch_id: "b2", counted_cash_paisa: 0, opened_at: null, created_at: "2026-12-27T08:00:00Z" },
+  ]);
+  assert.deepEqual(closed.map((r) => r.id), ["counted"]);
 });
