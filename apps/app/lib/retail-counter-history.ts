@@ -75,11 +75,68 @@ export interface CounterSessionHistoryRow {
   drawer_expected_paisa: number;
 }
 
+/** (Owner Dec 30, 2026) The Expected TOTAL over a set of
+ *  session rows — the day's drawer total. Summing every row's
+ *  drawer expected double-counts on a reopen day: the second
+ *  session's expected already carries the first session's
+ *  counted cash inside its float, so the same cash was counted
+ *  once per cycle. Per (branch, counter, business date,
+ *  origin) only the LAST session's drawer expected is the
+ *  drawer's state at that day's end; the total is the sum of
+ *  those last-session figures. Every other column of the total
+ *  row stays a plain sum of the rows (each session's own sales
+ *  and money are its own — only the drawer STATE carries
+ *  forward). */
+export function counterHistoryDrawerTotalPaisa(
+  rows: readonly {
+    branch_id: string | null;
+    counter_no: number;
+    business_date: string;
+    origin?: string | null;
+    opened_at: string | null;
+    closed_at: string | null;
+    drawer_expected_paisa: number;
+  }[],
+): number {
+  const lastByDay = new Map<
+    string,
+    { stamp: string; drawer_expected_paisa: number }
+  >();
+  const stamp = (r: { opened_at: string | null; closed_at: string | null }) =>
+    `${r.opened_at ?? ""}|${r.closed_at ?? ""}`;
+  for (const row of rows) {
+    const key = `${row.branch_id ?? ""}::${row.counter_no}::${row.business_date}::${row.origin ?? "live"}`;
+    const prev = lastByDay.get(key);
+    const s = stamp(row);
+    if (!prev || s >= prev.stamp) {
+      lastByDay.set(key, { stamp: s, drawer_expected_paisa: row.drawer_expected_paisa });
+    }
+  }
+  return [...lastByDay.values()].reduce(
+    (sum, r) => sum + r.drawer_expected_paisa,
+    0,
+  );
+}
+
 /** Live drawer expected for one session — the exact My Today /
  *  Shift Close formula (cashYouShouldHavePaisa), cash sale net
  *  of manual refunds. No second formula anywhere. */
 export function sessionDrawerExpectedPaisa(
-  row: Omit<CounterSessionHistoryRow, "drawer_expected_paisa">,
+  row: Pick<
+    CounterSessionHistoryRow,
+    | "status"
+    | "expected_cash_paisa"
+    | "opening_float_paisa"
+    | "cash_sales_paisa"
+    | "manual_return_refunds_paisa"
+    | "customer_receipts_paisa"
+    | "receiving_paisa"
+    | "head_office_out_paisa"
+    | "expenses_paisa"
+    | "supplier_payments_paisa"
+    | "safe_drops_paisa"
+    | "bank_deposits_paisa"
+  >,
 ): number {
   if (row.status === "closed" && row.expected_cash_paisa !== null) {
     return row.expected_cash_paisa;

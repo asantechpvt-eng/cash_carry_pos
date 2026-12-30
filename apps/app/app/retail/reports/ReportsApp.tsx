@@ -209,10 +209,25 @@ interface SplitBreakdownEntry {
   amount_paisa: number;
 }
 
+/** (Owner Dec 30, 2026) One day of Product Profit (G) for the
+ *  C-01 optional Profit / Margin / Loss columns. */
+interface DailyProfitRow {
+  date: string;
+  net_revenue_paisa: number;
+  gross_profit_paisa: number;
+  loss_paisa: number;
+  margin_percent: number | null;
+}
+
 function SalesReportSection() {
   const searchParams = useSearchParams();
   const [range, setRange] = useState(monthRangeDefaults);
-  const [report, setReport] = useState<{ rows: SalesDayRow[]; totals: SalesDayRow; branches: { id: string; name: string }[]; branch_filter: string; split_breakdown: SplitBreakdownEntry[] } | null>(null);
+  const [report, setReport] = useState<{ rows: SalesDayRow[]; totals: SalesDayRow; branches: { id: string; name: string }[]; branch_filter: string; split_breakdown: SplitBreakdownEntry[]; daily_profit: DailyProfitRow[]; daily_profit_totals: { gross_profit_paisa: number; loss_paisa: number; margin_percent: number | null } | null } | null>(null);
+  // Optional Profit / Margin / Loss columns (owner Dec 30, 2026):
+  // all OFF by default — the by-day report stays exactly as it
+  // was until the user turns a column on; the download follows.
+  const [profitCols, setProfitCols] = useState({ profit: false, margin: false, loss: false });
+  const profitOn = profitCols.profit || profitCols.margin || profitCols.loss;
   const [itemReport, setItemReport] = useState<{ rows: ItemSalesRow[]; totals: { bills: number; qty: number; gross_paisa: number; discount_paisa: number; total_paisa: number } } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // (D2) Branch picker: "all" or one branch id. Shown only when
@@ -289,7 +304,8 @@ function SalesReportSection() {
         if (customer) query.set("customer_id", customer.id);
         if (applyItem && item) query.set("product_id", item.id);
         if (supplier !== "all") query.set("supplier_id", supplier);
-        const res = await apiGet<{ rows: SalesDayRow[]; totals: SalesDayRow; branches: { id: string; name: string }[]; branch_filter: string; split_breakdown?: SplitBreakdownEntry[]; itemRows?: ItemSalesRow[]; itemTotals?: { bills: number; qty: number; gross_paisa: number; discount_paisa: number; total_paisa: number } }>(
+        if (profitOn && reportType === "day") query.set("profit", "1");
+        const res = await apiGet<{ rows: SalesDayRow[]; totals: SalesDayRow; branches: { id: string; name: string }[]; branch_filter: string; split_breakdown?: SplitBreakdownEntry[]; daily_profit?: DailyProfitRow[]; daily_profit_totals?: { gross_profit_paisa: number; loss_paisa: number; margin_percent: number | null }; itemRows?: ItemSalesRow[]; itemTotals?: { bills: number; qty: number; gross_paisa: number; discount_paisa: number; total_paisa: number } }>(
           `/api/retail/reports/sales?${query.toString()}`,
         );
         if (live) {
@@ -300,7 +316,7 @@ function SalesReportSection() {
             });
             setReport(null);
           } else {
-            setReport({ rows: res.rows, totals: res.totals, branches: res.branches ?? [], branch_filter: res.branch_filter ?? "all", split_breakdown: res.split_breakdown ?? [] });
+            setReport({ rows: res.rows, totals: res.totals, branches: res.branches ?? [], branch_filter: res.branch_filter ?? "all", split_breakdown: res.split_breakdown ?? [], daily_profit: res.daily_profit ?? [], daily_profit_totals: res.daily_profit_totals ?? null });
             setItemReport(null);
           }
           setError(null);
@@ -310,9 +326,11 @@ function SalesReportSection() {
       }
     })();
     return () => { live = false; };
-  }, [range, branch, department, customer, item, supplier, reportType, applyDepartment, applyItem, generation]);
+  }, [range, branch, department, customer, item, supplier, reportType, applyDepartment, applyItem, generation, profitOn]);
 
-  const exportQuery = `from=${range.from}&to=${range.to}&groupBy=${reportType}${branch !== "all" ? `&branch=${branch}` : ""}${applyDepartment && department !== "all" ? `&department=${department}` : ""}${customer ? `&customer_id=${customer.id}` : ""}${applyItem && item ? `&product_id=${item.id}` : ""}${supplier !== "all" ? `&supplier_id=${supplier}` : ""}`;
+  const exportQuery = `from=${range.from}&to=${range.to}&groupBy=${reportType}${branch !== "all" ? `&branch=${branch}` : ""}${applyDepartment && department !== "all" ? `&department=${department}` : ""}${customer ? `&customer_id=${customer.id}` : ""}${applyItem && item ? `&product_id=${item.id}` : ""}${supplier !== "all" ? `&supplier_id=${supplier}` : ""}${reportType === "day" && profitOn ? `&profit_cols=${[profitCols.profit ? "profit" : "", profitCols.margin ? "margin" : "", profitCols.loss ? "loss" : ""].filter(Boolean).join(",")}` : ""}`;
+  const profitByDay = new Map((report?.daily_profit ?? []).map((d) => [d.date, d]));
+  const showProfitCols = reportType === "day" && profitOn;
   const itemPaging = usePagedRows(itemReport?.rows ?? []);
   const salesPaging = usePagedRows(report?.rows ?? []);
   return (
@@ -394,6 +412,42 @@ function SalesReportSection() {
             ? "Gross sales per item — returns are not netted per item here; see Product Profit (G) or the Return Items report."
             : "Exports follow the filters above."}
       </p>
+      {reportType === "day" && (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Profit columns">
+          <span className="mr-1 text-xs font-bold uppercase tracking-wider text-ink">Columns</span>
+          {([
+            ["profit", "Profit"],
+            ["margin", "Margin %"],
+            ["loss", "Loss"],
+          ] as const).map(([key, label]) => {
+            const on = profitCols[key];
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={on}
+                onClick={() => setProfitCols((c) => ({ ...c, [key]: !c[key] }))}
+                className={`rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                  on
+                    ? "bg-grad-primary text-white"
+                    : "border border-line bg-inset/40 text-ink2 hover:border-emerald-500/50"
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+          <span className="text-xs text-muted">
+            Optional — off, the report stays as it was; on, the download carries the same columns.
+          </span>
+        </div>
+      )}
+      {showProfitCols && (
+        <p className="mt-2 text-xs text-muted">
+          Profit, Margin and Loss follow Product Profit (G): profit is the day&apos;s net sales minus the
+          batch cost of the goods sold, and Loss is the total lost on items sold below cost that day.
+        </p>
+      )}
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {report === null && itemReport === null && !error && <p className="text-sm text-muted">Loading sales report…</p>}
       {itemReport && (
@@ -464,6 +518,9 @@ function SalesReportSection() {
                   <th className={reportThNumCls}>Bank Transfer</th>
                   <th className={reportThNumCls}>COD</th>
                   <th className={reportThNumCls}>Split</th>
+                  {showProfitCols && profitCols.profit && <th className={reportThNumCls}>Profit</th>}
+                  {showProfitCols && profitCols.margin && <th className={reportThNumCls}>Margin %</th>}
+                  {showProfitCols && profitCols.loss && <th className={reportThNumCls}>Loss</th>}
                 </tr>
               </thead>
               <tbody>
@@ -483,6 +540,9 @@ function SalesReportSection() {
                     <td className={tdNumCls}><ReportMoney paisa={r.bank_transfer_paisa ?? 0} mode="in" /></td>
                     <td className={tdNumCls}><ReportMoney paisa={r.cash_on_delivery_paisa ?? 0} mode="in" /></td>
                     <td className={tdNumCls}><ReportMoney paisa={r.split_paisa ?? 0} mode="in" /></td>
+                    {showProfitCols && profitCols.profit && <td className={tdNumCls}><ReportMoney paisa={profitByDay.get(r.key)?.gross_profit_paisa ?? 0} /></td>}
+                    {showProfitCols && profitCols.margin && <td className={tdNumCls}>{profitByDay.get(r.key)?.margin_percent == null ? "—" : `${profitByDay.get(r.key)!.margin_percent}%`}</td>}
+                    {showProfitCols && profitCols.loss && <td className={tdNumCls}><ReportMoney paisa={profitByDay.get(r.key)?.loss_paisa ?? 0} mode="out" /></td>}
                   </tr>
                 ))}
                 <tr className={reportTotalsRowCls}>
@@ -500,6 +560,9 @@ function SalesReportSection() {
                   <td className={tdNumCls}><ReportMoney paisa={report.totals.bank_transfer_paisa ?? 0} mode="in" /></td>
                   <td className={tdNumCls}><ReportMoney paisa={report.totals.cash_on_delivery_paisa ?? 0} mode="in" /></td>
                   <td className={tdNumCls}><ReportMoney paisa={report.totals.split_paisa ?? 0} mode="in" /></td>
+                  {showProfitCols && profitCols.profit && <td className={tdNumCls}><ReportMoney paisa={report.daily_profit_totals?.gross_profit_paisa ?? 0} /></td>}
+                  {showProfitCols && profitCols.margin && <td className={tdNumCls}>{report.daily_profit_totals?.margin_percent == null ? "—" : `${report.daily_profit_totals.margin_percent}%`}</td>}
+                  {showProfitCols && profitCols.loss && <td className={tdNumCls}><ReportMoney paisa={report.daily_profit_totals?.loss_paisa ?? 0} mode="out" /></td>}
                 </tr>
               </tbody>
             </table>

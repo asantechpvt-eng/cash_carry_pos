@@ -1011,6 +1011,212 @@ export async function fetchCounterDrawerExpected(
 }
 
 // ---------------------------------------------------------------------------
+// (Owner Dec 30, 2026 — Day Close / Z slip drawer truth) With
+// per-cycle session rows, a (branch, counter, date) bucket can
+// hold SEVERAL cash-count rows. Every day-level surface (Day
+// Close "Cash you should have", the Z slip's per-counter drawer
+// block) must read the bucket's CURRENT session — never the
+// first row (the old session, whose figures a later cycle
+// superseded) and never a sum over rows (each cycle's expected
+// already carries the previous cycle's counted cash in its
+// float, so summing rows counts the same cash once per cycle).
+//
+// The current session of a bucket: a genuinely OPEN row wins
+// (counted empty, opened_at set — the live session, even when a
+// stray counted row was written later in the same bucket); else
+// the latest REAL session (opened_at set) by opened_at; else
+// the latest row there is (legacy / carried rows).
+// ---------------------------------------------------------------------------
+
+export interface CashCountRowLike {
+  counted_cash_paisa?: unknown;
+  opened_at?: unknown;
+  created_at?: unknown;
+}
+
+function cashCountStamp(value: unknown): string {
+  return value instanceof Date
+    ? value.toISOString()
+    : value === null || value === undefined
+      ? ""
+      : String(value);
+}
+
+export function pickCurrentSessionRow<T extends CashCountRowLike>(
+  rows: readonly T[],
+): T | null {
+  if (rows.length === 0) return null;
+  const byOpenedDesc = (a: T, b: T) =>
+    cashCountStamp(b.opened_at).localeCompare(cashCountStamp(a.opened_at)) ||
+    cashCountStamp(b.created_at).localeCompare(cashCountStamp(a.created_at));
+  const open = rows
+    .filter(
+      (r) =>
+        (r.counted_cash_paisa === null || r.counted_cash_paisa === undefined) &&
+        !!r.opened_at,
+    )
+    .sort(byOpenedDesc);
+  if (open.length > 0) return open[0];
+  const sessions = rows.filter((r) => !!r.opened_at).sort(byOpenedDesc);
+  if (sessions.length > 0) return sessions[0];
+  return [...rows].sort((a, b) =>
+    cashCountStamp(b.created_at).localeCompare(cashCountStamp(a.created_at)),
+  )[0];
+}
+
+export interface DayDrawerBucket {
+  branch_id: string | null;
+  counter_no: number;
+  business_date: string;
+  /** The current session's expected: the stored close figure on
+   *  a closed session, the live drawer expected on an open one.
+   *  This is the cash the drawer should hold for that counter. */
+  expected_paisa: number;
+  counted_paisa: number | null;
+  float_paisa: number;
+  open: boolean;
+  row_id: string | null;
+}
+
+async function resolveDayDrawerBucket(
+  client: PoolClient,
+  businessDate: string,
+  rows: Record<string, unknown>[],
+): Promise<DayDrawerBucket | null> {
+  const picked = pickCurrentSessionRow(rows);
+  if (!picked) return null;
+  const branchId = (picked.branch_id as string | null) ?? null;
+  const counterNo = num(picked.counter_no);
+  const counted =
+    picked.counted_cash_paisa === null || picked.counted_cash_paisa === undefined
+      ? null
+      : num(picked.counted_cash_paisa);
+  const open = counted === null && !!picked.opened_at;
+  let expected: number;
+  if (!open && picked.expected_cash_paisa !== null && picked.expected_cash_paisa !== undefined) {
+    expected = num(picked.expected_cash_paisa);
+  } else {
+    // Open session (live figure) or a legacy row that never
+    // stored an expected: the drawer definition on its own
+    // session window.
+    expected = (
+      await fetchCounterDrawerExpected(client, businessDate, counterNo, branchId)
+    ).expected_paisa;
+  }
+  return {
+    branch_id: branchId,
+    counter_no: counterNo,
+    business_date: businessDate,
+    expected_paisa: expected,
+    counted_paisa: counted,
+    float_paisa: num(picked.float_paisa ?? 0),
+    open,
+    row_id: (picked.id as string | null) ?? null,
+  };
+}
+
+function groupCashCountRows(
+  rows: Record<string, unknown>[],
+): Map<string, Record<string, unknown>[]> {
+  const groups = new Map<string, Record<string, unknown>[]>();
+  for (const r of rows) {
+    const key = drawerCounterKey(
+      (r.branch_id as string | null) ?? null,
+      num(r.counter_no),
+    );
+    const list = groups.get(key) ?? [];
+    list.push(r);
+    groups.set(key, list);
+  }
+  return groups;
+}
+
+/** Current-session drawer figures for every (branch, counter)
+ *  bucket of ONE business date. Origin defaults to this
+ *  runtime's own series (the Day Close scope); pass origin:
+ *  null for a chain-wide read. */
+export async function fetchDayDrawerBuckets(
+  client: PoolClient,
+  businessDate: string,
+  opts?: { branchId?: string | null; origin?: string | null },
+): Promise<Map<string, DayDrawerBucket>> {
+  const origin =
+    opts?.origin === undefined ? cashCountOriginForRuntime() : opts.origin;
+  const vals: unknown[] = [businessDate];
+  let branchCond = "";
+  if (opts?.branchId) {
+    vals.push(opts.branchId);
+    branchCond = `AND (branch_id = $${vals.length} OR branch_id IS NULL)`;
+  }
+  let originCond = "";
+  if (origin) {
+    vals.push(origin);
+    originCond = `AND origin = $${vals.length}`;
+  }
+  const res = await client.query(
+    `SELECT * FROM retail_cash_counts
+      WHERE business_date = $1::date ${branchCond} ${originCond}
+      ORDER BY created_at`,
+    vals,
+  );
+  const out = new Map<string, DayDrawerBucket>();
+  for (const [key, rows] of groupCashCountRows(res.rows as Record<string, unknown>[])) {
+    const bucket = await resolveDayDrawerBucket(client, businessDate, rows);
+    if (bucket) out.set(key, bucket);
+  }
+  return out;
+}
+
+/** Same current-session rule over a DATE RANGE (Owner Day
+ *  Close): per (branch, counter) bucket the drawer's current
+ *  session is the one on the LATEST date in range that has any
+ *  row — earlier days' sessions were settled and carried into
+ *  it. Chain-wide (no origin filter), mirroring that page's
+ *  existing scope. */
+export async function fetchRangeDrawerBuckets(
+  client: PoolClient,
+  from: string,
+  to: string,
+  branchId?: string | null,
+): Promise<Map<string, DayDrawerBucket>> {
+  const vals: unknown[] = [from, to];
+  let branchCond = "";
+  if (branchId) {
+    vals.push(branchId);
+    branchCond = `AND (branch_id = $${vals.length} OR branch_id IS NULL)`;
+  }
+  const res = await client.query(
+    `SELECT * FROM retail_cash_counts
+      WHERE business_date >= $1::date AND business_date <= $2::date ${branchCond}
+      ORDER BY business_date, created_at`,
+    vals,
+  );
+  const rows = res.rows as Record<string, unknown>[];
+  const out = new Map<string, DayDrawerBucket>();
+  for (const [key, bucketRows] of groupCashCountRows(rows)) {
+    const dates = [
+      ...new Set(
+        bucketRows.map((r) =>
+          r.business_date instanceof Date
+            ? r.business_date.toISOString().slice(0, 10)
+            : String(r.business_date).slice(0, 10),
+        ),
+      ),
+    ].sort();
+    const latestDate = dates[dates.length - 1];
+    const dayRows = bucketRows.filter(
+      (r) =>
+        (r.business_date instanceof Date
+          ? r.business_date.toISOString().slice(0, 10)
+          : String(r.business_date).slice(0, 10)) === latestDate,
+    );
+    const bucket = await resolveDayDrawerBucket(client, latestDate, dayRows);
+    if (bucket) out.set(key, bucket);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // Session open/close (213, owner Dec 9: "session open close wala b
 // scene bnao float mn opening kr k phr session on ho hr day ka").
 //

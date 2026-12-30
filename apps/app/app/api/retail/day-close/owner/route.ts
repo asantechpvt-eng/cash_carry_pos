@@ -41,6 +41,7 @@ import {
 } from "@/lib/retail-drawer-attribution-store";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { drawerCounterKey } from "@/lib/retail-drawer-attribution";
+import { fetchRangeDrawerBuckets } from "@/lib/retail-cash-counts-store";
 
 // GET /api/retail/day-close/owner?from=YYYY-MM-DD&to=YYYY-MM-DD&branch=<id|all>
 // — Owner Shift Close (owner Dec 9, 2026 ~19:44: "ak day close ham ny
@@ -423,39 +424,26 @@ export async function GET(req: Request) {
     const purchaseReturnsPaisa = num(prRes.rows[0]?.total);
     const purchaseReturnsCount = num(prRes.rows[0]?.n);
     const cashSalePaisa = summary.consolidated.cash_paisa;
-    const drawer = {
-      float_paisa: floatPaisa,
-      cash_sale_paisa: cashSalePaisa,
-      money_received_paisa: customerReceipts.byMethod.cash ?? 0,
-      receiving_paisa: receivingPaisa,
-      receiving_by_type: receivingByType,
-      purchase_returns_paisa: purchaseReturnsPaisa,
-      purchase_returns_count: purchaseReturnsCount,
-      money_entries: moneyEntries,
-      owner_cash_out_paisa: ownerCashOutPaisa,
-      cash_expenses_paisa: cashExpensesDrawer,
-      cash_supplier_payments_paisa: supplierPayments.byMethod.cash ?? 0,
-      safe_drops_paisa: safeDropsPaisa,
-      bank_deposits_paisa: bankDepositsPaisa,
-      cash_you_should_have_paisa: cashYouShouldHavePaisa({
-        floatPaisa,
-        cashSalePaisa,
-        moneyReceivedPaisa: customerReceipts.byMethod.cash ?? 0,
-        receivingPaisa,
-        ownerCashOutPaisa,
-        expensesPaisa: cashExpensesDrawer,
-        safeDropsPaisa,
-        supplierPaymentsPaisa: supplierPayments.byMethod.cash ?? 0,
-        bankDepositsPaisa,
-      }),
-      cash_shortage_paisa: cashShortagePaisa,
-      counted_paisa: countedTotal,
-      variance_paisa: varianceTotal,
-      closes,
-      // (Dec 15 audit) Branch tie labelled: Σ counter drawers +
-      // owner/unattributed = cash_you_should_have_paisa exact.
-      // (Range view: float is the first day's, as above.)
-      attribution: (() => {
+    // (Owner Dec 30, 2026 — Day Close drawer truth) Per-cycle
+    // session rows: a counter's drawer figure is its CURRENT
+    // session's expected (latest date in range, current
+    // session of that date) — never the range's first float
+    // plus the whole range's cash sale, which counts the
+    // earlier sessions' sales twice (they were counted into
+    // the float at each close). The range sales totals stay
+    // range-wide; only the should-have is session-based.
+    const rangeDrawerBuckets = await fetchRangeDrawerBuckets(
+      client,
+      from,
+      to,
+      branchId,
+    );
+    // (Dec 15 audit) Branch tie labelled: Σ counter drawers +
+    // owner/unattributed = cash_you_should_have_paisa exact.
+    // A counter WITH session rows reads its current session's
+    // expected; a counter that sold without any session keeps
+    // the range recipe below.
+    const drawerAttribution = (() => {
         // Branch-qualified drawers (mix audit Dec 17): same
         // counter number in two branches = two drawers, never one.
         const counterNos = new Set<string>([
@@ -463,6 +451,7 @@ export async function GET(req: Request) {
           ...drawerData.attribution.countersByBranch.keys(),
           ...movementsByCounter.keys(),
           ...floatByCounter.keys(),
+          ...rangeDrawerBuckets.keys(),
         ]);
         const counters = [...counterNos]
           .sort()
@@ -475,12 +464,13 @@ export async function GET(req: Request) {
               .reduce((sum, c) => sum + c.cash_paisa, 0);
             const attr = drawerData.attribution.countersByBranch.get(key);
             const mc = movementsByCounter.get(key);
+            const bucket = rangeDrawerBuckets.get(key);
             return {
               counter_no: cn,
               branch_id: branchId,
               branch_name:
                 meta.branches.find((b) => b.id === branchId)?.name ?? null,
-              float_paisa: floatByCounter.get(key) ?? 0,
+              float_paisa: bucket?.float_paisa ?? floatByCounter.get(key) ?? 0,
               cash_sale_paisa: cashSale,
               money_received_paisa: attr?.customer_receipts_paisa ?? 0,
               receiving_paisa: mc?.receiving ?? 0,
@@ -489,17 +479,19 @@ export async function GET(req: Request) {
               supplier_payments_paisa: attr?.supplier_payments_paisa ?? 0,
               safe_drops_paisa: mc?.drops ?? 0,
               bank_deposits_paisa: mc?.deposits ?? 0,
-              drawer_paisa: cashYouShouldHavePaisa({
-                floatPaisa: floatByCounter.get(key) ?? 0,
-                cashSalePaisa: cashSale,
-                moneyReceivedPaisa: attr?.customer_receipts_paisa ?? 0,
-                receivingPaisa: mc?.receiving ?? 0,
-                ownerCashOutPaisa: mc?.ownerOut ?? 0,
-                expensesPaisa: attr?.expenses_paisa ?? 0,
-                safeDropsPaisa: mc?.drops ?? 0,
-                supplierPaymentsPaisa: attr?.supplier_payments_paisa ?? 0,
-                bankDepositsPaisa: mc?.deposits ?? 0,
-              }),
+              drawer_paisa: bucket
+                ? bucket.expected_paisa
+                : cashYouShouldHavePaisa({
+                    floatPaisa: floatByCounter.get(key) ?? 0,
+                    cashSalePaisa: cashSale,
+                    moneyReceivedPaisa: attr?.customer_receipts_paisa ?? 0,
+                    receivingPaisa: mc?.receiving ?? 0,
+                    ownerCashOutPaisa: mc?.ownerOut ?? 0,
+                    expensesPaisa: attr?.expenses_paisa ?? 0,
+                    safeDropsPaisa: mc?.drops ?? 0,
+                    supplierPaymentsPaisa: attr?.supplier_payments_paisa ?? 0,
+                    bankDepositsPaisa: mc?.deposits ?? 0,
+                  }),
             };
           });
         const un = drawerData.attribution.unattributed;
@@ -514,7 +506,32 @@ export async function GET(req: Request) {
             drawer_paisa: un.net_paisa,
           },
         };
-      })(),
+    })();
+    const drawer = {
+      float_paisa: floatPaisa,
+      cash_sale_paisa: cashSalePaisa,
+      money_received_paisa: customerReceipts.byMethod.cash ?? 0,
+      receiving_paisa: receivingPaisa,
+      receiving_by_type: receivingByType,
+      purchase_returns_paisa: purchaseReturnsPaisa,
+      purchase_returns_count: purchaseReturnsCount,
+      money_entries: moneyEntries,
+      owner_cash_out_paisa: ownerCashOutPaisa,
+      cash_expenses_paisa: cashExpensesDrawer,
+      cash_supplier_payments_paisa: supplierPayments.byMethod.cash ?? 0,
+      safe_drops_paisa: safeDropsPaisa,
+      bank_deposits_paisa: bankDepositsPaisa,
+      // (Owner Dec 30, 2026) The should-have IS the drawer
+      // tie: Σ counters' current-session drawers + the
+      // unattributed line (see drawerAttribution above).
+      cash_you_should_have_paisa:
+        drawerAttribution.counters.reduce((sum, c) => sum + c.drawer_paisa, 0) +
+        drawerAttribution.unattributed.drawer_paisa,
+      cash_shortage_paisa: cashShortagePaisa,
+      counted_paisa: countedTotal,
+      variance_paisa: varianceTotal,
+      closes,
+      attribution: drawerAttribution,
     };
 
     // Cash Extra + other income in range (owner Dec 9 ~20:19:

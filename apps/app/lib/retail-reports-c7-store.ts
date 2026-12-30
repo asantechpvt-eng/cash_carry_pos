@@ -27,7 +27,11 @@ import {
   type SupplierPaymentRow,
 } from "@/lib/retail-reports-c7";
 import { CARD_BANK_ID_SQL, CARD_BANK_NAME_SQL } from "@/lib/retail-banks";
-import { businessShiftDateSql, shiftDateSql } from "@/lib/retail-shift-time";
+import {
+  businessShiftDateSql,
+  shiftDateSql,
+  type ShiftSettings,
+} from "@/lib/retail-shift-time";
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
@@ -786,6 +790,215 @@ export async function fetchCashPosition(
 // G — Product profit / margin
 // ---------------------------------------------------------------------------
 
+export interface ProductProfitFilters {
+  productId?: string | null;
+  departmentId?: string | null;
+  customerId?: string | null;
+  supplierId?: string | null;
+  branchId?: string | null;
+}
+
+interface ProductProfitAgg {
+  product_id: string;
+  name: string;
+  sku: string;
+  unit: string;
+  qty_sold: number;
+  gross_paisa: number;
+  discount_paisa: number;
+  returns_paisa: number;
+  cogs_paisa: number;
+  cogs_returned_paisa: number;
+}
+
+interface ProductProfitInputs {
+  lines: Record<string, unknown>[];
+  discountByItem: Map<string, number>;
+  returnsByItem: Map<string, number>;
+  returnBatchByItem: Map<string, { qty: number; cogs: number }>;
+  cogsByItem: Map<string, number>;
+}
+
+/** The four reads + the per-sale bill-discount allocation behind
+ *  Product Profit (G), shared with the by-day profit for Store
+ *  Sales (C-01) so the two can never drift apart: same lines,
+ *  same returns netting, same batch COGS, same allocation.
+ *  `dateSql` is the shift-date expression every read ranges on —
+ *  G passes the default-settings PKT_DATE; C-01 passes its own
+ *  shift settings so its days are C-01's days. The lines also
+ *  carry their sale's shift date (sale_date) for the by-day
+ *  grouping. */
+async function loadProductProfitInputs(
+  client: PoolClient,
+  from: string,
+  to: string,
+  branchId: string | null,
+  dateSql: string,
+): Promise<ProductProfitInputs> {
+  // Sale lines of completed sales in the range, with the sale's
+  // bill discount and the product's Not-For-Discount flag (the
+  // discount base excludes NFD lines — C2 — so the allocator must
+  // too, or the per-product discount would exceed the bill's).
+  const lines = await client.query(
+    `SELECT i.id AS item_id, i.sale_id, i.product_id,
+            COALESCE(p.name, i.product_name) AS name,
+            COALESCE(p.sku, i.product_sku) AS sku, p.base_unit,
+            p.department_id, p.supplier_id, s.customer_id,
+            i.base_qty, i.line_total_paisa, p.not_for_discount,
+            s.discount_paisa AS sale_discount_paisa,
+            (${dateSql})::text AS sale_date
+       FROM retail_sale_items i
+       JOIN retail_sales s ON s.id = i.sale_id
+       LEFT JOIN products p ON p.id = i.product_id
+      WHERE s.status = 'completed'
+        AND (${dateSql}) >= $1::date AND (${dateSql}) <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)`,
+    [from, to, branchId],
+  );
+  // Returns net the SALE's range (the C5 denormalized definition —
+  // the same one A-01 uses — so G ties to the income statement).
+  // A return made later on an in-range sale still nets that sale.
+  const returns = await client.query(
+    `SELECT ri.sale_item_id,
+            COALESCE(SUM(ri.amount_paisa), 0) AS returns_paisa
+       FROM retail_sale_return_items ri
+       JOIN retail_sale_returns r ON r.id = ri.return_id
+       JOIN retail_sales s ON s.id = r.sale_id
+      WHERE s.status = 'completed'
+        AND (${dateSql}) >= $1::date AND (${dateSql}) <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)
+      GROUP BY ri.sale_item_id`,
+    [from, to, branchId],
+  );
+  const returnBatches = await client.query(
+    `SELECT ri.sale_item_id,
+            COALESCE(SUM(rb.qty), 0) AS return_base_qty,
+            COALESCE(ROUND(SUM(rb.qty * COALESCE(rb.unit_cost_paisa, b.cost_paisa, 0))), 0) AS cogs_returned_paisa
+       FROM retail_sale_return_batches rb
+       JOIN retail_sale_return_items ri ON ri.id = rb.return_item_id
+       JOIN retail_sale_returns r ON r.id = ri.return_id
+       JOIN retail_sales s ON s.id = r.sale_id
+       LEFT JOIN stock_batches b ON b.id = rb.batch_id
+      WHERE s.status = 'completed'
+        AND (${dateSql}) >= $1::date AND (${dateSql}) <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)
+      GROUP BY ri.sale_item_id`,
+    [from, to, branchId],
+  );
+  const cogs = await client.query(
+    `SELECT sb.sale_item_id,
+            COALESCE(ROUND(SUM(sb.qty * COALESCE(sb.unit_cost_paisa, b.cost_paisa, 0))), 0) AS cogs_paisa
+       FROM retail_sale_batches sb
+       LEFT JOIN stock_batches b ON b.id = sb.batch_id
+       JOIN retail_sale_items i ON i.id = sb.sale_item_id
+       JOIN retail_sales s ON s.id = i.sale_id
+      WHERE s.status = 'completed'
+        AND (${dateSql}) >= $1::date AND (${dateSql}) <= $2::date
+        AND ($3::uuid IS NULL OR s.branch_id = $3)
+      GROUP BY sb.sale_item_id`,
+    [from, to, branchId],
+  );
+  const returnsByItem = new Map<string, number>();
+  for (const r of returns.rows) returnsByItem.set(r.sale_item_id as string, num(r.returns_paisa));
+  const returnBatchByItem = new Map<string, { qty: number; cogs: number }>();
+  for (const r of returnBatches.rows) {
+    returnBatchByItem.set(r.sale_item_id as string, {
+      qty: Number(r.return_base_qty),
+      cogs: num(r.cogs_returned_paisa),
+    });
+  }
+  const cogsByItem = new Map<string, number>();
+  for (const r of cogs.rows) cogsByItem.set(r.sale_item_id as string, num(r.cogs_paisa));
+
+  // Allocate each sale's discount across its own lines first —
+  // the allocation is per sale, never across sales.
+  const linesBySale = new Map<string, Record<string, unknown>[]>();
+  for (const row of lines.rows as Record<string, unknown>[]) {
+    const list = linesBySale.get(row.sale_id as string) ?? [];
+    list.push(row);
+    linesBySale.set(row.sale_id as string, list);
+  }
+  const discountByItem = new Map<string, number>();
+  for (const [, saleLines] of linesBySale) {
+    const discount = num(saleLines[0]?.sale_discount_paisa ?? 0);
+    const allocated = allocateBillDiscount(
+      saleLines.map((l) => ({
+        line_total_paisa: num(l.line_total_paisa),
+        discountable: !(l.not_for_discount as boolean),
+      })),
+      discount,
+    );
+    saleLines.forEach((l, i) => discountByItem.set(l.item_id as string, allocated[i]));
+  }
+  return {
+    lines: lines.rows as Record<string, unknown>[],
+    discountByItem,
+    returnsByItem,
+    returnBatchByItem,
+    cogsByItem,
+  };
+}
+
+/** The after-allocation filter drops, shared by both groupings:
+ *  a line outside the picked product / department / customer /
+ *  supplier never reaches the aggregation (see the G header). */
+function productProfitLineKept(
+  row: Record<string, unknown>,
+  opts?: ProductProfitFilters,
+): boolean {
+  if (opts?.productId && (row.product_id as string) !== opts.productId)
+    return false;
+  if (
+    opts?.supplierId &&
+    (row.supplier_id as string | null) !== opts.supplierId
+  )
+    return false;
+  if (opts?.departmentId === "general") {
+    if ((row.department_id as string | null) !== null) return false;
+  } else if (
+    opts?.departmentId &&
+    (row.department_id as string | null) !== opts.departmentId
+  ) {
+    return false;
+  }
+  if (
+    opts?.customerId &&
+    (row.customer_id as string | null) !== opts.customerId
+  )
+    return false;
+  return true;
+}
+
+function newProductProfitAgg(row: Record<string, unknown>): ProductProfitAgg {
+  return {
+    product_id: row.product_id as string,
+    name: row.name as string,
+    sku: row.sku as string,
+    unit: row.base_unit as string,
+    qty_sold: 0,
+    gross_paisa: 0,
+    discount_paisa: 0,
+    returns_paisa: 0,
+    cogs_paisa: 0,
+    cogs_returned_paisa: 0,
+  };
+}
+
+function accumulateProductProfitLine(
+  agg: ProductProfitAgg,
+  row: Record<string, unknown>,
+  inputs: ProductProfitInputs,
+): void {
+  const itemId = row.item_id as string;
+  const rb = inputs.returnBatchByItem.get(itemId) ?? { qty: 0, cogs: 0 };
+  agg.qty_sold += Number(row.base_qty) - rb.qty;
+  agg.gross_paisa += num(row.line_total_paisa);
+  agg.discount_paisa += inputs.discountByItem.get(itemId) ?? 0;
+  agg.returns_paisa += inputs.returnsByItem.get(itemId) ?? 0;
+  agg.cogs_paisa += inputs.cogsByItem.get(itemId) ?? 0;
+  agg.cogs_returned_paisa += rb.cogs;
+}
+
 export async function fetchProductProfit(
   client: PoolClient,
   from: string,
@@ -803,176 +1016,109 @@ export async function fetchProductProfit(
   // bills only) and/or one supplier (that supplier's products only).
   // Nimbus filters (owner Dec 7, 2026): ?supplier_id narrows to
   // products from one supplier — same post-allocation drop.
-  opts?: {
-    productId?: string | null;
-    departmentId?: string | null;
-    customerId?: string | null;
-    supplierId?: string | null;
-    branchId?: string | null;
-  },
+  opts?: ProductProfitFilters,
 ): Promise<ReturnType<typeof summarizeProductProfit>> {
-  // Sale lines of completed sales in the range, with the sale's
-  // bill discount and the product's Not-For-Discount flag (the
-  // discount base excludes NFD lines — C2 — so the allocator must
-  // too, or the per-product discount would exceed the bill's).
-  const lines = await client.query(
-    `SELECT i.id AS item_id, i.sale_id, i.product_id,
-            COALESCE(p.name, i.product_name) AS name,
-            COALESCE(p.sku, i.product_sku) AS sku, p.base_unit,
-            p.department_id, p.supplier_id, s.customer_id,
-            i.base_qty, i.line_total_paisa, p.not_for_discount,
-            s.discount_paisa AS sale_discount_paisa
-       FROM retail_sale_items i
-       JOIN retail_sales s ON s.id = i.sale_id
-       LEFT JOIN products p ON p.id = i.product_id
-      WHERE s.status = 'completed'
-        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date
-        AND ($3::uuid IS NULL OR s.branch_id = $3)`,
-    [from, to, opts?.branchId ?? null],
+  const inputs = await loadProductProfitInputs(
+    client,
+    from,
+    to,
+    opts?.branchId ?? null,
+    PKT_DATE,
   );
-  // Returns net the SALE's range (the C5 denormalized definition —
-  // the same one A-01 uses — so G ties to the income statement).
-  // A return made later on an in-range sale still nets that sale.
-  const returns = await client.query(
-    `SELECT ri.sale_item_id,
-            COALESCE(SUM(ri.amount_paisa), 0) AS returns_paisa
-       FROM retail_sale_return_items ri
-       JOIN retail_sale_returns r ON r.id = ri.return_id
-       JOIN retail_sales s ON s.id = r.sale_id
-      WHERE s.status = 'completed'
-        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date
-        AND ($3::uuid IS NULL OR s.branch_id = $3)
-      GROUP BY ri.sale_item_id`,
-    [from, to, opts?.branchId ?? null],
-  );
-  const returnBatches = await client.query(
-    `SELECT ri.sale_item_id,
-            COALESCE(SUM(rb.qty), 0) AS return_base_qty,
-            COALESCE(ROUND(SUM(rb.qty * COALESCE(rb.unit_cost_paisa, b.cost_paisa, 0))), 0) AS cogs_returned_paisa
-       FROM retail_sale_return_batches rb
-       JOIN retail_sale_return_items ri ON ri.id = rb.return_item_id
-       JOIN retail_sale_returns r ON r.id = ri.return_id
-       JOIN retail_sales s ON s.id = r.sale_id
-       LEFT JOIN stock_batches b ON b.id = rb.batch_id
-      WHERE s.status = 'completed'
-        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date
-        AND ($3::uuid IS NULL OR s.branch_id = $3)
-      GROUP BY ri.sale_item_id`,
-    [from, to, opts?.branchId ?? null],
-  );
-  const cogs = await client.query(
-    `SELECT sb.sale_item_id,
-            COALESCE(ROUND(SUM(sb.qty * COALESCE(sb.unit_cost_paisa, b.cost_paisa, 0))), 0) AS cogs_paisa
-       FROM retail_sale_batches sb
-       LEFT JOIN stock_batches b ON b.id = sb.batch_id
-       JOIN retail_sale_items i ON i.id = sb.sale_item_id
-       JOIN retail_sales s ON s.id = i.sale_id
-      WHERE s.status = 'completed'
-        AND (${PKT_DATE}) >= $1::date AND (${PKT_DATE}) <= $2::date
-        AND ($3::uuid IS NULL OR s.branch_id = $3)
-      GROUP BY sb.sale_item_id`,
-    [from, to, opts?.branchId ?? null],
-  );
-  const returnsByItem = new Map<string, number>();
-  for (const r of returns.rows) returnsByItem.set(r.sale_item_id as string, num(r.returns_paisa));
-  const returnBatchByItem = new Map<string, { qty: number; cogs: number }>();
-  for (const r of returnBatches.rows) {
-    returnBatchByItem.set(r.sale_item_id as string, {
-      qty: Number(r.return_base_qty),
-      cogs: num(r.cogs_returned_paisa),
-    });
-  }
-  const cogsByItem = new Map<string, number>();
-  for (const r of cogs.rows) cogsByItem.set(r.sale_item_id as string, num(r.cogs_paisa));
-
-  // Allocate each sale's discount across its own lines first —
-  // the allocation is per sale, never across sales.
-  const linesBySale = new Map<string, typeof lines.rows>();
-  for (const row of lines.rows) {
-    const list = linesBySale.get(row.sale_id as string) ?? [];
-    list.push(row);
-    linesBySale.set(row.sale_id as string, list);
-  }
-  const discountByItem = new Map<string, number>();
-  for (const [, saleLines] of linesBySale) {
-    const discount = num(saleLines[0]?.sale_discount_paisa ?? 0);
-    const allocated = allocateBillDiscount(
-      saleLines.map((l) => ({
-        line_total_paisa: num(l.line_total_paisa),
-        discountable: !(l.not_for_discount as boolean),
-      })),
-      discount,
-    );
-    saleLines.forEach((l, i) => discountByItem.set(l.item_id as string, allocated[i]));
-  }
-
-  const byProduct = new Map<
-    string,
-    {
-      product_id: string;
-      name: string;
-      sku: string;
-      unit: string;
-      qty_sold: number;
-      gross_paisa: number;
-      discount_paisa: number;
-      returns_paisa: number;
-      cogs_paisa: number;
-      cogs_returned_paisa: number;
-    }
-  >();
-  for (const row of lines.rows) {
+  const byProduct = new Map<string, ProductProfitAgg>();
+  for (const row of inputs.lines) {
+    if (!productProfitLineKept(row, opts)) continue;
     const pid = row.product_id as string;
-    // Premium filters: drop lines outside the picked product /
-    // department / supplier here (after allocation, see above).
-    // "general" means lines carrying no department.
-    if (opts?.productId && pid !== opts.productId) continue;
-    if (opts?.supplierId && (row.supplier_id as string | null) !== opts.supplierId) continue;
-    if (opts?.departmentId === "general") {
-      if ((row.department_id as string | null) !== null) continue;
-    } else if (
-      opts?.departmentId &&
-      (row.department_id as string | null) !== opts.departmentId
-    ) {
-      continue;
-    }
-    // Custom Report Builder "Item sales": one customer / one
-    // supplier, same after-allocation rule.
-    if (
-      opts?.customerId &&
-      (row.customer_id as string | null) !== opts.customerId
-    ) {
-      continue;
-    }
-    if (
-      opts?.supplierId &&
-      (row.supplier_id as string | null) !== opts.supplierId
-    ) {
-      continue;
-    }
-    const agg = byProduct.get(pid) ?? {
-      product_id: pid,
-      name: row.name as string,
-      sku: row.sku as string,
-      unit: row.base_unit as string,
-      qty_sold: 0,
-      gross_paisa: 0,
-      discount_paisa: 0,
-      returns_paisa: 0,
-      cogs_paisa: 0,
-      cogs_returned_paisa: 0,
-    };
-    const itemId = row.item_id as string;
-    const rb = returnBatchByItem.get(itemId) ?? { qty: 0, cogs: 0 };
-    agg.qty_sold += Number(row.base_qty) - rb.qty;
-    agg.gross_paisa += num(row.line_total_paisa);
-    agg.discount_paisa += discountByItem.get(itemId) ?? 0;
-    agg.returns_paisa += returnsByItem.get(itemId) ?? 0;
-    agg.cogs_paisa += cogsByItem.get(itemId) ?? 0;
-    agg.cogs_returned_paisa += rb.cogs;
+    const agg = byProduct.get(pid) ?? newProductProfitAgg(row);
+    accumulateProductProfitLine(agg, row, inputs);
     byProduct.set(pid, agg);
   }
   return summarizeProductProfit([...byProduct.values()]);
+}
+
+export interface DailyProductProfitDay {
+  date: string;
+  net_revenue_paisa: number;
+  net_cogs_paisa: number;
+  gross_profit_paisa: number;
+  /** Total lost that day on products whose own day was negative
+   *  (sold below cost), as a positive amount. A day can carry a
+   *  profit AND a loss at once. */
+  loss_paisa: number;
+  margin_percent: number | null;
+}
+
+export interface DailyProductProfit {
+  days: DailyProductProfitDay[];
+  totals: {
+    net_revenue_paisa: number;
+    net_cogs_paisa: number;
+    gross_profit_paisa: number;
+    loss_paisa: number;
+    margin_percent: number | null;
+  };
+}
+
+/** (Owner Dec 30, 2026) Product Profit (G) grouped by day — the
+ *  figures behind the Store Sales Report (C-01) optional Profit /
+ *  Margin / Loss columns. Same loader, same allocation, same
+ *  summariser as G; only the grouping differs, so the days sum
+ *  exactly to G's totals for the same range and filters. The day
+ *  is the caller's shift date (C-01's own day rule). */
+export async function fetchDailyProductProfit(
+  client: PoolClient,
+  from: string,
+  to: string,
+  opts?: ProductProfitFilters & { shift?: ShiftSettings | null },
+): Promise<DailyProductProfit> {
+  const dateSql = opts?.shift
+    ? shiftDateSql("s.created_at", opts.shift)
+    : PKT_DATE;
+  const inputs = await loadProductProfitInputs(
+    client,
+    from,
+    to,
+    opts?.branchId ?? null,
+    dateSql,
+  );
+  const byDay = new Map<string, Map<string, ProductProfitAgg>>();
+  for (const row of inputs.lines) {
+    if (!productProfitLineKept(row, opts)) continue;
+    const date = row.sale_date as string;
+    const pid = row.product_id as string;
+    const dayMap = byDay.get(date) ?? new Map<string, ProductProfitAgg>();
+    const agg = dayMap.get(pid) ?? newProductProfitAgg(row);
+    accumulateProductProfitLine(agg, row, inputs);
+    dayMap.set(pid, agg);
+    byDay.set(date, dayMap);
+  }
+  const days: DailyProductProfitDay[] = [...byDay.keys()].sort().map((date) => {
+    const summary = summarizeProductProfit([...byDay.get(date)!.values()]);
+    return {
+      date,
+      net_revenue_paisa: summary.totals.net_revenue_paisa,
+      net_cogs_paisa: summary.totals.net_cogs_paisa,
+      gross_profit_paisa: summary.totals.gross_profit_paisa,
+      loss_paisa: summary.lines.reduce(
+        (s, l) => s + Math.max(0, -l.gross_profit_paisa),
+        0,
+      ),
+      margin_percent: summary.totals.margin_percent,
+    };
+  });
+  const netRevenue = days.reduce((s, d) => s + d.net_revenue_paisa, 0);
+  const profit = days.reduce((s, d) => s + d.gross_profit_paisa, 0);
+  return {
+    days,
+    totals: {
+      net_revenue_paisa: netRevenue,
+      net_cogs_paisa: days.reduce((s, d) => s + d.net_cogs_paisa, 0),
+      gross_profit_paisa: profit,
+      loss_paisa: days.reduce((s, d) => s + d.loss_paisa, 0),
+      margin_percent:
+        netRevenue > 0 ? Math.round((profit / netRevenue) * 1000) / 10 : null,
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------

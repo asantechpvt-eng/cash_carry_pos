@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   classifyItemStatus,
+  computeAllItemsProfitLossPaisa,
   filterAllItemsRows,
   type AllItemsRow,
 } from "./retail-reports-custom.ts";
@@ -28,10 +29,23 @@ function row(over: Partial<AllItemsRow>): AllItemsRow {
     is_active: true,
     total_qty: 10,
     stock_value_paisa: 100000,
+    profit_loss_paisa: 45000,
     status: "in",
     ...over,
   };
 }
+
+test("computeAllItemsProfitLossPaisa: retail value of stock on hand minus its cost", () => {
+  // 10 pieces, retail Rs 145, stock cost Rs 1,000 → profit Rs 450.
+  assert.equal(computeAllItemsProfitLossPaisa(14500, 10, 100000), 45000);
+  // Stocked above the selling price → a loss (minus figure).
+  assert.equal(computeAllItemsProfitLossPaisa(5000, 10, 70000), -20000);
+  // Nothing on hand → no profit, no loss.
+  assert.equal(computeAllItemsProfitLossPaisa(14500, 0, 0), 0);
+  // Fractional qty (sold by weight): 0.250 kg at Rs 4,000/kg,
+  // stock cost Rs 900 → profit Rs 100, paisa-exact.
+  assert.equal(computeAllItemsProfitLossPaisa(400000, 0.25, 90000), 10000);
+});
 
 test("classifyItemStatus: 0 is out, at/below threshold is low, above is in", () => {
   assert.equal(classifyItemStatus(0, 5), "out");

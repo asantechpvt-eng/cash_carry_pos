@@ -124,6 +124,7 @@ import {
   fetchCashPosition,
   fetchCustomerReceipts,
   fetchCustomerSales,
+  fetchDailyProductProfit,
   fetchProductProfit,
   fetchSupplierPayments,
 } from "@/lib/retail-reports-c7-store";
@@ -1003,6 +1004,7 @@ export async function GET(req: Request, { params }: Ctx) {
           wholesale_price_paisa: r.wholesale_price_paisa,
           total_qty: r.total_qty,
           stock_value_paisa: r.stock_value_paisa,
+          profit_loss_paisa: r.profit_loss_paisa,
           status:
             r.status === "in"
               ? "In stock"
@@ -1596,6 +1598,36 @@ export async function GET(req: Request, { params }: Ctx) {
         : [];
       const grouped = summarizeRetailSales(rows, groupBy, manual);
       const totalsLabel = groupBy === "branch" ? "Store" : groupBy === "counter" ? "Counter" : "Day";
+      // (Owner Dec 30, 2026) The screen's optional Profit /
+      // Margin / Loss columns (by-day view only) ride the
+      // download through ?profit_cols=profit,margin,loss — only
+      // the ticked ones, only for a user who may see profit, so
+      // the file matches the screen exactly.
+      const profitColsRaw = (url.searchParams.get("profit_cols") ?? "")
+        .split(",")
+        .map((c) => c.trim());
+      const profitOpts =
+        groupBy === "day" && canSeeProfit && profitColsRaw.some((c) => c === "profit" || c === "margin" || c === "loss")
+          ? await (async () => {
+              const daily = await fetchDailyProductProfit(client, from, to, {
+                productId: premiumProductId,
+                departmentId: deptFilter,
+                customerId: premiumCustomerId,
+                supplierId: premiumSupplierId,
+                branchId: branchFilter,
+                shift: await fetchShiftSettings(client),
+              });
+              return {
+                cols: {
+                  profit: profitColsRaw.includes("profit"),
+                  margin: profitColsRaw.includes("margin"),
+                  loss: profitColsRaw.includes("loss"),
+                },
+                byDay: new Map(daily.days.map((d) => [d.date, d])),
+                totals: daily.totals,
+              };
+            })()
+          : undefined;
       return salesReportExportTable(
         { ...grouped, split_breakdown },
         {
@@ -1607,6 +1639,7 @@ export async function GET(req: Request, { params }: Ctx) {
               : groupBy === "counter"
                 ? "Sales Report by Counter"
                 : undefined,
+          profit: profitOpts,
         },
       );
     }

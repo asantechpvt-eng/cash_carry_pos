@@ -70,6 +70,7 @@ import { ExportButtons } from "../components/ReportSections";
 import { OriginTag } from "../components/OriginTag";
 import DailySummaryButton from "../components/DailySummaryButton";
 import { currentShiftDate } from "@/lib/retail-shift-time";
+import { counterHistoryDrawerTotalPaisa } from "@/lib/retail-counter-history";
 import {
   SESSIONS_AUTO_REFRESH_MS,
   shouldAutoRefreshSessions,
@@ -1231,7 +1232,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
           const head = ["Date","Branch","Till","Opened By","Status","Opening","Bills","Net Sales","Cash+","Card","Credit","JazzCash","EasyPaisa","Bank Transfer","COD","Expense-","Supplier-","Customer+","Receiving+","Head Office-","Refund-","Safe Drop-","Bank Deposit-","Expected Drawer","Counted","Difference"];
           const lines = visibleSessions.map((x) => [x.business_date, x.branch_name ?? "", tillLabel(x.counter_no), userIdentityLabel(x.opened_by_name, x.opened_by_username), x.status, rs(x.opening_float_paisa), x.bills, rs(x.net_sales_paisa), rs(x.cash_sales_paisa), rs(x.card_sales_paisa), rs(x.credit_sales_paisa), rs(x.jazzcash_sales_paisa), rs(x.easypaisa_sales_paisa), rs(x.bank_transfer_sales_paisa), rs(x.cash_on_delivery_sales_paisa), rs(-x.expenses_paisa), rs(-x.supplier_payments_paisa), rs(x.customer_receipts_paisa), rs(x.receiving_paisa), rs(-x.head_office_out_paisa), rs(-x.manual_return_refunds_paisa), rs(-x.safe_drops_paisa), rs(-x.bank_deposits_paisa), rs(x.drawer_expected_paisa), x.counted_cash_paisa === null ? "" : rs(x.counted_cash_paisa), x.variance_paisa === null ? "" : rs(x.variance_paisa)].map(esc).join(","));
           const tot = (f: (x: typeof visibleSessions[number]) => number) => visibleSessions.reduce((sum, x) => sum + f(x), 0);
-          lines.push(["Total","","","","",rs(tot((x)=>x.opening_float_paisa)),tot((x)=>x.bills),rs(tot((x)=>x.net_sales_paisa)),rs(tot((x)=>x.cash_sales_paisa)),rs(tot((x)=>x.card_sales_paisa)),rs(tot((x)=>x.credit_sales_paisa)),rs(tot((x)=>x.jazzcash_sales_paisa)),rs(tot((x)=>x.easypaisa_sales_paisa)),rs(tot((x)=>x.bank_transfer_sales_paisa)),rs(tot((x)=>x.cash_on_delivery_sales_paisa)),rs(-tot((x)=>x.expenses_paisa)),rs(-tot((x)=>x.supplier_payments_paisa)),rs(tot((x)=>x.customer_receipts_paisa)),rs(tot((x)=>x.receiving_paisa)),rs(-tot((x)=>x.head_office_out_paisa)),rs(-tot((x)=>x.manual_return_refunds_paisa)),rs(-tot((x)=>x.safe_drops_paisa)),rs(-tot((x)=>x.bank_deposits_paisa)),rs(tot((x)=>x.drawer_expected_paisa)),"",""].map(esc).join(","));
+          lines.push(["Total","","","","",rs(tot((x)=>x.opening_float_paisa)),tot((x)=>x.bills),rs(tot((x)=>x.net_sales_paisa)),rs(tot((x)=>x.cash_sales_paisa)),rs(tot((x)=>x.card_sales_paisa)),rs(tot((x)=>x.credit_sales_paisa)),rs(tot((x)=>x.jazzcash_sales_paisa)),rs(tot((x)=>x.easypaisa_sales_paisa)),rs(tot((x)=>x.bank_transfer_sales_paisa)),rs(tot((x)=>x.cash_on_delivery_sales_paisa)),rs(-tot((x)=>x.expenses_paisa)),rs(-tot((x)=>x.supplier_payments_paisa)),rs(tot((x)=>x.customer_receipts_paisa)),rs(tot((x)=>x.receiving_paisa)),rs(-tot((x)=>x.head_office_out_paisa)),rs(-tot((x)=>x.manual_return_refunds_paisa)),rs(-tot((x)=>x.safe_drops_paisa)),rs(-tot((x)=>x.bank_deposits_paisa)),rs(counterHistoryDrawerTotalPaisa(visibleSessions)),"",""].map(esc).join(","));
           const blob = new Blob([[head.map(esc).join(","), ...lines].join("\n")], { type: "text/csv" });
           const a = document.createElement("a");
           a.href = URL.createObjectURL(blob);
@@ -1705,7 +1706,7 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                             <td className={`${tdN} text-red-600`}>{minus(tot((x) => x.manual_return_refunds_paisa))}</td>
                             <td className={`${tdN} text-red-600`}>{minus(tot((x) => x.safe_drops_paisa))}</td>
                             <td className={`${tdN} text-red-600`}>{minus(tot((x) => x.bank_deposits_paisa))}</td>
-                            <td className={tdN}>{formatPaisa(tot((x) => x.drawer_expected_paisa))}</td>
+                            <td className={tdN}>{formatPaisa(counterHistoryDrawerTotalPaisa(visibleSessions))}</td>
                             <td className={tdN}>—</td>
                             <td className={tdN}>—</td>
                           </tr>

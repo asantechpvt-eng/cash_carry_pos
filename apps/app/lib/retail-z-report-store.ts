@@ -20,7 +20,19 @@ import {
   returnedRefundElsewhereSql,
   voidRefundElsewhereSql,
 } from "@/lib/retail-drawer-attribution-store";
-import { fetchCashCounts, fetchCounterDrawerExpected } from "@/lib/retail-cash-counts-store";
+import {
+  fetchCashCounts,
+  fetchCounterDrawerExpected,
+  pickCurrentSessionRow,
+} from "@/lib/retail-cash-counts-store";
+import {
+  counterHistoryMoneyBySession,
+  counterHistoryMovementBuckets,
+  counterHistorySaleBuckets,
+  counterSessionKey,
+  sessionDrawerExpectedPaisa,
+  type CounterSessionWindow,
+} from "@/lib/retail-counter-history";
 import {
   fetchCashMovements,
   fetchCounterBankDepositsPaisa,
@@ -100,6 +112,7 @@ export async function fetchZReport(
             s.returned_paisa, s.returned_refund_paisa,
             s.returned_credit_paisa, s.returned_gross_paisa,
             s.returned_discount_paisa, s.return_offset_paisa,
+            s.created_at, s.invoice_series,
             ${returnedRefundElsewhereSql(shift)},
             ${voidRefundElsewhereSql(shift)}
        FROM retail_sales s
@@ -159,6 +172,17 @@ export async function fetchZReport(
       cash_only: mr.cash_only === true,
     }));
   const summary = summarizeDayClose(rows, manualReturns);
+  // (Owner Dec 30, 2026) The same rows with their stamps, for
+  // the per-session window split below (Counter History's own
+  // bucketing — one hisaab, no second formula).
+  const windowSales = res.rows.map((r, i) => ({
+    ...rows[i],
+    business_date: businessDate,
+    invoice_series: (r.invoice_series as string | null) ?? "live",
+    created_at: r.created_at
+      ? new Date(r.created_at as string).toISOString()
+      : null,
+  }));
 
   const counts = await fetchCashCounts(client, businessDate);
   const movements = await fetchCashMovements(client, businessDate, {
@@ -184,16 +208,126 @@ export async function fetchZReport(
     addKey(num(m.counter_no), (m.branch_id as string | null) ?? null, null);
   }
 
+  // (Owner Dec 30, 2026) Per-cycle session rows: the drawer
+  // block of a counter is its CURRENT session's block — the
+  // pick rule in retail-cash-counts-store (an open session
+  // wins, else the latest real session). Before this, the
+  // block read the FIRST count row of the day, so on a
+  // close + reopen day the Z slip printed the OLD session's
+  // counted / expected / float while the drawer held the new
+  // session's cash. With more than one session in the bucket,
+  // the block's figures are that session's own window figures
+  // — Counter History's bucketing, so the slip ties to the
+  // session record exactly.
+  const windows: CounterSessionWindow[] = counts.map((c) => ({
+    id: c.id as string,
+    branch_id: (c.branch_id as string | null) ?? null,
+    counter_no: num(c.counter_no),
+    business_date: businessDate,
+    origin: (c.origin as string | null) ?? "live",
+    opened_at: c.opened_at ? new Date(c.opened_at as string).toISOString() : null,
+    closed_at: c.closed_at ? new Date(c.closed_at as string).toISOString() : null,
+    created_at: c.created_at ? new Date(c.created_at as string).toISOString() : null,
+  }));
+  const saleBuckets = counterHistorySaleBuckets(windowSales, windows);
+  const moneyBuckets = counterHistoryMoneyBySession(
+    drawerData.entries,
+    drawerData.sessions,
+    drawerData.actorSaleCounters,
+    counts.map((c) => ({
+      branch_id: (c.branch_id as string | null) ?? null,
+      counter_no: num(c.counter_no),
+      business_date: businessDate,
+    })),
+    windows,
+  );
+  const movementBuckets = counterHistoryMovementBuckets(
+    movements.map((m) => ({
+      branch_id: (m.branch_id as string | null) ?? null,
+      counter_no: num(m.counter_no),
+      business_date: businessDate,
+      kind: m.kind as string,
+      amount_paisa: num(m.amount_paisa),
+      payment_method: (m.payment_method as string | null) ?? null,
+      created_at: m.created_at
+        ? new Date(m.created_at as string).toISOString()
+        : null,
+    })),
+    windows,
+  );
+
   const counters: ZReportCounter[] = [];
   for (const k of counterKeys.values()) {
-    const countRow = counts.find(
+    const bucketRows = counts.filter(
       (c) => num(c.counter_no) === k.counter_no && ((c.branch_id as string | null) ?? null) === k.branch_id,
     );
+    const countRow = pickCurrentSessionRow(bucketRows);
     const floatPaisa = countRow ? num(countRow.float_paisa) : 0;
     const counted =
       countRow && countRow.counted_cash_paisa !== null && countRow.counted_cash_paisa !== undefined
         ? num(countRow.counted_cash_paisa)
         : null;
+    const closeDeposit = countRow ? num(countRow.deposit_paisa ?? 0) : 0;
+    const nextFloat =
+      countRow && countRow.next_float_paisa !== null && countRow.next_float_paisa !== undefined
+        ? num(countRow.next_float_paisa)
+        : null;
+    if (countRow && bucketRows.length > 1) {
+      // The current session's own window figures (see above).
+      // Bucket fallbacks mirror Counter History: when this
+      // session's own series had a single window, its figures
+      // sit on the plain day key, not a `session:` key.
+      const originKey = counterSessionKey(
+        k.branch_id,
+        k.counter_no,
+        businessDate,
+        (countRow.origin as string | null) ?? "live",
+      );
+      const plainKey = counterSessionKey(k.branch_id, k.counter_no, businessDate);
+      const saleBucket =
+        saleBuckets.get(`session:${countRow.id as string}`) ??
+        saleBuckets.get(originKey);
+      const moneyBucket =
+        moneyBuckets.get(`session:${countRow.id as string}`) ??
+        moneyBuckets.get(plainKey);
+      const mvBucket =
+        movementBuckets.get(`session:${countRow.id as string}`) ??
+        movementBuckets.get(plainKey);
+      const sessionRow = {
+        status: (counted === null ? "open" : "closed") as "open" | "closed",
+        expected_cash_paisa:
+          countRow.expected_cash_paisa === null || countRow.expected_cash_paisa === undefined
+            ? null
+            : num(countRow.expected_cash_paisa),
+        opening_float_paisa: floatPaisa,
+        cash_sales_paisa: saleBucket?.cash_sales_paisa ?? 0,
+        manual_return_refunds_paisa: moneyBucket?.manual_return_refunds_paisa ?? 0,
+        customer_receipts_paisa: moneyBucket?.customer_receipts_paisa ?? 0,
+        receiving_paisa: mvBucket?.receiving_paisa ?? 0,
+        head_office_out_paisa: mvBucket?.head_office_out_paisa ?? 0,
+        expenses_paisa: moneyBucket?.expenses_paisa ?? 0,
+        supplier_payments_paisa: moneyBucket?.supplier_payments_paisa ?? 0,
+        safe_drops_paisa: mvBucket?.safe_drops_paisa ?? 0,
+        bank_deposits_paisa: mvBucket?.bank_deposits_paisa ?? 0,
+      };
+      const expected = sessionDrawerExpectedPaisa(sessionRow);
+      counters.push({
+        counter_no: k.counter_no,
+        branch_id: k.branch_id,
+        branch_name: k.branch_name,
+        float_paisa: floatPaisa,
+        cash_sales_paisa:
+          sessionRow.cash_sales_paisa - sessionRow.manual_return_refunds_paisa,
+        safe_drops_paisa: sessionRow.safe_drops_paisa,
+        expected_paisa: expected,
+        counted_paisa: counted,
+        variance_paisa: counted === null ? null : counted - expected,
+        bank_deposits_paisa: sessionRow.bank_deposits_paisa,
+        cash_retained_paisa: counted === null ? null : (nextFloat ?? computeCashRetainedPaisa(counted, closeDeposit)),
+        counted_by_name: (countRow.counted_by_name as string | null) ?? null,
+      });
+      continue;
+    }
     const drops = await fetchCounterSafeDropsPaisa(client, businessDate, k.counter_no, k.branch_id);
     const deposits = await fetchCounterBankDepositsPaisa(client, businessDate, k.counter_no, k.branch_id);
     // (213) Expected ties to Shift Close: the stored close figure
@@ -204,11 +338,6 @@ export async function fetchZReport(
         ? num(countRow.expected_cash_paisa)
         : null;
     const expected = counted !== null && storedExpected !== null ? storedExpected : drawer.expected_paisa;
-    const closeDeposit = countRow ? num(countRow.deposit_paisa ?? 0) : 0;
-    const nextFloat =
-      countRow && countRow.next_float_paisa !== null && countRow.next_float_paisa !== undefined
-        ? num(countRow.next_float_paisa)
-        : null;
     counters.push({
       counter_no: k.counter_no,
       branch_id: k.branch_id,

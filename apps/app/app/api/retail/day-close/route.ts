@@ -31,7 +31,7 @@ import {
   shiftDateSql,
 } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
-import { cashCountOriginForRuntime, fetchSessionBoundary } from "@/lib/retail-cash-counts-store";
+import { cashCountOriginForRuntime, fetchDayDrawerBuckets, fetchSessionBoundary } from "@/lib/retail-cash-counts-store";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { pickTillCounterNo } from "@/lib/retail-device-counter";
 import {
@@ -634,6 +634,33 @@ export async function GET(req: Request) {
         num(r.total),
       ]),
     );
+    // (Owner Dec 30, 2026 — Day Close drawer truth) Per-cycle
+    // session rows: a counter's drawer figure is its CURRENT
+    // session's expected — the stored close figure when the
+    // last session is closed, the live drawer expected while
+    // it is open. The old headline added the LAST session's
+    // opening float to the WHOLE DAY's cash sale: the day's
+    // earlier sales sat inside that float already (they were
+    // counted into it at the previous close), so "Cash you
+    // should have" demanded the day twice (owner live:
+    // 93,906 + 94,038 = 187,834 against Rs 94,038 in the
+    // drawer). The day's sales totals stay day-wide (owner:
+    // din ki sales ka total theek hai) — only the should-have
+    // figure is session-based. The float line follows the
+    // same pick: the current session's own float, never a
+    // stray later row's.
+    const drawerBuckets = await fetchDayDrawerBuckets(client, date, {
+      branchId: scope.branchId,
+    });
+    for (const [key, bucket] of drawerBuckets) {
+      if (
+        viewCounters === null ||
+        floatByCounter.has(key) ||
+        viewCounters.includes(bucket.counter_no)
+      ) {
+        floatByCounter.set(key, bucket.float_paisa);
+      }
+    }
     const floatPaisa = [...floatByCounter.values()].reduce((a, b) => a + b, 0);
     // Purchase returns sent today — a payable figure, NOT drawer
     // cash; shown separately, never in the cash in/out list.
@@ -731,42 +758,17 @@ export async function GET(req: Request) {
       });
     }
     const wave2 = await fetchRetailWave2Settings(client);
-    const easy = {
-      expenses_paisa: expensesPaisa,
-      expenses_count: countKind("expense"),
-      money_received_paisa: moneyReceivedPaisa,
-      money_received_count: countKind("customer_receipt"),
-      receiving_paisa: receivingPaisa,
-      receiving_count: num(receivingCountRes.rows[0]?.n),
-      receiving_by_type: receivingByType,
-      purchase_returns_paisa: num(prRes.rows[0]?.total),
-      purchase_returns_count: num(prRes.rows[0]?.n),
-      money_entries: moneyEntries,
-      owner_cash_out_paisa: ownerCashOutPaisa,
-      supplier_payments_paisa: supplierPaymentsPaisa,
-      supplier_payments_count: countKind("supplier_payment"),
-      float_paisa: floatPaisa,
-      safe_drops_paisa: safeDropsPaisa,
-      bank_deposits_paisa: bankDepositsPaisa,
-      cash_you_should_have_paisa: cashYouShouldHavePaisa({
-        floatPaisa,
-        cashSalePaisa: summary.consolidated.cash_paisa,
-        moneyReceivedPaisa,
-        receivingPaisa,
-        ownerCashOutPaisa,
-        expensesPaisa,
-        safeDropsPaisa,
-        supplierPaymentsPaisa,
-        bankDepositsPaisa,
-      }),
-      // (Dec 15 audit) Branch tie, labelled: every counter's
-      // drawer + the owner/unattributed line = the branch
-      // "Cash you should have" above, to the paisa. Counter
-      // drawer = own float + own cash sale (split leg in) + own
-      // receipts/receiving − own expenses/supplier/Head Office/
-      // drops/deposits. Unattributed = entries whose actor
-      // worked no counter (owner office entries, manual refunds).
-      attribution: (() => {
+    // (Dec 15 audit) Branch tie, labelled: every counter's
+    // drawer + the owner/unattributed line = the branch
+    // "Cash you should have", to the paisa. (Owner Dec 30,
+    // 2026) A counter WITH session rows reads its CURRENT
+    // session's expected (drawerBuckets — see above); a
+    // counter that sold without any session keeps the day
+    // recipe: own float + own cash sale (split leg in) + own
+    // receipts/receiving − own expenses/supplier/Head Office/
+    // drops/deposits. Unattributed = entries whose actor
+    // worked no counter (owner office entries, manual refunds).
+    const attribution = (() => {
         // Branch-qualified drawers (mix audit Dec 17): same
         // counter number in two branches = two drawers, never one.
         const counterNos = new Set<string>([
@@ -774,6 +776,7 @@ export async function GET(req: Request) {
           ...drawerData.attribution.countersByBranch.keys(),
           ...movementsByCounter.keys(),
           ...floatByCounter.keys(),
+          ...drawerBuckets.keys(),
         ]);
         const counters = [...counterNos]
           .filter((key) => {
@@ -790,17 +793,20 @@ export async function GET(req: Request) {
               .reduce((sum, c) => sum + c.cash_paisa, 0);
             const attr = drawerData.attribution.countersByBranch.get(key);
             const mc = movementsByCounter.get(key);
-            const drawerPaisa = cashYouShouldHavePaisa({
-              floatPaisa: floatByCounter.get(key) ?? 0,
-              cashSalePaisa: cashSale,
-              moneyReceivedPaisa: attr?.customer_receipts_paisa ?? 0,
-              receivingPaisa: mc?.receiving ?? 0,
-              ownerCashOutPaisa: mc?.ownerOut ?? 0,
-              expensesPaisa: attr?.expenses_paisa ?? 0,
-              safeDropsPaisa: mc?.drops ?? 0,
-              supplierPaymentsPaisa: attr?.supplier_payments_paisa ?? 0,
-              bankDepositsPaisa: mc?.deposits ?? 0,
-            });
+            const bucket = drawerBuckets.get(key);
+            const drawerPaisa = bucket
+              ? bucket.expected_paisa
+              : cashYouShouldHavePaisa({
+                  floatPaisa: floatByCounter.get(key) ?? 0,
+                  cashSalePaisa: cashSale,
+                  moneyReceivedPaisa: attr?.customer_receipts_paisa ?? 0,
+                  receivingPaisa: mc?.receiving ?? 0,
+                  ownerCashOutPaisa: mc?.ownerOut ?? 0,
+                  expensesPaisa: attr?.expenses_paisa ?? 0,
+                  safeDropsPaisa: mc?.drops ?? 0,
+                  supplierPaymentsPaisa: attr?.supplier_payments_paisa ?? 0,
+                  bankDepositsPaisa: mc?.deposits ?? 0,
+                });
             return {
               counter_no: cn,
               branch_id: branchId,
@@ -839,7 +845,33 @@ export async function GET(req: Request) {
             drawer_paisa: un.net_paisa,
           },
         };
-      })(),
+    })();
+    const easy = {
+      expenses_paisa: expensesPaisa,
+      expenses_count: countKind("expense"),
+      money_received_paisa: moneyReceivedPaisa,
+      money_received_count: countKind("customer_receipt"),
+      receiving_paisa: receivingPaisa,
+      receiving_count: num(receivingCountRes.rows[0]?.n),
+      receiving_by_type: receivingByType,
+      purchase_returns_paisa: num(prRes.rows[0]?.total),
+      purchase_returns_count: num(prRes.rows[0]?.n),
+      money_entries: moneyEntries,
+      owner_cash_out_paisa: ownerCashOutPaisa,
+      supplier_payments_paisa: supplierPaymentsPaisa,
+      supplier_payments_count: countKind("supplier_payment"),
+      float_paisa: floatPaisa,
+      safe_drops_paisa: safeDropsPaisa,
+      bank_deposits_paisa: bankDepositsPaisa,
+      // (Owner Dec 30, 2026) The should-have IS the drawer
+      // tie below: Σ counters' current-session drawers +
+      // the unattributed line (branch view). A counter view
+      // reads its own counter's drawer only — the same figure
+      // My Today / Shift Close show for that session.
+      cash_you_should_have_paisa:
+        attribution.counters.reduce((sum, c) => sum + c.drawer_paisa, 0) +
+        (viewCounters === null ? attribution.unattributed.drawer_paisa : 0),
+      attribution,
       blind_close_enabled: wave2.retail_blind_close_enabled === true,
       counts: latestCounts,
     };

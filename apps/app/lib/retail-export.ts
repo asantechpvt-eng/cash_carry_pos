@@ -965,6 +965,11 @@ export interface AllItemsExportRow {
   wholesale_price_paisa: number | null;
   total_qty: number;
   stock_value_paisa: number;
+  /** (Owner Dec 30, 2026) Optional Report Builder column — the
+   *  table always carries it; the builder's cols list decides
+   *  whether it reaches the file, so off = the file is exactly
+   *  as before. */
+  profit_loss_paisa: number;
   status: string;
 }
 
@@ -986,13 +991,14 @@ export function allItemsExportTable(rows: readonly AllItemsExportRow[]): ExportT
       { key: "wholesale_price_paisa", header: "Wholesale Price (Rs)", format: "money" },
       { key: "total_qty", header: "On Hand", format: "qty" },
       { key: "stock_value_paisa", header: "Stock Value (Rs)", format: "money" },
+      { key: "profit_loss_paisa", header: "Profit/Loss (Rs)", format: "money" },
       { key: "status", header: "Status" },
     ],
     rows: rows.map((r) => [
       r.sku, r.barcode ?? "", r.name, r.department_name ?? "", r.supplier_name ?? "",
       r.base_unit, r.cost_paisa, r.average_cost_paisa ?? "",
       r.retail_price_paisa, r.wholesale_price_paisa ?? "",
-      r.total_qty, r.stock_value_paisa, r.status,
+      r.total_qty, r.stock_value_paisa, r.profit_loss_paisa, r.status,
     ]),
   };
 }
@@ -1642,6 +1648,23 @@ export function missedSalesExportTable(
 /** The day-grouped sales report (GET /api/retail/reports/sales)
  *  as an export table, with the totals row the screen renders as
  *  its table footer. */
+/** (Owner Dec 30, 2026) Optional Profit / Margin / Loss columns
+ *  for the by-day sales report export — present only for the
+ *  columns the user turned on on screen, so the file always
+ *  matches the screen. Figures are Product Profit (G) by day. */
+export interface SalesReportProfitOpts {
+  cols: { profit: boolean; margin: boolean; loss: boolean };
+  byDay: ReadonlyMap<
+    string,
+    { gross_profit_paisa: number; margin_percent: number | null; loss_paisa: number }
+  >;
+  totals: {
+    gross_profit_paisa: number;
+    margin_percent: number | null;
+    loss_paisa: number;
+  };
+}
+
 export function salesReportExportTable(
   report: {
     rows: RetailSalesReportRow[];
@@ -1650,9 +1673,31 @@ export function salesReportExportTable(
   },
   // Store Wise (owner Dec 7, 2026): groupBy=branch prints branch
   // NAMES, not ids — the caller maps each row key to its label.
-  opts?: { keyLabels?: Record<string, string>; keyHeader?: string; title?: string },
+  opts?: {
+    keyLabels?: Record<string, string>;
+    keyHeader?: string;
+    title?: string;
+    profit?: SalesReportProfitOpts;
+  },
 ): ExportTable {
   const label = (key: string) => opts?.keyLabels?.[key] ?? key;
+  const profitCols: { key: string; header: string; format: "money" | "percent" }[] = [];
+  if (opts?.profit?.cols.profit)
+    profitCols.push({ key: "profit_paisa", header: "Profit (Rs)", format: "money" });
+  if (opts?.profit?.cols.margin)
+    profitCols.push({ key: "margin_percent", header: "Margin %", format: "percent" });
+  if (opts?.profit?.cols.loss)
+    profitCols.push({ key: "loss_paisa", header: "Loss (Rs)", format: "money" });
+  const profitCells = (
+    d: { gross_profit_paisa: number; margin_percent: number | null; loss_paisa: number } | undefined,
+  ): unknown[] => {
+    if (!opts?.profit) return [];
+    const cells: unknown[] = [];
+    if (opts.profit.cols.profit) cells.push(d?.gross_profit_paisa ?? 0);
+    if (opts.profit.cols.margin) cells.push(d?.margin_percent ?? "");
+    if (opts.profit.cols.loss) cells.push(d?.loss_paisa ?? 0);
+    return cells;
+  };
   const row = (key: string, r: DayCloseBucket): unknown[] => [
     label(key),
     r.bills ?? 0,
@@ -1668,6 +1713,7 @@ export function salesReportExportTable(
     r.bank_transfer_paisa ?? 0,
     r.cash_on_delivery_paisa ?? 0,
     r.split_paisa ?? 0,
+    ...profitCells(opts?.profit?.byDay.get(key)),
   ];
   const breakdown = report.split_breakdown ?? [];
   const breakdownText =
@@ -1693,9 +1739,15 @@ export function salesReportExportTable(
       { key: "bank_transfer_paisa", header: "Bank Transfer (Rs)", format: "money" },
       { key: "cash_on_delivery_paisa", header: "Cash on Delivery (Rs)", format: "money" },
       { key: "split_paisa", header: "Split (Rs)", format: "money" },
+      ...profitCols,
     ],
     rows: report.rows.map((r) => row(r.key, r)),
-    totals: row("Total", report.totals),
+    // The totals row takes the RANGE profit totals, never a
+    // by-day lookup — row() above would look up the key "Total".
+    totals: [
+      ...row("Total", report.totals).slice(0, 14),
+      ...(opts?.profit ? profitCells(opts.profit.totals) : []),
+    ],
   };
 }
 

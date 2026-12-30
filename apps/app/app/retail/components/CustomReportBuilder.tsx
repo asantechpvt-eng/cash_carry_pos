@@ -91,6 +91,11 @@ interface Column {
   label: string;
   numeric?: boolean;
   money?: boolean;
+  /** Optional column (owner Dec 30, 2026): OFF by default — the
+   *  report stays exactly as it was until the user turns it on
+   *  in step 3. On, it rides the preview, the print and the
+   *  download like any other ticked column. */
+  optional?: boolean;
 }
 
 interface Dataset {
@@ -261,7 +266,7 @@ const DATASETS: Dataset[] = [
     id: "all-items",
     group: "Items",
     label: "All items",
-    hint: "Every product in the catalog — code, price, cost, stock and supplier. No date needed: this is the catalog as it is now. Leave the item blank for the whole list.",
+    hint: "Every product in the catalog — code, price, cost, stock and supplier. No date needed: this is the catalog as it is now. Leave the item blank for the whole list. Turn on the Profit/Loss column in step 3 to see the profit locked in each item's stock on hand — off, the report stays as it was.",
     supports: {
       dates: false,
       item: true,
@@ -284,6 +289,12 @@ const DATASETS: Dataset[] = [
       { key: "retail_price_paisa", label: "Retail Price", numeric: true, money: true },
       { key: "total_qty", label: "On Hand", numeric: true },
       { key: "stock_value_paisa", label: "Stock Value", numeric: true, money: true },
+      // (Owner Dec 30, 2026) Optional Profit/Loss column: the
+      // profit locked in the stock on hand (retail value of the
+      // stock minus its cost) — a loss shows as a minus figure.
+      // Off by default; the report is unchanged until it is
+      // turned on, and the download follows the screen.
+      { key: "profit_loss_paisa", label: "Profit/Loss", numeric: true, money: true, optional: true },
       { key: "status", label: "Status" },
     ],
     fetchUrl: (f) => {
@@ -1194,7 +1205,12 @@ export function CustomReportBuilder() {
 
   const dataset = DATASETS.find((d) => d.id === datasetId) ?? DATASETS[0];
   const activeColumns = useMemo(() => {
-    const picked = columns ?? dataset.columns.map((c) => c.key);
+    // Default set: every column except the optional ones — an
+    // optional column joins only when the user turns it on (or a
+    // saved report carries it).
+    const picked =
+      columns ??
+      dataset.columns.filter((c) => !c.optional).map((c) => c.key);
     return dataset.columns.filter((c) => picked.includes(c.key));
   }, [columns, dataset]);
 

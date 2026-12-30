@@ -12,7 +12,11 @@ import {
   sessionRole,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
-import { requireAnyPermission } from "@/lib/retail-permissions";
+import {
+  requireAnyPermission,
+  requirePermission,
+} from "@/lib/retail-permissions";
+import { fetchDailyProductProfit } from "@/lib/retail-reports-c7-store";
 import {
   branchLockRefused,
   fetchActorBranchLock,
@@ -103,6 +107,13 @@ export async function GET(req: Request) {
       : []),
   ]);
   if (permDenied) return permDenied;
+  // (Owner Dec 30, 2026) Optional Profit / Margin / Loss columns
+  // on the by-day view: the figures ride along only when asked
+  // for (?profit=1) AND the user may see profit at all — without
+  // the profit_view tick the report is exactly as it was.
+  const profitAllowed =
+    new URL(req.url).searchParams.get("profit") === "1" &&
+    (await requirePermission(session, "profit_view")) === null;
 
   const params = new URL(req.url).searchParams;
   const today = currentShiftDate();
@@ -365,7 +376,31 @@ const requestedBranchId = lockedBranchId(branchLock, branchParam);
           await fetchDrawerAttribution(client, from, to, requestedBranchId),
         )
       : [];
-    return { ...summarizeRetailSales(rows, groupBy, manual), split_breakdown };
+    // By-day profit (owner Dec 30, 2026): Product Profit (G)
+    // grouped onto this report's own shift days, under the same
+    // filters — the screen merges it into the day rows only when
+    // the user turns the columns on, and the export follows.
+    const dailyProfit =
+      profitAllowed && groupBy === "day"
+        ? await fetchDailyProductProfit(client, from, to, {
+            productId: productId ?? null,
+            departmentId: requestedDeptId,
+            customerId: customerId ?? null,
+            supplierId: supplierId ?? null,
+            branchId: requestedBranchId,
+            shift,
+          })
+        : null;
+    return {
+      ...summarizeRetailSales(rows, groupBy, manual),
+      split_breakdown,
+      ...(dailyProfit
+        ? {
+            daily_profit: dailyProfit.days,
+            daily_profit_totals: dailyProfit.totals,
+          }
+        : {}),
+    };
   });
 
   return NextResponse.json({

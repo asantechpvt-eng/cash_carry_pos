@@ -29,7 +29,27 @@ export interface AllItemsRow {
   is_active: boolean;
   total_qty: number;
   stock_value_paisa: number;
+  /** (Owner Dec 30, 2026) Profit/loss locked in the stock on
+   *  hand — see computeAllItemsProfitLossPaisa. Carried on every
+   *  row; the Report Builder shows it only when the user turns
+   *  the optional Profit/Loss column on. */
+  profit_loss_paisa: number;
   status: AllItemsStatus;
+}
+
+/** (Owner Dec 30, 2026) Per-item profit/loss for the All Items
+ *  report: what the stock on hand would earn over its cost when
+ *  sold at the retail price — (retail price × qty on hand) −
+ *  stock value. A negative figure is a loss (the stock cost more
+ *  than it will sell for). Zero when nothing is on hand. Ties
+ *  exactly to the row's own Stock Value column, which is the
+ *  batch-cost value of the same stock. */
+export function computeAllItemsProfitLossPaisa(
+  retailPricePaisa: number,
+  totalQty: number,
+  stockValuePaisa: number,
+): number {
+  return Math.round(retailPricePaisa * totalQty) - stockValuePaisa;
 }
 
 export interface AllItemsFilters {
@@ -158,6 +178,7 @@ export async function fetchAllItemsReport(
   );
   const rows: AllItemsRow[] = res.rows.map((r) => {
     const totalQty = Math.round(num(r.total_qty) * 1000) / 1000;
+    const stockValuePaisa = Math.round(num(r.stock_value_paisa));
     const effective =
       (r.low_stock_alert as number | null) ?? threshold;
     return {
@@ -182,7 +203,12 @@ export async function fetchAllItemsReport(
           : num(r.wholesale_price_paisa),
       is_active: Boolean(r.is_active),
       total_qty: totalQty,
-      stock_value_paisa: Math.round(num(r.stock_value_paisa)),
+      stock_value_paisa: stockValuePaisa,
+      profit_loss_paisa: computeAllItemsProfitLossPaisa(
+        num(r.retail_price_paisa),
+        totalQty,
+        stockValuePaisa,
+      ),
       status: classifyItemStatus(totalQty, effective),
     };
   });

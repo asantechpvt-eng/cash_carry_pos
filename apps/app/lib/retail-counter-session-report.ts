@@ -5,9 +5,10 @@
 // so this report can never disagree with Counter History, My
 // Today or Shift Close. This module only filters, totals and
 // formats those rows — no second formula anywhere.
-import type {
-  CounterHistorySummary,
-  CounterSessionHistoryRow,
+import {
+  counterHistoryDrawerTotalPaisa,
+  type CounterHistorySummary,
+  type CounterSessionHistoryRow,
 } from "./retail-counter-history.ts";
 import { tillLabel } from "./retail-device-counter.ts";
 import { buildCsv, paisaToRupeesText } from "./retail-csv.ts";
@@ -56,7 +57,11 @@ export interface CounterSessionReportTotals {
   variance_paisa: number;
 }
 
-/** Exact sums of the visible session rows — nothing else. */
+/** Exact sums of the visible session rows — nothing else.
+ *  One exception, the drawer STATE (owner Dec 30, 2026): the
+ *  Expected total is the sum of each day's LAST session per
+ *  counter (counterHistoryDrawerTotalPaisa) — a plain sum over
+ *  cycles counted the carried float once per reopen. */
 export function counterSessionReportTotals(
   rows: readonly CounterSessionHistoryRow[],
 ): CounterSessionReportTotals {
@@ -102,9 +107,9 @@ export function counterSessionReportTotals(
     t.manual_return_refunds_paisa += r.manual_return_refunds_paisa;
     t.safe_drops_paisa += r.safe_drops_paisa;
     t.bank_deposits_paisa += r.bank_deposits_paisa;
-    t.drawer_expected_paisa += r.drawer_expected_paisa;
     t.variance_paisa += r.variance_paisa ?? 0;
   }
+  t.drawer_expected_paisa = counterHistoryDrawerTotalPaisa(rows);
   return t;
 }
 

@@ -184,6 +184,48 @@ test("grouped sales-report table carries the day rows plus the totals footer", (
   assert.equal(renderCsv(table).split("\r\n")[2], "Total,2,1250.00,0.00,1250.00,50.00,1250.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00");
 });
 
+test("sales-report profit columns: off = the old table, on = figures + range totals (owner Dec 30, 2026)", () => {
+  const bucket = (over: Record<string, number>) => ({
+    bills: 0, gross_paisa: 0, discount_paisa: 0, total_paisa: 0,
+    cash_paisa: 0, card_paisa: 0, credit_paisa: 0, split_paisa: 0,
+    jazzcash_paisa: 0, easypaisa_paisa: 0, bank_transfer_paisa: 0, cash_on_delivery_paisa: 0,
+    voids_count: 0, voids_paisa: 0, returns_count: 0, returns_paisa: 0, gross_sales_paisa: 0, net_sales_paisa: 0, ...over,
+  });
+  const report = {
+    rows: [
+      { key: "2026-12-29", date: "2026-12-29", branch_id: null, branch_name: null, counter_no: null, ...bucket({ bills: 1, net_sales_paisa: 100000 }) },
+      { key: "2026-12-30", date: "2026-12-30", branch_id: null, branch_name: null, counter_no: null, ...bucket({ bills: 1, net_sales_paisa: 50000 }) },
+    ],
+    totals: bucket({ bills: 2, net_sales_paisa: 150000 }),
+  };
+  // Off: no profit opts — exactly the 14-column table as before.
+  const off = salesReportExportTable(report);
+  assert.equal(off.columns.length, 14);
+  assert.ok(off.rows.every((r) => r.length === 14));
+  assert.equal(off.totals?.length, 14);
+
+  const byDay = new Map([
+    ["2026-12-29", { gross_profit_paisa: 30000, margin_percent: 30, loss_paisa: 2000 }],
+    ["2026-12-30", { gross_profit_paisa: -5000, margin_percent: -10, loss_paisa: 5000 }],
+  ]);
+  const totals = { gross_profit_paisa: 25000, margin_percent: 16.7, loss_paisa: 7000 };
+  // All three on.
+  const on = salesReportExportTable(report, {
+    profit: { cols: { profit: true, margin: true, loss: true }, byDay, totals },
+  });
+  assert.deepEqual(on.columns.slice(14).map((c) => c.key), ["profit_paisa", "margin_percent", "loss_paisa"]);
+  assert.deepEqual(on.rows[0].slice(14), [30000, 30, 2000]);
+  assert.deepEqual(on.rows[1].slice(14), [-5000, -10, 5000]);
+  assert.deepEqual(on.totals?.slice(14), [25000, 16.7, 7000]);
+  // Only Margin on — the file carries just that one extra column.
+  const marginOnly = salesReportExportTable(report, {
+    profit: { cols: { profit: false, margin: true, loss: false }, byDay, totals },
+  });
+  assert.deepEqual(marginOnly.columns.slice(14).map((c) => c.key), ["margin_percent"]);
+  assert.deepEqual(marginOnly.rows[0].slice(14), [30]);
+  assert.deepEqual(marginOnly.totals?.slice(14), [16.7]);
+});
+
 test("return-items table carries every returned line plus totals", () => {
   const table = returnItemsExportTable([
     {
