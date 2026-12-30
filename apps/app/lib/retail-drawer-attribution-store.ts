@@ -141,7 +141,12 @@ export async function fetchDrawerAttribution(
   // proven inside the window and stay out of it. Day-level
   // callers pass nothing and keep the whole day, exactly as
   // before.
-  opts?: { windowStart?: string | null },
+  // (Owner Dec 31, 2026 — Shift Close result state) A window
+  // END bounds the same window from above: the just-closed
+  // session's view keeps only entries stamped before its
+  // close — anything stamped after the close belongs to a
+  // later session (or to no session), never to the closed one.
+  opts?: { windowStart?: string | null; windowEnd?: string | null },
 ): Promise<DrawerAttributionData> {
   const shift = await fetchShiftSettings(client);
   const branchCond = (col: string, vals: unknown[]) => {
@@ -416,16 +421,25 @@ export async function fetchDrawerAttribution(
   }
 
   // (Owner Dec 30, 2026 — session-cycle usool) Session-window
-  // filter: with a window start, only entries stamped inside
+  // filter: with a window bound, only entries stamped inside
   // the window belong to that session (see the opts note).
+  // (Dec 31, 2026) The end bound works the same way from above
+  // for the just-closed session's result view.
   const windowStart = opts?.windowStart ?? null;
-  const inWindow = (at: string | null | undefined): boolean =>
-    windowStart === null ||
-    (at !== null && at !== undefined && at >= windowStart);
+  const windowEnd = opts?.windowEnd ?? null;
+  const inWindow = (at: string | null | undefined): boolean => {
+    if (windowStart === null && windowEnd === null) return true;
+    if (at === null || at === undefined) return false;
+    if (windowStart !== null && at < windowStart) return false;
+    if (windowEnd !== null && at >= windowEnd) return false;
+    return true;
+  };
   const winEntries =
-    windowStart === null ? entries : entries.filter((e) => inWindow(e.created_at));
+    windowStart === null && windowEnd === null
+      ? entries
+      : entries.filter((e) => inWindow(e.created_at));
   const winManualReturns =
-    windowStart === null
+    windowStart === null && windowEnd === null
       ? manualReturns
       : manualReturns.filter((mr) => inWindow(mr.created_at));
 

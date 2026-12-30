@@ -31,7 +31,7 @@ import {
   shiftDateSql,
 } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
-import { cashCountOriginForRuntime, fetchDayDrawerBuckets, fetchSessionBoundary } from "@/lib/retail-cash-counts-store";
+import { cashCountOriginForRuntime, fetchClosedSessionWindow, fetchDayDrawerBuckets, fetchSessionBoundary } from "@/lib/retail-cash-counts-store";
 import { fetchDayDrawerBreakdowns } from "@/lib/retail-day-drawer-breakdown";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { pickTillCounterNo } from "@/lib/retail-device-counter";
@@ -222,6 +222,23 @@ export async function GET(req: Request) {
       scope.counterNo !== null
         ? await fetchSessionBoundary(client, date, scope.counterNo, scope.branchId)
         : null;
+    // (Owner Dec 31, 2026 — Shift Close result state) The
+    // boundary above exists only while a session is OPEN. The
+    // moment the session closes, the counter view must keep
+    // reading THAT session — its own sales, money and
+    // movements inside [opened_at, closed_at) — or the result
+    // screen mixes the closed session's float and stored
+    // expected with the whole day's sales and the earlier
+    // sessions' money and its lines stop adding up (live:
+    // float 865 + day cash sale 880 against should-have 880).
+    // fetchClosedSessionWindow returns null whenever an open
+    // row owns the view, so the open state is untouched.
+    const closedWindow =
+      scope.counterNo !== null && sessionBoundary === null
+        ? await fetchClosedSessionWindow(client, date, scope.counterNo, scope.branchId)
+        : null;
+    const windowStart = sessionBoundary ?? closedWindow?.start ?? null;
+    const windowEnd = closedWindow?.end ?? null;
     // (Dec 15 audit group 2) Drawer attribution: cash expenses /
     // supplier payments / customer receipts / manual refunds
     // belong to the counter their actor was working, never to
@@ -235,7 +252,9 @@ export async function GET(req: Request) {
       date,
       date,
       scope.branchId,
-      sessionBoundary ? { windowStart: sessionBoundary } : undefined,
+      windowStart !== null || windowEnd !== null
+        ? { windowStart, windowEnd }
+        : undefined,
     );
     const scopedSessions =
       scope.branchId === null
@@ -279,9 +298,13 @@ export async function GET(req: Request) {
       `${shiftDateSql("s.created_at", shift)} = $1::date`,
     ];
     const values: unknown[] = [date];
-    if (sessionBoundary) {
-      values.push(sessionBoundary);
+    if (windowStart) {
+      values.push(windowStart);
       conditions.push(`s.created_at >= $${values.length}::timestamptz`);
+    }
+    if (windowEnd) {
+      values.push(windowEnd);
+      conditions.push(`s.created_at < $${values.length}::timestamptz`);
     }
     if (scope.branchId !== null) {
       values.push(scope.branchId);
@@ -447,9 +470,13 @@ export async function GET(req: Request) {
       return { conds, vals };
     };
     const movQ = easyConditions();
-    if (sessionBoundary) {
-      movQ.vals.push(sessionBoundary);
+    if (windowStart) {
+      movQ.vals.push(windowStart);
       movQ.conds.push(`created_at >= $${movQ.vals.length}::timestamptz`);
+    }
+    if (windowEnd) {
+      movQ.vals.push(windowEnd);
+      movQ.conds.push(`created_at < $${movQ.vals.length}::timestamptz`);
     }
     const movRes = await client.query(
       `SELECT branch_id, counter_no, kind, payment_method, COALESCE(SUM(amount_paisa), 0) AS total
@@ -576,6 +603,20 @@ export async function GET(req: Request) {
     // The purchase-return figure below is read separately.
     const moneyEntries = entriesRes.rows
       .filter((r) => {
+        // (Owner Dec 31, 2026 — Shift Close result state) The
+        // cash in/out LIST follows the same session window as
+        // the totals: in the just-closed state only the closed
+        // session's own entries are listed — an earlier
+        // session's expense must not sit under the closed
+        // session's figures. Open state unchanged (no end).
+        if (closedWindow) {
+          const at = r.created_at
+            ? new Date(r.created_at as string).toISOString()
+            : null;
+          if (at === null) return false;
+          if (closedWindow.start !== null && at < closedWindow.start) return false;
+          if (at >= closedWindow.end) return false;
+        }
         const kind = r.kind as string;
         if (kind === "receiving" || kind === "owner_cash_out") {
           return inView(num(r.counter_no));

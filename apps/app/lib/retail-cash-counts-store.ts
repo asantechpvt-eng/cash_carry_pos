@@ -386,6 +386,113 @@ export async function fetchSessionBoundary(
   return prior.rowCount ? String(openedAt) : null;
 }
 
+export interface ClosedSessionWindow {
+  /** Inclusive window start (the session's opened_at), or null
+   *  when the closed session is its bucket's FIRST of the day:
+   *  its window is the whole day up to the close — the same
+   *  rule fetchSessionBoundary applies to an open first
+   *  session (null boundary = whole business date). */
+  start: string | null;
+  /** Exclusive window end: the moment the session closed. */
+  end: string;
+}
+
+/**
+ * (Owner Dec 31, 2026 — Shift Close result state) The window of
+ * a counter's CURRENT session when that session is already
+ * CLOSED: [opened_at, closed_at) of the bucket's current
+ * session row (pickCurrentSessionRow — the latest real
+ * session). While a session is OPEN the day-close counter view
+ * is scoped by fetchSessionBoundary; the moment it closes,
+ * that boundary disappears (no open row), and the view fell
+ * back to the WHOLE DAY — the result screen then mixed the
+ * closed session's float and stored expected with the day's
+ * cumulative sales and the earlier sessions' money, so its
+ * lines no longer added up (live: float 865 + day cash sale
+ * 880 against a should-have of 880). With this window the
+ * result state reads the just-closed session's own figures —
+ * the same hisaab its close recorded — in every state.
+ *
+ * Returns null (day view, exactly as before) when: no rows,
+ * any session of the bucket is still open (the boundary owns
+ * that state), the current row is not a real session (a
+ * counted-only row has no window), it never recorded a close
+ * time, or the counter's rows span several branch buckets and
+ * no branch was named to choose by (the boundary's ambiguity
+ * rule).
+ */
+export function closedSessionWindowFromRows(
+  rows: readonly Record<string, unknown>[],
+  branchId: string | null,
+): ClosedSessionWindow | null {
+  const norm = rows.map((r) => ({
+    branch_id: (r.branch_id as string | null) ?? null,
+    counted_cash_paisa:
+      r.counted_cash_paisa === null || r.counted_cash_paisa === undefined
+        ? null
+        : num(r.counted_cash_paisa),
+    opened_at: r.opened_at ?? null,
+    closed_at: r.closed_at ?? null,
+    created_at: r.created_at ?? null,
+  }));
+  let bucket = norm;
+  if (branchId !== null) {
+    bucket = norm.filter((r) => r.branch_id === branchId);
+  } else {
+    const buckets = new Set(norm.map((r) => r.branch_id ?? ""));
+    if (buckets.size > 1) return null;
+  }
+  if (bucket.length === 0) return null;
+  // A session still open owns the view (fetchSessionBoundary).
+  if (bucket.some((r) => r.counted_cash_paisa === null && !!r.opened_at)) {
+    return null;
+  }
+  const picked = pickCurrentSessionRow(bucket);
+  if (!picked) return null;
+  if (
+    picked.counted_cash_paisa === null ||
+    !picked.opened_at ||
+    !picked.closed_at
+  ) {
+    return null;
+  }
+  const openedAt = cashCountStamp(picked.opened_at);
+  const closedAt = cashCountStamp(picked.closed_at);
+  if (!openedAt || !closedAt) return null;
+  // An earlier counted close in the same bucket means the day
+  // before this session opened belongs to that earlier
+  // session — the window starts at this session's opening.
+  // Otherwise this is the day's first session and its window
+  // runs from the start of the business date (start = null),
+  // exactly like the open-session boundary rule.
+  const prior = bucket.some(
+    (r) =>
+      r !== picked &&
+      r.counted_cash_paisa !== null &&
+      cashCountStamp(r.created_at) < openedAt,
+  );
+  return { start: prior ? openedAt : null, end: closedAt };
+}
+
+export async function fetchClosedSessionWindow(
+  client: PoolClient,
+  businessDate: string,
+  counterNo: number,
+  branchId?: string | null,
+): Promise<ClosedSessionWindow | null> {
+  const res = await client.query(
+    `SELECT branch_id, counted_cash_paisa, opened_at, closed_at, created_at
+       FROM retail_cash_counts
+      WHERE business_date = $1::date AND counter_no = $2 AND origin = $3
+      ORDER BY created_at ASC`,
+    [businessDate, counterNo, cashCountOriginForRuntime()],
+  );
+  return closedSessionWindowFromRows(
+    res.rows as Record<string, unknown>[],
+    branchId ?? null,
+  );
+}
+
 /**
  * Submit a cash count. When a float-only row already exists for the
  * counter/date (counted_cash_paisa NULL), it is updated in place —
