@@ -846,11 +846,18 @@ export async function fetchCounterDrawerExpected(
     return_offset_paisa: num(r.return_offset_paisa),
     split_legs: splitLegsFromStored(r.split_legs),
   }));
+  // (Owner Dec 30, 2026 — session-cycle usool) Attributed
+  // money (expenses / supplier payments / receipts / refunds)
+  // follows the SAME session window as the bills and the
+  // movements: with a reopen boundary, only entries stamped
+  // inside this session count toward it — the earlier cycle's
+  // entries were settled in its own close.
   const drawerData = await fetchDrawerAttribution(
     client,
     businessDate,
     businessDate,
     branchId ?? null,
+    { windowStart: boundary },
   );
   // Branch-qualified bucket (mix audit Dec 17): Branch 1
   // Counter 1 and Branch 2 Counter 1 never share a drawer.
@@ -969,16 +976,18 @@ export async function fetchCounterDrawerExpected(
 // Session open/close (213, owner Dec 9: "session open close wala b
 // scene bnao float mn opening kr k phr session on ho hr day ka").
 //
-// The cash-count row IS the counter's session for the day:
+// The cash-count row IS one session of the counter for the day:
 //   no row        -> session not opened
 //   float-only    -> session ON (opened with the opening float)
 //   counted row   -> session closed (Shift Close done)
-// One session per counter/branch/day. Opening records who/when and
-// the denomination breakdown; tomorrow's float carried from the
-// last close prefills the opening float. Re-opening a closed
-// session (owner/supervisor) clears the count so punching can
-// continue and the day can be closed again — the variance hit
-// syncs on the re-close, never double-hits.
+// (Owner Dec 30, 2026 — session-cycle usool) A counter may run
+// SEVERAL sessions in one day: every open→close cycle is its own
+// row, a closed row is never rewritten or reopened in place,
+// and re-opening INSERTS the next cycle's row (see
+// reopenCashSession). Opening records who/when and the
+// denomination breakdown; the next session's opening float is
+// the previous close's counted figure (its kept cash), never
+// the expected figure and never zero.
 // ---------------------------------------------------------------------------
 
 export interface CashSession {
@@ -1031,10 +1040,16 @@ export async function fetchCashSession(
     [businessDate, counterNo, branchId, cashCountOriginForRuntime()],
   );
   const prevRow = prev.rows[0];
+  // (Owner Dec 30, 2026 — session-cycle usool) The suggested
+  // opening is the previous close's own closing figure: its
+  // kept cash (next_float_paisa = counted − any deposit split
+  // recorded AT that close), else the counted cash itself.
+  // Never the expected figure, never zero, never derived from
+  // a later deposit movement.
   const suggested = prevRow
     ? prevRow.next_float_paisa !== null
       ? num(prevRow.next_float_paisa)
-      : Math.max(num(prevRow.counted_cash_paisa) - num(prevRow.deposit_paisa), 0)
+      : num(prevRow.counted_cash_paisa)
     : null;
   const row = res.rows[0] as Record<string, unknown> | undefined;
   if (!row) {
@@ -1563,10 +1578,24 @@ export async function openCashSession(
   };
 }
 
-/** Re-open a closed session (owner/supervisor): the count is
- *  cleared, session ON again, figures recompute at the next close.
- *  The close-time deposit movement is removed + journal reversed
- *  by the caller route (it owns the journal machinery). */
+/** Re-open a closed session (owner/supervisor).
+ *
+ *  (Owner Dec 30, 2026 — the session-cycle usool) Every
+ *  open→close cycle is its OWN record. Reopening NEVER touches
+ *  the closed row: its counted / expected / variance / deposit
+ *  stand forever as that cycle's account. Reopen INSERTS a new
+ *  session row for the same day whose opening float is the
+ *  previous cycle's closing figure — the cash that close kept
+ *  (next_float_paisa, which is the counted cash whenever no
+ *  bank deposit was split out at that close; counted itself
+ *  when no kept figure was recorded). Never the expected
+ *  figure, never zero, never a number the system invents: the
+ *  caller-supplied float is ignored on purpose, so no screen
+ *  can reopen a drawer on any other figure. The old in-place
+ *  reopen cleared the count off the closed row, so the day
+ *  ended with ONE record and the second cycle's hisaab merged
+ *  into the first cycle's row — the owner's Dec 30 video: one
+ *  record per day, reopen saf karke dobara khol deta hai. */
 export async function reopenCashSession(
   client: PoolClient,
   businessDate: string,
@@ -1574,7 +1603,9 @@ export async function reopenCashSession(
   branchId: string | null,
   floatPaisa?: number,
   tenantId?: string,
+  userId?: string,
 ): Promise<{ session: CashSession; countId: string } | { error: string; status: number }> {
+  void floatPaisa; // opening is ALWAYS the previous counted close (usool above)
   // (Mixfix A7) Same bucket lock as close/open/movements: a
   // reopen racing a close serializes instead of interleaving.
   await lockCashSessionBucket(client, tenantId ?? "", businessDate, counterNo, branchId);
@@ -1582,18 +1613,45 @@ export async function reopenCashSession(
   if (existing.state !== "closed" || !existing.count_id) {
     return { error: "This session is not closed.", status: 409 };
   }
-  await client.query(
-    `UPDATE retail_cash_counts
-        SET counted_cash_paisa = NULL, expected_cash_paisa = NULL,
-            variance_paisa = NULL, denominations_paisa = NULL,
-            closed_at = NULL, deposit_paisa = 0, deposit_bank_id = NULL,
-            next_float_paisa = NULL, updated_at = now(),
-            float_paisa = COALESCE($2, float_paisa)
-      WHERE id = $1`,
-    [existing.count_id, floatPaisa ?? null],
+  const closedRes = await client.query(
+    `SELECT tenant_id, branch_id, counted_cash_paisa, next_float_paisa
+       FROM retail_cash_counts WHERE id = $1`,
+    [existing.count_id],
+  );
+  const closed = closedRes.rows[0] as
+    | { tenant_id: string; branch_id: string | null; counted_cash_paisa: unknown; next_float_paisa: unknown }
+    | undefined;
+  if (!closed || closed.counted_cash_paisa === null || closed.counted_cash_paisa === undefined) {
+    return { error: "This session is not closed.", status: 409 };
+  }
+  const openingPaisa =
+    closed.next_float_paisa !== null && closed.next_float_paisa !== undefined
+      ? num(closed.next_float_paisa)
+      : num(closed.counted_cash_paisa);
+  const inserted = await client.query(
+    `INSERT INTO retail_cash_counts
+       (tenant_id, branch_id, counter_no, business_date, float_paisa,
+        counted_cash_paisa, counted_by, opened_by, opened_at,
+        opening_denominations_paisa, origin)
+     VALUES ($1,$2,$3,$4::date,$5,NULL,$6,$6,now(),NULL,$7)
+     RETURNING id`,
+    [
+      tenantId ?? (closed.tenant_id as string),
+      closed.branch_id ?? branchId,
+      counterNo,
+      businessDate,
+      openingPaisa,
+      userId ?? null,
+      cashCountOriginForRuntime(),
+    ],
   );
   return {
-    countId: existing.count_id,
-    session: await fetchCashSession(client, businessDate, counterNo, branchId),
+    countId: inserted.rows[0].id as string,
+    session: await fetchCashSession(
+      client,
+      businessDate,
+      counterNo,
+      closed.branch_id ?? branchId,
+    ),
   };
 }

@@ -131,7 +131,7 @@ export const DEFAULT_PRINTER_SETTINGS: RetailPrinterSettings = {
   template: "classic",
   fontWeight: "normal",
   fontWeightValue: 400,
-  fontFamily: "sans",
+  fontFamily: "typewriter",
   headingsBold: true,
   fontSizePt: 13,
   fontSize: "normal",
@@ -244,7 +244,13 @@ export const FIXED_SLIP_DESIGN: SlipDesign = {
   template: "classic",
   fontWeight: "normal",
   fontWeightValue: 400,
-  fontFamily: "sans",
+  // (Owner Dec 30, 2026) The slip face is the old software's
+  // heavy-looking REGULAR family (Courier New — uniform thick
+  // strokes at normal weight). Bold is NOT used: bold jams
+  // the slip (Dec 26: bold se slip atakti hai). Only the
+  // family changed — the design, layout and every other field
+  // stay exactly the fixed design.
+  fontFamily: "typewriter",
   headingsBold: true,
   fontSizePt: 13,
   fontSize: "normal",

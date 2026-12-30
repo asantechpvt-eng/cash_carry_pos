@@ -436,8 +436,8 @@ export async function retailSlipRasterBase64(input: {
     lines.forEach((line, idx) => {
       const isNet = idx === netIndex;
       if (isNet) {
-        // NET AMOUNT: the one prominent line — bold, double
-        // width cells, taller band, like the preview. Its
+        // NET AMOUNT: the one prominent line — double width
+        // cells, taller band, like the preview. Its
         // amount field now ENDS on the same right edge as
         // every payment amount below it (23 half-cols x 24
         // dots = the full 46-col grid), instead of wherever
@@ -445,7 +445,11 @@ export async function retailSlipRasterBase64(input: {
         // (owner Dec 27, 2026: "net total ki payment apni
         // jga ni h" — Invoice 22 par Rs 1,200 line ke 61%
         // par ruka tha, right edge 564 ki jagah ~352 par).
-        drawFields(line, cell * 2, `bold 24px ${stack}`, y + 8, line.length);
+        // (Owner Dec 30, 2026) Prominence comes from the size
+        // and the double-width cells, NOT from bold: bold jams
+        // the slip, so the NET line prints at the slip's own
+        // regular weight in the heavy regular family.
+        drawFields(line, cell * 2, `${weight} 24px ${stack}`, y + 8, line.length);
         y += netPitch;
       } else if (input.fontFamily) {
         drawFields(

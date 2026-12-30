@@ -58,6 +58,8 @@ export interface DrawerAttributionData {
     counter_no: number | null;
     branch_id: string | null;
     business_date: string;
+    /** When the refund was paid — session-window attribution. */
+    created_at?: string | null;
     created_by_role?: string | null;
     till_counter_no?: number | null;
     till_counter_stamped?: boolean;
@@ -129,6 +131,17 @@ export async function fetchDrawerAttribution(
   from: string,
   to: string,
   branchId: string | null,
+  // (Owner Dec 30, 2026 — session-cycle usool) When a session
+  // window start is given (a counter's LATER cycle of the day),
+  // only entries stamped at/after it belong to that session:
+  // the earlier cycle's expenses / receipts / refunds were
+  // settled in its own close and its counted cash carried into
+  // this session's float — counting them again here mixed the
+  // two cycles' hisaab. Entries with no timestamp cannot be
+  // proven inside the window and stay out of it. Day-level
+  // callers pass nothing and keep the whole day, exactly as
+  // before.
+  opts?: { windowStart?: string | null },
 ): Promise<DrawerAttributionData> {
   const shift = await fetchShiftSettings(client);
   const branchCond = (col: string, vals: unknown[]) => {
@@ -326,6 +339,7 @@ export async function fetchDrawerAttribution(
       counter_no: inBranch ? counterNo : null,
       branch_id: entry.branch_id ?? branchId,
       business_date: businessDate,
+      created_at: entry.created_at ?? null,
       created_by_role: entry.created_by_role ?? null,
       till_counter_no: entry.till_counter_no ?? null,
       till_counter_stamped: entry.till_counter_stamped === true,
@@ -393,12 +407,27 @@ export async function fetchDrawerAttribution(
       counter_no: attributeDrawerEntry(entry, sessions, actorSaleCounters),
       branch_id: entryBranchId,
       business_date: businessDate,
+      created_at: entry.created_at ?? null,
       created_by_role: entry.created_by_role ?? null,
       till_counter_no: entry.till_counter_no ?? null,
       till_counter_stamped: entry.till_counter_stamped === true,
       cash_only: true,
     });
   }
+
+  // (Owner Dec 30, 2026 — session-cycle usool) Session-window
+  // filter: with a window start, only entries stamped inside
+  // the window belong to that session (see the opts note).
+  const windowStart = opts?.windowStart ?? null;
+  const inWindow = (at: string | null | undefined): boolean =>
+    windowStart === null ||
+    (at !== null && at !== undefined && at >= windowStart);
+  const winEntries =
+    windowStart === null ? entries : entries.filter((e) => inWindow(e.created_at));
+  const winManualReturns =
+    windowStart === null
+      ? manualReturns
+      : manualReturns.filter((mr) => inWindow(mr.created_at));
 
   // Attribution signals are branch-scoped: a session/sale at
   // another branch must not charge this branch's same-numbered
@@ -414,7 +443,7 @@ export async function fetchDrawerAttribution(
       : actorSaleCounters.filter(
           (s) => s.branch_id === branchId || s.branch_id === null,
         );
-  for (const mr of manualReturns) {
+  for (const mr of winManualReturns) {
     mr.counter_no = attributeDrawerEntry(
       {
         kind: "manual_return_refund",
@@ -431,13 +460,13 @@ export async function fetchDrawerAttribution(
   }
   return {
     attribution: summarizeDrawerAttribution(
-      entries,
+      winEntries,
       scopedSessions,
       scopedSaleCounters,
     ),
-    entries,
+    entries: winEntries,
     sessions,
     actorSaleCounters,
-    manualReturns,
+    manualReturns: winManualReturns,
   };
 }

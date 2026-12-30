@@ -18,7 +18,6 @@ import {
   resolveReportScope,
 } from "@/lib/retail-counter-session";
 import {
-  cashCountOriginForRuntime,
   fetchCashSession,
   fetchCounterDrawerExpected,
   fetchPendingPreviousCloses,
@@ -34,7 +33,6 @@ import {
 } from "@/lib/retail-cash-counts";
 import { fetchRetailCashSettings } from "@/lib/retail-cash-settings-store";
 import { openingFloatLockedPaisa } from "@/lib/retail-cash-settings";
-import { isFailure, reverseJournalEntry } from "@/lib/accounting";
 import { MoneyJournalError } from "@/lib/retail-money-movement-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
 import { currentShiftDate } from "@/lib/retail-shift-time";
@@ -437,15 +435,28 @@ export async function POST(req: Request) {
         });
         return { session: opened.session } as const;
       }
-      // Reopen: reverse + remove the close-time deposit first so
-      // bank cash returns to the drawer figures exactly.
+      // (Owner Dec 30, 2026 — session-cycle usool) Reopen no
+      // longer undoes the close: the closed cycle's record —
+      // its counted figure, its close-time deposit and its
+      // journal — stands untouched, and tomorrow's carried
+      // float from that close stays valid (a later re-close of
+      // THIS day corrects it through the close route as
+      // before). reopenCashSession INSERTS the next cycle's
+      // row, opening on the closed cycle's own closing figure.
       const before = await fetchCashSession(client, date, counter, branchId);
-      // (235) Re-opening a closed session is the same next session
-      // — when the last-close float is ON it re-opens ONLY with the
-      // cash that close kept (counted − deposit). No float sent =>
-      // the kept amount itself.
+      // (235 + Dec 30 usool) The reopening session opens ONLY
+      // with the figure the last close closed on: the cash it
+      // kept (next_float_paisa = counted − any deposit split
+      // recorded at that close), else the counted cash itself.
+      // Never the expected figure, never zero.
+      const carriedFigure =
+        before.state === "closed"
+          ? before.next_float_paisa ?? before.counted_cash_paisa
+          : null;
       const reopenLocked =
-        before.state === "closed" ? openingFloatLockedPaisa(settings, before.next_float_paisa) : null;
+        before.state === "closed"
+          ? openingFloatLockedPaisa(settings, carriedFigure)
+          : null;
       const reopenFloatProvided =
         body.floatPaisa !== undefined && body.floatPaisa !== null;
       if (reopenLocked !== null) {
@@ -457,47 +468,8 @@ export async function POST(req: Request) {
         }
         floatPaisa = reopenLocked;
       }
-      if (before.state === "closed" && before.count_id) {
-        const deposits = await client.query<{
-          id: string;
-          journal_entry_id: string | null;
-        }>(
-          `SELECT id, journal_entry_id FROM retail_cash_movements
-            WHERE source_cash_count_id = $1 AND kind = 'bank_deposit'`,
-          [before.count_id],
-        );
-        for (const d of deposits.rows) {
-          if (d.journal_entry_id) {
-            const reversal = await reverseJournalEntry(
-              client,
-              session,
-              d.journal_entry_id,
-              { requirePin: false, memo: "Session re-opened — deposit reversal" },
-            );
-            if (isFailure(reversal)) throw new MoneyJournalError(reversal);
-          }
-          await client.query("DELETE FROM retail_cash_movements WHERE id = $1", [d.id]);
-        }
-      }
-      const reopened = await reopenCashSession(client, date, counter, branchId, reopenLocked !== null || reopenFloatProvided ? floatPaisa : undefined, session.tenantId);
+      const reopened = await reopenCashSession(client, date, counter, branchId, undefined, session.tenantId, session.userId);
       if ("error" in reopened) return reopened;
-      // (Mix audit Dec 17) Reopening undoes the close, so
-      // tomorrow's untouched carried-float row from that close
-      // must go too — left behind, tomorrow opens with phantom
-      // float from a close that no longer stands. A row someone
-      // actually opened (opened_at set) is never touched.
-      const tomorrow = new Date(`${date}T12:00:00Z`);
-      tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-      await client.query(
-        `DELETE FROM retail_cash_counts
-          WHERE tenant_id = $1 AND business_date = $2::date
-            AND counter_no = $3::int
-            AND branch_id IS NOT DISTINCT FROM $4::uuid
-            AND counted_cash_paisa IS NULL AND opened_at IS NULL
-            AND origin = $5
-            AND note = 'Opening float carried from Shift Close'`,
-        [session.tenantId, tomorrow.toISOString().slice(0, 10), counter, branchId, cashCountOriginForRuntime()],
-      );
       await audit(client, session, "retail.session.reopen", "retail_cash_count", reopened.countId, {
         counter_no: counter,
         branch_id: branchId,

@@ -125,7 +125,12 @@ test("guards: identity re-validate, stamp migration, branch resolve, sync cashie
   assert.match(migration, /stamp_till_counter_no/);
   const sessionRoute = read("../app/api/retail/day-close/session/route.ts");
   assert.match(sessionRoute, /resolveSessionBranchId/);
-  assert.match(sessionRoute, /DELETE FROM retail_cash_counts/);
+  // (Owner Dec 30, 2026 — session-cycle usool supersedes the
+  // Dec 17 marker) Reopen no longer undoes a close, so the
+  // session route must NOT delete cash-count rows any more:
+  // the closed cycle's record (and tomorrow's carried float
+  // from it) stands; reopen inserts the next cycle's row.
+  assert.doesNotMatch(sessionRoute, /DELETE FROM retail_cash_counts/);
   const closeRoute = read("../app/api/retail/day-close/close/route.ts");
   assert.match(closeRoute, /closedBranchId,\n          counterNo,\n          tomorrowDate/);
   const sync = read("../app/api/offline-sync/push/route.ts");

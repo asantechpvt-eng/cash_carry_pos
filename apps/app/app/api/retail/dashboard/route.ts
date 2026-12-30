@@ -759,6 +759,7 @@ export async function GET(req: Request) {
         business_date: String(r.business_date).slice(0, 10),
         origin: (r.origin as string | null) ?? "live",
         opened_at: r.opened_at ? new Date(r.opened_at as string).toISOString() : null,
+        closed_at: r.closed_at ? new Date(r.closed_at as string).toISOString() : null,
         created_at: r.created_at ? new Date(r.created_at as string).toISOString() : null,
       }));
 

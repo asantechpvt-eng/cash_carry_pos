@@ -133,9 +133,18 @@ export function dedupeCounterHistoryRows(
  * on both rows — or, with the old dedupe, on the surviving row
  * only — so the first session's sale vanished and figures
  * never tied. Buckets split by the window a record's own
- * timestamp falls in: the last session opened at or before
- * the record, else the day's earliest session (a record never
- * vanishes and never lands twice).
+ * timestamp falls in.
+ *
+ * (Owner Dec 30, 2026 — session-cycle usool, same day) A
+ * session's window is BOUNDED: [opened_at, closed_at). A
+ * record stamped while NO session was open — before the
+ * day's first opening, or in the gap between a close and the
+ * next opening — belongs to NO session and lands in no
+ * session's hisaab (the earlier rule parked it on the
+ * earliest / previous session, so one cycle's figures leaked
+ * into another's). A record with no timestamp at all keeps
+ * the legacy fallback (the day's earliest session) — it
+ * cannot be proven outside any window.
  */
 export interface CounterSessionWindow {
   id: string;
@@ -144,6 +153,7 @@ export interface CounterSessionWindow {
   business_date: string;
   origin?: string | null;
   opened_at: string | null;
+  closed_at?: string | null;
   created_at?: string | null;
 }
 
@@ -160,11 +170,17 @@ export function assignSessionWindow(
     windowStart(a).localeCompare(windowStart(b)),
   );
   if (!at) return sorted[0];
-  let chosen = sorted[0];
   for (const w of sorted) {
-    if (windowStart(w) <= at) chosen = w;
+    const start = windowStart(w);
+    if (at < start) continue;
+    // A carried-float row (never opened) is not a session
+    // window: its start is its creation stamp, but no punching
+    // window hangs off it.
+    if (!w.opened_at) continue;
+    if (w.closed_at && at >= w.closed_at) continue;
+    return w;
   }
-  return chosen;
+  return null;
 }
 
 /** The row of each (branch, counter, date) that carries the
@@ -570,10 +586,16 @@ export function counterHistorySaleBuckets(
       sale.invoice_series ?? "live",
     );
     const dayWindows = windowsByDayKey.get(dayKey) ?? [];
-    const key =
-      dayWindows.length > 1
-        ? `session:${assignSessionWindow(dayWindows, sale.created_at ?? null)?.id ?? dayKey}`
-        : dayKey;
+    let key = dayKey;
+    if (dayWindows.length > 1) {
+      const assigned = assignSessionWindow(dayWindows, sale.created_at ?? null);
+      // (Session-cycle usool) A bill stamped while no session
+      // was open belongs to NO session — it enters no session
+      // bucket (and so no session row, and not the day total
+      // that is the sum of the session rows).
+      if (!assigned) continue;
+      key = `session:${assigned.id}`;
+    }
     const list = groups.get(key) ?? [];
     list.push(sale);
     groups.set(key, list);
@@ -658,10 +680,15 @@ export function counterHistoryMoneyBySession(
     }
     const tripleWindows =
       windowsByTriple.get(`${branchId ?? ""}::${counterNo}::${entry.business_date}`) ?? [];
-    const key =
-      tripleWindows.length > 1
-        ? `session:${assignSessionWindow(tripleWindows, entry.created_at ?? null)?.id ?? counterSessionKey(branchId, counterNo, entry.business_date)}`
-        : counterSessionKey(branchId, counterNo, entry.business_date);
+    let key = counterSessionKey(branchId, counterNo, entry.business_date);
+    if (tripleWindows.length > 1) {
+      const assigned = assignSessionWindow(tripleWindows, entry.created_at ?? null);
+      // (Session-cycle usool) Money stamped while no session
+      // was open belongs to no session — never parked on a
+      // neighbouring cycle.
+      if (!assigned) continue;
+      key = `session:${assigned.id}`;
+    }
     let bucket = out.get(key);
     if (!bucket) {
       bucket = {
@@ -725,10 +752,14 @@ export function counterHistoryMovementBuckets(
   for (const m of movements) {
     const tripleWindows =
       windowsByTriple.get(`${m.branch_id ?? ""}::${m.counter_no}::${m.business_date}`) ?? [];
-    const key =
-      tripleWindows.length > 1
-        ? `session:${assignSessionWindow(tripleWindows, m.created_at ?? null)?.id ?? counterSessionKey(m.branch_id, m.counter_no, m.business_date)}`
-        : counterSessionKey(m.branch_id, m.counter_no, m.business_date);
+    let key = counterSessionKey(m.branch_id, m.counter_no, m.business_date);
+    if (tripleWindows.length > 1) {
+      const assigned = assignSessionWindow(tripleWindows, m.created_at ?? null);
+      // (Session-cycle usool) A movement stamped while no
+      // session was open belongs to no session.
+      if (!assigned) continue;
+      key = `session:${assigned.id}`;
+    }
     let bucket = out.get(key);
     if (!bucket) {
       bucket = {

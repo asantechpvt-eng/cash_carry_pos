@@ -55,7 +55,7 @@ test("font options: junk values safe fallback par girte hain, print kabhi nahi r
     fontWeightValue: "heavy",
     headingsBold: "no",
   });
-  assert.equal(s.fontFamily, "sans");
+  assert.equal(s.fontFamily, FIXED_SLIP_DESIGN.fontFamily);
   assert.equal(s.fontWeightValue, 400);
   assert.equal(s.headingsBold, true);
   // Weight hamesha 100-900 ke andar clamp hota hai.
