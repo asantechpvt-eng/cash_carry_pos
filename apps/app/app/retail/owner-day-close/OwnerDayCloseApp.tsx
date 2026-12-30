@@ -132,6 +132,7 @@ interface OwnerDayCloseData {
     purchase_returns_count?: number;
     cash_expenses_paisa: number;
     cash_supplier_payments_paisa: number;
+    manual_return_refunds_paisa?: number;
     safe_drops_paisa: number;
     bank_deposits_paisa: number;
     cash_you_should_have_paisa: number;
@@ -942,6 +943,13 @@ export default function OwnerDayCloseApp() {
                 paisa={-data.drawer.cash_supplier_payments_paisa}
                 cashFlow="out"
               />
+              {(data.drawer.manual_return_refunds_paisa ?? 0) !== 0 ? (
+                <Line
+                  label="Manual return refunds"
+                  paisa={-(data.drawer.manual_return_refunds_paisa ?? 0)}
+                  cashFlow="out"
+                />
+              ) : null}
               {data.drawer.safe_drops_paisa !== 0 ? (
                 <Line label="Safe drops" paisa={-data.drawer.safe_drops_paisa} cashFlow="out" />
               ) : null}

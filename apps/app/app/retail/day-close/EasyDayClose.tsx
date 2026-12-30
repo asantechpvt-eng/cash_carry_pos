@@ -210,6 +210,12 @@ export interface EasyBlock {
   purchase_returns_count?: number;
   supplier_payments_paisa?: number;
   supplier_payments_count?: number;
+  /** (Dec 31, 2026) Branch view: the current sessions' own
+   *  cash sale for the drawer chain (the day total stays in
+   *  the sales sections). Absent in a counter view, whose
+   *  bucket is the session already. */
+  cash_sale_paisa?: number;
+  manual_return_refunds_paisa?: number;
   float_paisa: number;
   safe_drops_paisa: number;
   bank_deposits_paisa: number;
@@ -362,7 +368,7 @@ export function EasySummary({
       {easy.float_paisa > 0 && (
         <Row label="Opening float" value={formatPaisa(easy.float_paisa)} compact={compact} />
       )}
-      <Row label="Cash sale" value={formatPaisa(bucket.cash_paisa)} cashFlow="in" compact={compact} />
+      <Row label="Cash sale" value={formatPaisa(easy.cash_sale_paisa ?? bucket.cash_paisa)} cashFlow="in" compact={compact} />
       {easy.money_received_paisa > 0 && (
         <Row
           label="Cash received from customers"
@@ -394,6 +400,14 @@ export function EasySummary({
         <Row
           label="Less: Supplier payments (cash)" red
           value={`− ${formatPaisa(easy.supplier_payments_paisa ?? 0)}`}
+          cashFlow="out"
+          compact={compact}
+        />
+      )}
+      {(easy.manual_return_refunds_paisa ?? 0) > 0 && (
+        <Row
+          label="Less: Manual return refunds" red
+          value={`− ${formatPaisa(easy.manual_return_refunds_paisa ?? 0)}`}
           cashFlow="out"
           compact={compact}
         />

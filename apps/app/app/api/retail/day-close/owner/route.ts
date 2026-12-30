@@ -42,6 +42,7 @@ import {
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { drawerCounterKey } from "@/lib/retail-drawer-attribution";
 import { fetchRangeDrawerBuckets } from "@/lib/retail-cash-counts-store";
+import { fetchRangeDrawerBreakdowns } from "@/lib/retail-day-drawer-breakdown";
 
 // GET /api/retail/day-close/owner?from=YYYY-MM-DD&to=YYYY-MM-DD&branch=<id|all>
 // — Owner Shift Close (owner Dec 9, 2026 ~19:44: "ak day close ham ny
@@ -262,7 +263,6 @@ export async function GET(req: Request) {
         num(r.total),
       ]),
     );
-    const floatPaisa = [...floatByCounter.values()].reduce((a, b) => a + b, 0);
     const movVals: unknown[] = [from, to];
     const movRes = await client.query(
       `SELECT branch_id, counter_no, kind, payment_method, COALESCE(SUM(amount_paisa), 0) AS total
@@ -288,31 +288,11 @@ export async function GET(req: Request) {
       if (r.kind === "owner_cash_out" && r.payment_method === "cash") { ownerCashOutPaisa += num(r.total); mc.ownerOut += num(r.total); }
       movementsByCounter.set(cn, mc);
     }
-    // (225, owner Dec 10) Receiving by TYPE — Day Close names
-    // kis cheez ki receiving hai, same total as the drawer line.
-    const recTypeVals: unknown[] = [from, to];
-    const recTypeRes = await client.query(
-      `SELECT CASE WHEN h.id IS NOT NULL THEN 'Head Office — ' || h.name
-                   WHEN a.code = '3000' THEN 'ACC Account'
-                   ELSE COALESCE(a.name, 'Other Income') END AS type_name,
-              COALESCE(SUM(g.total), 0) AS total, SUM(g.n)::int AS n
-         FROM (SELECT account_head_id, h_office_account_id, SUM(amount_paisa) AS total,
-                      count(*)::int AS n
-                 FROM retail_cash_movements
-                WHERE kind = 'receiving' AND payment_method = 'cash'
-                  AND ${businessShiftDateSql("business_date", "created_at", shift)} >= $1::date AND ${businessShiftDateSql("business_date", "created_at", shift)} <= $2::date
-                  AND source_cash_count_id IS NULL${branchCond("branch_id", recTypeVals)}
-                GROUP BY account_head_id, h_office_account_id) g
-         LEFT JOIN accounts a ON a.id = g.account_head_id
-         LEFT JOIN h_office_accounts h ON h.id = g.h_office_account_id
-        GROUP BY 1 ORDER BY total DESC`,
-      recTypeVals,
-    );
-    const receivingByType = recTypeRes.rows.map((r) => ({
-      type_name: r.type_name as string,
-      total_paisa: num(r.total),
-      count: num(r.n),
-    }));
+    // (225, owner Dec 10) Receiving by TYPE — the drawer
+    // section's split now comes from the current sessions'
+    // breakdowns (see the drawer object below), so the split
+    // sums to the session Receiving line exactly; the old
+    // range-wide query is gone.
     // (226, owner Dec 10 ~04:02) Har entry exact naam — ACC Day
     // Close bhi generic row nahi dikhata.
     const entryVals: unknown[] = [from, to];
@@ -371,7 +351,7 @@ export async function GET(req: Request) {
     }));
     const countVals: unknown[] = [from, to];
     const countsRes = await client.query(
-      `SELECT c.branch_id, c.counter_no, c.business_date, c.counted_cash_paisa,
+      `SELECT c.id, c.branch_id, c.counter_no, c.business_date, c.counted_cash_paisa,
               c.expected_cash_paisa, c.variance_paisa, c.float_paisa,
               c.deposit_paisa, c.next_float_paisa,
               u.full_name AS counted_by_name, b.name AS branch_name
@@ -383,19 +363,45 @@ export async function GET(req: Request) {
         ORDER BY c.business_date DESC, c.created_at DESC`,
       branchId !== null ? [...countVals, branchId] : countVals,
     );
+    // (Owner Dec 31, 2026 — Day Close breakdown truth) The
+    // current session per (branch, counter) over the range, with
+    // its own component lines. Fetched before the closes list so
+    // the list and the counted/difference lines can read ONLY
+    // the current sessions: before this, the closes list and
+    // Counted cash showed the latest counted row of the range —
+    // on a close + reopen day that was the PREVIOUS session's
+    // count (live: Counted Rs 850 / Difference Rs 0 under a
+    // should-have of Rs 865 for a session still open).
+    const rangeDrawerBuckets = await fetchRangeDrawerBuckets(
+      client,
+      from,
+      to,
+      branchId,
+    );
+    const rangeBreakdowns = await fetchRangeDrawerBreakdowns(
+      client,
+      from,
+      to,
+      branchId,
+    );
+    const currentCountRowIds = new Set(
+      [...rangeDrawerBuckets.values()]
+        .map((b) => b.row_id)
+        .filter((id): id is string => id !== null),
+    );
     const seen = new Set<string>();
     const closes: Record<string, unknown>[] = [];
-    let countedTotal: number | null = null;
-    let varianceTotal: number | null = null;
     for (const r of countsRes.rows) {
+      // Only the CURRENT session's own close is listed — an
+      // earlier session's close belongs to that session's record
+      // (Counter History), never under today's drawer.
+      if (!currentCountRowIds.has(r.id as string)) continue;
       const key = `${(r.branch_id as string | null) ?? ""}::${num(r.counter_no)}::${String(r.business_date).slice(0, 10)}`;
       if (seen.has(key)) continue;
       seen.add(key);
       const counted = num(r.counted_cash_paisa);
       const variance =
         r.variance_paisa === null ? null : num(r.variance_paisa);
-      countedTotal = (countedTotal ?? 0) + counted;
-      if (variance !== null) varianceTotal = (varianceTotal ?? 0) + variance;
       closes.push({
         branch_id: (r.branch_id as string | null) ?? null,
         branch_name: (r.branch_name as string | null) ?? null,
@@ -432,12 +438,8 @@ export async function GET(req: Request) {
     // earlier sessions' sales twice (they were counted into
     // the float at each close). The range sales totals stay
     // range-wide; only the should-have is session-based.
-    const rangeDrawerBuckets = await fetchRangeDrawerBuckets(
-      client,
-      from,
-      to,
-      branchId,
-    );
+    // (Dec 31) The buckets + breakdowns are fetched above,
+    // before the closes list.
     // (Dec 15 audit) Branch tie labelled: Σ counter drawers +
     // owner/unattributed = cash_you_should_have_paisa exact.
     // A counter WITH session rows reads its current session's
@@ -465,20 +467,25 @@ export async function GET(req: Request) {
             const attr = drawerData.attribution.countersByBranch.get(key);
             const mc = movementsByCounter.get(key);
             const bucket = rangeDrawerBuckets.get(key);
+            // (Owner Dec 31, 2026) With a session breakdown, the
+            // counter's component lines are its CURRENT
+            // session's own — the day recipe below survives only
+            // for a counter that sold without any session.
+            const bd = rangeBreakdowns.get(key);
             return {
               counter_no: cn,
               branch_id: branchId,
               branch_name:
                 meta.branches.find((b) => b.id === branchId)?.name ?? null,
-              float_paisa: bucket?.float_paisa ?? floatByCounter.get(key) ?? 0,
-              cash_sale_paisa: cashSale,
-              money_received_paisa: attr?.customer_receipts_paisa ?? 0,
-              receiving_paisa: mc?.receiving ?? 0,
-              owner_cash_out_paisa: mc?.ownerOut ?? 0,
-              expenses_paisa: attr?.expenses_paisa ?? 0,
-              supplier_payments_paisa: attr?.supplier_payments_paisa ?? 0,
-              safe_drops_paisa: mc?.drops ?? 0,
-              bank_deposits_paisa: mc?.deposits ?? 0,
+              float_paisa: bd?.float_paisa ?? bucket?.float_paisa ?? floatByCounter.get(key) ?? 0,
+              cash_sale_paisa: bd?.cash_sale_paisa ?? cashSale,
+              money_received_paisa: bd?.money_received_paisa ?? attr?.customer_receipts_paisa ?? 0,
+              receiving_paisa: bd?.receiving_paisa ?? mc?.receiving ?? 0,
+              owner_cash_out_paisa: bd?.owner_cash_out_paisa ?? mc?.ownerOut ?? 0,
+              expenses_paisa: bd?.expenses_paisa ?? attr?.expenses_paisa ?? 0,
+              supplier_payments_paisa: bd?.supplier_payments_paisa ?? attr?.supplier_payments_paisa ?? 0,
+              safe_drops_paisa: bd?.safe_drops_paisa ?? mc?.drops ?? 0,
+              bank_deposits_paisa: bd?.bank_deposits_paisa ?? mc?.deposits ?? 0,
               drawer_paisa: bucket
                 ? bucket.expected_paisa
                 : cashYouShouldHavePaisa({
@@ -507,20 +514,78 @@ export async function GET(req: Request) {
           },
         };
     })();
+    // (Owner Dec 31, 2026 — Day Close breakdown truth) The
+    // drawer section's lines are the CURRENT sessions'
+    // components, summed over counters + the unattributed
+    // line, so the printed chain adds up to the should-have
+    // exactly: float + cash sale + received + receiving
+    // − Head Office − expenses − supplier payments
+    // − manual return refunds − drops − deposits
+    // = Σ counters' current-session drawers + unattributed.
+    // Before this the lines were range-wide (the whole day's
+    // cash sale under the last session's float), so the chain
+    // demanded the day twice while the headline did not.
+    // Counted / Difference follow the same rule: they exist
+    // only when EVERY counter's current session is itself
+    // counted — an open session has no count, and an earlier
+    // session's count is never shown in its place.
+    const ctrSum = (pick: (c: (typeof drawerAttribution.counters)[number]) => number) =>
+      drawerAttribution.counters.reduce((sum, c) => sum + pick(c), 0);
+    const unattr = drawerData.attribution.unattributed;
+    const countedBreakdowns = drawerAttribution.counters.map((c) =>
+      rangeBreakdowns.get(drawerCounterKey(c.branch_id, c.counter_no)),
+    );
+    const countedComplete =
+      countedBreakdowns.length > 0 &&
+      countedBreakdowns.every((bd) => bd !== undefined && bd.counted_paisa !== null);
+    const countedTotal = countedComplete
+      ? countedBreakdowns.reduce((sum, bd) => sum + (bd?.counted_paisa ?? 0), 0)
+      : null;
+    const varianceTotal = countedComplete
+      ? countedBreakdowns.reduce((sum, bd) => sum + (bd?.variance_paisa ?? 0), 0)
+      : null;
+    // Receiving by type follows the sessions too — but only
+    // when every counter that received has a session
+    // breakdown; otherwise the section falls back to the one
+    // plain Receiving line (the UI renders the single line
+    // when this list is empty), never a day-wide split that
+    // would break the chain.
+    const receivingSplitComplete = drawerAttribution.counters.every(
+      (c) =>
+        c.receiving_paisa === 0 ||
+        rangeBreakdowns.has(drawerCounterKey(c.branch_id, c.counter_no)),
+    );
+    const sessionReceivingByType = (() => {
+      if (!receivingSplitComplete) return [];
+      const byType = new Map<string, { type_name: string; total_paisa: number; count: number }>();
+      for (const bd of rangeBreakdowns.values()) {
+        for (const t of bd.receiving_by_type) {
+          const cur = byType.get(t.type_name) ?? { type_name: t.type_name, total_paisa: 0, count: 0 };
+          cur.total_paisa += t.total_paisa;
+          cur.count += t.count;
+          byType.set(t.type_name, cur);
+        }
+      }
+      return [...byType.values()].sort((a, b) => b.total_paisa - a.total_paisa);
+    })();
     const drawer = {
-      float_paisa: floatPaisa,
-      cash_sale_paisa: cashSalePaisa,
-      money_received_paisa: customerReceipts.byMethod.cash ?? 0,
-      receiving_paisa: receivingPaisa,
-      receiving_by_type: receivingByType,
+      float_paisa: ctrSum((c) => c.float_paisa),
+      cash_sale_paisa: ctrSum((c) => c.cash_sale_paisa),
+      money_received_paisa:
+        ctrSum((c) => c.money_received_paisa) + unattr.customer_receipts_paisa,
+      receiving_paisa: ctrSum((c) => c.receiving_paisa),
+      receiving_by_type: sessionReceivingByType,
       purchase_returns_paisa: purchaseReturnsPaisa,
       purchase_returns_count: purchaseReturnsCount,
       money_entries: moneyEntries,
-      owner_cash_out_paisa: ownerCashOutPaisa,
-      cash_expenses_paisa: cashExpensesDrawer,
-      cash_supplier_payments_paisa: supplierPayments.byMethod.cash ?? 0,
-      safe_drops_paisa: safeDropsPaisa,
-      bank_deposits_paisa: bankDepositsPaisa,
+      owner_cash_out_paisa: ctrSum((c) => c.owner_cash_out_paisa),
+      cash_expenses_paisa:
+        ctrSum((c) => c.expenses_paisa) + unattr.expenses_paisa,
+      cash_supplier_payments_paisa:
+        ctrSum((c) => c.supplier_payments_paisa) + unattr.supplier_payments_paisa,
+      manual_return_refunds_paisa: unattr.manual_return_refunds_paisa,
+      safe_drops_paisa: ctrSum((c) => c.safe_drops_paisa),
+      bank_deposits_paisa: ctrSum((c) => c.bank_deposits_paisa),
       // (Owner Dec 30, 2026) The should-have IS the drawer
       // tie: Σ counters' current-session drawers + the
       // unattributed line (see drawerAttribution above).

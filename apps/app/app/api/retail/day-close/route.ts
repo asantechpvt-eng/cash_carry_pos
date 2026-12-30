@@ -32,6 +32,7 @@ import {
 } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 import { cashCountOriginForRuntime, fetchDayDrawerBuckets, fetchSessionBoundary } from "@/lib/retail-cash-counts-store";
+import { fetchDayDrawerBreakdowns } from "@/lib/retail-day-drawer-breakdown";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { pickTillCounterNo } from "@/lib/retail-device-counter";
 import {
@@ -652,6 +653,16 @@ export async function GET(req: Request) {
     const drawerBuckets = await fetchDayDrawerBuckets(client, date, {
       branchId: scope.branchId,
     });
+    // (Owner Dec 31, 2026 — Day Close breakdown truth) The
+    // current sessions' component lines, for the branch view's
+    // drawer chain: the chain's lines must be the sessions'
+    // own so they add up to the should-have (see the easy
+    // block below). Counter views keep their boundary-scoped
+    // figures and never read these.
+    const drawerBreakdowns =
+      viewCounters === null
+        ? await fetchDayDrawerBreakdowns(client, date, scope.branchId)
+        : new Map();
     for (const [key, bucket] of drawerBuckets) {
       if (
         viewCounters === null ||
@@ -794,6 +805,11 @@ export async function GET(req: Request) {
             const attr = drawerData.attribution.countersByBranch.get(key);
             const mc = movementsByCounter.get(key);
             const bucket = drawerBuckets.get(key);
+            // (Owner Dec 31, 2026) Branch view: the counter's
+            // component lines are its CURRENT session's own
+            // (drawerBreakdowns is empty in a counter view,
+            // whose figures are boundary-scoped already).
+            const bd = drawerBreakdowns.get(key);
             const drawerPaisa = bucket
               ? bucket.expected_paisa
               : cashYouShouldHavePaisa({
@@ -812,15 +828,15 @@ export async function GET(req: Request) {
               branch_id: branchId,
               branch_name:
                 meta.branches.find((b) => b.id === branchId)?.name ?? null,
-              float_paisa: floatByCounter.get(key) ?? 0,
-              cash_sale_paisa: cashSale,
-              money_received_paisa: attr?.customer_receipts_paisa ?? 0,
-              receiving_paisa: mc?.receiving ?? 0,
-              owner_cash_out_paisa: mc?.ownerOut ?? 0,
-              expenses_paisa: attr?.expenses_paisa ?? 0,
-              supplier_payments_paisa: attr?.supplier_payments_paisa ?? 0,
-              safe_drops_paisa: mc?.drops ?? 0,
-              bank_deposits_paisa: mc?.deposits ?? 0,
+              float_paisa: bd?.float_paisa ?? floatByCounter.get(key) ?? 0,
+              cash_sale_paisa: bd?.cash_sale_paisa ?? cashSale,
+              money_received_paisa: bd?.money_received_paisa ?? attr?.customer_receipts_paisa ?? 0,
+              receiving_paisa: bd?.receiving_paisa ?? mc?.receiving ?? 0,
+              owner_cash_out_paisa: bd?.owner_cash_out_paisa ?? mc?.ownerOut ?? 0,
+              expenses_paisa: bd?.expenses_paisa ?? attr?.expenses_paisa ?? 0,
+              supplier_payments_paisa: bd?.supplier_payments_paisa ?? attr?.supplier_payments_paisa ?? 0,
+              safe_drops_paisa: bd?.safe_drops_paisa ?? mc?.drops ?? 0,
+              bank_deposits_paisa: bd?.bank_deposits_paisa ?? mc?.deposits ?? 0,
               drawer_paisa: drawerPaisa,
             };
           });
@@ -846,23 +862,62 @@ export async function GET(req: Request) {
           },
         };
     })();
+    // (Owner Dec 31, 2026 — Day Close breakdown truth) Branch
+    // view: the drawer chain's lines are the CURRENT sessions'
+    // components (Σ attribution counters, whose components the
+    // breakdowns above replaced, + the unattributed line), so
+    // the chain adds up to the should-have below. Before this
+    // the branch chain mixed the current sessions' float with
+    // the WHOLE day's cash sale and day-wide money — the same
+    // double-count the owner page showed. A counter view (My
+    // Today) is boundary-scoped already and keeps its figures.
+    const branchChain =
+      viewCounters === null
+        ? {
+            expenses_paisa:
+              attribution.counters.reduce((s, c) => s + c.expenses_paisa, 0) +
+              attribution.unattributed.expenses_paisa,
+            money_received_paisa:
+              attribution.counters.reduce((s, c) => s + c.money_received_paisa, 0) +
+              attribution.unattributed.money_received_paisa,
+            supplier_payments_paisa:
+              attribution.counters.reduce((s, c) => s + c.supplier_payments_paisa, 0) +
+              attribution.unattributed.supplier_payments_paisa,
+            receiving_paisa:
+              attribution.counters.reduce((s, c) => s + c.receiving_paisa, 0),
+            owner_cash_out_paisa:
+              attribution.counters.reduce((s, c) => s + c.owner_cash_out_paisa, 0),
+            safe_drops_paisa:
+              attribution.counters.reduce((s, c) => s + c.safe_drops_paisa, 0),
+            bank_deposits_paisa:
+              attribution.counters.reduce((s, c) => s + c.bank_deposits_paisa, 0),
+            float_paisa:
+              attribution.counters.reduce((s, c) => s + c.float_paisa, 0),
+            cash_sale_paisa:
+              attribution.counters.reduce((s, c) => s + c.cash_sale_paisa, 0),
+            manual_return_refunds_paisa:
+              attribution.unattributed.manual_return_refunds_paisa,
+          }
+        : null;
     const easy = {
-      expenses_paisa: expensesPaisa,
+      expenses_paisa: branchChain?.expenses_paisa ?? expensesPaisa,
       expenses_count: countKind("expense"),
-      money_received_paisa: moneyReceivedPaisa,
+      money_received_paisa: branchChain?.money_received_paisa ?? moneyReceivedPaisa,
       money_received_count: countKind("customer_receipt"),
-      receiving_paisa: receivingPaisa,
+      receiving_paisa: branchChain?.receiving_paisa ?? receivingPaisa,
       receiving_count: num(receivingCountRes.rows[0]?.n),
       receiving_by_type: receivingByType,
       purchase_returns_paisa: num(prRes.rows[0]?.total),
       purchase_returns_count: num(prRes.rows[0]?.n),
       money_entries: moneyEntries,
-      owner_cash_out_paisa: ownerCashOutPaisa,
-      supplier_payments_paisa: supplierPaymentsPaisa,
+      owner_cash_out_paisa: branchChain?.owner_cash_out_paisa ?? ownerCashOutPaisa,
+      supplier_payments_paisa: branchChain?.supplier_payments_paisa ?? supplierPaymentsPaisa,
       supplier_payments_count: countKind("supplier_payment"),
-      float_paisa: floatPaisa,
-      safe_drops_paisa: safeDropsPaisa,
-      bank_deposits_paisa: bankDepositsPaisa,
+      float_paisa: branchChain?.float_paisa ?? floatPaisa,
+      cash_sale_paisa: branchChain?.cash_sale_paisa,
+      manual_return_refunds_paisa: branchChain?.manual_return_refunds_paisa,
+      safe_drops_paisa: branchChain?.safe_drops_paisa ?? safeDropsPaisa,
+      bank_deposits_paisa: branchChain?.bank_deposits_paisa ?? bankDepositsPaisa,
       // (Owner Dec 30, 2026) The should-have IS the drawer
       // tie below: Σ counters' current-session drawers +
       // the unattributed line (branch view). A counter view
