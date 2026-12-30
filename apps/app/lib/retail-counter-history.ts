@@ -170,7 +170,8 @@ export function assignSessionWindow(
     windowStart(a).localeCompare(windowStart(b)),
   );
   if (!at) return sorted[0];
-  for (const w of sorted) {
+  for (let i = 0; i < sorted.length; i++) {
+    const w = sorted[i];
     const start = windowStart(w);
     if (at < start) continue;
     // A carried-float row (never opened) is not a session
@@ -178,6 +179,16 @@ export function assignSessionWindow(
     // window hangs off it.
     if (!w.opened_at) continue;
     if (w.closed_at && at >= w.closed_at) continue;
+    // (Owner Dec 30, 2026 — hardening) The NEXT session's start
+    // also bounds this window: a closed row whose closed_at is
+    // missing (legacy / sync-replayed shapes) must never swallow
+    // the next session's bills — before this, such a window ran
+    // open-ended and the reopen session's sale landed in the
+    // closed session's bucket. With closed_at present the next
+    // start is never the tighter bound in honest data, so the
+    // proven paths are unchanged.
+    const next = sorted[i + 1];
+    if (next && at >= windowStart(next)) continue;
     return w;
   }
   return null;

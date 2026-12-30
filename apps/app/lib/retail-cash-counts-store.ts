@@ -334,16 +334,42 @@ export async function fetchSessionBoundary(
   counterNo: number,
   branchId?: string | null,
 ): Promise<string | null> {
+  // (Owner Dec 30, 2026 — LIVE gadbad) The open row was looked up
+  // with branch_id IS NOT DISTINCT FROM the caller's branch, so
+  // whenever the caller's view was branch-wide (branch param
+  // absent / "all" — the My Today popup does not always carry a
+  // branch) the lookup matched only NULL-branch rows, found
+  // nothing, and returned null: My Today then showed the WHOLE
+  // day's sales (99 bills, net = float + sale) on top of the new
+  // session's float — "Cash you should have" demanded the day
+  // twice. A counter's open session is a physical fact, not a
+  // view scope: find it by (date, counter, origin) — the exact
+  // branch's row first when a branch is given, otherwise the
+  // counter's one open row — and read the prior close from THAT
+  // row's own bucket. Two open rows for one counter number in
+  // different branches with no branch to choose by stay
+  // ambiguous (null), exactly as before.
   const res = await client.query(
-    `SELECT opened_at FROM retail_cash_counts
+    `SELECT opened_at, branch_id FROM retail_cash_counts
       WHERE business_date = $1::date AND counter_no = $2
-        AND branch_id IS NOT DISTINCT FROM $3
-        AND origin = $4 AND counted_cash_paisa IS NULL
+        AND origin = $3 AND counted_cash_paisa IS NULL
         AND opened_at IS NOT NULL
-      ORDER BY created_at DESC LIMIT 1`,
-    [businessDate, counterNo, branchId ?? null, cashCountOriginForRuntime()],
+      ORDER BY created_at DESC`,
+    [businessDate, counterNo, cashCountOriginForRuntime()],
   );
-  const openedAtRaw = (res.rows[0]?.opened_at as string | Date | null | undefined) ?? null;
+  if (res.rows.length === 0) return null;
+  let chosen: { opened_at: unknown; branch_id: string | null } | null = null;
+  if (branchId !== null && branchId !== undefined) {
+    chosen =
+      res.rows.find(
+        (r) => ((r.branch_id as string | null) ?? null) === branchId,
+      ) ?? null;
+  }
+  if (!chosen && res.rows.length === 1) {
+    chosen = res.rows[0] as { opened_at: unknown; branch_id: string | null };
+  }
+  if (!chosen) return null;
+  const openedAtRaw = (chosen.opened_at as string | Date | null | undefined) ?? null;
   if (!openedAtRaw) return null;
   const openedAt = openedAtRaw instanceof Date
     ? openedAtRaw.toISOString()
@@ -355,7 +381,7 @@ export async function fetchSessionBoundary(
         AND origin = $4 AND counted_cash_paisa IS NOT NULL
         AND created_at < $5::timestamptz
       LIMIT 1`,
-    [businessDate, counterNo, branchId ?? null, cashCountOriginForRuntime(), openedAt],
+    [businessDate, counterNo, chosen.branch_id ?? null, cashCountOriginForRuntime(), openedAt],
   );
   return prior.rowCount ? String(openedAt) : null;
 }

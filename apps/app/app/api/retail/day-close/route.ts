@@ -202,6 +202,25 @@ export async function GET(req: Request) {
     // after midnight up to 03:00 still belongs to yesterday's shift.
     const shift = await fetchShiftSettings(client);
     const date = dateParam ?? currentShiftDate(new Date(), shift);
+    // (Owner Dec 30, 2026 — the Rs 55 double count) A single
+    // counter's view is that counter's CURRENT session view
+    // (My Today): when the counter closed and reopened inside
+    // this business date, only bills rung at/after the reopen
+    // belong to the open session — the closed session's bills
+    // were settled in its close and carried forward as float.
+    // Branch / whole-day views stay day-wide and tie exact.
+    // The boundary is computed BEFORE the drawer attribution so
+    // the attributed money (expenses / supplier payments /
+    // customer receipts / manual refunds) is session-windowed
+    // too — before this, the attribution ran day-wide and a
+    // CLOSED session's expense/payment sat in the new session's
+    // My Today even when its bills no longer did (owner Dec 30
+    // live: reopened at counted 93,906, one bill of Rs 132, My
+    // Today showed the whole day — net 94,038, 99 bills).
+    const sessionBoundary =
+      scope.counterNo !== null
+        ? await fetchSessionBoundary(client, date, scope.counterNo, scope.branchId)
+        : null;
     // (Dec 15 audit group 2) Drawer attribution: cash expenses /
     // supplier payments / customer receipts / manual refunds
     // belong to the counter their actor was working, never to
@@ -215,6 +234,7 @@ export async function GET(req: Request) {
       date,
       date,
       scope.branchId,
+      sessionBoundary ? { windowStart: sessionBoundary } : undefined,
     );
     const scopedSessions =
       scope.branchId === null
@@ -253,17 +273,6 @@ export async function GET(req: Request) {
         : myCounters
       : scope.counterNo !== null
         ? [scope.counterNo]
-        : null;
-    // (Owner Dec 30, 2026 — the Rs 55 double count) A single
-    // counter's view is that counter's CURRENT session view
-    // (My Today): when the counter closed and reopened inside
-    // this business date, only bills rung at/after the reopen
-    // belong to the open session — the closed session's bills
-    // were settled in its close and carried forward as float.
-    // Branch / whole-day views stay day-wide and tie exact.
-    const sessionBoundary =
-      scope.counterNo !== null
-        ? await fetchSessionBoundary(client, date, scope.counterNo, scope.branchId)
         : null;
     const conditions: string[] = [
       `${shiftDateSql("s.created_at", shift)} = $1::date`,
