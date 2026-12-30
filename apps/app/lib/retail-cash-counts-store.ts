@@ -1178,27 +1178,26 @@ export async function fetchPendingPreviousCloses(
   // by hand because the counter never showed him the old
   // shift's closing step. The stale row's own branch still
   // drives its drawer figures below.
+  // (Owner Dec 30, 2026) NO bucket-coverage suppression: an
+  // earlier rule hid a stale open row whenever ANY counted
+  // row sat in a branch-compatible bucket for that date —
+  // but the pending-day list (Dec 29 rule) keeps such a day
+  // pending precisely BECAUSE the open row is still open, so
+  // the two disagreed and the counter was stranded: on the
+  // owner's Counter 1 the real 27 Dec session stayed open
+  // beside MAIN's stray counted row, the day showed pending
+  // on MAIN, yet the counter never offered the closing step
+  // and never blocked the next open — the old shift was
+  // invisible on the very machine that owned it. An open row
+  // is a live shift and is ALWAYS offered, counted neighbour
+  // or not; the step's save targets this exact row by id
+  // (targetCountId), so it can never land on the counted row
+  // the old rule worried about.
   const stale = await client.query(
     `SELECT id, business_date, branch_id, float_paisa FROM retail_cash_counts s
       WHERE s.business_date < $1::date AND s.counter_no = $2
         AND s.origin = $3
         AND s.opened_at IS NOT NULL AND s.counted_cash_paisa IS NULL
-        -- (Owner Dec 27, 2026) Pending is a BUCKET fact, not a
-        -- row fact: when any counted row already closed this
-        -- date+counter bucket (a duplicate session row, or a
-        -- branch-less close that landed beside a branch-stamped
-        -- row), the day IS closed — an older uncounted duplicate
-        -- must not keep the till blocked forever with a closing
-        -- screen whose saves land on the counted row.
-        AND NOT EXISTS (
-          SELECT 1 FROM retail_cash_counts c
-           WHERE c.business_date = s.business_date
-             AND c.counter_no = s.counter_no
-             AND c.origin = s.origin
-             AND c.counted_cash_paisa IS NOT NULL
-             AND (c.branch_id IS NOT DISTINCT FROM s.branch_id
-                  OR c.branch_id IS NULL OR s.branch_id IS NULL)
-        )
       ORDER BY s.business_date ASC, s.created_at ASC`,
     [args.businessDate, args.counterNo, cashCountOriginForRuntime()],
   );

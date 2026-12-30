@@ -1661,6 +1661,7 @@ export function PreviousShiftCloseStep({
   blind,
   manageCounter = false,
   canClearStuck = false,
+  currentSessionOpen = false,
   onClosed,
 }: {
   pending: PendingPreviousCloseInfo;
@@ -1675,6 +1676,12 @@ export function PreviousShiftCloseStep({
   /** (Owner Dec 27, 2026) The owner-only one-click escape shows
    *  only for the owner; the server enforces the same rule. */
   canClearStuck?: boolean;
+  /** (Owner Dec 30, 2026) Today's session is already open
+   *  beside the old one (parallel rows): the step is offered
+   *  anyway — closing the old shift here never touches
+   *  today's session — and the heading says so instead of
+   *  claiming a new shift is waiting to open. */
+  currentSessionOpen?: boolean;
   onClosed: (closed: { countedPaisa: number; nextFloatPaisa: number | null }) => void;
 }) {
   const [countedRs, setCountedRs] = useState("");
@@ -1767,8 +1774,10 @@ export function PreviousShiftCloseStep({
     <div>
       <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-base font-bold text-ink">
         Close the previous shift first — {tillLabel(counterNo)}&apos;s shift of{" "}
-        {shiftDateLabel(pending.business_date)} is still open. The new shift can
-        open only after this closing is saved.
+        {shiftDateLabel(pending.business_date)} is still open.{" "}
+        {currentSessionOpen
+          ? "Close it here — today's session stays open and is not affected."
+          : "The new shift can open only after this closing is saved."}
         {pendingCount > 1
           ? ` ${pendingCount} previous shifts are waiting — oldest first.`
           : ""}
@@ -2052,7 +2061,7 @@ export function SessionCard({
           {session.opened_by_name ? ` · opened by ${session.opened_by_name}` : ""}
         </p>
       )}
-      {pendingCloses.length > 0 && session.state !== "open" && (
+      {pendingCloses.length > 0 && (
         <PreviousShiftCloseStep
           pending={pendingCloses[0]}
           pendingCount={pendingCloses.length}
@@ -2061,6 +2070,7 @@ export function SessionCard({
           blind={blindClose}
           manageCounter={manageCounter}
           canClearStuck={canClearStuck}
+          currentSessionOpen={session.state === "open"}
           onClosed={(closedInfo) => {
             setJustClosed(closedInfo);
             void load();
