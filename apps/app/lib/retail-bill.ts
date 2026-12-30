@@ -61,6 +61,35 @@ function sameNetPrice(
 
 export const roundQty = (qty: number) => Math.round(qty * 1000) / 1000;
 
+/** (Dec 30, 2026 — owner video: grid QTY "0.250" type karne par
+ *  field 0.2 par atak gaya, teesra decimal andar nahi gaya aur
+ *  total adhoori miqdar par bana) The text a qty box may hold
+ *  while typing: an optional sign (return lines), digits, and
+ *  ONE dot with AT MOST 3 decimal places — the 3dp the quantity
+ *  columns store (numeric(14,3)). Half-typed shapes ("" / "-" /
+ *  "." / "0.") are allowed so the cashier can keep typing; a
+ *  4th decimal digit is refused at the keystroke, so the typed
+ *  quantity is NEVER silently rounded or truncated into a
+ *  different quantity later — what is typed is exactly what
+ *  commits, displays, prints and deducts from stock. */
+export function isQtyTextAllowed(
+  text: string,
+  allowNegative: boolean,
+): boolean {
+  return allowNegative
+    ? /^-?\d*(\.\d{0,3})?$/.test(text)
+    : /^\d*(\.\d{0,3})?$/.test(text);
+}
+
+/** The quantity a qty box's current text commits: a complete
+ *  number only (half-typed shapes commit nothing yet). Zero is
+ *  the caller's deliberate-remove signal, exactly as before. */
+export function qtyFromText(text: string): number | null {
+  if (text.trim() === "") return null;
+  const n = Number(text);
+  return Number.isFinite(n) ? n : null;
+}
+
 export interface AddBillLineOptions {
   /** (190, Candela D13 "Distinct Item") When true, an add NEVER
    *  merges: every scan starts its own line, even when the same

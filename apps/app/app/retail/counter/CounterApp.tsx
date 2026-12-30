@@ -183,9 +183,11 @@ import {
   computeBillDiscountPaisa,
   convertLineUnitQty,
   formatBillQty,
+  isQtyTextAllowed,
   multiSumForProduct,
   parseBillDiscountInput,
   qtyFromAmountPaisa,
+  qtyFromText,
   receiptPercentBasePaisa,
   roundQty,
   totalBillUnits,
@@ -263,7 +265,7 @@ import {
   type RawRetailSale,
   type RetailReceipt as RetailReceiptData,
 } from "@/lib/retail-receipt";
-import { saleBillRef, saleMethodDisplay, type RetailSaleSummaryRow } from "@/lib/retail-sales-page";
+import { saleSlipRef, saleMethodDisplay, type RetailSaleSummaryRow } from "@/lib/retail-sales-page";
 import {
   ManualReturnModal,
   ReturnModal,
@@ -703,15 +705,21 @@ function LineQtyInput({
       onFocus={() => setText(String(qty))}
       onBlur={() => {
         if (text !== null && text.trim() !== "") {
-          const n = Number(text);
-          if (Number.isFinite(n) && n === 0) onQty(0);
+          const n = qtyFromText(text);
+          if (n !== null && n === 0) onQty(0);
         }
         setText(null);
       }}
       onChange={(e) => {
+        // (Dec 30, 2026) Same 3-decimal text guard as the
+        // Classic grid cell: a 4th decimal digit is refused at
+        // the keystroke, so the typed quantity is exactly the
+        // committed quantity — never silently rounded into a
+        // different one (owner: miqdar kahin badle nahi).
+        if (!isQtyTextAllowed(e.target.value, allowNegative)) return;
         setText(e.target.value);
-        const n = Number(e.target.value);
-        if (Number.isFinite(n) && (allowNegative ? n !== 0 : n > 0)) onQty(n);
+        const n = qtyFromText(e.target.value);
+        if (n !== null && (allowNegative ? n !== 0 : n > 0)) onQty(n);
       }}
       onKeyDown={(e) => {
         // The Minus KEY types "-" in a sale line's qty box —
@@ -3553,7 +3561,7 @@ export default function CounterApp() {
         setCardsVoidError(data?.error ?? "Voiding failed. Check the PIN and try again.");
         return;
       }
-      const ref = saleBillRef(cardsVoidTarget.id);
+      const ref = saleSlipRef(cardsVoidTarget);
       setCardsVoidTarget(null);
       setCardsVoidPin("");
       setCardsVoidReason("");
@@ -8256,12 +8264,20 @@ export default function CounterApp() {
         retailReceiptToReceiptData(receipt),
         false,
       );
+      // (Dec 30, 2026 — Print Last fix) A reprint must NOT arm
+      // lastReceipt: that state is Print Last's target, and it
+      // belongs to the last COMPLETED sale. Arming it here made
+      // Print Last re-print whichever old bill was last
+      // reprinted from Recent Bills / Bill Search instead of
+      // the newest completed bill (owner: shortcut dabane par
+      // sab se aakhir mein nikale gaye bill ki print ani
+      // chahiye, woh sahi nahi aa rahi thi). The Dec-16 rule
+      // (slip kabhi browser/PDF dialog mein nahi) removed the
+      // browser-fallback reason this arming existed for.
       if (sentTo) {
-        setLastReceipt(receipt);
         setNotice(`Receipt sent to ${sentTo}.`);
         return;
       }
-      setLastReceipt(receipt);
       setNotice(
         "Printer not connected — slip not printed. Connect the printer and use Print Last.",
       );
@@ -8412,7 +8428,7 @@ export default function CounterApp() {
       };
       setReturnTarget({
         saleId: sale.id,
-        billRef: saleBillRef(sale.id),
+        billRef: saleSlipRef(sale),
         totalPaisa: Number(detail.sale.total_paisa ?? sale.total_paisa),
         lines,
         mode,
@@ -9638,7 +9654,7 @@ export default function CounterApp() {
           onReprintSale={reprintSale}
           onA4Sale={openA4ForSale}
           onA4Last={openA4ForLast}
-          onPrintLast={printLast}
+          onPrintLast={printCurrentOrLast}
           canPrintLast={lastReceipt !== null || recentSales.length > 0}
           invoicePrinter={invoicePrinter}
           labelPrinter={labelPrinter}
@@ -11693,7 +11709,7 @@ export default function CounterApp() {
           >
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-ink">
-                Void bill {saleBillRef(cardsVoidTarget.id)}
+                Void bill {saleSlipRef(cardsVoidTarget)}
               </h2>
               <DialogCloseButton
                 onClose={() => setCardsVoidTarget(null)}

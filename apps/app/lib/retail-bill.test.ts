@@ -11,9 +11,11 @@ import {
   duplicateRateLine,
   convertLineUnitQty,
   formatBillQty,
+  isQtyTextAllowed,
   multiSumForProduct,
   parseBillDiscountInput,
   qtyFromAmountPaisa,
+  qtyFromText,
   receiptPercentBasePaisa,
   resolveBillDiscountPaisa,
   totalBillUnits,
@@ -637,4 +639,58 @@ test("merge per mode: dono lines hon to wholesale add wholesale mein, retail DIS
     bill.reduce((a, l) => a + l.qty * (l.netUnitPricePaisa ?? 0), 0),
     80000,
   );
+});
+
+test("qty text guard: 0.250 types fully, a 4th decimal is refused (Dec 30, owner video)", () => {
+  // The exact keystroke sequence from the owner's video: the
+  // field must accept every step of "0.250" and commit 0.25 —
+  // never stick at 0.2.
+  const steps = ["0", "0.", "0.2", "0.25", "0.250"];
+  for (const s of steps) {
+    assert.equal(isQtyTextAllowed(s, true), true, `step ${s}`);
+    assert.equal(isQtyTextAllowed(s, false), true, `step ${s}`);
+  }
+  assert.equal(qtyFromText("0.250"), 0.25);
+  assert.equal(qtyFromText("0.2"), 0.2);
+  // Other fractional quantities the owner named.
+  for (const s of ["0.5", "1.25", "2.500", ".25", "12", "0.001"]) {
+    assert.equal(isQtyTextAllowed(s, false), true, s);
+  }
+  assert.equal(qtyFromText("2.500"), 2.5);
+  assert.equal(qtyFromText("1.25"), 1.25);
+  // A 4th decimal digit never enters — the quantity can never
+  // be silently rounded into a different one downstream.
+  assert.equal(isQtyTextAllowed("0.2505", false), false);
+  assert.equal(isQtyTextAllowed("1.2345", true), false);
+  // Garbage never enters either.
+  assert.equal(isQtyTextAllowed("0.25a", false), false);
+  assert.equal(isQtyTextAllowed("1,5", false), false);
+  assert.equal(isQtyTextAllowed("1.2.3", false), false);
+  // Negative (return lines) only where allowed.
+  assert.equal(isQtyTextAllowed("-0.25", true), true);
+  assert.equal(isQtyTextAllowed("-0.25", false), false);
+  assert.equal(isQtyTextAllowed("-", true), true);
+  // Half-typed shapes commit nothing yet.
+  assert.equal(qtyFromText(""), null);
+  assert.equal(qtyFromText("0."), 0);
+});
+
+test("qty typing simulation: every keystroke of 0.250 lands, line ends at 0.25 (Dec 30)", () => {
+  // Mirror of the qty cells' commit rule (GridQtyInput /
+  // LineQtyInput): guarded text stands as typed; a complete
+  // positive number commits through updateBillLineQty.
+  let lines = [line("a", "pista", 1)];
+  let text = "";
+  for (const ch of "0.250") {
+    const next = text + ch;
+    if (!isQtyTextAllowed(next, true)) continue;
+    text = next;
+    const n = qtyFromText(next);
+    if (n !== null && n !== 0) {
+      lines = updateBillLineQty(lines, "a", n);
+    }
+  }
+  assert.equal(text, "0.250");
+  assert.equal(lines[0].qty, 0.25);
+  assert.equal(formatBillQty(lines[0].qty), "0.25");
 });

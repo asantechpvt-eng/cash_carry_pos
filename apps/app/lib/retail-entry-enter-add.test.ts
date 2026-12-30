@@ -310,10 +310,10 @@ test("entry row: search half width + taller, QTY arrows visible, Wholesale focus
     classic.indexOf("function GridQtyInput({") + 2200,
   );
   assert.ok(
-    gridBlock.includes('type="number"') &&
-      gridBlock.includes("[&::-webkit-inner-spin-button]:opacity-100") &&
-      gridBlock.includes("defaultValue={String(qty)}"),
-    "the grid QTY cells show the same visible arrows (number input, uncontrolled, blur resyncs)",
+    gridBlock.includes('type="text"') &&
+      gridBlock.includes("isQtyTextAllowed") &&
+      gridBlock.includes("text ?? String(qty)"),
+    "the grid QTY cell is a text input whose raw text the component owns while focused, guarded to 3 decimals (Dec 30, 2026 — owner video: the number input's resync overwrote a mid-typing 0.25 with the earlier 0.2 commit; the Dec 2 native-arrow arrangement for the GRID cell is superseded by that bug, the entry QTY keeps its arrows above)",
   );
   assert.ok(
     counterApp.includes("Decrease quantity for") &&

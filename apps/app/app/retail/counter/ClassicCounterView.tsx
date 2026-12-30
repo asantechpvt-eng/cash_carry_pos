@@ -142,7 +142,9 @@ import {
 } from "@/lib/retail-schemes";
 import {
   formatBillQty,
+  isQtyTextAllowed,
   multiSumForProduct,
+  qtyFromText,
   type BillDiscountMode,
 } from "@/lib/retail-bill";
 import {
@@ -156,7 +158,7 @@ import {
   findNameEntryProducts,
 } from "@/lib/retail-classic-entry";
 import {
-  saleBillRef,
+  saleSlipRef,
   type RetailSaleSummaryRow,
 } from "@/lib/retail-sales-page";
 import {
@@ -916,14 +918,23 @@ function gridMinWidthFor(columns: { width: string }[]): number {
  *  cleanly (".25", "0.25", "1.5"). Commits only a complete
  *  positive number; a deliberate 0 removes the line on blur
  *  (the standing grid rule); blur resyncs.
- *  (Dec 2, owner add-on — "quantity field k arrow ni arahy") A
- *  NUMBER input with always-visible native spinner arrows, the
- *  same as the entry Qty box. UNCONTROLLED (defaultValue) so a
- *  leading "." survives — a controlled number input sanitises
- *  "." to "" and React writes that back mid-typing (".25"
- *  became 25, T1 drive A3). While focused the DOM owns the
- *  text; when not focused an effect resyncs it to the line's
- *  qty (merges / steppers / held-bill resume). */
+ *  (Dec 30, 2026 — owner video: "0.250" type karne par field
+ *  0.2 par atak gaya, teesra decimal andar nahi gaya, total
+ *  adhoori miqdar 0.2 par bana) The old NUMBER input is gone:
+ *  between the browser's own value sanitising and the
+ *  not-focused resync effect writing the last committed qty
+ *  back into the DOM, a mid-typing "0.25" could be overwritten
+ *  by the earlier commit "0.2" — the digit never landed and
+ *  the line total stayed on the partial quantity. The cell is
+ *  now a TEXT input whose raw text this component owns while
+ *  focused (the Cards LineQtyInput pattern): nothing writes
+ *  String(qty) back into a focused cell, ever. The text guard
+ *  (isQtyTextAllowed) admits at most the 3 decimal places the
+ *  quantity columns store, so the typed quantity is exactly
+ *  the committed quantity — no silent rounding, no truncation.
+ *  The native spinner arrows the number input carried are
+ *  gone with it; quantity is typed (the standing rule since
+ *  Dec 3: Plus never increments, qty is typed manually). */
 function GridQtyInput({
   qty,
   onQty,
@@ -947,35 +958,32 @@ function GridQtyInput({
    *  positive-only rule. */
   allowNegative?: boolean;
 }) {
-  const ref = useRef<HTMLInputElement>(null);
-  const [focused, setFocused] = useState(false);
-  useEffect(() => {
-    if (!focused && ref.current && ref.current.value !== String(qty)) {
-      ref.current.value = String(qty);
-    }
-  }, [qty, focused]);
+  const [text, setText] = useState<string | null>(null);
   return (
     <input
-      ref={ref}
-      className={`tnum h-[22px] w-full rounded-lg border border-line bg-panel px-2 text-center text-sm font-semibold outline-none [&::-webkit-inner-spin-button]:opacity-100 [&::-webkit-outer-spin-button]:opacity-100 ${
+      className={`tnum h-[22px] w-full rounded-lg border border-line bg-panel px-2 text-center text-sm font-semibold outline-none ${
         qty < 0 ? "text-red-300" : "text-ink"
       }`}
-      type="number"
-      step="any"
-      min={allowNegative ? undefined : "0"}
-      defaultValue={String(qty)}
-      onFocus={() => setFocused(true)}
+      type="text"
+      inputMode="decimal"
+      value={text ?? String(qty)}
+      onFocus={(e) => {
+        setText(String(qty));
+        e.currentTarget.select();
+      }}
       onBlur={() => {
-        const v = ref.current?.value ?? "";
-        if (v.trim() !== "") {
-          const n = Number(v);
-          if (Number.isFinite(n) && n === 0) onQty(0);
+        if (text !== null && text.trim() !== "") {
+          const n = qtyFromText(text);
+          if (n !== null && n === 0) onQty(0);
         }
-        setFocused(false);
+        setText(null);
       }}
       onChange={(e) => {
-        const n = Number(e.target.value);
-        if (Number.isFinite(n) && (allowNegative ? n !== 0 : n > 0)) onQty(n);
+        const v = e.target.value;
+        if (!isQtyTextAllowed(v, allowNegative)) return;
+        setText(v);
+        const n = qtyFromText(v);
+        if (n !== null && (allowNegative ? n !== 0 : n > 0)) onQty(n);
       }}
       onKeyDown={(e) => {
         if (e.key === "Enter") {
@@ -3014,7 +3022,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
       setVoidPin("");
       setVoidReason("");
       setReturnMsg(
-        `Bill ${saleBillRef(voidTarget.id)} voided — stock returned, bill reversed.`,
+        `Bill ${saleSlipRef(voidTarget)} voided — stock returned, bill reversed.`,
       );
       onRefreshRecentSales();
       // The void returns stock server-side, but the rail's On Hand
@@ -3035,7 +3043,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     if (!q) return list;
     return list.filter(
       (r) =>
-        saleBillRef(r.id).toLowerCase().includes(q) ||
+        saleSlipRef(r).toLowerCase().includes(q) ||
         (r.customer_name ?? "").toLowerCase().includes(q) ||
         String(r.total_paisa).includes(q),
     );
@@ -6164,7 +6172,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                       >
                         <span className="min-w-0 text-ink2">
                           <span className="block truncate">
-                            Bill {saleBillRef(s.id)} · {s.customer_name ?? "Walk-in"} ·{" "}
+                            Bill {saleSlipRef(s)} · {s.customer_name ?? "Walk-in"} ·{" "}
                             {s.item_count} item(s)
                           </span>
                           <span className="tnum block text-xs text-muted">
@@ -6229,7 +6237,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                 {canVoid && voidTarget && (
                   <div className="mt-2 rounded-[5px] border border-line bg-inset/40 p-2">
                     <p className="font-semibold text-ink">
-                      Void bill {saleBillRef(voidTarget.id)} (
+                      Void bill {saleSlipRef(voidTarget)} (
                       {formatPaisa(voidTarget.total_paisa)}
                       {voidTarget.customer_name ? `, ${voidTarget.customer_name}` : ""})
                     </p>

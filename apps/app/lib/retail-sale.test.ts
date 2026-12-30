@@ -60,6 +60,10 @@ test("line totals: integer paisa, fractional qty rounds to the nearest paisa", (
   assert.equal(computeLineTotalPaisa(10000, 2), 20000);
   assert.equal(computeLineTotalPaisa(333, 0.5), 167); // 166.5 -> 167
   assert.equal(computeLineTotalPaisa(10000, 0.25), 2500);
+  // (Dec 30, 2026 — owner video) 0.250 kg at Rs 4,000/kg is
+  // exactly Rs 1,000: the fractional quantity reaches the line
+  // total untruncated (0.2 would give Rs 800 — the bug).
+  assert.equal(computeLineTotalPaisa(400000, 0.25), 100000);
   assert.equal(lineBaseQty(2, 12), 24);
   assert.equal(lineBaseQty(0.5, 1), 0.5);
 });

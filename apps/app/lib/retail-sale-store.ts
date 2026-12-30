@@ -3121,6 +3121,17 @@ export interface RetailSaleSummary {
    *  (invoice_series, migration 260): bill lists tag every row
    *  Live/Offline so the two records never look mixed. */
   invoice_series: string;
+  /** (Dec 30, 2026 — owner: Searching and Printing par bills
+   *  hex jaisay code se dikh rahe thay, slip wala number nahi)
+   *  The sequential invoice number(s) for this bill: the live
+   *  invoice_no and the number actually printed on the
+   *  customer's slip (printed_invoice_no, 249). Bill lists show
+   *  the slip number via saleSlipRef — the summary query never
+   *  selected these, so every list fell back to the UUID hex
+   *  reference and a cashier holding a slip could not find the
+   *  bill by its printed number. */
+  invoice_no: number | null;
+  printed_invoice_no: number | null;
 }
 
 /**
@@ -3281,6 +3292,7 @@ export async function fetchRetailSaleSummaries(
             s.rate_type, s.salesperson_name,
             s.subtotal_paisa, s.discount_paisa, s.total_paisa,
             s.returned_paisa, s.counter_no, s.invoice_series,
+            s.invoice_no, s.printed_invoice_no,
             u.full_name AS cashier_name, b.name AS branch_name,
             (SELECT count(*)::int FROM retail_sale_items i WHERE i.sale_id = s.id) AS item_count,
             (SELECT COALESCE(sum(i.base_qty), 0) FROM retail_sale_items i WHERE i.sale_id = s.id) AS units,
@@ -3329,6 +3341,14 @@ export async function fetchRetailSaleSummaries(
       cashier_name: (r.cashier_name as string | null) ?? null,
       branch_name: (r.branch_name as string | null) ?? null,
       invoice_series: (r.invoice_series as string | null) ?? "live",
+      invoice_no:
+        r.invoice_no === null || r.invoice_no === undefined
+          ? null
+          : num(r.invoice_no),
+      printed_invoice_no:
+        r.printed_invoice_no === null || r.printed_invoice_no === undefined
+          ? null
+          : num(r.printed_invoice_no),
     };
   });
 }

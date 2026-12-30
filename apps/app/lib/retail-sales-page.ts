@@ -20,9 +20,11 @@
 //     paid → all paid; unpaid → all pending; partial → received
 //     paid, the rest pending. A voided bill counts in NO total.
 //
-// Bill No: retail_sales has no sequential bill number (037), so
-// the reference is billRefForSale (lib/retail-receipt.ts) — the
-// same 8-character reference printed on the receipt.
+// Bill No: the sequential invoice number the slip prints
+// (invoice_no / printed_invoice_no, 249) — saleSlipRef below.
+// The 8-character hex reference (billRefForSale,
+// lib/retail-receipt.ts) survives only as the fallback for
+// legacy bills that carry no invoice number at all.
 // Sale Type: the rate the bill was struck at — Retail or
 // Wholesale (rate_type), with the payment method alongside it.
 
@@ -69,6 +71,12 @@ export interface RetailSaleSummaryRow {
    *  (invoice_series). Optional: older payloads / test rows may
    *  lack it; lists tag the row Live/Offline from it. */
   invoice_series?: string | null;
+  /** (Dec 30, 2026) The bill's sequential invoice numbers —
+   *  the live invoice_no and the number printed on the
+   *  customer's slip (printed_invoice_no). Optional: older
+   *  payloads / test rows may lack them. */
+  invoice_no?: number | string | null;
+  printed_invoice_no?: number | string | null;
 }
 
 export interface SalePaidPending {
@@ -112,6 +120,26 @@ export function salePaidPending(row: {
 /** The bill reference printed on the receipt (no sequential number exists). */
 export function saleBillRef(saleId: string): string {
   return billRefForSale(saleId);
+}
+
+/** (Dec 30, 2026 — owner: Searching and Printing par bills ek
+ *  hex jaisay code se dikh rahe thay jo slip par chhapne walay
+ *  invoice number se match nahi karta tha; cashier slip wala
+ *  number dekh kar bill dhoondh hi nahi sakta tha) The number
+ *  on the CUSTOMER'S slip for a bill: the printed invoice
+ *  number when the bill carries one (an offline bill renumbered
+ *  by sync keeps its printed number — that is the slip the
+ *  customer is holding), else the live invoice number, else —
+ *  only for legacy bills with no invoice number at all — the
+ *  hex reference. Every bill list and bill header shows THIS,
+ *  so the screen always matches the slip, and the Transaction
+ *  ID search matches the same numbers (saleSearchClauses). */
+export function saleSlipRef(row: {
+  id: string;
+  invoice_no?: number | string | null;
+  printed_invoice_no?: number | string | null;
+}): string {
+  return billRefForSale(row.id, row.printed_invoice_no ?? row.invoice_no);
 }
 
 /** "Retail" / "Wholesale" — the rate the bill was struck at. */

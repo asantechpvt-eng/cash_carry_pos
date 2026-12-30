@@ -7,6 +7,7 @@ import { summarizeRetailSales } from "./retail-dashboard.ts";
 import {
   filterSaleRowsByCustomer,
   saleBillRef,
+  saleSlipRef,
   saleMethodDisplay,
   saleMethodLabel,
   salePaidPending as paidPending,
@@ -154,4 +155,20 @@ test("filterSaleRowsByCustomer matches names, walk-ins included", () => {
   assert.equal(filterSaleRowsByCustomer(rows, "ahmed").length, 2);
   assert.equal(filterSaleRowsByCustomer(rows, "walk").length, 1);
   assert.equal(filterSaleRowsByCustomer(rows, "").length, 3);
+});
+
+test("saleSlipRef: the customer's slip number wins over the hex ref (Dec 30)", () => {
+  const id = "11111111-2222-3333-4444-555555555555";
+  // Printed number (the slip in the customer's hand) wins.
+  assert.equal(saleSlipRef({ id, invoice_no: 140, printed_invoice_no: 105 }), "105");
+  // No printed number: the live invoice number shows.
+  assert.equal(saleSlipRef({ id, invoice_no: 140, printed_invoice_no: null }), "140");
+  assert.equal(saleSlipRef({ id, invoice_no: 140 }), "140");
+  // String numerics from pg coerce the same way.
+  assert.equal(saleSlipRef({ id, invoice_no: "57", printed_invoice_no: "57" }), "57");
+  // Legacy bill with no invoice number at all: hex fallback.
+  assert.equal(
+    saleSlipRef({ id, invoice_no: null, printed_invoice_no: null }),
+    "11111111".slice(0, 8).toUpperCase(),
+  );
 });

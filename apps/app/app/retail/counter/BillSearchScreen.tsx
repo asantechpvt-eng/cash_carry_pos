@@ -35,7 +35,7 @@ import { todayInKarachi } from "@/lib/retail-sale";
 import { billPaymentLines } from "@/lib/retail-whatsapp";
 import { WhatsAppBillButton } from "../components/WhatsAppBillButton";
 import {
-  saleBillRef,
+  saleSlipRef,
   saleMethodDisplay,
   type RetailSaleSummaryRow,
 } from "@/lib/retail-sales-page";
@@ -86,6 +86,11 @@ interface BillDetail {
   /** Owner/supervisor only — null for a cashier (server gate).
    *  Kept as the API contract; NOT rendered here (owner Nov 29). */
   profit_paisa: number | null;
+  /** (Dec 30, 2026) The bill's invoice numbers — the detail
+   *  read (SELECT *) already carried them; the header shows
+   *  the customer's slip number via saleSlipRef. */
+  invoice_no?: number | string | null;
+  printed_invoice_no?: number | string | null;
   items: BillDetailItem[];
 }
 
@@ -496,7 +501,7 @@ export function BillSearchScreen({
                   >
                     <span className="min-w-0">
                       <span className="tnum font-semibold">
-                        {saleBillRef(r.id)}
+                        {saleSlipRef(r)}
                       </span>{" "}
                       <span className="text-faint">
                         · Counter {r.counter_no ?? "—"} ·{" "}
@@ -566,7 +571,7 @@ export function BillSearchScreen({
                 </div>
                 <div className="flex flex-wrap items-center gap-2 px-3 pt-1.5 text-xs text-muted">
                   <span className="tnum font-semibold text-ink">
-                    Bill {saleBillRef(detail.id)}
+                    Bill {saleSlipRef(detail)}
                   </span>
                   <span>· {detail.customer_name ?? "Walk-in"}</span>
                   <span>· {saleMethodDisplay(detail.payment_method, detail.split_legs, formatPaisa)}</span>
@@ -726,7 +731,7 @@ export function BillSearchScreen({
               if (!detail) return;
               onReprintSale(detail.id);
               setPrintNote(
-                `Reprint sent for bill ${saleBillRef(detail.id)} — DUPLICATE copy.`,
+                `Reprint sent for bill ${saleSlipRef(detail)} — DUPLICATE copy.`,
               );
             }}
             title="Reprint this bill (always a DUPLICATE copy)"
@@ -739,7 +744,7 @@ export function BillSearchScreen({
           {detail !== null && detail.status !== "void" && (
             <WhatsAppBillButton
               shopName={detail.tenant_name}
-              billRef={saleBillRef(detail.id)}
+              billRef={saleSlipRef(detail)}
               dateLabel={`${karachiDate(detail.created_at)}, ${karachiTime(detail.created_at)}`}
               customerName={detail.customer_name}
               customerId={detail.customer_id}

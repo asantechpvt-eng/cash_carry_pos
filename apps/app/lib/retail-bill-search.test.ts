@@ -71,6 +71,18 @@ test("saleSearchClauses: numeric transaction ID also matches the counter number"
   assert.deepEqual(values, ["569930", 569930]);
 });
 
+test("saleSearchClauses: a typed slip number finds the bill by invoice_no / printed_invoice_no (Dec 30)", () => {
+  // The cashier types the number printed on the customer's
+  // slip into Transaction ID: it must match the live invoice
+  // number AND the printed (pre-renumber) number.
+  const { values, push } = pushRecorder();
+  const clauses = saleSearchClauses(push, "s", { txn: "105" });
+  assert.equal(clauses.length, 1);
+  assert.match(clauses[0], /OR s\.invoice_no = \$2/);
+  assert.match(clauses[0], /OR s\.printed_invoice_no = \$2/);
+  assert.deepEqual(values, ["105", 105]);
+});
+
 test("saleSearchClauses: item ID and item name filters are EXISTS contains-matches", () => {
   const { values, push } = pushRecorder();
   const clauses = saleSearchClauses(push, "s", {
@@ -135,7 +147,9 @@ function summaryRow(over: Record<string, unknown> = {}): Record<string, unknown>
 }
 
 test("fetchRetailSaleSummaries: search filters, paging and the new fields ride the one query", async () => {
-  const fake = new FakeClient([summaryRow()]);
+  const fake = new FakeClient([
+    summaryRow({ invoice_no: "140", printed_invoice_no: "105" }),
+  ]);
   const rows = await fetchRetailSaleSummaries(fake as unknown as PoolClient, {
     from: "2026-11-27",
     to: "2026-11-27",
@@ -158,6 +172,12 @@ test("fetchRetailSaleSummaries: search filters, paging and the new fields ride t
   assert.equal(rows[0].counter_no, 1);
   assert.equal(rows[0].cashier_name, "Admin User");
   assert.equal(rows[0].branch_name, "Main Branch");
+  // (Dec 30, 2026) The invoice numbers ride the summary too —
+  // without them every bill list fell back to the hex ref and
+  // the slip number never showed.
+  assert.match(sql, /s\.invoice_no, s\.printed_invoice_no/);
+  assert.equal(rows[0].invoice_no, 140);
+  assert.equal(rows[0].printed_invoice_no, 105);
   // Profit estimate unchanged: total − current cost.
   assert.equal(rows[0].profit_paisa, 22000 - 18000);
 });
