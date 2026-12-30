@@ -1293,6 +1293,29 @@ async function main() {
     try { printer.close(); } catch { /* already closed */ }
     throw e;
   }
+  // Cash Extra correction (owner Dec 30, 2026 — v1.1.192
+  // hardening): the ONE wrong Rs 155 Cash Extra entry from the
+  // 27 Dec card-only day. It runs HERE — on every start, whether
+  // the ready-cache above skipped the seed or not, on its own
+  // connection — because under 190/191 the seed's version-marker
+  // fast path and this launcher's ready cache could both skip
+  // the seed pass for a whole version, and the seed's silent
+  // catch buried the one attempt that did run, so the correction
+  // never applied on the owner's MAIN and nobody could see why.
+  // The runner logs its outcome on EVERY start (look for
+  // "[cash-extra-correction]" in this log) and writes
+  // cash-extra-correction.json in the app data folder. It never
+  // blocks startup.
+  try {
+    const { runDec30CashExtraCorrectionStandalone } = await import("./cash-extra-correction.mjs");
+    const urls = databaseUrls(env);
+    await runDec30CashExtraCorrectionStandalone(urls.admin, {
+      log: (m) => log(m),
+      resultFile: join(HOME_DIR, "cash-extra-correction.json"),
+    });
+  } catch (e) {
+    log(`[cash-extra-correction] runner failed to run: ${e?.message || e}`);
+  }
   recordMainStatus(HOME_DIR, { hostname: hostname() || null, ownerReady: false });
   if (mode === "setup") {
     await dailyBackup(binDir);

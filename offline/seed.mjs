@@ -234,7 +234,14 @@ export async function seedShop(adminUrl, offlineDir) {
       // the ONE wrong Cash Extra entry the Rs 0 settle wrote on
       // 27 Dec's card-only day. Keyed to that exact record —
       // a no-op on every other computer and after it has run.
-      await correctDec30CashExtra(client, tenantId).catch(() => {});
+      // The outcome is LOGGED, never swallowed (v1.1.192: the
+      // old silent catch is how this correction vanished on the
+      // owner's MAIN under 190/191), and the launcher ALSO runs
+      // it standalone on every start — this seed pass is only
+      // the second line of defence, never the only one.
+      await correctDec30CashExtra(client, tenantId)
+        .then((r) => console.log(`[cash-extra-correction] seed pass: ${JSON.stringify(r)}`))
+        .catch((e) => console.log(`[cash-extra-correction] seed pass failed: ${e?.message || e}`));
       // login.txt is the real name; migrate the old demo file.
       try {
         const oldFile = join(offlineDir, "demo-login.txt");
