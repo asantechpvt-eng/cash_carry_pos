@@ -23,7 +23,7 @@ import {
   resolveReportScope,
 } from "@/lib/retail-counter-session";
 import { parseCashCountBody, parseCashCountsBranchParam } from "@/lib/retail-cash-counts";
-import { fetchCashCounts, submitCashCount } from "@/lib/retail-cash-counts-store";
+import { CashCloseGuardError, fetchCashCounts, submitCashCount } from "@/lib/retail-cash-counts-store";
 import { CashVarianceHitError } from "@/lib/retail-cash-variance-hit-store";
 import { HeldBillsPendingError } from "@/lib/retail-held-receipts";
 import { fetchRetailWave2Settings } from "@/lib/retail-wave2-settings-store";
@@ -228,6 +228,9 @@ export async function POST(req: Request) {
       return NextResponse.json(err.payload, { status: err.status });
     }
     if (err instanceof HeldBillsPendingError) {
+      return NextResponse.json(err.payload, { status: err.status });
+    }
+    if (err instanceof CashCloseGuardError) {
       return NextResponse.json(err.payload, { status: err.status });
     }
     const mapped = pgErrorResponse(err);

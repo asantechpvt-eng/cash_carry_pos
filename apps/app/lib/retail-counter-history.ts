@@ -112,10 +112,91 @@ export function dedupeCounterHistoryRows(
     // Origin is part of the identity (owner Dec 24): the live
     // session and the offline session of one counter on one
     // date are two sessions, both kept.
-    const key = `${row.branch_id ?? ""}::${row.counter_no}::${row.business_date}::${row.origin ?? "live"}`;
+    // (Owner Dec 30, 2026) opened_at is part of the identity
+    // too: a counter that closes and REOPENS the same day has
+    // TWO real sessions — collapsing them into one row made
+    // the first session (and its bills) vanish from history.
+    // Only true duplicates of one session (same opened_at)
+    // still collapse.
+    const key = `${row.branch_id ?? ""}::${row.counter_no}::${row.business_date}::${row.origin ?? "live"}::${row.opened_at ?? ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(row);
+  }
+  return out;
+}
+
+/**
+ * (Owner Dec 30, 2026) Session windows for one business day.
+ * When a counter runs more than one session in a day (close +
+ * reopen), day-wide buckets put EVERY bill and every expense
+ * on both rows — or, with the old dedupe, on the surviving row
+ * only — so the first session's sale vanished and figures
+ * never tied. Buckets split by the window a record's own
+ * timestamp falls in: the last session opened at or before
+ * the record, else the day's earliest session (a record never
+ * vanishes and never lands twice).
+ */
+export interface CounterSessionWindow {
+  id: string;
+  branch_id: string | null;
+  counter_no: number;
+  business_date: string;
+  origin?: string | null;
+  opened_at: string | null;
+  created_at?: string | null;
+}
+
+function windowStart(w: CounterSessionWindow): string {
+  return w.opened_at ?? w.created_at ?? "";
+}
+
+export function assignSessionWindow(
+  windows: readonly CounterSessionWindow[],
+  at: string | null | undefined,
+): CounterSessionWindow | null {
+  if (windows.length === 0) return null;
+  const sorted = [...windows].sort((a, b) =>
+    windowStart(a).localeCompare(windowStart(b)),
+  );
+  if (!at) return sorted[0];
+  let chosen = sorted[0];
+  for (const w of sorted) {
+    if (windowStart(w) <= at) chosen = w;
+  }
+  return chosen;
+}
+
+/** The row of each (branch, counter, date) that carries the
+ *  day's drawer money (expenses / receipts / movements).
+ *  Money rows carry no origin of their own, so they belong to
+ *  the session of THIS server's own runtime origin (the same
+ *  rule the drawer uses for sales series) — on the offline
+ *  MAIN the day's expense belongs to the OFFLINE session, not
+ *  to a stray live row, where it once showed as a phantom
+ *  session with expected −Rs 110. When no row matches the
+ *  runtime origin, the day's only / latest session carries it:
+ *  the money lands exactly once, never on two rows, never
+ *  nowhere. */
+export function moneyTargetRowIds(
+  rows: readonly CounterSessionHistoryRow[],
+  runtimeOrigin: "live" | "offline",
+): Set<string> {
+  const byTriple = new Map<string, CounterSessionHistoryRow[]>();
+  for (const row of rows) {
+    const key = `${row.branch_id ?? ""}::${row.counter_no}::${row.business_date}`;
+    const list = byTriple.get(key) ?? [];
+    list.push(row);
+    byTriple.set(key, list);
+  }
+  const out = new Set<string>();
+  for (const list of byTriple.values()) {
+    const own = list.filter((r) => (r.origin ?? "live") === runtimeOrigin);
+    const pool = own.length > 0 ? own : list;
+    const target = [...pool].sort((a, b) =>
+      (b.opened_at ?? b.closed_at ?? "").localeCompare(a.opened_at ?? a.closed_at ?? ""),
+    )[0];
+    if (target) out.add(target.id);
   }
   return out;
 }
@@ -462,19 +543,37 @@ export interface CounterHistorySaleBucket {
  * one aggregation keeps every surface on the same figures.
  */
 export function counterHistorySaleBuckets(
-  sales: readonly (DayCloseSaleRow & { business_date: string; invoice_series?: string | null })[],
+  sales: readonly (DayCloseSaleRow & { business_date: string; invoice_series?: string | null; created_at?: string | null })[],
+  windows: readonly CounterSessionWindow[] = [],
 ): Map<string, CounterHistorySaleBucket> {
+  // (Owner Dec 30, 2026) When one (branch, counter, date,
+  // series) has more than one session window, bills split by
+  // their own timestamp into `session:<id>` buckets — the
+  // reopened session never re-counts the closed session's
+  // bills and the closed session's bills never vanish.
+  const windowsByDayKey = new Map<string, CounterSessionWindow[]>();
+  for (const w of windows) {
+    const key = counterSessionKey(w.branch_id, w.counter_no, w.business_date, w.origin ?? "live");
+    const list = windowsByDayKey.get(key) ?? [];
+    list.push(w);
+    windowsByDayKey.set(key, list);
+  }
   const groups = new Map<string, DayCloseSaleRow[]>();
   for (const sale of sales) {
     // Series = session origin (owner Dec 24): a bill belongs
     // to the session of its own series — offline bills to the
     // offline session row, live bills to the live one.
-    const key = counterSessionKey(
+    const dayKey = counterSessionKey(
       sale.branch_id,
       sale.counter_no,
       sale.business_date,
       sale.invoice_series ?? "live",
     );
+    const dayWindows = windowsByDayKey.get(dayKey) ?? [];
+    const key =
+      dayWindows.length > 1
+        ? `session:${assignSessionWindow(dayWindows, sale.created_at ?? null)?.id ?? dayKey}`
+        : dayKey;
     const list = groups.get(key) ?? [];
     list.push(sale);
     groups.set(key, list);
@@ -526,6 +625,7 @@ export function counterHistoryMoneyBySession(
     counter_no: number;
     business_date: string;
   }[],
+  windows: readonly CounterSessionWindow[] = [],
 ): Map<string, CounterHistoryMoneyBucket> {
   const branchesByDateCounter = new Map<string, Set<string>>();
   for (const t of sessionTriples) {
@@ -533,6 +633,16 @@ export function counterHistoryMoneyBySession(
     const set = branchesByDateCounter.get(k) ?? new Set<string>();
     set.add(t.branch_id ?? "");
     branchesByDateCounter.set(k, set);
+  }
+  // (Owner Dec 30, 2026) Same window split as sales: with two
+  // sessions in one (branch, counter, date), an entry lands in
+  // the session that was open when it was recorded.
+  const windowsByTriple = new Map<string, CounterSessionWindow[]>();
+  for (const w of windows) {
+    const key = `${w.branch_id ?? ""}::${w.counter_no}::${w.business_date}`;
+    const list = windowsByTriple.get(key) ?? [];
+    list.push(w);
+    windowsByTriple.set(key, list);
   }
   const out = new Map<string, CounterHistoryMoneyBucket>();
   for (const entry of entries) {
@@ -546,7 +656,12 @@ export function counterHistoryMoneyBySession(
       if (!branches || branches.size !== 1) continue;
       branchId = [...branches][0] || null;
     }
-    const key = counterSessionKey(branchId, counterNo, entry.business_date);
+    const tripleWindows =
+      windowsByTriple.get(`${branchId ?? ""}::${counterNo}::${entry.business_date}`) ?? [];
+    const key =
+      tripleWindows.length > 1
+        ? `session:${assignSessionWindow(tripleWindows, entry.created_at ?? null)?.id ?? counterSessionKey(branchId, counterNo, entry.business_date)}`
+        : counterSessionKey(branchId, counterNo, entry.business_date);
     let bucket = out.get(key);
     if (!bucket) {
       bucket = {
@@ -575,6 +690,64 @@ export interface CounterHistoryMovementBucket {
   bank_deposits_paisa: number;
 }
 
+export interface CounterHistoryMovementRow {
+  branch_id: string | null;
+  counter_no: number;
+  business_date: string;
+  kind: string;
+  amount_paisa: number;
+  payment_method?: string | null;
+  created_at?: string | null;
+}
+
+/**
+ * (Owner Dec 30, 2026) Drawer movements (receiving, Head
+ * Office out, safe drops, bank deposits) bucketed exactly
+ * like sales and money: by (branch, counter, date), split by
+ * session window when the day holds two sessions. Before this,
+ * the dashboard's per-row SQL lateral handed the SAME day
+ * totals to every session row of the day and the JS then
+ * zeroed the offline row — the live row carried money that
+ * was never its own.
+ */
+export function counterHistoryMovementBuckets(
+  movements: readonly CounterHistoryMovementRow[],
+  windows: readonly CounterSessionWindow[] = [],
+): Map<string, CounterHistoryMovementBucket> {
+  const windowsByTriple = new Map<string, CounterSessionWindow[]>();
+  for (const w of windows) {
+    const key = `${w.branch_id ?? ""}::${w.counter_no}::${w.business_date}`;
+    const list = windowsByTriple.get(key) ?? [];
+    list.push(w);
+    windowsByTriple.set(key, list);
+  }
+  const out = new Map<string, CounterHistoryMovementBucket>();
+  for (const m of movements) {
+    const tripleWindows =
+      windowsByTriple.get(`${m.branch_id ?? ""}::${m.counter_no}::${m.business_date}`) ?? [];
+    const key =
+      tripleWindows.length > 1
+        ? `session:${assignSessionWindow(tripleWindows, m.created_at ?? null)?.id ?? counterSessionKey(m.branch_id, m.counter_no, m.business_date)}`
+        : counterSessionKey(m.branch_id, m.counter_no, m.business_date);
+    let bucket = out.get(key);
+    if (!bucket) {
+      bucket = {
+        receiving_paisa: 0,
+        head_office_out_paisa: 0,
+        safe_drops_paisa: 0,
+        bank_deposits_paisa: 0,
+      };
+      out.set(key, bucket);
+    }
+    const cash = (m.payment_method ?? "cash") === "cash";
+    if (m.kind === "receiving" && cash) bucket.receiving_paisa += m.amount_paisa;
+    else if (m.kind === "owner_cash_out" && cash) bucket.head_office_out_paisa += m.amount_paisa;
+    else if (m.kind === "safe_drop") bucket.safe_drops_paisa += m.amount_paisa;
+    else if (m.kind === "bank_deposit") bucket.bank_deposits_paisa += m.amount_paisa;
+  }
+  return out;
+}
+
 /**
  * (Mix3 B residual) A till that sold / took drawer money on a
  * day with NO session row (session never opened, or opened at
@@ -592,6 +765,13 @@ export function synthesizeMissingSessionRows(
   moneyBuckets: ReadonlyMap<string, CounterHistoryMoneyBucket>,
   movementBuckets: ReadonlyMap<string, CounterHistoryMovementBucket> = new Map(),
   branchNames: ReadonlyMap<string, string | null> = new Map(),
+  // (Owner Dec 30, 2026) Money/movement buckets carry no
+  // origin of their own; the row they synthesize takes THIS
+  // server's runtime origin. On the offline MAIN an
+  // expense-only day used to synthesize a phantom LIVE session
+  // (opening Rs 0, expected −Rs 110) while the real offline
+  // session sat beside it.
+  moneyOrigin: "live" | "offline" = "live",
 ): CounterSessionHistoryRow[] {
   const existing = new Set(
     rows.map((r) => counterSessionKey(r.branch_id, r.counter_no, r.business_date, r.origin ?? "live")),
@@ -603,9 +783,29 @@ export function synthesizeMissingSessionRows(
   ]);
   const out: CounterSessionHistoryRow[] = [...rows];
   for (const key of keys) {
+    // Window-split buckets belong to real session rows.
+    if (key.startsWith("session:")) continue;
     if (existing.has(key)) continue;
+    // A money/movement-only key must not synthesize a second
+    // row when a session row of the money's own origin already
+    // covers the (branch, counter, date) — its figures are
+    // carried by that row (moneyTargetRowIds in the caller).
+    const [kb, kc, kd, ko] = key.split("::");
+    if (
+      ko === undefined &&
+      rows.some(
+        (r) =>
+          (r.branch_id ?? "") === kb &&
+          String(r.counter_no) === kc &&
+          r.business_date === kd &&
+          (r.origin ?? "live") === moneyOrigin,
+      )
+    ) {
+      continue;
+    }
     // Sale bucket keys carry the series as a 4th segment;
-    // money/movement keys stay plain and synthesize live rows.
+    // money/movement keys stay plain and take the runtime
+    // origin passed by the caller.
     const [branchIdRaw, counterRaw, businessDate, originRaw] = key.split("::");
     const branch_id = branchIdRaw === "" ? null : branchIdRaw;
     const counter_no = Number(counterRaw);
@@ -618,7 +818,12 @@ export function synthesizeMissingSessionRows(
       branch_name: branchNames.get(branchIdRaw) ?? null,
       counter_no,
       business_date: businessDate,
-      origin: originRaw === "offline" ? "offline" : "live",
+      origin:
+        originRaw === "offline"
+          ? "offline"
+          : originRaw === "live"
+            ? "live"
+            : moneyOrigin,
       status: "closed",
       opened_by_name: null,
       counted_by_name: null,

@@ -146,6 +146,17 @@ export function buildSessionOpenSyncPayload(row) {
     floatPaisa: num(row.float_paisa),
     countedBy: row.counted_by ?? null,
     note: row.note ?? null,
+    // (Owner Dec 30, 2026) The session's real open stamp travels
+    // with it. Before this, the receiving computer got a shell
+    // row with opened_at NULL: its "still open session" checks
+    // (opened_at IS NOT NULL) could never see the counter's real
+    // shift, so MAIN called the day closed from its own counted
+    // row while the counter's shift was still running — the
+    // pending-day contradiction that stranded the owner three
+    // times. Older payloads without these fields keep the old
+    // shell behaviour.
+    openedAt: iso(row.opened_at),
+    openedBy: row.opened_by ?? null,
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };

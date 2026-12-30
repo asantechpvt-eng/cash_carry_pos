@@ -124,9 +124,9 @@ test("walk-in name: migration 182 + parse + store + editable fields", () => {
   );
   assert.ok(
     saleStore.includes(
-      "payment_bank_id, split_legs, walk_in_name, customer_discount_paisa,\n        return_total_paisa, return_offset_paisa,\n        coupon_id, coupon_discount_paisa)",
+      "payment_bank_id, split_legs, walk_in_name, customer_discount_paisa,\n        return_total_paisa, return_offset_paisa,\n        coupon_id, coupon_discount_paisa, created_at)",
     ),
-    "the sale INSERT stores walk_in_name (185 appended customer_discount_paisa after it; 189 appended the mixed-bill return totals; 190 appended the coupon columns)",
+    "the sale INSERT stores walk_in_name (185 appended customer_discount_paisa after it; 189 appended the mixed-bill return totals; 190 appended the coupon columns; Dec 30 appended created_at for the trusted sync replay's original timestamp)",
   );
   assert.ok(
     saleStore.includes("input.customerId ? null : (input.walkInName ?? null)"),

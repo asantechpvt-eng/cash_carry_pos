@@ -19,6 +19,7 @@ import {
 } from "@/lib/retail-counter-session";
 import { parseCashCountBody } from "@/lib/retail-cash-counts";
 import {
+  CashCloseGuardError,
   cashCountOriginForRuntime,
   fetchCounterDrawerExpected,
   resolveCloseBranchId,
@@ -341,6 +342,9 @@ export async function POST(req: Request) {
       return NextResponse.json(err.payload, { status: err.status });
     }
     if (err instanceof HeldBillsPendingError) {
+      return NextResponse.json(err.payload, { status: err.status });
+    }
+    if (err instanceof CashCloseGuardError) {
       return NextResponse.json(err.payload, { status: err.status });
     }
     if (err instanceof MoneyJournalError) {

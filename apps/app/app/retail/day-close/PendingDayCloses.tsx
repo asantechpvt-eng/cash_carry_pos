@@ -57,6 +57,9 @@ interface PendingDay {
     count_id: string | null;
     expected_paisa: number;
     float_paisa: number;
+    total_sale_paisa?: number;
+    cash_sale_paisa?: number;
+    card_sale_paisa?: number;
   }[];
 }
 
@@ -478,6 +481,16 @@ export function PendingDayCloses({
                           <Money paisa={b.expected_paisa} strong />
                         </span>
                       </div>
+                      {(b.total_sale_paisa ?? 0) > 0 ? (
+                        <p className="mt-1 text-xs font-semibold text-muted">
+                          Sale <Money paisa={b.total_sale_paisa ?? 0} /> ·
+                          Cash <Money paisa={b.cash_sale_paisa ?? 0} /> ·
+                          Card/Bank <Money paisa={b.card_sale_paisa ?? 0} />
+                          {(b.card_sale_paisa ?? 0) > 0
+                            ? " — card/bank money is not drawer cash, do not count it as cash."
+                            : ""}
+                        </p>
+                      ) : null}
                       <label className="mt-2 flex items-center gap-2 text-sm font-semibold text-ink">
                         Counted cash (Rs)
                         <input

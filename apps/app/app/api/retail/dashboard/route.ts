@@ -58,16 +58,20 @@ import {
 import {
   canonicalCurrentSessionRows,
   counterHistoryMoneyBySession,
+  counterHistoryMovementBuckets,
   counterHistorySaleBuckets,
   counterSessionKey,
   dedupeCounterHistoryRows,
+  moneyTargetRowIds,
   normalizeSessionStatuses,
   sessionDrawerExpectedPaisa,
   summarizeCounterHistory,
   synthesizeMissingSessionRows,
   type CounterHistoryMovementBucket,
   type CounterSessionHistoryRow,
+  type CounterSessionWindow,
 } from "@/lib/retail-counter-history";
+import { cashCountOriginForRuntime } from "@/lib/retail-cash-counts-store";
 
 // GET /api/retail/dashboard?branch=<id|all> — the Retail Owner
 // Dashboard (Retail POS C3): today's sales, the gross profit
@@ -730,29 +734,13 @@ export async function GET(req: Request) {
                 c.business_date::text AS business_date,
                 c.float_paisa, c.counted_cash_paisa, c.expected_cash_paisa,
                 c.variance_paisa, c.deposit_paisa, c.next_float_paisa,
-                c.opened_at, c.closed_at,
+                c.opened_at, c.closed_at, c.created_at,
                 ou.full_name AS opened_by_name, ou.email AS opened_by_username,
-                cu.full_name AS counted_by_name,
-                COALESCE(mv.receiving_paisa, 0) AS receiving_paisa,
-                COALESCE(mv.head_office_out_paisa, 0) AS head_office_out_paisa,
-                COALESCE(mv.safe_drops_paisa, 0) AS safe_drops_paisa,
-                COALESCE(mv.bank_deposits_paisa, 0) AS bank_deposits_paisa
+                cu.full_name AS counted_by_name
            FROM retail_cash_counts c
            LEFT JOIN branches b ON b.id = c.branch_id
            LEFT JOIN users ou ON ou.id = c.opened_by
            LEFT JOIN users cu ON cu.id = c.counted_by
-           LEFT JOIN LATERAL (
-             SELECT
-               COALESCE(SUM(m.amount_paisa) FILTER (WHERE m.kind = 'receiving' AND m.payment_method = 'cash'), 0) AS receiving_paisa,
-               COALESCE(SUM(m.amount_paisa) FILTER (WHERE m.kind = 'owner_cash_out' AND m.payment_method = 'cash'), 0) AS head_office_out_paisa,
-               COALESCE(SUM(m.amount_paisa) FILTER (WHERE m.kind = 'safe_drop'), 0) AS safe_drops_paisa,
-               COALESCE(SUM(m.amount_paisa) FILTER (WHERE m.kind = 'bank_deposit'), 0) AS bank_deposits_paisa
-               FROM retail_cash_movements m
-              WHERE m.counter_no = c.counter_no
-                AND m.branch_id IS NOT DISTINCT FROM c.branch_id
-                AND m.source_cash_count_id IS NULL
-                AND ${businessShiftDateSql("m.business_date", "m.created_at", shift)} = c.business_date
-           ) mv ON true
           WHERE ${histWhere}
           ORDER BY c.business_date DESC, b.name, c.counter_no, c.created_at DESC
           LIMIT ${HIST_LIMIT + 1}`,
@@ -760,6 +748,19 @@ export async function GET(req: Request) {
       );
       counterHistoryTruncated = histRes.rows.length > HIST_LIMIT;
       const histRows = histRes.rows.slice(0, HIST_LIMIT);
+      // (Owner Dec 30, 2026) Session windows of the day: when a
+      // counter closed and reopened, sales / money / movements
+      // split by their own timestamps (see retail-counter-
+      // history.ts) — no bill counted twice, none vanished.
+      const histWindows: CounterSessionWindow[] = histRows.map((r) => ({
+        id: r.id as string,
+        branch_id: (r.branch_id as string | null) ?? null,
+        counter_no: num(r.counter_no),
+        business_date: String(r.business_date).slice(0, 10),
+        origin: (r.origin as string | null) ?? "live",
+        opened_at: r.opened_at ? new Date(r.opened_at as string).toISOString() : null,
+        created_at: r.created_at ? new Date(r.created_at as string).toISOString() : null,
+      }));
 
       // (Mix audit Dec 17, B3+B4) Sale buckets and drawer money
       // come from the SAME aggregations as the drawer
@@ -783,7 +784,7 @@ export async function GET(req: Request) {
                 s.total_paisa, s.amount_received_paisa, s.returned_paisa,
                 s.returned_refund_paisa, s.returned_credit_paisa,
                 s.returned_gross_paisa, s.returned_discount_paisa,
-                s.return_offset_paisa, s.invoice_series,
+                s.return_offset_paisa, s.invoice_series, s.created_at,
                 ${returnedRefundElsewhereExprSql(shift)} AS returned_refund_elsewhere_paisa,
                 ${voidRefundElsewhereSql(shift)},
                 ${shiftDateSql("s.created_at", shift)}::text AS business_date
@@ -816,9 +817,11 @@ export async function GET(req: Request) {
           returned_discount_paisa: num(r.returned_discount_paisa),
           return_offset_paisa: num(r.return_offset_paisa),
           invoice_series: (r.invoice_series as string | null) ?? "live",
+          created_at: r.created_at ? new Date(r.created_at as string).toISOString() : null,
           returned_refund_elsewhere_paisa: num(r.returned_refund_elsewhere_paisa),
         void_refund_elsewhere_paisa: num(r.void_refund_elsewhere_paisa ?? 0),
         })),
+        histWindows,
       );
       const histAttr = await fetchDrawerAttribution(
         client,
@@ -835,6 +838,35 @@ export async function GET(req: Request) {
           counter_no: num(r.counter_no),
           business_date: String(r.business_date).slice(0, 10),
         })),
+        histWindows,
+      );
+      // (Owner Dec 30, 2026) Movements bucketed in JS like
+      // sales/money (window split + one target row per day) —
+      // the old per-row SQL lateral handed the same day totals
+      // to every session row of the day.
+      const histMovRes = await client.query(
+        `SELECT branch_id, counter_no, kind, amount_paisa, payment_method, created_at,
+                ${businessShiftDateSql("business_date", "created_at", shift)}::text AS business_date
+           FROM retail_cash_movements
+          WHERE source_cash_count_id IS NULL
+            AND ${businessShiftDateSql("business_date", "created_at", shift)} >= $1::date
+            AND ${businessShiftDateSql("business_date", "created_at", shift)} <= $2::date
+            ${scope.branchId !== null ? `AND branch_id = $3` : ""}`,
+        scope.branchId !== null
+          ? [chRange.from, chRange.to, scope.branchId]
+          : [chRange.from, chRange.to],
+      );
+      const movementBucketsAll = counterHistoryMovementBuckets(
+        histMovRes.rows.map((r) => ({
+          branch_id: (r.branch_id as string | null) ?? null,
+          counter_no: num(r.counter_no),
+          business_date: String(r.business_date).slice(0, 10),
+          kind: r.kind as string,
+          amount_paisa: num(r.amount_paisa),
+          payment_method: (r.payment_method as string | null) ?? null,
+          created_at: r.created_at ? new Date(r.created_at as string).toISOString() : null,
+        })),
+        histWindows,
       );
       const emptySaleBucket = {
         bills: 0, net_sales_paisa: 0, cash_sales_paisa: 0,
@@ -846,15 +878,19 @@ export async function GET(req: Request) {
         expenses_paisa: 0, supplier_payments_paisa: 0,
         customer_receipts_paisa: 0, manual_return_refunds_paisa: 0,
       };
-      const counterHistory: CounterSessionHistoryRow[] = dedupeCounterHistoryRows(histRows.map((r) => {
+      const emptyMovementBucket: CounterHistoryMovementBucket = {
+        receiving_paisa: 0, head_office_out_paisa: 0,
+        safe_drops_paisa: 0, bank_deposits_paisa: 0,
+      };
+      const mappedHistory: CounterSessionHistoryRow[] = histRows.map((r) => {
         const businessDate = String(r.business_date).slice(0, 10);
         // Session origin (owner Dec 24, migration 261): sales
-        // split by invoice series — exact. Money/movement
-        // figures carry no origin in their source rows, so
-        // they stay on the live row only; attaching them to
-        // both rows would double the Counter History totals.
-        // A closed offline row still shows its own stored
-        // expected/counted/variance from its bucket.
+        // split by invoice series — exact. (Owner Dec 30,
+        // 2026) With two sessions in a day the buckets split
+        // by window (`session:<id>`); money/movement day
+        // buckets land on ONE target row per day below
+        // (moneyTargetRowIds — this server's runtime origin),
+        // never on both rows and never on a phantom row.
         const rowOrigin = (r.origin as string | null) === "offline" ? "offline" : "live";
         const key = counterSessionKey(
           (r.branch_id as string | null) ?? null,
@@ -862,15 +898,14 @@ export async function GET(req: Request) {
           businessDate,
           rowOrigin,
         );
-        const plainKey = counterSessionKey(
-          (r.branch_id as string | null) ?? null,
-          num(r.counter_no),
-          businessDate,
-        );
-        const sales = saleBuckets.get(key) ?? emptySaleBucket;
-        const money = rowOrigin === "offline"
-          ? emptyMoneyBucket
-          : moneyBuckets.get(plainKey) ?? emptyMoneyBucket;
+        const sales =
+          saleBuckets.get(`session:${r.id as string}`) ??
+          saleBuckets.get(key) ??
+          emptySaleBucket;
+        const money =
+          moneyBuckets.get(`session:${r.id as string}`) ?? emptyMoneyBucket;
+        const mv =
+          movementBucketsAll.get(`session:${r.id as string}`) ?? emptyMovementBucket;
         const base = {
         id: r.id as string,
         branch_id: (r.branch_id as string | null) ?? null,
@@ -902,50 +937,53 @@ export async function GET(req: Request) {
         expenses_paisa: money.expenses_paisa,
         supplier_payments_paisa: money.supplier_payments_paisa,
         customer_receipts_paisa: money.customer_receipts_paisa,
-        receiving_paisa: rowOrigin === "offline" ? 0 : num(r.receiving_paisa ?? 0),
-        head_office_out_paisa: rowOrigin === "offline" ? 0 : num(r.head_office_out_paisa ?? 0),
+        receiving_paisa: mv.receiving_paisa,
+        head_office_out_paisa: mv.head_office_out_paisa,
         manual_return_refunds_paisa: money.manual_return_refunds_paisa,
-        safe_drops_paisa: rowOrigin === "offline" ? 0 : num(r.safe_drops_paisa ?? 0),
-        bank_deposits_paisa: rowOrigin === "offline" ? 0 : num(r.bank_deposits_paisa ?? 0),
+        safe_drops_paisa: mv.safe_drops_paisa,
+        bank_deposits_paisa: mv.bank_deposits_paisa,
         };
         return { ...base, drawer_expected_paisa: sessionDrawerExpectedPaisa(base) };
-      }));
+      });
+      // (Owner Dec 30, 2026) Day-level money/movement buckets
+      // land on the ONE target row of each (branch, counter,
+      // date) — this server's runtime-origin session — then the
+      // drawer figure is recomputed from the full record.
+      const runtimeOrigin = cashCountOriginForRuntime();
+      const moneyTargets = moneyTargetRowIds(mappedHistory, runtimeOrigin);
+      const counterHistory: CounterSessionHistoryRow[] =
+        dedupeCounterHistoryRows(mappedHistory).map((row) => {
+          if (!moneyTargets.has(row.id)) return row;
+          const plainKey = counterSessionKey(row.branch_id, row.counter_no, row.business_date);
+          const dayMoney = moneyBuckets.get(plainKey) ?? emptyMoneyBucket;
+          const dayMv = movementBucketsAll.get(plainKey) ?? emptyMovementBucket;
+          if (
+            dayMoney === emptyMoneyBucket && dayMv === emptyMovementBucket &&
+            !moneyBuckets.has(plainKey) && !movementBucketsAll.has(plainKey)
+          ) {
+            return row;
+          }
+          const merged = {
+            ...row,
+            expenses_paisa: row.expenses_paisa + dayMoney.expenses_paisa,
+            supplier_payments_paisa: row.supplier_payments_paisa + dayMoney.supplier_payments_paisa,
+            customer_receipts_paisa: row.customer_receipts_paisa + dayMoney.customer_receipts_paisa,
+            manual_return_refunds_paisa: row.manual_return_refunds_paisa + dayMoney.manual_return_refunds_paisa,
+            receiving_paisa: row.receiving_paisa + dayMv.receiving_paisa,
+            head_office_out_paisa: row.head_office_out_paisa + dayMv.head_office_out_paisa,
+            safe_drops_paisa: row.safe_drops_paisa + dayMv.safe_drops_paisa,
+            bank_deposits_paisa: row.bank_deposits_paisa + dayMv.bank_deposits_paisa,
+          };
+          return { ...merged, drawer_expected_paisa: sessionDrawerExpectedPaisa(merged) };
+        });
 
       // (Mix3 B) Tills with sales/money but no session row that
       // day get a synthesized row, else their hisaab vanishes from
       // Counter History totals while Day Close carries it.
-      const mvVals: unknown[] = [chRange.from, chRange.to];
-      const mvBranch = scope.branchId !== null
-        ? ` AND branch_id = $${mvVals.push(scope.branchId)}`
-        : "";
-      const mvRes = await client.query(
-        `SELECT branch_id, counter_no,
-                ${businessShiftDateSql("business_date", "created_at", shift)}::text AS business_date,
-                COALESCE(SUM(amount_paisa) FILTER (WHERE kind = 'receiving' AND payment_method = 'cash'), 0) AS receiving_paisa,
-                COALESCE(SUM(amount_paisa) FILTER (WHERE kind = 'owner_cash_out' AND payment_method = 'cash'), 0) AS head_office_out_paisa,
-                COALESCE(SUM(amount_paisa) FILTER (WHERE kind = 'safe_drop'), 0) AS safe_drops_paisa,
-                COALESCE(SUM(amount_paisa) FILTER (WHERE kind = 'bank_deposit'), 0) AS bank_deposits_paisa
-           FROM retail_cash_movements
-          WHERE source_cash_count_id IS NULL
-            AND ${businessShiftDateSql("business_date", "created_at", shift)} >= $1::date
-            AND ${businessShiftDateSql("business_date", "created_at", shift)} <= $2::date${mvBranch}
-          GROUP BY branch_id, counter_no, 3`,
-        mvVals,
-      );
+      // Synthesized money rows take this server's runtime origin
+      // (owner Dec 30, 2026 — no phantom LIVE session on MAIN).
       const movementBuckets = new Map<string, CounterHistoryMovementBucket>(
-        mvRes.rows.map((r) => [
-          counterSessionKey(
-            (r.branch_id as string | null) ?? null,
-            num(r.counter_no),
-            String(r.business_date).slice(0, 10),
-          ),
-          {
-            receiving_paisa: num(r.receiving_paisa ?? 0),
-            head_office_out_paisa: num(r.head_office_out_paisa ?? 0),
-            safe_drops_paisa: num(r.safe_drops_paisa ?? 0),
-            bank_deposits_paisa: num(r.bank_deposits_paisa ?? 0),
-          },
-        ]),
+        [...movementBucketsAll].filter(([key]) => !key.startsWith("session:")),
       );
       const ownKeyOnly = <T,>(map: Map<string, T>): Map<string, T> =>
         ownTillCounterNo === null
@@ -961,6 +999,7 @@ export async function GET(req: Request) {
         ownKeyOnly(moneyBuckets),
         ownKeyOnly(movementBuckets),
         new Map(meta.branches.map((b) => [b.id, b.name])),
+        runtimeOrigin,
       );
 
       // (Mix audit Dec 17, B10) Current session state, separate

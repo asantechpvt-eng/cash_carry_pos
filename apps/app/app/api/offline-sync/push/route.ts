@@ -325,14 +325,22 @@ export async function POST(req: Request) {
   if (payload.syncSnapshot !== undefined && payload.syncSnapshot !== null) {
     // The printed invoice number rides the payload top level
     // (249); fold it into the snapshot the store replays.
+    // (Owner Dec 30, 2026) The bill's original created_at
+    // rides the top level the same way, so the received copy
+    // keeps the punching day, not the arrival day.
     const rawSnapshot = payload.syncSnapshot as Record<string, unknown>;
-    const snapshot = parseSyncSnapshot(
-      rawSnapshot.printedInvoiceNo === undefined &&
-        payload.printedInvoiceNo !== undefined
-        ? { ...rawSnapshot, printedInvoiceNo: payload.printedInvoiceNo }
-        : rawSnapshot,
-      parsed,
-    );
+    const foldedSnapshot = {
+      ...rawSnapshot,
+      ...(rawSnapshot.printedInvoiceNo === undefined &&
+      payload.printedInvoiceNo !== undefined
+        ? { printedInvoiceNo: payload.printedInvoiceNo }
+        : {}),
+      ...(rawSnapshot.createdAt === undefined &&
+      payload.createdAt !== undefined
+        ? { createdAt: payload.createdAt }
+        : {}),
+    };
+    const snapshot = parseSyncSnapshot(foldedSnapshot, parsed);
     if ("error" in snapshot) {
       return NextResponse.json({ ok: false, error: snapshot.error }, { status: 422 });
     }

@@ -37,6 +37,102 @@ function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
 }
 
+/** (Owner Dec 30, 2026) A counted close was refused BEFORE any
+ *  figure was written, because booking its difference would
+ *  have written a wrong Cash Extra / Cash Shortage. Carries a
+ *  plain-English reason the routes surface as-is. */
+export class CashCloseGuardError extends Error {
+  status: number;
+  payload: Record<string, unknown>;
+  constructor(status: number, payload: Record<string, unknown>) {
+    super(String(payload.error ?? "This close was not recorded"));
+    this.status = status;
+    this.payload = payload;
+  }
+}
+
+function rsText(paisa: number): string {
+  return `Rs ${(paisa / 100).toLocaleString("en-PK")}`;
+}
+
+/**
+ * (Owner Dec 30, 2026) The day's REAL tenders for one bucket,
+ *  computed the way the pending-day list computes them — from
+ *  every recorded bill of the day for that counter (no invoice
+ *  series filter), plus how many of those bills this runtime's
+ *  own drawer figures include. The two sets disagree exactly
+ *  when a bill reached this computer by sync in the other
+ *  session's series: the list shows the sale, the drawer close
+ *  sees nothing, and a counted close then books the whole
+ *  amount as Cash Extra / Shortage against an empty drawer.
+ */
+async function fetchBucketDayTenders(
+  client: PoolClient,
+  businessDate: string,
+  counterNo: number,
+  branchId: string | null,
+): Promise<{ bills: number; totalPaisa: number; cashPaisa: number; nonCashPaisa: number; drawerBills: number }> {
+  const shift = await fetchShiftSettings(client);
+  const conds: string[] = [
+    `${shiftDateSql("s.created_at", shift)} = $1::date`,
+    "s.counter_no = $2",
+  ];
+  const vals: unknown[] = [businessDate, counterNo];
+  if (branchId) {
+    vals.push(branchId);
+    conds.push(`s.branch_id = $${vals.length}`);
+  }
+  const res = await client.query(
+    `SELECT s.branch_id, s.counter_no, s.cashier_user_id, s.status,
+            s.payment_method, s.payment_status, s.subtotal_paisa,
+            s.discount_paisa, s.total_paisa, s.amount_received_paisa,
+            s.returned_paisa, s.returned_refund_paisa,
+            s.returned_credit_paisa, s.returned_gross_paisa,
+            s.returned_discount_paisa, s.return_offset_paisa,
+            s.split_legs, s.invoice_series,
+            ${returnedRefundElsewhereSql(shift)},
+            ${voidRefundElsewhereSql(shift)}
+       FROM retail_sales s
+      WHERE ${conds.join(" AND ")}`,
+    vals,
+  );
+  const rows: DayCloseSaleRow[] = res.rows.map((r) => ({
+    branch_id: (r.branch_id as string | null) ?? null,
+    branch_name: null,
+    counter_no: num(r.counter_no),
+    cashier_user_id: r.cashier_user_id as string,
+    cashier_name: null,
+    status: r.status as string,
+    payment_method: r.payment_method as string,
+    payment_status: (r.payment_status as string | null) ?? null,
+    subtotal_paisa: num(r.subtotal_paisa),
+    discount_paisa: num(r.discount_paisa),
+    total_paisa: num(r.total_paisa),
+    amount_received_paisa: num(r.amount_received_paisa),
+    returned_paisa: num(r.returned_paisa),
+    returned_refund_paisa: num(r.returned_refund_paisa),
+    returned_refund_elsewhere_paisa: num(r.returned_refund_elsewhere_paisa ?? 0),
+    void_refund_elsewhere_paisa: num(r.void_refund_elsewhere_paisa ?? 0),
+    returned_credit_paisa: num(r.returned_credit_paisa),
+    returned_gross_paisa: num(r.returned_gross_paisa),
+    returned_discount_paisa: num(r.returned_discount_paisa),
+    return_offset_paisa: num(r.return_offset_paisa),
+    split_legs: splitLegsFromStored(r.split_legs),
+  }));
+  const summary = summarizeDayClose(rows, []).consolidated;
+  const series = invoiceSeriesForRuntime();
+  const drawerBills = res.rows.filter(
+    (r) => r.status !== "void" && ((r.invoice_series as string | null) ?? "live") === series,
+  ).length;
+  return {
+    bills: summary.bills,
+    totalPaisa: summary.total_paisa,
+    cashPaisa: summary.cash_paisa,
+    nonCashPaisa: summary.total_paisa - summary.cash_paisa,
+    drawerBills,
+  };
+}
+
 /** Session origin for THIS runtime (owner Dec 24, 2026,
  *  migration 261): live and offline till sessions are separate
  *  buckets that never merge. The offline desktop app (its
@@ -194,17 +290,74 @@ async function fetchSafeDropsPaisa(
   // safe drops carry branch_id (165), so a branch's expected cash
   // subtracts only its own drops.
   branchId?: string | null,
+  // (Owner Dec 30, 2026) Session boundary of a same-day REOPEN:
+  // only drops at/after the current session opened count toward
+  // this session's drawer — the earlier session's drops were
+  // already settled in its close.
+  boundary?: string | null,
 ): Promise<number> {
   const shift = await fetchShiftSettings(client);
+  const vals: unknown[] = [businessDate, counterNo];
+  let branchCond = "";
+  if (branchId) { vals.push(branchId); branchCond = `AND branch_id = $${vals.length}`; }
+  let boundaryCond = "";
+  if (boundary) { vals.push(boundary); boundaryCond = `AND created_at >= $${vals.length}::timestamptz`; }
   const res = await client.query(
     `SELECT COALESCE(SUM(amount_paisa), 0) AS drops_paisa
        FROM retail_cash_movements
       WHERE kind = 'safe_drop' AND counter_no = $2
-        ${branchId ? `AND branch_id = $3` : ""}
-        AND ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date`,
-    branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
+        ${branchCond}
+        AND ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date
+        ${boundaryCond}`,
+    vals,
   );
   return num(res.rows[0]?.drops_paisa);
+}
+
+/**
+ * (Owner Dec 30, 2026 — the Rs 55 double count) The boundary of
+ * the CURRENT session of a bucket that was closed and REOPENED
+ * inside one business date: the open row's opened_at, when an
+ * earlier counted close for the same bucket+date exists. Bills
+ * and drawer movements before that moment belong to the closed
+ * session — its close already counted them, and its counted
+ * cash carried forward as this session's float. Counting them
+ * again here made "Cash you should have" float + the SAME sale
+ * twice (owner closed at counted Rs 55 = the one bill, reopened,
+ * and My Today demanded Rs 110 against Rs 55 in the drawer).
+ * Returns null for a day's first/only session (the normal case:
+ * the whole business date is the session).
+ */
+export async function fetchSessionBoundary(
+  client: PoolClient,
+  businessDate: string,
+  counterNo: number,
+  branchId?: string | null,
+): Promise<string | null> {
+  const res = await client.query(
+    `SELECT opened_at FROM retail_cash_counts
+      WHERE business_date = $1::date AND counter_no = $2
+        AND branch_id IS NOT DISTINCT FROM $3
+        AND origin = $4 AND counted_cash_paisa IS NULL
+        AND opened_at IS NOT NULL
+      ORDER BY created_at DESC LIMIT 1`,
+    [businessDate, counterNo, branchId ?? null, cashCountOriginForRuntime()],
+  );
+  const openedAtRaw = (res.rows[0]?.opened_at as string | Date | null | undefined) ?? null;
+  if (!openedAtRaw) return null;
+  const openedAt = openedAtRaw instanceof Date
+    ? openedAtRaw.toISOString()
+    : new Date(openedAtRaw).toISOString();
+  const prior = await client.query(
+    `SELECT 1 FROM retail_cash_counts
+      WHERE business_date = $1::date AND counter_no = $2
+        AND branch_id IS NOT DISTINCT FROM $3
+        AND origin = $4 AND counted_cash_paisa IS NOT NULL
+        AND created_at < $5::timestamptz
+      LIMIT 1`,
+    [businessDate, counterNo, branchId ?? null, cashCountOriginForRuntime(), openedAt],
+  );
+  return prior.rowCount ? String(openedAt) : null;
 }
 
 /**
@@ -484,6 +637,46 @@ export async function submitCashCount(
       expected = drawer.expected_paisa + (floatPaisa - drawer.float_paisa);
     }
     variance = computeCashVariancePaisa(input.counted_cash_paisa, expected);
+    // (Owner Dec 30, 2026 — the Cash Extra that was not extra)
+    // A difference is booked as Cash Extra / Cash Shortage the
+    // moment this close saves. Before that may happen, the
+    // day's REAL sale must be reconciled: on the owner's MAIN
+    // the pending list showed Counter 1's Rs 155 card sale, the
+    // close's own drawer figures saw an empty session, he
+    // counted the Rs 155 he knew, and the books wrote it as
+    // Cash Extra income — the sale counted twice. Two shapes
+    // are refused here, before anything is written:
+    //  1. The day has bills for this bucket but this drawer's
+    //     figures include NONE of them (they reached this
+    //     computer in the other session's series): any
+    //     difference would be booked against an empty drawer.
+    //  2. The "extra" is exactly the day's card/bank sale:
+    //     that money was never drawer cash — it is already
+    //     recorded as a card/bank sale, so counting it as cash
+    //     double-counts it.
+    if (variance !== null && variance !== 0) {
+      const tenders = await fetchBucketDayTenders(
+        client, input.business_date, input.counter_no, branchId,
+      );
+      if (tenders.bills > 0 && tenders.drawerBills === 0) {
+        throw new CashCloseGuardError(409, {
+          error:
+            `This close was not recorded. This day has ${tenders.bills} bill(s) of ${rsText(tenders.totalPaisa)} on Counter ${input.counter_no}, ` +
+            `but those bills are not part of this session's figures on this computer, so the cash difference would be booked wrong. ` +
+            `Nothing was changed — sync this computer first, then close the day again.`,
+          code: "CLOSE_SALE_NOT_IN_DRAWER",
+        });
+      }
+      if (variance > 0 && tenders.nonCashPaisa > 0 && variance === tenders.nonCashPaisa) {
+        throw new CashCloseGuardError(409, {
+          error:
+            `This close was not recorded. ${rsText(tenders.nonCashPaisa)} of this day's sale on Counter ${input.counter_no} was by card/bank, not cash in the drawer. ` +
+            `Counted cash is only the cash in the drawer — the card/bank amount is already recorded as a card/bank sale, so it is not Cash Extra. ` +
+            `Nothing was changed.`,
+          code: "CLOSE_COUNTED_INCLUDES_CARD",
+        });
+      }
+    }
   }
   let row: Record<string, unknown>;
   if (existing.rowCount) {
@@ -592,6 +785,11 @@ export async function fetchCounterDrawerExpected(
   branchId?: string | null,
 ): Promise<CounterDrawerExpected> {
   const shift = await fetchShiftSettings(client);
+  // (Owner Dec 30, 2026) Same-day reopen boundary: this
+  // session's drawer counts only bills rung at/after it opened
+  // — the closed session's bills were settled in its close and
+  // carried forward as this session's float, never twice.
+  const boundary = await fetchSessionBoundary(client, businessDate, counterNo, branchId ?? null);
   const conditions: string[] = [
     `${shiftDateSql("s.created_at", shift)} = $1::date`,
     "s.counter_no = $2",
@@ -600,6 +798,10 @@ export async function fetchCounterDrawerExpected(
   if (branchId) {
     values.push(branchId);
     conditions.push(`s.branch_id = $${values.length}`);
+  }
+  if (boundary) {
+    values.push(boundary);
+    conditions.push(`s.created_at >= $${values.length}::timestamptz`);
   }
   // (GAP-C1, sync audit Dec 24) Only THIS runtime's invoice
   // series counts toward this drawer's expected cash — the
@@ -682,13 +884,21 @@ export async function fetchCounterDrawerExpected(
   // (223, owner Dec 10) Till receiving: cash that arrived at this
   // counter without a bill/khata raises the drawer exactly like a
   // cash sale does. Counter + branch scoped like safe drops.
+  // (Owner Dec 30, 2026) Drawer movements follow the same
+  // reopen boundary as the bills: a movement stamped before
+  // this session opened was settled in the previous close.
+  const movVals: unknown[] = [businessDate, counterNo];
+  let movBranchCond = "";
+  if (branchId) { movVals.push(branchId); movBranchCond = `AND branch_id = $${movVals.length}`; }
+  let movBoundaryCond = "";
+  if (boundary) { movVals.push(boundary); movBoundaryCond = `AND created_at >= $${movVals.length}::timestamptz`; }
   const recMovRes = await client.query(
     `SELECT COALESCE(SUM(amount_paisa), 0) AS total
        FROM retail_cash_movements
       WHERE kind = 'receiving' AND payment_method = 'cash' AND counter_no = $2
         AND ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date
-        ${branchId ? "AND branch_id = $3" : ""}`,
-    branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
+        ${movBranchCond} ${movBoundaryCond}`,
+    movVals,
   );
   const receivingPaisa = num(recMovRes.rows[0]?.total);
   const ownerOutRes = await client.query(
@@ -696,12 +906,12 @@ export async function fetchCounterDrawerExpected(
        FROM retail_cash_movements
       WHERE kind = 'owner_cash_out' AND payment_method = 'cash' AND counter_no = $2
         AND ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date
-        ${branchId ? "AND branch_id = $3" : ""}`,
-    branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
+        ${movBranchCond} ${movBoundaryCond}`,
+    movVals,
   );
   const ownerCashOutPaisa = num(ownerOutRes.rows[0]?.total);
 
-  const safeDropsPaisa = await fetchSafeDropsPaisa(client, businessDate, counterNo, branchId ?? null);
+  const safeDropsPaisa = await fetchSafeDropsPaisa(client, businessDate, counterNo, branchId ?? null, boundary);
 
   const supplierPaymentsPaisa = attributed?.supplier_payments_paisa ?? 0;
 
@@ -715,8 +925,8 @@ export async function fetchCounterDrawerExpected(
       WHERE kind = 'bank_deposit' AND counter_no = $2
         AND ${businessShiftDateSql("business_date", "created_at", shift)} = $1::date
         AND source_cash_count_id IS NULL
-        ${branchId ? "AND branch_id = $3" : ""}`,
-    branchId ? [businessDate, counterNo, branchId] : [businessDate, counterNo],
+        ${movBranchCond} ${movBoundaryCond}`,
+    movVals,
   );
   const bankDepositsPaisa = num(depRes.rows[0]?.deposits);
 

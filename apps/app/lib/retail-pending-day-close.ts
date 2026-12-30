@@ -35,6 +35,16 @@ export interface PendingClearBucket {
   count_id: string | null;
   expected_paisa: number;
   float_paisa: number;
+  /** (Owner Dec 30, 2026) The bucket's own day totals from the
+   *  SAME bills the pending list counts — total sale, its cash
+   *  part and its card/bank part. The clear popup shows them
+   *  beside "Cash you should have" so a card-only day never
+   *  looks like an empty Rs 0 session: the owner counted the
+   *  Rs 155 he saw as the day's sale and the books wrote it as
+   *  Cash Extra, because the popup showed him only Rs 0. */
+  total_sale_paisa?: number;
+  cash_sale_paisa?: number;
+  card_sale_paisa?: number;
 }
 
 export interface PendingDayFigures {

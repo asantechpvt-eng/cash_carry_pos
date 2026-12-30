@@ -23,6 +23,7 @@ import {
   type ShiftSettings,
 } from "@/lib/retail-shift-time";
 import {
+  CashCloseGuardError,
   cashCountOriginForRuntime,
   fetchCounterDrawerExpected,
   forceSettleCashBucket,
@@ -697,12 +698,30 @@ export async function computePendingDays(
           b.counter_no,
           b.branch_id,
         );
+        // (Owner Dec 30, 2026) The bucket's own tenders from
+        // the day's bills (the same rows this list counted) —
+        // the clear popup shows Sale / Cash / Card beside the
+        // cash figure, so the day's real sale is on the screen
+        // before anyone counts.
+        const bucketSales = a.sales.filter(
+          (s) =>
+            s.counter_no === b.counter_no &&
+            (s.branch_id ?? null) === (b.branch_id ?? null),
+        );
+        const bucketSummary = summarizeDayClose(bucketSales, []).consolidated;
         clearBuckets.push({
           counter_no: b.counter_no,
           branch_id: b.branch_id,
           count_id: b.count_id ?? null,
           expected_paisa: drawer.expected_paisa,
           float_paisa: drawer.float_paisa,
+          total_sale_paisa: bucketSummary.total_paisa,
+          cash_sale_paisa: bucketSummary.cash_paisa,
+          card_sale_paisa:
+            bucketSummary.card_paisa +
+            bucketSummary.bank_transfer_paisa +
+            bucketSummary.jazzcash_paisa +
+            bucketSummary.easypaisa_paisa,
         });
       }
       clearBuckets.sort((x, y) => x.counter_no - y.counter_no);
@@ -750,6 +769,9 @@ export async function computePendingDays(
 export function clearAllFailureReason(e: unknown): string {
   if (e instanceof CashVarianceHitError) {
     return String(e.payload.error ?? "The cash difference for this day could not be recorded.");
+  }
+  if (e instanceof CashCloseGuardError) {
+    return String(e.payload.error ?? "This close was not recorded.");
   }
   if (e instanceof HeldBillsPendingError) {
     return String(

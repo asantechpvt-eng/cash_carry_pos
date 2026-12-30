@@ -31,7 +31,7 @@ import {
   shiftDateSql,
 } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
-import { cashCountOriginForRuntime } from "@/lib/retail-cash-counts-store";
+import { cashCountOriginForRuntime, fetchSessionBoundary } from "@/lib/retail-cash-counts-store";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { pickTillCounterNo } from "@/lib/retail-device-counter";
 import {
@@ -254,10 +254,25 @@ export async function GET(req: Request) {
       : scope.counterNo !== null
         ? [scope.counterNo]
         : null;
+    // (Owner Dec 30, 2026 — the Rs 55 double count) A single
+    // counter's view is that counter's CURRENT session view
+    // (My Today): when the counter closed and reopened inside
+    // this business date, only bills rung at/after the reopen
+    // belong to the open session — the closed session's bills
+    // were settled in its close and carried forward as float.
+    // Branch / whole-day views stay day-wide and tie exact.
+    const sessionBoundary =
+      scope.counterNo !== null
+        ? await fetchSessionBoundary(client, date, scope.counterNo, scope.branchId)
+        : null;
     const conditions: string[] = [
       `${shiftDateSql("s.created_at", shift)} = $1::date`,
     ];
     const values: unknown[] = [date];
+    if (sessionBoundary) {
+      values.push(sessionBoundary);
+      conditions.push(`s.created_at >= $${values.length}::timestamptz`);
+    }
     if (scope.branchId !== null) {
       values.push(scope.branchId);
       conditions.push(`s.branch_id = $${values.length}`);
@@ -422,6 +437,10 @@ export async function GET(req: Request) {
       return { conds, vals };
     };
     const movQ = easyConditions();
+    if (sessionBoundary) {
+      movQ.vals.push(sessionBoundary);
+      movQ.conds.push(`created_at >= $${movQ.vals.length}::timestamptz`);
+    }
     const movRes = await client.query(
       `SELECT branch_id, counter_no, kind, payment_method, COALESCE(SUM(amount_paisa), 0) AS total
          FROM retail_cash_movements

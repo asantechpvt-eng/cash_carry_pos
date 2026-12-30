@@ -95,6 +95,36 @@ class FakeDb {
     const p = (params ?? []) as unknown[];
     if (s.includes("pg_advisory_xact_lock")) return this.q([]);
     if (s.includes("FROM tenant_settings")) return this.q([]);
+    // fetchSessionBoundary (Dec 30): the current open row's
+    // opened_at for the bucket, when a counted close precedes it.
+    if (s.includes("SELECT opened_at FROM retail_cash_counts")) {
+      const [date, counterNo, branchId, origin] = p as [string, number, string | null, string];
+      const rows = this.counts
+        .filter(
+          (c) =>
+            c.business_date === date &&
+            c.counter_no === counterNo &&
+            (c.branch_id ?? null) === (branchId ?? null) &&
+            ((c.origin as string | undefined) ?? "live") === origin &&
+            c.counted_cash_paisa === null &&
+            c.opened_at !== null,
+        )
+        .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+      return this.q(rows.length ? [{ opened_at: rows[0].opened_at }] : []);
+    }
+    if (s.includes("SELECT 1 FROM retail_cash_counts") && s.includes("created_at < $5")) {
+      const [date, counterNo, branchId, origin, openedAt] = p as [string, number, string | null, string, string];
+      const rows = this.counts.filter(
+        (c) =>
+          c.business_date === date &&
+          c.counter_no === counterNo &&
+          (c.branch_id ?? null) === (branchId ?? null) &&
+          ((c.origin as string | undefined) ?? "live") === origin &&
+          c.counted_cash_paisa !== null &&
+          String(c.created_at) < String(openedAt),
+      );
+      return this.q(rows.length ? [{ "?column?": 1 }] : []);
+    }
 
     // forceClearStuckShift: load the exact target row.
     if (s.includes("WHERE id = $1 AND opened_at IS NOT NULL")) {

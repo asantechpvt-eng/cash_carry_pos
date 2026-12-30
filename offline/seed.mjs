@@ -18,6 +18,7 @@ import bcrypt from "bcryptjs";
 import pg from "pg";
 import { repairBranchMapping } from "./branch-repair.mjs";
 import { healLocalLogins } from "./local-login-repair.mjs";
+import { correctDec30CashExtra } from "./cash-extra-correction.mjs";
 import { normalizeUserName } from "./user-name.mjs";
 
 function genPassword() {
@@ -229,6 +230,11 @@ export async function seedShop(adminUrl, offlineDir) {
       // heal on update — users/locations/local rows pointing at
       // an inactive seed branch map onto Branch 1, no sync needed.
       await repairBranchMapping(client, tenantId).catch(() => {});
+      // Cash Extra correction (owner Dec 30, 2026): reverses
+      // the ONE wrong Cash Extra entry the Rs 0 settle wrote on
+      // 27 Dec's card-only day. Keyed to that exact record —
+      // a no-op on every other computer and after it has run.
+      await correctDec30CashExtra(client, tenantId).catch(() => {});
       // login.txt is the real name; migrate the old demo file.
       try {
         const oldFile = join(offlineDir, "demo-login.txt");

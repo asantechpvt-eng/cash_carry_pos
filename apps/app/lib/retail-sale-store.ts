@@ -2335,8 +2335,8 @@ export async function createRetailSale(
         client_ref, tax_paisa, tax_rate_percent, tax_inclusive, tax_authority,
         payment_bank_id, split_legs, walk_in_name, customer_discount_paisa,
         return_total_paisa, return_offset_paisa,
-        coupon_id, coupon_discount_paisa)
-     VALUES ((SELECT CASE WHEN $41::bigint IS NOT NULL AND NOT EXISTS (SELECT 1 FROM retail_sales WHERE tenant_id=$1 AND branch_id=$2 AND counter_no=$3 AND invoice_series=$42 AND invoice_no=$41) THEN $41 ELSE COALESCE(MAX(invoice_no),0)+1 END FROM retail_sales WHERE tenant_id=$1 AND branch_id=$2 AND counter_no=$3 AND invoice_series=$42),$41,$42,$1,$2,$3,$4,$5,'completed',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40)
+        coupon_id, coupon_discount_paisa, created_at)
+     VALUES ((SELECT CASE WHEN $41::bigint IS NOT NULL AND NOT EXISTS (SELECT 1 FROM retail_sales WHERE tenant_id=$1 AND branch_id=$2 AND counter_no=$3 AND invoice_series=$42 AND invoice_no=$41) THEN $41 ELSE COALESCE(MAX(invoice_no),0)+1 END FROM retail_sales WHERE tenant_id=$1 AND branch_id=$2 AND counter_no=$3 AND invoice_series=$42),$41,$42,$1,$2,$3,$4,$5,'completed',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,COALESCE($43::timestamptz, now()))
      RETURNING *`,
     [
       tenantId,
@@ -2390,6 +2390,12 @@ export async function createRetailSale(
       couponDiscountPaisa,
       printedInvoiceNo,
       saleSeries,
+      // (Owner Dec 30, 2026) Trusted replay only: the bill's
+      // original created_at from its snapshot, so the received
+      // copy buckets to the punching day on every surface.
+      // A live counter sale never passes a replay — always
+      // null here, always now().
+      replay?.createdAt ?? null,
     ],
   );
   const sale = priceRow(saleRes.rows[0]);

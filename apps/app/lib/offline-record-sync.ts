@@ -763,6 +763,47 @@ async function receiveSessionOpen(
     throw new OfflineSyncParkError("This offline session open is incomplete — parked for checking");
   }
   const branchId = uuid(p.branchId);
+  // (Owner Dec 30, 2026) The session's own identity comes first:
+  // a row with THIS id already here is this session (a re-sync),
+  // whatever state the bucket's other rows are in.
+  const ownRow = (
+    await client.query(
+      `SELECT id, counted_cash_paisa, float_paisa, updated_at
+         FROM retail_cash_counts WHERE id = $1 LIMIT 1`,
+      [id],
+    )
+  ).rows[0] as Record<string, unknown> | undefined;
+  if (ownRow && (ownRow.counted_cash_paisa === null || ownRow.counted_cash_paisa === undefined)) {
+    const updatedAt = typeof p.updatedAt === "string" ? p.updatedAt : null;
+    if (updatedAt && ts(ownRow.updated_at) > ts(updatedAt)) {
+      return {
+        duplicate: true, id: String(ownRow.id),
+        conflict: { entity: "session_open", entityId: id, winner: "live", winnerAt: String(ownRow.updated_at), loserAt: updatedAt },
+      };
+    }
+    await client.query(
+      `UPDATE retail_cash_counts
+          SET float_paisa = $2, counted_by = $3, note = $4,
+              opened_at = COALESCE(opened_at, $5::timestamptz),
+              opened_by = COALESCE(opened_by, $6),
+              updated_at = COALESCE($7::timestamptz, now())
+        WHERE id = $1`,
+      [
+        ownRow.id, Math.trunc(num(p.floatPaisa)),
+        p.countedBy ? await actor(client, ctx, p.countedBy) : null,
+        str(p.note, 500),
+        typeof p.openedAt === "string" ? p.openedAt : null,
+        p.openedBy ? await actor(client, ctx, p.openedBy) : null,
+        updatedAt,
+      ],
+    );
+    return { duplicate: false, id: String(ownRow.id) };
+  }
+  if (ownRow) {
+    // This session itself is already closed here; a re-sent
+    // open never reopens it.
+    return { duplicate: true, id: String(ownRow.id), note: "session already closed on live" };
+  }
   // Origin (owner Dec 24, migration 261): an offline session
   // lives in its OWN bucket (origin='offline') — it never
   // merges into the live bucket for the same counter and date.
@@ -781,6 +822,33 @@ async function receiveSessionOpen(
     // Close already on live: the open is superseded, never
     // reopen a closed drawer by sync.
     if (bucket.counted_cash_paisa !== null && bucket.counted_cash_paisa !== undefined) {
+      // (Owner Dec 30, 2026) EXCEPT when the payload carries
+      // the session's real open stamp: that session genuinely
+      // ran on its own computer, and a counted row written on
+      // THIS computer (the owner's blind bulk clear) must not
+      // erase it. The open row lands beside the counted row —
+      // the pending-day rules treat the day as still open and
+      // settle the real session row, never the blind row.
+      if (typeof p.openedAt === "string" && p.openedAt) {
+        await client.query(
+          `INSERT INTO retail_cash_counts
+             (id, tenant_id, branch_id, counter_no, business_date, float_paisa,
+              counted_by, note, opened_at, opened_by, created_at, updated_at, origin)
+           VALUES ($1,$2,$3,$4,$5::date,$6,$7,$8,$9::timestamptz,$10,
+                   COALESCE($11::timestamptz, now()), COALESCE($12::timestamptz, now()), 'offline')`,
+          [
+            id, ctx.tenantId, branchId, counterNo, businessDate,
+            Math.trunc(num(p.floatPaisa)),
+            p.countedBy ? await actor(client, ctx, p.countedBy) : null,
+            str(p.note, 500),
+            p.openedAt,
+            p.openedBy ? await actor(client, ctx, p.openedBy) : null,
+            typeof p.createdAt === "string" ? p.createdAt : null,
+            typeof p.updatedAt === "string" ? p.updatedAt : null,
+          ],
+        );
+        return { duplicate: false, id };
+      }
       return { duplicate: true, id: String(bucket.id), note: "session already closed on live" };
     }
     const updatedAt = typeof p.updatedAt === "string" ? p.updatedAt : null;
@@ -806,14 +874,16 @@ async function receiveSessionOpen(
   await client.query(
     `INSERT INTO retail_cash_counts
        (id, tenant_id, branch_id, counter_no, business_date, float_paisa,
-        counted_by, note, created_at, updated_at, origin)
-     VALUES ($1,$2,$3,$4,$5::date,$6,$7,$8,
-             COALESCE($9::timestamptz, now()), COALESCE($10::timestamptz, now()), 'offline')`,
+        counted_by, note, opened_at, opened_by, created_at, updated_at, origin)
+     VALUES ($1,$2,$3,$4,$5::date,$6,$7,$8,$9::timestamptz,$10,
+             COALESCE($11::timestamptz, now()), COALESCE($12::timestamptz, now()), 'offline')`,
     [
       id, ctx.tenantId, branchId, counterNo, businessDate,
       Math.trunc(num(p.floatPaisa)),
       p.countedBy ? await actor(client, ctx, p.countedBy) : null,
       str(p.note, 500),
+      typeof p.openedAt === "string" ? p.openedAt : null,
+      p.openedBy ? await actor(client, ctx, p.openedBy) : null,
       typeof p.createdAt === "string" ? p.createdAt : null,
       typeof p.updatedAt === "string" ? p.updatedAt : null,
     ],

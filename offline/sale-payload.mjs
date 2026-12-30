@@ -163,6 +163,19 @@ export function buildSaleSyncPayload(sale, items, returns = []) {
     clientRef: sale.client_ref,
     branchId: sale.branch_id,
     counterNo: num(sale.counter_no),
+    // (Owner Dec 30, 2026) The bill's ORIGINAL timestamp. The
+    // receiver used to stamp its own arrival time, so a bill
+    // punched on 27 Dec and synced on 28 Dec bucketed to
+    // 28 Dec in Session History (shiftDate of created_at)
+    // while the pending list (sale_date) said 27 Dec — one
+    // bill, two days. The trusted replay now keeps the
+    // original created_at, so every surface agrees.
+    createdAt:
+      sale.created_at instanceof Date
+        ? sale.created_at.toISOString()
+        : sale.created_at
+          ? String(sale.created_at)
+          : null,
     // The invoice number exactly as printed on the customer's
     // slip. Live keeps it when still free for this branch+counter,
     // otherwise renumbers and stores this as the printed

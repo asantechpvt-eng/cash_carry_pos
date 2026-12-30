@@ -1148,6 +1148,13 @@ export interface SyncSnapshot {
   /** Invoice number as printed offline (249). Null for payloads
    *  from older app versions that did not carry it. */
   printedInvoiceNo: number | null;
+  /** (Owner Dec 30, 2026) The bill's original created_at on
+   *  the punching computer, ISO. The replay stamps it on the
+   *  received copy so created_at-bucketed surfaces (Session
+   *  History, drawer, reports) agree with sale_date surfaces
+   *  (pending list) — a late sync must not move a bill to the
+   *  arrival day. Null for older payloads. */
+  createdAt: string | null;
   lines: SyncSnapshotLine[];
 }
 
@@ -1273,10 +1280,18 @@ export function parseSyncSnapshot(
     }
     printedInvoiceNo = s.printedInvoiceNo;
   }
+  let createdAt: string | null = null;
+  if (s.createdAt !== undefined && s.createdAt !== null) {
+    if (typeof s.createdAt !== "string" || Number.isNaN(Date.parse(s.createdAt))) {
+      return { error: "syncSnapshot.createdAt must be an ISO timestamp" };
+    }
+    createdAt = new Date(s.createdAt).toISOString();
+  }
   const snapshot: SyncSnapshot = {
     version: 1,
     ...nums,
     printedInvoiceNo,
+    createdAt,
     couponId,
     taxRatePercent: s.taxRatePercent,
     taxInclusive: s.taxInclusive,
