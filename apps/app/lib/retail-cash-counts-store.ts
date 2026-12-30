@@ -963,12 +963,24 @@ export async function fetchCounterDrawerExpected(
   );
   const bankDepositsPaisa = num(depRes.rows[0]?.deposits);
 
+  // (Owner Dec 30, 2026) The drawer's float is the SESSION's
+  // own float: when the bucket holds an OPEN row beside a
+  // counted one (the parallel-rows shape — the real session
+  // still open, a stray counted row written later by a clear
+  // on another computer), the latest-created row is the stray
+  // and its float (Rs 0) poisoned the expected figure: the
+  // close-first step showed "Cash you should have Rs 0" for a
+  // shift that opened with Rs 500, and a truthful count then
+  // booked a false Cash Extra. An open row always wins; with
+  // no open row the latest row's float stands, exactly as
+  // before.
   const floatRes = await client.query(
     `SELECT float_paisa FROM retail_cash_counts
       WHERE business_date = $1::date AND counter_no = $2
         AND branch_id IS NOT DISTINCT FROM $3
         AND origin = $4
-      ORDER BY created_at DESC LIMIT 1`,
+      ORDER BY (counted_cash_paisa IS NULL AND opened_at IS NOT NULL) DESC,
+               created_at DESC LIMIT 1`,
     [businessDate, counterNo, branchId ?? null, cashCountOriginForRuntime()],
   );
   const floatPaisa = floatRes.rowCount ? num(floatRes.rows[0].float_paisa) : 0;
