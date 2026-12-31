@@ -152,7 +152,7 @@ export async function POST(req: Request) {
   }
   if (ownerPin && !isValidPinFormat(ownerPin)) {
     return NextResponse.json(
-      { error: "Owner PIN must be 4–6 digits", code: "PIN_INVALID" },
+      { error: "Owner PIN must be 1–6 digits", code: "PIN_INVALID" },
       { status: 400 },
     );
   }

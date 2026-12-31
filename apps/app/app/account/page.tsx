@@ -71,7 +71,7 @@ const pinFieldProps = {
   autoComplete: "one-time-code",
   minLength: 4,
   maxLength: 6,
-  pattern: "\\d{4,6}",
+  pattern: "\\d{1,6}",
 } as const;
 
 function digitsOnly(v: string) {
@@ -299,10 +299,10 @@ export default function AccountPage() {
         <Card title={!me?.pinSetKnown ? "Set or change your PIN" : hasPin ? "Change your PIN" : "Set your PIN"}>
           <p className="text-sm text-muted">
             {!me?.pinSetKnown
-              ? "Your PIN unlocks this session and proves money actions are yours. Choose a 4–6 digit PIN and prove this account is yours with your current PIN or your account password."
+              ? "Your PIN unlocks this session and proves money actions are yours. Choose a PIN (1–6 digits) and prove this account is yours with your current PIN or your account password."
               : hasPin
                 ? "Your PIN unlocks this session and proves money actions are yours. To change it, prove this account is yours with your current PIN or your account password."
-                : "You have no PIN yet. Without one, PIN-protected areas stay locked. Choose a 4–6 digit PIN and prove this account is yours with your account password."}
+                : "You have no PIN yet. Without one, PIN-protected areas stay locked. Choose a PIN (1–6 digits) and prove this account is yours with your account password."}
           </p>
           <form onSubmit={onSubmit} className="mt-4 space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -365,7 +365,7 @@ export default function AccountPage() {
             )}
             <button
               type="submit"
-              disabled={busy || pin.length < 4 || confirmPin.length < 4}
+              disabled={busy || pin.length < 1 || confirmPin.length < 1}
               className={btnCls}
             >
               {busy ? "Saving…" : !me?.pinSetKnown ? "Save PIN" : hasPin ? "Change PIN" : "Set PIN"}

@@ -177,10 +177,26 @@ function clearVerifyFailures(key: string): void {
 
 export async function GET(req: Request) {
   if (!isLocalOfflineRequest(req)) return unavailable();
+  // Dec 31, 2026: past this gate the request is provably the
+  // offline app on this very computer, so a failed check answers
+  // with a short `reason` code — the login screen shows the owner
+  // the actual wajah instead of a silently missing link. The
+  // security gate above keeps its bare 404 (nothing to learn
+  // from the live web or the LAN).
   const tenantId = await localTenantId();
-  if (!tenantId) return unavailable();
+  if (!tenantId) {
+    return NextResponse.json(
+      { ok: false, error: RECOVERY_UNAVAILABLE, reason: "tenant" },
+      { status: 404, headers: NO_STORE },
+    );
+  }
   const owners = await activeOwners(tenantId).catch(() => null);
-  if (!owners) return unavailable();
+  if (!owners) {
+    return NextResponse.json(
+      { ok: false, error: RECOVERY_UNAVAILABLE, reason: "accounts" },
+      { status: 404, headers: NO_STORE },
+    );
+  }
   const loginNameNotice = await currentLoginNameNotice(tenantId);
   return NextResponse.json(
     {

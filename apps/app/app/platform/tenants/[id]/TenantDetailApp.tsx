@@ -863,7 +863,7 @@ export default function TenantDetailApp({ tenantId, adminName, adminEmail }: { t
                           </Field>
                         )}
                         {action === "reset_pin" && (
-                          <Field label={`New PIN for ${user.name} (4–6 digits)`}>
+                          <Field label={`New PIN for ${user.name} (1–6 digits)`}>
                             <input
                               className={inputCls}
                               type="text"
@@ -881,7 +881,7 @@ export default function TenantDetailApp({ tenantId, adminName, adminEmail }: { t
                             disabled={
                               staffBusy ||
                               (action === "reset_password" && resetValue.length < 4) ||
-                              (action === "reset_pin" && !/^\d{4,6}$/.test(resetValue))
+                              (action === "reset_pin" && !/^\d{1,6}$/.test(resetValue))
                             }
                             onClick={() => void runStaffAction(user)}
                           >
@@ -921,7 +921,7 @@ export default function TenantDetailApp({ tenantId, adminName, adminEmail }: { t
               <Field label="Password (min 4 characters)">
                 <input className={inputCls} type="text" autoComplete="off" value={staffForm.password} onChange={(e) => setStaffForm({ ...staffForm, password: e.target.value })} placeholder="Set their starting password" />
               </Field>
-              <Field label="PIN (optional, 4–6 digits)">
+              <Field label="PIN (optional, 1–6 digits)">
                 <input className={inputCls} inputMode="numeric" value={staffForm.pin} onChange={(e) => setStaffForm({ ...staffForm, pin: e.target.value })} placeholder="Can also be set later" />
               </Field>
             </div>
@@ -933,7 +933,7 @@ export default function TenantDetailApp({ tenantId, adminName, adminEmail }: { t
                   !staffForm.name.trim() ||
                   !staffForm.email.trim() ||
                   staffForm.password.length < 4 ||
-                  (staffForm.pin !== "" && !/^\d{4,6}$/.test(staffForm.pin))
+                  (staffForm.pin !== "" && !/^\d{1,6}$/.test(staffForm.pin))
                 }
                 onClick={() => void addStaff()}
               >

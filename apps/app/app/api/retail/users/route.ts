@@ -306,7 +306,7 @@ export async function POST(req: Request) {
   }
   if (parsed.pin !== null && !isValidPinFormat(parsed.pin)) {
     return NextResponse.json(
-      { error: "PIN must be 4–6 digits", code: "PIN_INVALID" },
+      { error: "PIN must be 1–6 digits", code: "PIN_INVALID" },
       { status: 400 },
     );
   }

@@ -26,8 +26,17 @@ test("create parse: valid input passes, bad PIN/password refused", () => {
   assert.ok("input" in ok);
   if ("input" in ok) assert.equal(ok.input.username, "shopowner");
   assert.ok("error" in parseRecoveryCreate({
-    fullName: "Waqas", username: "waqas", password: "pass9", pin: "432",
+    fullName: "Waqas", username: "waqas", password: "pass9", pin: "1234567",
   }));
+  assert.ok("error" in parseRecoveryCreate({
+    fullName: "Waqas", username: "waqas", password: "pass9", pin: "43a1",
+  }));
+  // 1-digit PIN bhi qabool hai (owner Dec 31, 2026: PIN simple,
+  // ek digit se bhi khule).
+  const oneDigit = parseRecoveryCreate({
+    fullName: "Waqas", username: "waqas", password: "pass9", pin: "0",
+  });
+  assert.ok("input" in oneDigit);
   assert.ok("error" in parseRecoveryCreate({
     fullName: "Waqas", username: "waqas", password: "pw", pin: "4321",
   }));
@@ -94,4 +103,30 @@ test("login.txt rewrite: sirf owner line badalti hai, counters waisay ke waisay"
     label: "Waqas (Owner)",
   });
   assert.ok(appended.includes("Waqas (Owner): waqas / NewPass1 / PIN 2222"));
+});
+
+test("login.txt owner entry: haath se likhi mukhtalif format bhi parhi jati hai (owner Dec 31)", () => {
+  // PIN word ke baghair, sirf digits aakhir mein.
+  const a = parseLoginFileOwnerEntry("Waqas (Owner): owner@offline.local / WaqasPass7! / 0");
+  assert.equal(a?.identifier, "owner@offline.local");
+  assert.equal(a?.pin, "0");
+  // Pipe separators + "pin:" shakal.
+  const b = parseLoginFileOwnerEntry("Owner: waqas | LivePass1 | pin: 5");
+  assert.equal(b?.identifier, "waqas");
+  assert.equal(b?.pin, "5");
+  // Rewrite bhi tolerant line ko pehchan kar wahi line badalta hai.
+  const out = rewriteLoginFileOwner("Waqas (Owner): owner@offline.local / WaqasPass7! / 0", {
+    identifier: "owner@offline.local",
+    password: "NewPass1",
+    pin: "7",
+  });
+  assert.ok(out.includes("Waqas (Owner): owner@offline.local / NewPass1 / PIN 7"));
+});
+
+test("reset parse: 1-digit file PIN aur naya PIN bhi qabool", () => {
+  const r = parseRecoveryReset({
+    method: "file", filePassword: "OldPass1", filePin: "0",
+    newPassword: "NewPass1", newPin: "3",
+  });
+  assert.ok("input" in r);
 });

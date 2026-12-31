@@ -67,8 +67,8 @@ export function parseRecoveryCreate(
   if (password.length < 4) {
     return { error: "Password must be at least 4 characters." };
   }
-  if (!/^\d{4}$/.test(pin)) {
-    return { error: "PIN must be exactly 4 digits." };
+  if (!/^\d{1,6}$/.test(pin)) {
+    return { error: "PIN must be 1–6 digits." };
   }
   return { input: { fullName, username, password, pin } };
 }
@@ -90,7 +90,7 @@ export function parseRecoveryReset(
     newPassword: str(b.newPassword),
     newPin: str(b.newPin).trim(),
   };
-  if (method === "file" && (!input.filePassword || !/^\d{4,6}$/.test(input.filePin))) {
+  if (method === "file" && (!input.filePassword || !/^\d{1,6}$/.test(input.filePin))) {
     return { error: "Enter the password and PIN written in your login file." };
   }
   if (method === "live" && (!input.liveUsername || !input.livePassword)) {
@@ -99,15 +99,62 @@ export function parseRecoveryReset(
   if (input.newPassword.length < 4) {
     return { error: "New password must be at least 4 characters." };
   }
-  if (!/^\d{4}$/.test(input.newPin)) {
-    return { error: "New PIN must be exactly 4 digits." };
+  if (!/^\d{1,6}$/.test(input.newPin)) {
+    return { error: "New PIN must be 1–6 digits." };
   }
   return { input };
 }
 
-/** Parse one login.txt owner line ("Label: id / password / PIN
- *  1234") — the app-side twin of offline/local-login-repair's
- *  parser; the owner entry is the one whose label says Owner. */
+/** Parse ONE login.txt line — the app-side twin of
+ *  offline/local-login-repair's parser. The canonical format is
+ *  tried first; a tolerant fallback follows (owner Dec 31,
+ *  2026: a hand-written line in a slightly different format —
+ *  no "PIN" word, different spacing — was silently ignored, so
+ *  the file's PIN never took effect). The fallback accepts "/"
+ *  or "|" separators, an optional PIN keyword, flexible spacing
+ *  and a password containing spaces; the PIN is the trailing
+ *  4–6 digit group of the last segment. */
+export function parseLoginFileLine(line: string): {
+  label: string;
+  identifier: string;
+  password: string;
+  pin: string;
+} | null {
+  const m = String(line ?? "").match(
+    /^\s*([^:\n]+):\s*(\S+)\s*\/\s*(\S+)\s*\/\s*PIN\s*(\d{1,6})\s*$/i,
+  );
+  if (m) {
+    return {
+      label: m[1].trim(),
+      identifier: m[2].toLowerCase(),
+      password: m[3],
+      pin: m[4],
+    };
+  }
+  const head = String(line ?? "").match(/^\s*([^:\n]{1,60}):\s*(.+)$/);
+  if (!head) return null;
+  const parts = head[2]
+    .split(/\s*[/|]\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (parts.length < 3) return null;
+  const pinMatch = parts[parts.length - 1].match(
+    /^(?:pin\s*:?\s*)?(\d{1,6})$/i,
+  );
+  if (!pinMatch) return null;
+  const identifier = parts[0];
+  if (!/^\S+$/.test(identifier)) return null;
+  const password = parts.slice(1, -1).join(" / ");
+  if (!password) return null;
+  return {
+    label: head[1].trim(),
+    identifier: identifier.toLowerCase(),
+    password,
+    pin: pinMatch[1],
+  };
+}
+
+/** The login.txt owner entry — the one whose label says Owner. */
 export function parseLoginFileOwnerEntry(text: string): {
   label: string;
   identifier: string;
@@ -115,17 +162,8 @@ export function parseLoginFileOwnerEntry(text: string): {
   pin: string;
 } | null {
   for (const line of String(text ?? "").split("\n")) {
-    const m = line.match(
-      /^\s*([^:\n]+):\s*(\S+)\s*\/\s*(\S+)\s*\/\s*PIN\s*(\d{4,6})\s*$/i,
-    );
-    if (m && /owner/i.test(m[1])) {
-      return {
-        label: m[1].trim(),
-        identifier: m[2].toLowerCase(),
-        password: m[3],
-        pin: m[4],
-      };
-    }
+    const entry = parseLoginFileLine(line);
+    if (entry && /owner/i.test(entry.label)) return entry;
   }
   return null;
 }
@@ -142,12 +180,13 @@ export function rewriteLoginFileOwner(
   let done = false;
   const out = lines.map((line) => {
     if (done) return line;
-    const m = line.match(
-      /^(\s*[^:\n]+):\s*(\S+)\s*\/\s*(\S+)\s*\/\s*PIN\s*(\d{4,6})\s*$/i,
-    );
-    if (m && /owner/i.test(m[1])) {
+    // Same tolerant parse as the reader: a hand-written owner
+    // line is rewritten in place (canonical format), never
+    // duplicated by an append below.
+    const entry = parseLoginFileLine(line);
+    if (entry && /owner/i.test(entry.label)) {
       done = true;
-      return `${m[1].trim()}: ${next.identifier} / ${next.password} / PIN ${next.pin}`;
+      return `${entry.label}: ${next.identifier} / ${next.password} / PIN ${next.pin}`;
     }
     return line;
   });

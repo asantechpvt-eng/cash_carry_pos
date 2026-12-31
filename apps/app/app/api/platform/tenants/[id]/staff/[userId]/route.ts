@@ -65,7 +65,7 @@ export async function POST(
   }
   if (action === "reset_pin" && !isValidPinFormat(value)) {
     return NextResponse.json(
-      { error: "New PIN must be 4–6 digits", code: "PIN_INVALID" },
+      { error: "New PIN must be 1–6 digits", code: "PIN_INVALID" },
       { status: 400 },
     );
   }

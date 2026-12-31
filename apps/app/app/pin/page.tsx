@@ -55,6 +55,14 @@ import {
 export default function PinPage() {
   const router = useRouter();
   const [mode, setMode] = useState<"verify" | "set">("verify");
+  // Forgot-PIN reset (owner Dec 31, 2026): the pad itself offers
+  // the way out — prove the account with its password and set a
+  // new PIN right here (the /api/auth/pin/set route already
+  // accepts the password as proof when a PIN exists). Before
+  // this, a forgotten PIN on a signed-in session was a total
+  // lockout: no reset on the pad, no sign-out, and single-login
+  // blocked a fresh sign-in from anywhere else.
+  const [forgot, setForgot] = useState(false);
   const [pin, setPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
   const [password, setPassword] = useState("");
@@ -282,6 +290,28 @@ export default function PinPage() {
     }
   }
 
+  // Sign out from the pad itself (owner Dec 31, 2026): releases
+  // the account's single active login on the server, so the
+  // owner can sign in with his password here or on another
+  // device — the "already logged in on another device" message
+  // can never lock him out while this device holds the session.
+  async function onSignOut() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      /* the cookie may already be gone — the way out stands */
+    }
+    try {
+      clearLocalUnlock(pinStorage);
+      dropPendingPin(sessionPinStorage);
+    } catch {
+      /* best effort */
+    }
+    window.location.assign("/login");
+  }
+
   async function onSet(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -368,6 +398,13 @@ export default function PinPage() {
         >
           Lock this device
         </button>
+        <button
+          type="button"
+          onClick={() => void onSignOut()}
+          className="mt-3 w-full text-sm font-medium text-muted transition hover:text-ink hover:underline"
+        >
+          Sign out of this account
+        </button>
       </div>
       <p className="mt-5 text-center text-xs text-faint">
         {branding
@@ -380,7 +417,7 @@ export default function PinPage() {
   // The PIN card (form + credit line) is shared by both layouts
   // below: the branded premium split screen and the original
   // centred card. Behaviour is identical in both — autofocus,
-  // Enter unlocks, 4–6 digit PIN, same errors. Only the chrome
+  // Enter unlocks, PIN, same errors. Only the chrome
   // changes when `branding` resolves; an unbranded tenant's card
   // is the old one.
   const pinForm = (
@@ -403,8 +440,10 @@ export default function PinPage() {
         </h1>
           <p className="mt-1 text-sm text-muted">
             {mode === "verify"
-              ? "Your 4–6 digit till PIN unlocks this session."
-              : "Your account has no PIN yet. Choose a 4–6 digit PIN — it unlocks this session and the owner areas (Reports, Accounting, Payroll)."}
+              ? "Your till PIN unlocks this session."
+              : forgot
+                ? "Forgot your old PIN? Prove this account is yours with your password and choose a new PIN — you will be unlocked right away."
+                : "Your account has no PIN yet. Choose a PIN (1–6 digits) — it unlocks this session and the owner areas (Reports, Accounting, Payroll)."}
           </p>
           {notice && (
             <p className="mt-4 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 text-sm text-emerald-300">
@@ -418,9 +457,9 @@ export default function PinPage() {
               inputMode="numeric"
               autoComplete="one-time-code"
               required
-              minLength={4}
+              minLength={1}
               maxLength={6}
-              pattern="\d{4,6}"
+              pattern="\d{1,6}"
               autoFocus
               value={pin}
               onChange={(e) =>
@@ -438,9 +477,9 @@ export default function PinPage() {
                   inputMode="numeric"
                   autoComplete="one-time-code"
                   required
-                  minLength={4}
+                  minLength={1}
                   maxLength={6}
-                  pattern="\d{4,6}"
+                  pattern="\d{1,6}"
                   value={confirmPin}
                   onChange={(e) =>
                     setConfirmPin(e.target.value.replace(/\D/g, "").slice(0, 6))
@@ -474,8 +513,8 @@ export default function PinPage() {
             type="submit"
             disabled={
               busy ||
-              pin.length < 4 ||
-              (mode === "set" && (confirmPin.length < 4 || !password))
+              pin.length < 1 ||
+              (mode === "set" && (confirmPin.length < 1 || !password))
             }
             className={
               branding
@@ -489,7 +528,52 @@ export default function PinPage() {
                 : "Saving…"
               : mode === "verify"
                 ? "Unlock"
-                : "Set PIN & unlock"}
+                : forgot
+                  ? "Reset PIN & unlock"
+                  : "Set PIN & unlock"}
+          </button>
+          {mode === "verify" && (
+            <button
+              type="button"
+              onClick={() => {
+                setForgot(true);
+                setMode("set");
+                setPin("");
+                setConfirmPin("");
+                setError(null);
+                setNotice(
+                  "Prove this account is yours with your password, then choose your new PIN.",
+                );
+              }}
+              className="mt-4 w-full text-sm font-medium text-emerald-300 transition hover:underline"
+            >
+              Forgot your PIN? Reset it with your password
+            </button>
+          )}
+          {mode === "set" && forgot && (
+            <button
+              type="button"
+              onClick={() => {
+                setForgot(false);
+                setMode("verify");
+                setPin("");
+                setConfirmPin("");
+                setPassword("");
+                setError(null);
+                setNotice(null);
+              }}
+              className="mt-4 w-full text-sm font-medium text-muted transition hover:text-ink hover:underline"
+            >
+              Back to PIN entry
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void onSignOut()}
+            disabled={busy}
+            className="mt-2 w-full text-sm font-medium text-muted transition hover:text-ink hover:underline disabled:opacity-50"
+          >
+            Sign out of this account
           </button>
       </form>
       <p className="mt-5 text-center text-xs text-faint">

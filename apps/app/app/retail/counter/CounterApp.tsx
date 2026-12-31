@@ -2557,8 +2557,8 @@ export default function CounterApp() {
 
   async function unlockTill(e: FormEvent) {
     e.preventDefault();
-    if (!/^\d{4,6}$/.test(unlockPin)) {
-      setUnlockError("Enter your 4–6 digit PIN to unlock the till.");
+    if (!/^\d{1,6}$/.test(unlockPin)) {
+      setUnlockError("Enter your PIN to unlock the till.");
       return;
     }
     setUnlockBusy(true);
@@ -9042,7 +9042,7 @@ export default function CounterApp() {
                 autoFocus
                 value={unlockPin}
                 onChange={(e) => setUnlockPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                placeholder="4–6 digit PIN"
+                placeholder="PIN"
               />
             </label>
             {unlockError && (
@@ -11757,7 +11757,7 @@ export default function CounterApp() {
                   }
                 }}
                 aria-label="Supervisor PIN"
-                placeholder="4–6 digit PIN"
+                placeholder="PIN"
               />
             </label>
             {cardsVoidError && (

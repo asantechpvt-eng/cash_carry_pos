@@ -365,7 +365,7 @@ function AddStaffCard({ myRole, branches, creatableRoles, businessType, onCreate
               </Field>
             )}
             <Field label="Login password"><input type="password" className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 4 characters" /></Field>
-            <Field label="PIN (set now)"><input inputMode="numeric" className={inputCls} value={pin} onChange={(e) => setPin(e.target.value)} placeholder="4–6 digits" /></Field>
+            <Field label="PIN (set now)"><input inputMode="numeric" className={inputCls} value={pin} onChange={(e) => setPin(e.target.value)} placeholder="1–6 digits" /></Field>
             <button className={btnCls} disabled={busy || !name || !email || password.length < 4 || (isSectionStaff && !sectionId)} onClick={() => void create()}>
               Add member
             </button>
@@ -543,7 +543,7 @@ function StaffDetail({ userId, myRole, myId, businessType, onBack }: {
   }
 
   async function resetPin() {
-    if (!/^\d{4,6}$/.test(pinInput)) { setError("PIN must be 4–6 digits"); return; }
+    if (!/^\d{1,6}$/.test(pinInput)) { setError("PIN must be 1–6 digits"); return; }
     setBusy(true); setError(null); setNotice(null);
     try {
       await api(`/api/staff/${userId}/pin`, {
@@ -694,8 +694,8 @@ function StaffDetail({ userId, myRole, myId, businessType, onBack }: {
               <Field label="Reset PIN">
                 <span className="flex gap-2">
                   <input inputMode="numeric" className={inputCls} value={pinInput}
-                    onChange={(e) => setPinInput(e.target.value)} placeholder="New PIN (4–6 digits)" />
-                  <button className={btnGhostCls} disabled={busy || !/^\d{4,6}$/.test(pinInput)} onClick={() => void resetPin()}>
+                    onChange={(e) => setPinInput(e.target.value)} placeholder="New PIN (1–6 digits)" />
+                  <button className={btnGhostCls} disabled={busy || !/^\d{1,6}$/.test(pinInput)} onClick={() => void resetPin()}>
                     Reset PIN
                   </button>
                 </span>

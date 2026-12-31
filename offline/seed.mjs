@@ -17,7 +17,7 @@ import { join } from "node:path";
 import bcrypt from "bcryptjs";
 import pg from "pg";
 import { repairBranchMapping } from "./branch-repair.mjs";
-import { healLocalLogins } from "./local-login-repair.mjs";
+import { healLocalLogins, rewriteLoginFilePins } from "./local-login-repair.mjs";
 import { correctDec30CashExtra } from "./cash-extra-correction.mjs";
 import { normalizeUserName } from "./user-name.mjs";
 
@@ -209,7 +209,32 @@ export async function seedShop(adminUrl, offlineDir) {
         const loginText = existsSync(join(offlineDir, "login.txt"))
           ? readFileSync(join(offlineDir, "login.txt"), "utf8")
           : null;
-        const healed = await healLocalLogins(client, tenantId, loginText);
+        // Simplified PINs (owner's direct order, Dec 31, 2026):
+        // Owner 0 / Counter 1 → 1 / Counter 2 → 2, applied ONCE
+        // per install. The marker file is the memory: while it
+        // is absent heal applies the digits; afterwards login.txt
+        // is rewritten to the same digits and the marker is
+        // written, so no later start ever reverts a PIN the
+        // owner changed himself.
+        const simplifiedPinMarker = join(offlineDir, "pin-simple-197.done");
+        const applySimplifiedPins = !existsSync(simplifiedPinMarker);
+        const healed = await healLocalLogins(client, tenantId, loginText, {
+          applySimplifiedPins,
+        });
+        if (applySimplifiedPins) {
+          if (loginText) {
+            writeFileSync(
+              join(offlineDir, "login.txt"),
+              rewriteLoginFilePins(loginText),
+              { mode: 0o600 },
+            );
+          }
+          writeFileSync(
+            simplifiedPinMarker,
+            JSON.stringify({ at: new Date().toISOString() }),
+            { mode: 0o600 },
+          );
+        }
         // Login-name-changed notice (owner Dec 28, 2026): when
         // heal retired this PC's owner login in favour of the
         // live same-name account, persist WHICH name works now

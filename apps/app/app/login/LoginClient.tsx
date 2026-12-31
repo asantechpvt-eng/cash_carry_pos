@@ -139,42 +139,97 @@ export default function LoginClient({
   // available on this computer (zero-owner create, or verified
   // reset) and whether a login-name change notice is pending.
   // Live web never calls it — the route 404s there anyway.
+  //
+  // NEVER-LOCKOUT repair (owner Dec 31, 2026): the old probe ran
+  // ONCE with a 3-second timeout and hid the link forever on any
+  // failure — on a cold start the local server is still booting
+  // (migrations/heal/sync), so the probe timed out and the owner
+  // at the PIN pad found every door closed. Now the link ALWAYS
+  // renders on the offline build; the probe only decides which
+  // form opens. It retries with backoff, and clicking the link
+  // re-probes and shows the real reason when recovery cannot
+  // start — nothing fails silently any more.
+  const isOfflineBuild = process.env.NEXT_PUBLIC_OFFLINE_POS === "1";
   const [recovery, setRecovery] = useState<{
     mode: "create" | "verify";
     loginNameNotice: string | null;
   } | null>(null);
+  const [recoveryProbeError, setRecoveryProbeError] = useState<string | null>(
+    null,
+  );
+  const [recoveryChecking, setRecoveryChecking] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const probeRecoveryRef = useRef<() => Promise<boolean>>(async () => false);
   useEffect(() => {
-    if (process.env.NEXT_PUBLIC_OFFLINE_POS !== "1") return;
+    if (!isOfflineBuild) return;
     let cancelled = false;
-    void (async () => {
+    const probe = async (): Promise<boolean> => {
       try {
         const r = await fetch("/api/offline-owner-recovery", {
-          signal: AbortSignal.timeout(3000),
+          signal: AbortSignal.timeout(10000),
         });
-        if (!r.ok) return;
         const data = (await r.json().catch(() => null)) as {
           mode?: unknown;
           loginNameNotice?: unknown;
+          reason?: unknown;
         } | null;
-        if (cancelled || !data) return;
-        if (data.mode === "create" || data.mode === "verify") {
-          setRecovery({
-            mode: data.mode,
-            loginNameNotice:
-              typeof data.loginNameNotice === "string"
-                ? data.loginNameNotice
-                : null,
-          });
+        if (r.ok && data && (data.mode === "create" || data.mode === "verify")) {
+          if (!cancelled) {
+            setRecovery({
+              mode: data.mode,
+              loginNameNotice:
+                typeof data.loginNameNotice === "string"
+                  ? data.loginNameNotice
+                  : null,
+            });
+            setRecoveryProbeError(null);
+          }
+          return true;
         }
+        if (!cancelled) {
+          setRecoveryProbeError(
+            recoveryReasonMessage(
+              typeof data?.reason === "string" ? data.reason : null,
+            ),
+          );
+        }
+        return false;
       } catch {
-        /* recovery simply stays hidden */
+        if (!cancelled) {
+          setRecoveryProbeError(
+            "Could not reach this computer's POS server. It may still be starting — wait a few seconds and try again. If it keeps failing, close and reopen the app.",
+          );
+        }
+        return false;
+      }
+    };
+    probeRecoveryRef.current = probe;
+    void (async () => {
+      // Cold-start retries: the local server can take a while to
+      // answer its first request after an update or a reboot.
+      for (const delay of [0, 2000, 4000, 8000, 15000]) {
+        if (cancelled) return;
+        if (delay) {
+          await new Promise((res) => setTimeout(res, delay));
+          if (cancelled) return;
+        }
+        if (await probe()) return;
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isOfflineBuild]);
+  async function openRecovery() {
+    setRecoveryOpen(true);
+    if (recovery) return;
+    setRecoveryChecking(true);
+    try {
+      await probeRecoveryRef.current();
+    } finally {
+      setRecoveryChecking(false);
+    }
+  }
   // Premium one-flow PIN step (owner order, 6 Dec 2026: "yaha pr
   // pin likhny ka option ay login k bd") — for the branded tenant,
   // a PIN-required sign-in swaps THIS card to the PIN entry in
@@ -194,6 +249,13 @@ export default function LoginClient({
   const [pin, setPin] = useState("");
   const [pinError, setPinError] = useState<string | null>(null);
   const [pinBusy, setPinBusy] = useState(false);
+  // Forgot-PIN escape on the in-place pad (owner Dec 31, 2026):
+  // reset the PIN right here by proving the account password
+  // (/api/auth/pin/set accepts the password as proof), or sign
+  // out — a forgotten PIN must never be a lockout.
+  const [pinResetOpen, setPinResetOpen] = useState(false);
+  const [pinResetPin, setPinResetPin] = useState("");
+  const [pinResetPassword, setPinResetPassword] = useState("");
   const [pinMeIds, setPinMeIds] = useState<{
     userId: string;
     tenantId: string;
@@ -532,6 +594,72 @@ export default function LoginClient({
     }
   }
 
+  // Forgot-PIN reset on the in-place pad: the account password
+  // proves ownership, the owner types his own new PIN, and the
+  // route re-issues the session already PIN-verified.
+  async function onPinReset(e: FormEvent) {
+    e.preventDefault();
+    setPinBusy(true);
+    setPinError(null);
+    try {
+      const res = await fetch("/api/auth/pin/set", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ pin: pinResetPin, password: pinResetPassword }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPinError(data.error ?? "Could not reset your PIN");
+        return;
+      }
+      clearLocalUnlock(pinStorage);
+      dropPendingPin(sessionPinStorage);
+      try {
+        let who = pinMeIds;
+        if (!who) {
+          const r = await fetch("/api/me");
+          if (r.ok) {
+            const d = await r.json();
+            if (d?.user?.id && d?.tenant?.id) {
+              who = { userId: d.user.id, tenantId: d.tenant.id };
+            }
+          }
+        }
+        if (who) await capturePinVerifier(pinStorage, who, pinResetPin);
+      } catch {
+        /* best effort — same as the verify path */
+      }
+      router.push("/");
+      router.refresh();
+    } catch {
+      setPinError(
+        "Could not reach the server. Resetting a PIN needs the server (your password proves the account) — try again when the connection is back.",
+      );
+    } finally {
+      setPinBusy(false);
+    }
+  }
+
+  // Sign out from the in-place pad: releases the account's
+  // single active login, so the password sign-in works again
+  // here or anywhere else.
+  async function onPinSignOut() {
+    if (pinBusy) return;
+    setPinBusy(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      /* the cookie may already be gone — the way out stands */
+    }
+    try {
+      clearLocalUnlock(pinStorage);
+      dropPendingPin(sessionPinStorage);
+    } catch {
+      /* best effort */
+    }
+    window.location.assign("/login");
+  }
+
   const identity = local?.identity ?? null;
   const branding =
     hostBranding ??
@@ -665,33 +793,69 @@ export default function LoginClient({
   const pinColumn = (
     <>
       <form
-        onSubmit={onPinSubmit}
+        onSubmit={pinResetOpen ? onPinReset : onPinSubmit}
         className="panel-sheen rounded-3xl border border-line bg-panel p-7 text-center shadow-2xl"
       >
         <h1 className="alk-serif text-center text-[28px] font-bold leading-tight tracking-tight text-[#0b6e35]">
-          Enter your PIN
+          {pinResetOpen ? "Reset your PIN" : "Enter your PIN"}
         </h1>
         <p className="mt-1 text-center text-sm text-muted">
-          Your 4–6 digit till PIN unlocks this session.
+          {pinResetOpen
+            ? "Prove this account is yours with your password, then choose your new PIN."
+            : "Your till PIN unlocks this session."}
         </p>
-        <label className="mt-6 block text-left text-sm font-medium text-ink2">
-          PIN
-          <input
-            type="password"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            required
-            minLength={4}
-            maxLength={6}
-            pattern="\d{4,6}"
-            autoFocus
-            value={pin}
-            onChange={(e) =>
-              setPin(e.target.value.replace(/\D/g, "").slice(0, 6))
-            }
-            className="mt-1.5 w-full rounded-xl border border-line bg-inset px-3.5 py-3 text-center text-2xl tracking-[0.5em] text-ink field-inset outline-none transition duration-200 hover:border-line2 field-focus focus:ring-2"
-          />
-        </label>
+        {pinResetOpen ? (
+          <>
+            <label className="mt-6 block text-left text-sm font-medium text-ink2">
+              New PIN
+              <input
+                type="password"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                required
+                minLength={1}
+                maxLength={6}
+                pattern="\d{1,6}"
+                autoFocus
+                value={pinResetPin}
+                onChange={(e) =>
+                  setPinResetPin(e.target.value.replace(/\D/g, "").slice(0, 6))
+                }
+                className="mt-1.5 w-full rounded-xl border border-line bg-inset px-3.5 py-3 text-center text-2xl tracking-[0.5em] text-ink field-inset outline-none transition duration-200 hover:border-line2 field-focus focus:ring-2"
+              />
+            </label>
+            <label className="mt-4 block text-left text-sm font-medium text-ink2">
+              Account password
+              <input
+                type="password"
+                autoComplete="current-password"
+                required
+                value={pinResetPassword}
+                onChange={(e) => setPinResetPassword(e.target.value)}
+                className="mt-1.5 w-full rounded-xl border border-line bg-inset px-3.5 py-2.5 text-ink field-inset outline-none transition duration-200 hover:border-line2 field-focus focus:ring-2"
+              />
+            </label>
+          </>
+        ) : (
+          <label className="mt-6 block text-left text-sm font-medium text-ink2">
+            PIN
+            <input
+              type="password"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              required
+              minLength={1}
+              maxLength={6}
+              pattern="\d{1,6}"
+              autoFocus
+              value={pin}
+              onChange={(e) =>
+                setPin(e.target.value.replace(/\D/g, "").slice(0, 6))
+              }
+              className="mt-1.5 w-full rounded-xl border border-line bg-inset px-3.5 py-3 text-center text-2xl tracking-[0.5em] text-ink field-inset outline-none transition duration-200 hover:border-line2 field-focus focus:ring-2"
+            />
+          </label>
+        )}
         {pinError && (
           <p className="mt-4 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-sm text-red-300">
             {pinError}
@@ -699,10 +863,41 @@ export default function LoginClient({
         )}
         <button
           type="submit"
-          disabled={pinBusy || pin.length < 4}
+          disabled={
+            pinBusy ||
+            (pinResetOpen
+              ? pinResetPin.length < 1 || !pinResetPassword
+              : pin.length < 1)
+          }
           className="alk-login-btn mt-6 w-full rounded-xl bg-grad-primary py-3 text-base font-semibold text-white shadow-glow ring-1 ring-inset ring-white/15 disabled:opacity-50"
         >
-          {pinBusy ? "Checking…" : "Unlock"}
+          {pinBusy
+            ? pinResetOpen
+              ? "Resetting…"
+              : "Checking…"
+            : pinResetOpen
+              ? "Reset PIN & unlock"
+              : "Unlock"}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setPinResetOpen(!pinResetOpen);
+            setPinError(null);
+          }}
+          className="mt-4 w-full text-sm font-medium text-[#0b6e35] transition hover:underline"
+        >
+          {pinResetOpen
+            ? "Back to PIN entry"
+            : "Forgot your PIN? Reset it with your password"}
+        </button>
+        <button
+          type="button"
+          onClick={() => void onPinSignOut()}
+          disabled={pinBusy}
+          className="mt-2 w-full text-sm font-medium text-muted transition hover:text-ink hover:underline disabled:opacity-50"
+        >
+          Sign out of this account
         </button>
       </form>
       <p className="mt-5 text-center text-xs text-faint">
@@ -908,20 +1103,23 @@ export default function LoginClient({
           ? "Powered by asanaipos.com"
           : "Powered by AsanAI POS · AsanTech (Pvt) Ltd"}
       </p>
-      {recovery && (
+      {isOfflineBuild && (
         <p className="mt-3 text-center">
           <button
             type="button"
-            onClick={() => setRecoveryOpen(true)}
+            onClick={() => void openRecovery()}
             className="text-sm font-medium text-[#0b6e35] transition hover:underline"
           >
             Locked out? Recover owner access
           </button>
         </p>
       )}
-      {recovery && recoveryOpen && (
+      {isOfflineBuild && recoveryOpen && (
         <OwnerRecoveryDialog
-          mode={recovery.mode}
+          mode={recovery?.mode ?? null}
+          checking={recoveryChecking}
+          probeError={recovery ? null : recoveryProbeError}
+          onRetry={() => void openRecovery()}
           onClose={() => setRecoveryOpen(false)}
           onDone={(username) => {
             setRecoveryOpen(false);
@@ -1033,6 +1231,22 @@ export default function LoginClient({
   );
 }
 
+/** Why recovery could not start on this computer, in plain words
+ *  (Dec 31, 2026: a locked-out owner must see the actual reason,
+ *  never a silently missing link). The route sends a short reason
+ *  code for its local gates; anything else (the plain 404 of the
+ *  security gates) gets the generic main-computer message. */
+export function recoveryReasonMessage(reason: string | null): string {
+  switch (reason) {
+    case "tenant":
+      return "This computer's shop data is not ready for recovery (no single active shop was found). Close and reopen the app, then try again. If it stays, note this message: recovery reason “tenant”.";
+    case "accounts":
+      return "The accounts on this computer could not be read. Close and reopen the app, then try again. If it stays, note this message: recovery reason “accounts”.";
+    default:
+      return "Recovery is not available on this computer. It works only inside the offline app on the main computer — open the app there (not a browser on another computer) and try again.";
+  }
+}
+
 /** Owner recovery popup (owner Dec 28, 2026) — one popup on the
  *  login screen, offline desktop build only. Create mode (no
  *  active owner on this computer) takes name + plain username +
@@ -1040,13 +1254,24 @@ export default function LoginClient({
  *  proves the owner — this PC's login-file password/PIN, or a
  *  live owner sign-in on the shop's sync server — then takes
  *  the owner's own NEW password/PIN. The server re-checks every
- *  gate; this form is only the door. */
+ *  gate; this form is only the door.
+ *
+ *  Dec 31, 2026: the popup also opens while the availability
+ *  probe is still running (mode = null) and, when the probe
+ *  failed, shows the real reason with a Try again button — the
+ *  owner is never left staring at a missing link again. */
 function OwnerRecoveryDialog({
   mode,
+  checking,
+  probeError,
+  onRetry,
   onClose,
   onDone,
 }: {
-  mode: "create" | "verify";
+  mode: "create" | "verify" | null;
+  checking: boolean;
+  probeError: string | null;
+  onRetry: () => void;
   onClose: () => void;
   onDone: (username: string) => void;
 }) {
@@ -1071,7 +1296,7 @@ function OwnerRecoveryDialog({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || mode === null) return;
     setBusy(true);
     setError(null);
     try {
@@ -1134,10 +1359,42 @@ function OwnerRecoveryDialog({
         <p className="mt-1 text-sm text-muted">
           {mode === "create"
             ? "No owner account is active on this computer. Create yours here — it works only on this main computer."
-            : "Prove this shop is yours, then set your own new password and PIN."}
+            : mode === "verify"
+              ? "Prove this shop is yours, then set your own new password and PIN."
+              : "Checking this computer…"}
         </p>
 
-        {done ? (
+        {mode === null ? (
+          <div className="mt-4 space-y-3.5">
+            {checking ? (
+              <p className="rounded-xl border border-line bg-inset px-3.5 py-2.5 text-sm text-muted">
+                Checking whether recovery can start on this computer…
+              </p>
+            ) : (
+              <p className="rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-sm text-red-300">
+                {probeError ??
+                  "Recovery could not be checked on this computer. Try again."}
+              </p>
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={onRetry}
+                disabled={checking}
+                className="flex-1 rounded-xl bg-grad-primary py-2.5 text-sm font-semibold text-white shadow-glow ring-1 ring-inset ring-white/15 transition duration-200 active:scale-[0.99] disabled:opacity-50"
+              >
+                {checking ? "Checking…" : "Try again"}
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex-1 rounded-xl border border-line bg-inset py-2.5 text-sm font-medium text-ink2"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        ) : done ? (
           <p className="mt-4 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 text-sm text-emerald-200">
             {done}
           </p>
@@ -1175,12 +1432,12 @@ function OwnerRecoveryDialog({
               />
             </label>
             <label className={labelCls}>
-              PIN (4 digits)
+              PIN (1–6 digits)
               <input
                 inputMode="numeric"
                 className={inputCls}
                 value={pin}
-                onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
                 autoComplete="off"
                 required
               />
@@ -1274,7 +1531,7 @@ function OwnerRecoveryDialog({
               />
             </label>
             <label className={labelCls}>
-              New PIN (4 digits)
+              New PIN (1–6 digits)
               <input
                 inputMode="numeric"
                 className={inputCls}
@@ -1287,12 +1544,13 @@ function OwnerRecoveryDialog({
           </div>
         )}
 
-        {error && (
+        {mode !== null && error && (
           <p className="mt-4 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-sm text-red-300">
             {error}
           </p>
         )}
 
+        {mode !== null && (
         <div className="mt-6 flex gap-2">
           <button
             type="button"
@@ -1315,6 +1573,7 @@ function OwnerRecoveryDialog({
             </button>
           )}
         </div>
+        )}
       </form>
     </div>
   );

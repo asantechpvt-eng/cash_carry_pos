@@ -619,7 +619,7 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
       if (!newEmail.trim()) { setError("Enter the login email"); return; }
       if (!newRole) { setError("Choose a role"); return; }
       if (newPassword.length < 4) { setError("Password must be at least 4 characters"); return; }
-      if (newPin && !/^\d{4,6}$/.test(newPin)) { setError("PIN must be 4–6 digits"); return; }
+      if (newPin && !/^\d{1,6}$/.test(newPin)) { setError("PIN must be 1–6 digits"); return; }
     }
     const validationError = profileValidationError();
     if (validationError) { setError(validationError); return; }
@@ -811,7 +811,7 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
               <Field label="Password" hint="At least 4 characters — the staff member logs in with this.">
                 <input className={inputCls} type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
               </Field>
-              <Field label="PIN (optional)" hint="4–6 digits for till approvals. Leave blank for none.">
+              <Field label="PIN (optional)" hint="1–6 digits for till approvals. Leave blank for none.">
                 <input className={inputCls} value={newPin} onChange={(e) => setNewPin(e.target.value)} inputMode="numeric" placeholder="e.g. 1234" />
               </Field>
             </>

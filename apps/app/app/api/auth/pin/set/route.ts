@@ -40,7 +40,7 @@ export async function POST(req: Request) {
   const pin = typeof body?.pin === "string" ? body.pin : "";
   if (!isValidPinFormat(pin)) {
     return NextResponse.json(
-      { error: "PIN must be 4–6 digits" },
+      { error: "PIN must be 1–6 digits" },
       { status: 400 },
     );
   }

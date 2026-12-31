@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import bcrypt from "bcryptjs";
-import { healLocalLogins, parseLoginFile } from "./local-login-repair.mjs";
+import { healLocalLogins, parseLoginFile, parseLoginFileEntries, rewriteLoginFilePins } from "./local-login-repair.mjs";
 
 const LOGIN_TXT = [
   "Alkareem Cash and Carry offline login (this PC only — do not share)",
@@ -47,6 +47,10 @@ function fakeDb({ users, roles, credentials }) {
         user.is_active = false; user.till_counter_no = null; user.email = params[1];
         return { rows: [], rowCount: 1 };
       }
+      if (/WHERE tenant_id = \$1 AND is_active = true/.test(sql)) {
+        const rows = users.filter((u) => u.is_active);
+        return { rows, rowCount: rows.length };
+      }
       if (/SELECT id, email, is_active.* FROM users/.test(sql)) {
         const user = users
           .filter((u) => [params[1], params[2]].includes(u.email))
@@ -78,8 +82,17 @@ function fakeDb({ users, roles, credentials }) {
         const cred = credentials.get(params[0]);
         return { rows: cred ? [cred] : [], rowCount: cred ? 1 : 0 };
       }
+      if (/SELECT id, email FROM users WHERE tenant_id/.test(sql)) {
+        const user = users.find((u) => u.email === params[1]);
+        return { rows: user ? [{ id: user.id, email: user.email }] : [], rowCount: user ? 1 : 0 };
+      }
       if (/INSERT INTO user_credentials/.test(sql)) {
         credentials.set(params[0], { password_hash: params[2], pin_hash: params[3] });
+        return { rows: [], rowCount: 1 };
+      }
+      if (/UPDATE user_credentials/.test(sql) && /SET pin_hash = \$2/.test(sql)) {
+        const cred = credentials.get(params[0]);
+        if (cred) cred.pin_hash = params[1];
         return { rows: [], rowCount: 1 };
       }
       if (/UPDATE user_credentials/.test(sql)) {
@@ -280,4 +293,116 @@ test("login.txt owner authority: recovery wala owner (seed email nahi) import ke
   assert.equal(db.users.find((u) => u.id === "u-live-waqas").is_active, false);
   assert.equal(db.users.find((u) => u.id === "u-c1").is_active, true);
   assert.ok(healed.includes("owner:authority-active"));
+});
+
+test("tolerant parse: owner ki haath se likhi line (PIN word nahi, mukhtalif spacing) bhi parhi jati hai (owner Dec 31)", () => {
+  const entries = parseLoginFileEntries([
+    "Waqas (Owner): owner@offline.local / WaqasPass7! / 4321",
+    "Counter 1: counter@offline.local|CounterPass7!|PIN: 1234",
+    "Counter 2: counter2@offline.local  /  Counter2Pass7!  /  pin 5678",
+    "koi prose line baghair colon ke",
+    "Note: ye entry nahi hai",
+  ].join("\n"));
+  assert.equal(entries.length, 3);
+  assert.equal(entries[0].pin, "4321");
+  assert.equal(entries[0].identifier, "owner@offline.local");
+  assert.equal(entries[1].pin, "1234");
+  assert.equal(entries[2].pin, "5678");
+  assert.equal(entries[2].password, "Counter2Pass7!");
+});
+
+test("healthy owner: file ka PIN hamesha lagta hai, password mehfooz rehta hai (owner Dec 31)", async () => {
+  const db = fakeDb({
+    users: [
+      { id: "u-owner", email: "owner@offline.local", full_name: "Waqas", role_id: "r-owner", is_active: true },
+    ],
+    roles: [{ id: "r-owner", name: "owner" }],
+    credentials: new Map([
+      ["u-owner", { password_hash: bcrypt.hashSync("MyNewPass9!", 4), pin_hash: bcrypt.hashSync("9999", 4) }],
+    ]),
+  });
+  const healed = await healLocalLogins(db, "tenant-1", LOGIN_TXT);
+  // Password wohi jo owner ne app mein rakha tha — revert nahi.
+  assert.equal(await canLogin(db, "owner@offline.local", "MyNewPass9!"), true);
+  // PIN login.txt wala (4321) ho gaya, purana 9999 khatam.
+  assert.equal(await bcrypt.compare("4321", db.credentials.get("u-owner").pin_hash), true);
+  assert.equal(await bcrypt.compare("9999", db.credentials.get("u-owner").pin_hash), false);
+  assert.ok(healed.some((h) => h.includes("pin-restored-from-login-file")));
+});
+
+test("simplified PINs: apply par Owner 0, Counter 1 → 1, Counter 2 → 2 (owner Dec 31 order)", async () => {
+  const db = fakeDb({
+    users: [
+      { id: "u-owner", email: "owner@offline.local", full_name: "Waqas", role_id: "r-owner", is_active: true },
+      { id: "u-c1", email: "counter@offline.local", full_name: "Counter 1", role_id: "r-counter", is_active: true },
+      { id: "u-c2", email: "counter2@offline.local", full_name: "Counter 2", role_id: "r-counter", is_active: true },
+    ],
+    roles: [
+      { id: "r-owner", name: "owner" },
+      { id: "r-counter", name: "counter" },
+    ],
+    credentials: new Map([
+      ["u-owner", { password_hash: bcrypt.hashSync("WaqasPass7!", 4), pin_hash: bcrypt.hashSync("4321", 4) }],
+      ["u-c1", { password_hash: bcrypt.hashSync("CounterPass7!", 4), pin_hash: bcrypt.hashSync("1234", 4) }],
+      ["u-c2", { password_hash: bcrypt.hashSync("Counter2Pass7!", 4), pin_hash: bcrypt.hashSync("5678", 4) }],
+    ]),
+  });
+  // Baghair flag ke kuch nahi badalta.
+  await healLocalLogins(db, "tenant-1", LOGIN_TXT);
+  assert.equal(await bcrypt.compare("4321", db.credentials.get("u-owner").pin_hash), true);
+  // Flag ke sath teeno digits lag jate hain, passwords mehfooz.
+  const healed = await healLocalLogins(db, "tenant-1", LOGIN_TXT, { applySimplifiedPins: true });
+  assert.equal(await bcrypt.compare("0", db.credentials.get("u-owner").pin_hash), true);
+  assert.equal(await bcrypt.compare("1", db.credentials.get("u-c1").pin_hash), true);
+  assert.equal(await bcrypt.compare("2", db.credentials.get("u-c2").pin_hash), true);
+  assert.equal(await canLogin(db, "owner@offline.local", "WaqasPass7!"), true);
+  assert.ok(healed.some((h) => h === "simplified-pin:owner@offline.local"));
+  // Dobara apply idempotent hai (koi naya marker nahi) — asal
+  // flow mein pehle apply ke baad caller login.txt bhi 0/1/2
+  // par rewrite kar deta hai, is liye file-reconcile bhi raazi.
+  const healed2 = await healLocalLogins(db, "tenant-1", rewriteLoginFilePins(LOGIN_TXT), { applySimplifiedPins: true });
+  assert.ok(!healed2.some((h) => h.startsWith("simplified-pin:")));
+  assert.equal(await bcrypt.compare("0", db.credentials.get("u-owner").pin_hash), true);
+});
+
+test("rewriteLoginFilePins: file ke PIN bhi 0/1/2 ho jate hain, passwords mehfooz", () => {
+  const out = rewriteLoginFilePins(LOGIN_TXT);
+  assert.ok(out.includes("Waqas (Owner): owner@offline.local / WaqasPass7! / PIN 0"));
+  assert.ok(out.includes("Counter 1: counter@offline.local / CounterPass7! / PIN 1"));
+  assert.ok(out.includes("Counter 2: counter2@offline.local / Counter2Pass7! / PIN 2"));
+});
+
+test("seed owner retired: file ka PIN ACTIVE owner (waqas) par lagta hai, seed row par nahi (owner Dec 31 diagnosis)", async () => {
+  // Asal machine ki halat: file ki Owner line seed identifier
+  // (owner@offline.local) hai, lekin woh account retire ho
+  // chuka hai — active owner live se aya waqas hai, pad usi ka
+  // PIN mangta hai. File PIN 4321 waqas par lagna chahiye.
+  const db = fakeDb({
+    users: [
+      { id: "u-owner", email: "owner@offline.local", full_name: "Waqas", role_id: "r-owner", is_active: false },
+      { id: "u-live-waqas", email: "waqas", full_name: "Waqas", role_id: "r-owner", is_active: true, till_counter_no: 99 },
+      { id: "u-c1", email: "counter@offline.local", full_name: "Counter 1", role_id: "r-counter", is_active: true },
+      { id: "u-c2", email: "counter2@offline.local", full_name: "Counter 2", role_id: "r-counter", is_active: true },
+    ],
+    roles: [
+      { id: "r-owner", name: "owner" },
+      { id: "r-counter", name: "counter" },
+    ],
+    credentials: new Map([
+      ["u-owner", { password_hash: bcrypt.hashSync("OldSeedPass7!", 4), pin_hash: bcrypt.hashSync("1111", 4) }],
+      ["u-live-waqas", { password_hash: bcrypt.hashSync("LivePass7!", 4), pin_hash: bcrypt.hashSync("9999", 4) }],
+      ["u-c1", { password_hash: bcrypt.hashSync("CounterPass7!", 4), pin_hash: bcrypt.hashSync("1234", 4) }],
+      ["u-c2", { password_hash: bcrypt.hashSync("Counter2Pass7!", 4), pin_hash: bcrypt.hashSync("5678", 4) }],
+    ]),
+  });
+  const healed = await healLocalLogins(db, "tenant-1", LOGIN_TXT);
+  // Active owner par file ka PIN (aur password) lag gaya.
+  assert.equal(await bcrypt.compare("4321", db.credentials.get("u-live-waqas").pin_hash), true);
+  assert.equal(await canLogin(db, "waqas", "WaqasPass7!"), true);
+  assert.ok(healed.some((h) => h === "owner-authority:active-owner:waqas"));
+  // Simplified apply bhi ACTIVE owner par: PIN 0 waqas ka, seed row untouched.
+  const healed2 = await healLocalLogins(db, "tenant-1", LOGIN_TXT, { applySimplifiedPins: true });
+  assert.equal(await bcrypt.compare("0", db.credentials.get("u-live-waqas").pin_hash), true);
+  assert.equal(await bcrypt.compare("1111", db.credentials.get("u-owner").pin_hash), true);
+  assert.ok(healed2.some((h) => h === "simplified-pin:waqas"));
 });

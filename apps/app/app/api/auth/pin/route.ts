@@ -21,9 +21,9 @@ export async function POST(req: Request) {
     pin?: unknown;
   } | null;
   const pin = typeof body?.pin === "string" ? body.pin : "";
-  if (!/^\d{4,6}$/.test(pin)) {
+  if (!/^\d{1,6}$/.test(pin)) {
     return NextResponse.json(
-      { error: "PIN must be 4–6 digits" },
+      { error: "PIN must be 1–6 digits" },
       { status: 400 },
     );
   }

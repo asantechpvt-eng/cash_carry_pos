@@ -611,7 +611,7 @@ export default function UsersApp() {
                 required
               />
             </Field>
-            <Field label="Till PIN (optional)" hint="4–6 digits. Needed for till approvals.">
+            <Field label="Till PIN (optional)" hint="1–6 digits. Needed for till approvals.">
               <input
                 className={inputCls}
                 type="password"
@@ -934,7 +934,7 @@ export default function UsersApp() {
                           <tr key={`${u.user_id}-pin`} className={trCls}>
                             <td className={tdCls} colSpan={9}>
                               <div className="flex flex-wrap items-end gap-3">
-                                <Field label="New PIN" hint="4–6 digits.">
+                                <Field label="New PIN" hint="1–6 digits.">
                                   <input
                                     className={inputCls}
                                     type="password"

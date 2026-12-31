@@ -479,8 +479,8 @@ function CountsSection({
                 className="mt-3 flex flex-wrap items-end gap-3"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (!/^\d{4,6}$/.test(approvalPin)) {
-                    setApprovalErr("Enter a 4–6 digit supervisor PIN.");
+                  if (!/^\d{1,6}$/.test(approvalPin)) {
+                    setApprovalErr("Enter a supervisor PIN.");
                     return;
                   }
                   void finalize(approvalPin);
@@ -495,7 +495,7 @@ function CountsSection({
                     autoComplete="off"
                     value={approvalPin}
                     onChange={(e) => setApprovalPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                    placeholder="4–6 digit PIN"
+                    placeholder="PIN"
                   />
                 </label>
                 <button type="submit" className={btnCls} disabled={busy}>

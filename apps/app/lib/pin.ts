@@ -15,7 +15,7 @@ export interface PinApprover {
   roleName: string;
 }
 
-const PIN_RE = /^\d{4,6}$/;
+const PIN_RE = /^\d{1,6}$/;
 
 export function isValidPinFormat(pin: unknown): pin is string {
   return typeof pin === "string" && PIN_RE.test(pin);
