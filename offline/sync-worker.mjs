@@ -19,7 +19,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import pg from "pg";
-import { pushOutbox, httpBatchSender, ensureOutboxQuarantineColumns, parkedOutboxCount, pendingOutboxByEntity, pendingCountForAllow, pruneStaleOutbox } from "./sync.mjs";
+import { pushOutbox, httpBatchSender, ensureOutboxQuarantineColumns, parkedOutboxCount, parkedOutboxBreakdown, unparkParkedOutbox, pendingOutboxByEntity, pendingCountForAllow, pruneStaleOutbox } from "./sync.mjs";
 import {
   allCategoriesOn,
   decideSyncRun,
@@ -277,6 +277,9 @@ export async function syncStatus(adminUrl) {
       parked: 0,
       lastError: null,
     }));
+    // (Owner Dec 31, 2026) The set-aside records by category
+    // and reason — the popup names them, never a bare count.
+    const parkedBreakdown = await parkedOutboxBreakdown(client).catch(() => []);
     const state = await client.query(
       `SELECT last_push_at, last_pull_at, server_url,
               to_jsonb(offline_sync_state) ->> 'full_import_completed_at' AS full_import_completed_at,
@@ -295,6 +298,7 @@ export async function syncStatus(adminUrl) {
         })),
       ),
       parked: parked.parked,
+      parkedBreakdown,
       lastError: parked.lastError,
       lastPushAt: state.rows[0]?.last_push_at ?? null,
       lastPullAt: state.rows[0]?.last_pull_at ?? null,
@@ -587,6 +591,16 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
     };
 
     before = await syncStatus(adminUrl).catch(() => ({}));
+    // (Owner Dec 31, 2026) Send Again means it: every set-aside
+    // (parked) record gets one fresh attempt in this run. The
+    // push's own attempts rule re-parks a record that still
+    // cannot land, with its fresh reason — no loop, no loss.
+    if (mode === "resend") {
+      const unparked = await unparkParkedOutbox(client).catch(() => 0);
+      if (unparked > 0) {
+        log(`[sync] Send Again: ${unparked} set-aside record(s) will be tried again`);
+      }
+    }
     let imported = null;
     // Master change capture triggers (local DB only): installed
     // before anything else so no offline master edit is missed
@@ -1170,7 +1184,7 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
           ? `Sync stopped: ${pushed.error}. ${pendingAllowed} record(s) are still waiting on this computer — press Send Again to send them. Nothing was lost.`
           : pendingAllowed > 0
             ? `${pendingAllowed} record(s) are still waiting to go to the live server — press Send Again to send them.`
-            : `${parkedCount} record(s) could not be sent and are set aside with their reason — see the sync status.`;
+            : `${parkedCount} record(s) could not be sent and are set aside. ${(status.parkedBreakdown ?? []).slice(0, 3).map((g) => `${g.count} × ${g.table ?? g.entity ?? "record"}: ${g.reason ?? "the live server refused it"}`).join("; ")} Press Send Again to try them once more — nothing was lost.`;
     // Same-data check after the run (best-effort): the popup
     // shows Offline vs Live counts from the status file.
     const compare = await runCompare();
@@ -1190,6 +1204,7 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
       skippedCategories: imported?.skippedCategories ?? [],
       heldCategories: imported?.heldCategories ?? [],
       parked: status.parked ?? pushed.parked ?? 0,
+      parkedBreakdown: status.parkedBreakdown ?? [],
       lastError: status.lastError ?? pushed.error ?? null,
       fullImportCompletedAt: status.fullImportCompletedAt ?? null,
       firstSyncPending: status.fullImportCompletedAt

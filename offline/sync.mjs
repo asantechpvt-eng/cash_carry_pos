@@ -167,6 +167,46 @@ export async function parkedOutboxCount(client) {
   return { parked: r.rows[0].n, lastError: r.rows[0].last_error ?? null };
 }
 
+/** (Owner Dec 31, 2026) WHAT is set aside and WHY, in groups:
+ *  the owner saw only "83 records could not be sent" with no
+ *  way to know which records or what blocked them. The popup
+ *  now lists each group — category/table, how many, and the
+ *  exact reason the server gave — so a parked day (sessions,
+ *  cash counts) is visible by name, never a bare count. */
+export async function parkedOutboxBreakdown(client) {
+  const r = await client.query(
+    `SELECT entity, payload ->> 'table' AS table_name, park_reason,
+            count(*)::int AS n
+       FROM offline_outbox
+      WHERE parked_at IS NOT NULL AND synced_at IS NULL
+      GROUP BY entity, payload ->> 'table', park_reason
+      ORDER BY n DESC
+      LIMIT 20`,
+  ).catch(() => ({ rows: [] }));
+  return r.rows.map((row) => ({
+    entity: row.entity,
+    table: row.table_name ?? null,
+    reason: row.park_reason ?? null,
+    count: row.n,
+  }));
+}
+
+/** (Owner Dec 31, 2026) Send Again gives every set-aside record
+ *  ONE fresh attempt: the park is lifted and the attempt count
+ *  reset, so the push below retries them like new. A record
+ *  that still cannot land re-parks through the push's own
+ *  attempts rule with its fresh reason — Send Again can never
+ *  spin a poison record in a loop inside one run, and nothing
+ *  is ever deleted here. */
+export async function unparkParkedOutbox(client) {
+  const r = await client.query(
+    `UPDATE offline_outbox
+        SET parked_at = NULL, park_reason = NULL, attempts = 0
+      WHERE parked_at IS NOT NULL AND synced_at IS NULL`,
+  ).catch(() => ({ rowCount: 0 }));
+  return r.rowCount ?? 0;
+}
+
 /** Source table + identity column for every non-master outbox
  *  entity: the local row a pending upsert was queued from. */
 export const OUTBOX_ENTITY_SOURCES = {

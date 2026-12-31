@@ -1175,6 +1175,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     importCounts?: Record<string, number> | null;
     categories?: SyncCategorySettings;
     pendingByCategory?: Record<string, number> | null;
+    parked?: number | null;
+    parkedBreakdown?: { entity?: string | null; table?: string | null; reason?: string | null; count: number }[] | null;
     categoryPullAt?: Record<string, string> | null;
     conflicts?: SyncConflictView[] | null;
     disconnectReason?: string | null;
@@ -3603,6 +3605,17 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     <p className="rounded-xl bg-red-50 px-3 py-2 text-[13px] font-bold text-red-800 ring-1 ring-red-200">
                       Last sync needs attention. Press Sync Now, or reconnect the main computer below.
                     </p>
+                  ) : null}
+                  {(syncInfo.parked ?? 0) > 0 ? (
+                    <div className="rounded-xl bg-red-50 px-3 py-2 text-[13px] font-bold text-red-800 ring-1 ring-red-200">
+                      <p>{syncInfo.parked} record(s) could not be sent and are set aside:</p>
+                      {(syncInfo.parkedBreakdown ?? []).slice(0, 6).map((g, i) => (
+                        <p key={i} className="mt-0.5 font-semibold">
+                          {g.count} × {g.table ?? g.entity ?? "record"} — {g.reason ?? "the live server refused it"}
+                        </p>
+                      ))}
+                      <p className="mt-1 font-semibold">Press “Send Again — Send the Missing Data” above to try them once more. Nothing was lost.</p>
+                    </div>
                   ) : null}
                   {syncInfo.importCounts?.products ? (
                     <p className="text-center text-xs font-bold text-[#8a6d1f]">

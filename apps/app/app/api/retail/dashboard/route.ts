@@ -734,7 +734,7 @@ export async function GET(req: Request) {
                 c.business_date::text AS business_date,
                 c.float_paisa, c.counted_cash_paisa, c.expected_cash_paisa,
                 c.variance_paisa, c.deposit_paisa, c.next_float_paisa,
-                c.opened_at, c.closed_at, c.created_at,
+                c.opened_at, c.closed_at, c.created_at, c.auto_closed,
                 ou.full_name AS opened_by_name, ou.email AS opened_by_username,
                 cu.full_name AS counted_by_name
            FROM retail_cash_counts c
@@ -915,6 +915,7 @@ export async function GET(req: Request) {
         business_date: businessDate,
         origin: rowOrigin as "live" | "offline",
         status: (r.counted_cash_paisa === null ? "open" : "closed") as "open" | "closed",
+        auto_closed: r.auto_closed === true,
         opened_by_name: (r.opened_by_name as string | null) ?? null,
         opened_by_username: (r.opened_by_username as string | null) ?? null,
         counted_by_name: (r.counted_by_name as string | null) ?? null,
@@ -1018,7 +1019,7 @@ export async function GET(req: Request) {
                 c.business_date::text AS business_date,
                 c.float_paisa, c.counted_cash_paisa, c.expected_cash_paisa,
                 c.variance_paisa, c.deposit_paisa, c.next_float_paisa,
-                c.opened_at, c.closed_at,
+                c.opened_at, c.closed_at, c.auto_closed,
                 ou.full_name AS opened_by_name, ou.email AS opened_by_username,
                 cu.full_name AS counted_by_name
            FROM retail_cash_counts c
@@ -1043,6 +1044,7 @@ export async function GET(req: Request) {
           business_date: String(r.business_date).slice(0, 10),
           origin: ((r.origin as string | null) === "offline" ? "offline" : "live") as "live" | "offline",
           status: (r.counted_cash_paisa === null ? "open" : "closed") as "open" | "closed",
+        auto_closed: r.auto_closed === true,
           opened_by_name: (r.opened_by_name as string | null) ?? null,
           opened_by_username: (r.opened_by_username as string | null) ?? null,
           counted_by_name: (r.counted_by_name as string | null) ?? null,

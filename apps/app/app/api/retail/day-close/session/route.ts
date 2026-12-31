@@ -18,6 +18,7 @@ import {
   resolveReportScope,
 } from "@/lib/retail-counter-session";
 import {
+  autoCloseForgottenShifts,
   fetchCashSession,
   fetchCounterDrawerExpected,
   fetchPendingPreviousCloses,
@@ -38,7 +39,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 import { currentShiftDate } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
-import { counterSeatMismatch, pickTillCounterNo } from "@/lib/retail-device-counter";
+import { counterSeatMismatch, deviceCounterMismatch, pickTillCounterNo } from "@/lib/retail-device-counter";
 
 // Session open/close (213, owner Dec 9: "session open close wala b
 // scene bnao float mn opening kr k phr session on ho hr day ka").
@@ -165,6 +166,33 @@ export async function GET(req: Request) {
   const identity = await withTenant(session.tenantId, (client) =>
     ensureTillCounterNo(client, session.tenantId, session.userId),
   );
+  // (Owner Dec 31, 2026 — Shift Auto Close, Settings choice,
+  // default OFF) The first read of a new day settles a forgotten
+  // shift the owner chose to auto-close: at its own "Cash you
+  // should have", tagged Auto closed. OFF = no-op, the standing
+  // close-it-yourself rule. The sweep's "today" is always the
+  // CURRENT shift date, never a ?date= being viewed.
+  await withTenant(session.tenantId, async (client) => {
+    const shiftNow = await fetchShiftSettings(client);
+    await autoCloseForgottenShifts(client, session.tenantId, {
+      today: currentShiftDate(new Date(), shiftNow),
+      actorUserId: session.userId,
+    });
+  }).catch(() => {});
+  // (Owner Dec 31, 2026) Machine/login counter mismatch: the
+  // client reports this system's own counter number (?device=);
+  // when it names a different counter seat than the signed-in
+  // user's till, the card says so plainly instead of quietly
+  // showing — and opening — the other counter's bucket.
+  const deviceParam = params.get("device");
+  const deviceCounterNo =
+    deviceParam !== null && /^\d+$/.test(deviceParam) ? Number(deviceParam) : null;
+  const deviceMismatch = deviceCounterMismatch({
+    deviceCounterNo,
+    identityCounterNo: identity,
+    role,
+    manageCounter,
+  });
   const counter = pickTillCounterNo({
     identityCounterNo: identity,
     requestedCounterNo: counterNo,
@@ -224,6 +252,11 @@ export async function GET(req: Request) {
     // (Owner Dec 27, 2026) Only the owner gets the one-click
     // "clear this stuck shift" escape in the session card.
     can_clear_stuck: role === "owner",
+    // (Owner Dec 31, 2026) Non-null when this system's counter
+    // number and the signed-in till are different counter
+    // seats: the card shows the reason and no session opens
+    // from this machine under the wrong login.
+    device_counter_mismatch: deviceMismatch,
     ...data,
   });
 }
@@ -328,6 +361,23 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: mismatch }, { status: 409 });
     }
   }
+  // (Owner Dec 31, 2026) Machine/login mismatch, enforced at
+  // the open itself: this system reports its own counter
+  // number (deviceCounterNo); a different counter seat's login
+  // never opens a session on this machine — the two counters'
+  // hisaab can never mix through one machine.
+  if (action === "open" || action === "reopen") {
+    const deviceMismatch = deviceCounterMismatch({
+      deviceCounterNo:
+        typeof body.deviceCounterNo === "number" ? body.deviceCounterNo : null,
+      identityCounterNo: identity,
+      role,
+      manageCounter: body.manageCounter === true,
+    });
+    if (deviceMismatch) {
+      return NextResponse.json({ error: deviceMismatch }, { status: 409 });
+    }
+  }
   const counter = pickTillCounterNo({
     identityCounterNo: identity,
     requestedCounterNo: counterNo,
@@ -378,26 +428,23 @@ export async function POST(req: Request) {
   try {
     const outcome = await withTenant(session.tenantId, async (client) => {
       const settings = await fetchRetailCashSettings(client);
-      if (action === "open") {
-        // (Owner Dec 25, 2026) Closing first: a previous shift
-        // that is still open blocks the new opening outright —
-        // its Shift Close (counted cash written by the cashier
-        // himself) must save first. openCashSession enforces
-        // the same rule; this early check names the oldest
-        // pending shift before any float logic runs.
-        const pendingCloses = await fetchPendingPreviousCloses(client, {
-          businessDate: date,
-          counterNo: counter,
-          branchId,
+      // (Owner Dec 31, 2026 — Shift Auto Close) When the owner
+      // has the option ON, a forgotten shift settles itself
+      // first (at its own figure, tagged), so the pending list
+      // stays clean. OFF = it simply stays pending; either way
+      // the new session below opens without waiting for it.
+      {
+        const shiftSettings = await fetchShiftSettings(client);
+        await autoCloseForgottenShifts(client, session.tenantId, {
+          today: currentShiftDate(new Date(), shiftSettings),
+          actorUserId: session.userId,
         });
-        if (pendingCloses.length > 0) {
-          const first = pendingCloses[0];
-          return {
-            error: `Close the previous shift first — Counter ${counter}'s shift of ${first.business_date} is still open (cash you should have: Rs ${(first.expected_paisa / 100).toLocaleString("en-PK")}). Do that Shift Close, then open the new shift.`,
-            status: 409,
-          } as const;
-        }
       }
+      // (Owner Dec 31, 2026 — easy-method order) No close-first
+      // check stands here any more: a still-open previous shift
+      // never blocks this opening. It stays pending on its own
+      // (the session card keeps offering its closing step) and
+      // its hisaab stays in its own session window.
       if (action === "open") {
         // (235) Server enforces the last-close float — the client
         // lock is display only. When the setting is ON and a

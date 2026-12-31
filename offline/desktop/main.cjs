@@ -1445,6 +1445,8 @@ ipcMain.handle("offline:sync-status", async () => {
     serverUrl: configuredServerUrl || savedSyncServerUrl(),
     lastSyncAt: status.lastRunAt || status.lastPullAt || null,
     pending: status.pending ?? null,
+    parked: status.parked ?? null,
+    parkedBreakdown: status.parkedBreakdown ?? null,
     pendingByCategory: status.pendingByCategory ?? null,
     categoryPullAt: status.categoryPullAt ?? null,
     conflicts: status.conflicts ?? null,

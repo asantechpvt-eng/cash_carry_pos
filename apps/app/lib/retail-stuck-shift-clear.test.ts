@@ -30,8 +30,10 @@
 //      figure ("cash you should have"), variance 0, kept cash as
 //      the next float, no journal hit; a negative expected day
 //      settles at counted Rs 0 like the Dec 26 bulk clear-all.
-//   3. An already-counted row refuses (409), an unknown id 404s —
-//      the clear can never rewrite a real closing.
+//   3. An already-counted row answers success with
+//      already_closed (owner Dec 31, 2026: close is idempotent,
+//      "already closed" never blocks the work) and is never
+//      rewritten; an unknown id 404s.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { PoolClient } from "pg";
@@ -95,22 +97,24 @@ class FakeDb {
     const p = (params ?? []) as unknown[];
     if (s.includes("pg_advisory_xact_lock")) return this.q([]);
     if (s.includes("FROM tenant_settings")) return this.q([]);
-    // fetchSessionBoundary (Dec 30): the current open row's
-    // opened_at for the bucket, when a counted close precedes it.
-    if (s.includes("SELECT opened_at FROM retail_cash_counts")) {
-      const [date, counterNo, branchId, origin] = p as [string, number, string | null, string];
+    // fetchSessionBoundary (Dec 30; query reshaped with the
+    // branch-pick fix): the counter's open rows for the day
+    // (opened_at + branch_id) — the store picks its branch's
+    // row itself.
+    if (s.includes("SELECT opened_at, branch_id FROM retail_cash_counts")) {
+      const [date, counterNo, origin] = p as [string, number, string];
       const rows = this.counts
         .filter(
           (c) =>
             c.business_date === date &&
             c.counter_no === counterNo &&
-            (c.branch_id ?? null) === (branchId ?? null) &&
             ((c.origin as string | undefined) ?? "live") === origin &&
             c.counted_cash_paisa === null &&
             c.opened_at !== null,
         )
-        .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
-      return this.q(rows.length ? [{ opened_at: rows[0].opened_at }] : []);
+        .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+        .map((c) => ({ opened_at: c.opened_at, branch_id: c.branch_id ?? null }));
+      return this.q(rows);
     }
     if (s.includes("SELECT 1 FROM retail_cash_counts") && s.includes("created_at < $5")) {
       const [date, counterNo, branchId, origin, openedAt] = p as [string, number, string | null, string, string];
@@ -371,7 +375,7 @@ test("negative-expected stuck day settles at counted Rs 0 — the row closes, va
   }
 });
 
-test("the clear can never rewrite a real closing — counted row 409s, unknown id 404s", async () => {
+test("the clear never rewrites a real closing — a counted row answers already-closed (no error), unknown id 404s", async () => {
   const db = new FakeDb();
   db.counts = [
     stuckRow({
@@ -383,7 +387,11 @@ test("the clear can never rewrite a real closing — counted row 409s, unknown i
     }),
   ];
   const closed = await forceClearStuckShift(db.asClient(), "tenant-1", "user-owner", "count-closed");
-  assert.ok("error" in closed && closed.status === 409);
+  assert.ok(!("error" in closed), "already closed is a finished state, not an error");
+  if (!("error" in closed)) {
+    assert.equal(closed.already_closed, true);
+    assert.deepEqual(closed.cleared_count_ids, []);
+  }
   const missing = await forceClearStuckShift(db.asClient(), "tenant-1", "user-owner", "count-nope");
   assert.ok("error" in missing && missing.status === 404);
   assert.equal(db.counts[0].counted_cash_paisa, 616000);

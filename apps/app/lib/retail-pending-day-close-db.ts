@@ -7,7 +7,6 @@ import {
 import { splitLegsFromStored } from "@/lib/retail-split";
 import { cashYouShouldHavePaisa } from "@/lib/retail-day-close-easy";
 import {
-  addDaysIso,
   pendingBucketKey,
   pendingDayCloses,
   pendingDaySettle,
@@ -726,6 +725,17 @@ export async function computePendingDays(
       }
       clearBuckets.sort((x, y) => x.counter_no - y.counter_no);
     }
+    const dayExpected = cashYouShouldHavePaisa({
+      floatPaisa: a.floatPaisa,
+      cashSalePaisa: summary.consolidated.cash_paisa,
+      moneyReceivedPaisa: a.moneyReceivedPaisa,
+      receivingPaisa: a.receivingPaisa,
+      ownerCashOutPaisa: a.ownerCashOutPaisa,
+      expensesPaisa: a.expensesPaisa,
+      safeDropsPaisa: a.safeDropsPaisa,
+      supplierPaymentsPaisa: a.supplierPaymentsPaisa,
+      bankDepositsPaisa: a.bankDepositsPaisa,
+    });
     activity.push({
       date,
       bills: summary.consolidated.bills,
@@ -739,17 +749,20 @@ export async function computePendingDays(
       settle_counter_no: cov?.settle?.counter_no ?? null,
       settle_branch_id: cov?.settle?.branch_id ?? null,
       settle_count_id: cov?.settle?.count_id ?? null,
-      cash_expected_paisa: cashYouShouldHavePaisa({
-        floatPaisa: a.floatPaisa,
-        cashSalePaisa: summary.consolidated.cash_paisa,
-        moneyReceivedPaisa: a.moneyReceivedPaisa,
-        receivingPaisa: a.receivingPaisa,
-        ownerCashOutPaisa: a.ownerCashOutPaisa,
-        expensesPaisa: a.expensesPaisa,
-        safeDropsPaisa: a.safeDropsPaisa,
-        supplierPaymentsPaisa: a.supplierPaymentsPaisa,
-        bankDepositsPaisa: a.bankDepositsPaisa,
-      }),
+      cash_expected_paisa: dayExpected,
+      // (Owner Dec 31, 2026) The screen figure never shows
+      // minus cash: the raw day-level figure went to
+      // −Rs 91,728 on the owner's MAIN because the day's whole
+      // supplier payments and expenses outweigh its cash sale
+      // in the day books, while the counter's own drawer figure
+      // (the clear buckets above) is the one a close counts.
+      // Floor the DISPLAY at Rs 0 and say why, in plain words,
+      // on the same screen.
+      cash_expected_display_paisa: Math.max(0, dayExpected),
+      cash_expected_note:
+        dayExpected < 0
+          ? "This day's recorded cash payments and expenses are more than the cash it took, so the whole-day figure would be below Rs 0 — a drawer cannot hold minus cash. Each counter's own Shift Close figure (in the clear popup) is the figure to count."
+          : null,
     });
   }
   return pendingDayCloses({ today, activity, closedDates });
@@ -827,9 +840,26 @@ function pendingDayBuckets(
             {
               branch_id: day.settle_branch_id ?? null,
               counter_no: day.settle_counter_no,
+              count_id: day.settle_count_id ?? null,
             },
           ]
         : [];
+  // (Owner Dec 31, 2026) A still-open (stuck) session of the
+  // day is a settle target in its own right, WITH its row id:
+  // a bucket close that ignores the open row lands on the
+  // counted neighbour and leaves the shift open — the day then
+  // stays pending behind a "successful" clear (the Dec 27
+  // clear-all trap). Every stuck row is named here so the
+  // close lands on THAT row.
+  for (const s of day.stuck_sessions ?? []) {
+    const key = `${s.branch_id ?? ""}::${s.counter_no}`;
+    if (!buckets.some((b) => `${b.branch_id ?? ""}::${b.counter_no}` === key)) {
+      buckets.push({ branch_id: s.branch_id, counter_no: s.counter_no, count_id: s.count_id ?? null });
+    } else if (s.count_id) {
+      const existingBucket = buckets.find((b) => `${b.branch_id ?? ""}::${b.counter_no}` === key);
+      if (existingBucket && !existingBucket.count_id) existingBucket.count_id = s.count_id;
+    }
+  }
   const fallbackDay = buckets.length === 0;
   if (fallbackDay && fallbackCounterNo != null) {
     buckets.push({ branch_id: null, counter_no: fallbackCounterNo });
@@ -947,7 +977,10 @@ export async function clearAllPendingDays(
           },
           settleExpected,
           null,
-          { noAdoptCountedBranch: true },
+          {
+            noAdoptCountedBranch: true,
+            ...(bucket.count_id ? { targetCountId: bucket.count_id } : {}),
+          },
         );
         await client.query("RELEASE SAVEPOINT pending_clear_bucket");
         clearedBuckets++;
@@ -1034,13 +1067,20 @@ export async function forceClearPendingDay(
   // day is not pending — it is already closed" is only ever
   // answered when the day is closed in EVERY scope; a scope
   // the day never touched can no longer contradict the list.
+  // (Owner Dec 31, 2026) The lookup uses the caller's REAL
+  // window — the exact inputs the pending LIST was computed
+  // with — never a synthetic one-day window: two windows can
+  // bucket the same bills differently (shift-date edges, floor
+  // widening), and the clear then answered "already closed"
+  // about a day the list in front of the owner called pending.
+  // One computation, one truth, for list and clear alike.
   let effectiveBranchId = branchId;
-  let dayWindow = { branchId: effectiveBranchId, shift, from: date, yesterday: date, today: addDaysIso(date, 1) };
+  let dayWindow = { branchId: effectiveBranchId, shift, from, yesterday, today };
   let found = await computePendingDays(client, dayWindow);
   let day = found.find((d) => d.date === date);
   if (!day && effectiveBranchId !== null) {
     effectiveBranchId = null;
-    dayWindow = { branchId: effectiveBranchId, shift, from: date, yesterday: date, today: addDaysIso(date, 1) };
+    dayWindow = { branchId: effectiveBranchId, shift, from, yesterday, today };
     found = await computePendingDays(client, dayWindow);
     day = found.find((d) => d.date === date);
   }
@@ -1098,7 +1138,10 @@ export async function forceClearPendingDay(
         },
         settleExpected,
         null,
-        { noAdoptCountedBranch: true },
+        {
+          noAdoptCountedBranch: true,
+          ...(bucket.count_id ? { targetCountId: bucket.count_id } : {}),
+        },
       );
       await client.query("RELEASE SAVEPOINT pending_force_bucket");
       outcomes.push({
@@ -1193,13 +1236,16 @@ export async function ownerClearPendingDay(
 ): Promise<OwnerClearPendingOutcome> {
   const { tenantId, userId, shift, date, from, yesterday, today } = args;
   const reason = (args.reason ?? "").trim().slice(0, 300);
+  // (Owner Dec 31, 2026) Same rule as the force clear: the day
+  // is looked up with the caller's REAL list window, so the
+  // clear can never contradict the pending list on screen.
   let effectiveBranchId = args.branchId;
-  let dayWindow = { branchId: effectiveBranchId, shift, from: date, yesterday: date, today: addDaysIso(date, 1) };
+  let dayWindow = { branchId: effectiveBranchId, shift, from, yesterday, today };
   let found = await computePendingDays(client, dayWindow);
   let day = found.find((d) => d.date === date);
   if (!day && effectiveBranchId !== null) {
     effectiveBranchId = null;
-    dayWindow = { branchId: effectiveBranchId, shift, from: date, yesterday: date, today: addDaysIso(date, 1) };
+    dayWindow = { branchId: effectiveBranchId, shift, from, yesterday, today };
     found = await computePendingDays(client, dayWindow);
     day = found.find((d) => d.date === date);
   }

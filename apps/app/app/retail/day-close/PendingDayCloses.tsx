@@ -32,6 +32,11 @@ interface PendingDay {
   expenses_paisa: number;
   float_paisa: number;
   cash_expected_paisa: number;
+  /** (Owner Dec 31, 2026) The figure the list SHOWS — never
+   *  below Rs 0 — plus the plain reason when the raw day
+   *  figure had to be floored. */
+  cash_expected_display_paisa?: number;
+  cash_expected_note?: string | null;
   settleable: boolean;
   /** (Owner Dec 26) The bucket this day's Settle popup must
    *  open for — the counter that actually sold that day, not
@@ -137,7 +142,12 @@ function PendingDayRow({
       </div>
       <div className="text-sm">
         <span className="text-muted">Cash you should have </span>
-        <Money paisa={d.cash_expected_paisa} strong />
+        <Money paisa={d.cash_expected_display_paisa ?? d.cash_expected_paisa} strong />
+        {d.cash_expected_note ? (
+          <div className="mt-0.5 max-w-[340px] text-xs font-medium text-muted">
+            {d.cash_expected_note}
+          </div>
+        ) : null}
       </div>
       <div className="ml-auto flex flex-col items-end gap-1.5">
         {d.settleable ? (
@@ -269,9 +279,9 @@ export function PendingDayCloses({
     const prefill: Record<string, string> = {};
     for (const b of d.clear_buckets ?? []) {
       prefill[`${b.branch_id ?? ""}::${b.counter_no}`] =
-        b.expected_paisa % 100 === 0
-          ? String(b.expected_paisa / 100)
-          : (b.expected_paisa / 100).toFixed(2);
+        Math.max(b.expected_paisa, 0) % 100 === 0
+          ? String(Math.max(b.expected_paisa, 0) / 100)
+          : (Math.max(b.expected_paisa, 0) / 100).toFixed(2);
     }
     setClearCounted(prefill);
     setClearReason("");
@@ -513,7 +523,7 @@ export function PendingDayCloses({
               ) : (
                 <p className="text-sm text-muted">
                   Cash you should have{" "}
-                  <Money paisa={clearDay.cash_expected_paisa} strong /> — this
+                  <Money paisa={clearDay.cash_expected_display_paisa ?? clearDay.cash_expected_paisa} strong /> — this
                   day is cleared at that figure.
                 </p>
               )}

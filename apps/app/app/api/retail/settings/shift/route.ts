@@ -35,16 +35,34 @@ async function readResolved(
   return resolveShiftSettings(res.rows[0] ?? null);
 }
 
+/** (Owner Dec 31, 2026 — migration 266) Shift Auto Close flag,
+ *  read defensively: a pre-266 database answers OFF. */
+async function readAutoClose(
+  client: PoolClient,
+  tenantId: string,
+): Promise<boolean> {
+  try {
+    const res = await client.query(
+      `SELECT retail_shift_auto_close_enabled FROM tenant_settings WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    return res.rows[0]?.retail_shift_auto_close_enabled === true;
+  } catch {
+    return false;
+  }
+}
+
 export async function GET() {
   const session = await requireSession();
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "retail_catalog");
   if (featureDenied) return featureDenied;
-  const settings = await withTenant(session.tenantId, (client) =>
-    readResolved(client, session.tenantId),
-  );
+  const { settings, autoClose } = await withTenant(session.tenantId, async (client) => ({
+    settings: await readResolved(client, session.tenantId),
+    autoClose: await readAutoClose(client, session.tenantId),
+  }));
   return NextResponse.json({
-    settings,
+    settings: { ...settings, shift_auto_close_enabled: autoClose },
     current_shift_date: currentShiftDate(new Date(), settings),
   });
 }
@@ -62,7 +80,17 @@ export async function PATCH(req: Request) {
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseShiftPatch(body);
   if ("error" in parsed) return badRequest(parsed.error);
-  if (Object.keys(parsed.patch).length === 0) {
+  // (Owner Dec 31, 2026) Shift Auto Close rides the same card:
+  // a boolean the owner alone flips (this PATCH is already
+  // settings_manage-gated). Absent = leave it as it is.
+  const autoCloseRaw =
+    body.shiftAutoCloseEnabled !== undefined
+      ? body.shiftAutoCloseEnabled
+      : body.shift_auto_close_enabled;
+  if (autoCloseRaw !== undefined && typeof autoCloseRaw !== "boolean") {
+    return badRequest("shiftAutoCloseEnabled must be true or false");
+  }
+  if (Object.keys(parsed.patch).length === 0 && autoCloseRaw === undefined) {
     return badRequest("Provide at least one setting to update");
   }
   const settings = await withTenant(session.tenantId, async (client) => {
@@ -74,24 +102,27 @@ export async function PATCH(req: Request) {
     if (values.shift_start_time === values.shift_end_time) {
       return null;
     }
+    const curAutoClose = await readAutoClose(client, session.tenantId);
+    const autoClose = autoCloseRaw !== undefined ? autoCloseRaw : curAutoClose;
     await client.query(
       `INSERT INTO tenant_settings
-         (tenant_id, retail_shift_start_time, retail_shift_end_time)
-       VALUES ($1, $2, $3)
+         (tenant_id, retail_shift_start_time, retail_shift_end_time, retail_shift_auto_close_enabled)
+       VALUES ($1, $2, $3, $4)
        ON CONFLICT (tenant_id) DO UPDATE SET
          retail_shift_start_time = EXCLUDED.retail_shift_start_time,
          retail_shift_end_time = EXCLUDED.retail_shift_end_time,
+         retail_shift_auto_close_enabled = EXCLUDED.retail_shift_auto_close_enabled,
          updated_at = now()`,
-      [session.tenantId, values.shift_start_time, values.shift_end_time],
+      [session.tenantId, values.shift_start_time, values.shift_end_time, autoClose],
     );
-    await audit(client, session, "retail.settings.shift.update", "tenant_settings", session.tenantId, { ...values });
-    return readResolved(client, session.tenantId);
+    await audit(client, session, "retail.settings.shift.update", "tenant_settings", session.tenantId, { ...values, shift_auto_close_enabled: autoClose });
+    return { resolved: await readResolved(client, session.tenantId), autoClose };
   });
   if (!settings) {
     return badRequest("Shift start time and shift end time cannot be the same");
   }
   return NextResponse.json({
-    settings,
-    current_shift_date: currentShiftDate(new Date(), settings),
+    settings: { ...settings.resolved, shift_auto_close_enabled: settings.autoClose },
+    current_shift_date: currentShiftDate(new Date(), settings.resolved),
   });
 }

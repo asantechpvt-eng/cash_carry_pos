@@ -114,6 +114,34 @@ export function counterSeatMismatch(input: {
   return `You are signed in as Counter ${preferred}, but your till is set to ${tillLabel(input.identityCounterNo)}. The session was not opened, so the accounts do not mix. Ask the owner to fix your counter in Users, then sign in again.`;
 }
 
+/** Machine/login mismatch (owner Dec 31, 2026): a session must
+ *  always land in the RIGHT counter bucket. When a counter-seat
+ *  user (Counter 2) signs in on a machine whose own counter
+ *  number is a different seat (Counter 1), opening the session
+ *  would punch this machine's work into the other counter's
+ *  bucket — two machines writing one bucket, hisaab mixed. The
+ *  open is refused plainly instead, naming both numbers: the
+ *  person signs in with THIS system's counter login, or the
+ *  owner corrects the system's counter number in Settings.
+ *  Owner/Supervisor tills (80..99) are not machine seats and
+ *  are never blocked; an explicit manage action (owner settling
+ *  another counter) is never blocked either. Returns the
+ *  refusal text, or null when machine and login agree. */
+export function deviceCounterMismatch(input: {
+  deviceCounterNo: number | null | undefined;
+  identityCounterNo: number | null | undefined;
+  role: string | null | undefined;
+  manageCounter?: boolean;
+}): string | null {
+  if (input.manageCounter === true) return null;
+  const role = (input.role ?? "").toLowerCase();
+  if (role !== "cashier" && role !== "counter") return null;
+  if (!isCounterSeatNo(input.deviceCounterNo)) return null;
+  if (!isCounterSeatNo(input.identityCounterNo)) return null;
+  if (input.deviceCounterNo === input.identityCounterNo) return null;
+  return `This system is ${tillLabel(input.deviceCounterNo)}, but you are signed in as ${tillLabel(input.identityCounterNo)}. The session was not opened, so the two counters' accounts do not mix. Sign in with this system's own counter login, or ask the owner to set this system's counter number in Settings → Counter Behaviour.`;
+}
+
 type CounterStorage = Pick<Storage, "getItem" | "setItem">;
 
 function defaultStorage(): CounterStorage | null {

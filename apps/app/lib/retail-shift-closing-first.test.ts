@@ -17,6 +17,14 @@
 // the closing saves, and only then can the new shift open — its
 // opening float carried from that closing.
 //
+// (Owner Dec 31, 2026 — easy-method order, superseding the
+// close-first block above) The new session NEVER waits for that
+// closing any more: it opens right away, the forgotten shift
+// stays pending on its own and closes whenever someone does it,
+// and the counted figure is still always written by hand on a
+// manual close. Auto Close exists only as the owner's own
+// Settings option (default OFF, migration 266).
+//
 // These tests drive the REAL store functions against a fake
 // PoolClient (same harness as retail-cash-counts-branch.test.ts)
 // and pin, in the owner's exact figures (paisa):
@@ -141,22 +149,24 @@ class FakeDb {
     const p = (params ?? []) as unknown[];
     if (s.includes("pg_advisory_xact_lock")) return this.q([]);
     if (s.includes("FROM tenant_settings")) return this.q([]);
-    // fetchSessionBoundary (Dec 30): the current open row's
-    // opened_at for the bucket, when a counted close precedes it.
-    if (s.includes("SELECT opened_at FROM retail_cash_counts")) {
-      const [date, counterNo, branchId, origin] = p as [string, number, string | null, string];
+    // fetchSessionBoundary (Dec 30; query reshaped with the
+    // branch-pick fix): the counter's open rows for the day
+    // (opened_at + branch_id) — the store picks its branch's
+    // row itself.
+    if (s.includes("SELECT opened_at, branch_id FROM retail_cash_counts")) {
+      const [date, counterNo, origin] = p as [string, number, string];
       const rows = this.counts
         .filter(
           (c) =>
             c.business_date === date &&
             c.counter_no === counterNo &&
-            (c.branch_id ?? null) === (branchId ?? null) &&
             ((c.origin as string | undefined) ?? "live") === origin &&
             c.counted_cash_paisa === null &&
             c.opened_at !== null,
         )
-        .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
-      return this.q(rows.length ? [{ opened_at: rows[0].opened_at }] : []);
+        .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+        .map((c) => ({ opened_at: c.opened_at, branch_id: c.branch_id ?? null }));
+      return this.q(rows);
     }
     if (s.includes("SELECT 1 FROM retail_cash_counts") && s.includes("created_at < $5")) {
       const [date, counterNo, branchId, origin, openedAt] = p as [string, number, string | null, string, string];
@@ -345,25 +355,39 @@ test("forgotten shift is reported as a pending close with its figures — and no
   assert.equal(stale.note, null);
 });
 
-test("the new shift cannot open while the previous shift is unclosed", async () => {
+test("the new shift opens even while the previous shift is unclosed — the old shift stays pending on its own (owner Dec 31, 2026)", async () => {
+  // (Owner Dec 31, 2026 — easy-method order) The Dec 25
+  // close-first block is superseded: work never stalls. The new
+  // session opens right away; the forgotten shift stays open and
+  // uncounted, still reported as a pending close, and can be
+  // closed at any time later. Hisaab cannot mix — every figure
+  // is bound to its own session window.
   const db = new FakeDb();
   db.counts = db.counts.filter((c) => c.id !== "count-old-closed");
-  const res = await openCashSession(db.asClient(), "tenant-1", "user-1", {
+  const client = db.asClient();
+  const res = await openCashSession(client, "tenant-1", "user-1", {
     businessDate: D_NEW,
     counterNo: 2,
     branchId: MAIN,
     floatPaisa: 0,
     denominations: null,
   });
-  assert.ok("error" in res, "opening is refused");
-  if ("error" in res) {
-    assert.equal(res.status, 409);
-    assert.match(res.error, /Close the previous shift first/);
-    assert.match(res.error, /2026-12-24/);
-    assert.match(res.error, /7,370/);
+  assert.ok("session" in res, "opening succeeds beside the pending shift");
+  if ("session" in res) {
+    assert.equal(res.session.state, "open");
   }
-  // No session row was created for the new day.
-  assert.equal(db.counts.some((c) => c.business_date === D_NEW), false);
+  // The old shift is untouched: still open, still uncounted.
+  const stale = db.counts.find((c) => c.id === "count-stale")!;
+  assert.equal(stale.counted_cash_paisa, null);
+  assert.equal(stale.closed_at, null);
+  // …and it is still reported as a pending close for later.
+  const pending = await fetchPendingPreviousCloses(client, {
+    businessDate: D_NEW,
+    counterNo: 2,
+    branchId: MAIN,
+  });
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].expected_paisa, 737000);
 });
 
 test("after the cashier closes the previous shift himself, the new shift opens with that closing's kept cash", async () => {

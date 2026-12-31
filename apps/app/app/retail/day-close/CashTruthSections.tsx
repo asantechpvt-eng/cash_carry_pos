@@ -302,6 +302,8 @@ interface ZCounter {
   bank_deposits_paisa: number;
   cash_retained_paisa: number | null;
   counted_by_name: string | null;
+  /** (Owner Dec 31, 2026) Shift Auto Close tag. */
+  auto_closed?: boolean;
 }
 
 interface ZReportResponse {
@@ -465,6 +467,9 @@ export function ZReportButton({
               />
               {ctr.counted_by_name && (
                 <div className="py-0.5 text-sm">Counted by {ctr.counted_by_name}</div>
+              )}
+              {ctr.auto_closed && (
+                <div className="py-0.5 text-sm font-bold">Auto closed</div>
               )}
             </div>
           ))}

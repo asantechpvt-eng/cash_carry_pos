@@ -1124,15 +1124,23 @@ function ShiftTimeCard() {
   const [busy, setBusy] = useState(false);
   const [startTime, setStartTime] = useState("07:00");
   const [endTime, setEndTime] = useState("03:00");
+  // (Owner Dec 31, 2026) Shift Auto Close — the owner's own
+  // choice, default OFF. ON: a shift left open past its shift
+  // window closes by itself at the "Cash you should have"
+  // figure and shows an "Auto closed" tag everywhere. OFF: a
+  // forgotten shift is never closed by the system — the
+  // cashier closes it himself, counted by hand, as always.
+  const [autoClose, setAutoClose] = useState(false);
 
   useEffect(() => {
     (async () => {
       try {
-        const data = await apiGet<{ settings: { shift_start_time: string; shift_end_time: string } }>(
+        const data = await apiGet<{ settings: { shift_start_time: string; shift_end_time: string; shift_auto_close_enabled?: boolean } }>(
           "/api/retail/settings/shift",
         );
         setStartTime(data.settings.shift_start_time);
         setEndTime(data.settings.shift_end_time);
+        setAutoClose(data.settings.shift_auto_close_enabled === true);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Failed to load shift time");
       } finally {
@@ -1154,16 +1162,17 @@ function ShiftTimeCard() {
       const res = await fetch("/api/retail/settings/shift", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ shiftStartTime: startTime, shiftEndTime: endTime }),
+        body: JSON.stringify({ shiftStartTime: startTime, shiftEndTime: endTime, shiftAutoCloseEnabled: autoClose }),
       });
       const data = (await res.json().catch(() => ({}))) as {
-        settings?: { shift_start_time: string; shift_end_time: string };
+        settings?: { shift_start_time: string; shift_end_time: string; shift_auto_close_enabled?: boolean };
         error?: string;
       };
       if (!res.ok || !data.settings) throw new Error(data.error ?? "The settings could not be saved.");
       setStartTime(data.settings.shift_start_time);
       setEndTime(data.settings.shift_end_time);
-      setNotice("Shift time saved.");
+      setAutoClose(data.settings.shift_auto_close_enabled === true);
+      setNotice("Shift settings saved.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "The settings could not be saved.");
     } finally {
@@ -1190,6 +1199,25 @@ function ShiftTimeCard() {
               <input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} className={inputCls} />
             </Field>
           </div>
+          <label className="flex items-start gap-3 rounded-xl border border-line bg-surface-2 px-3.5 py-3">
+            <input
+              type="checkbox"
+              checked={autoClose}
+              onChange={(e) => setAutoClose(e.target.checked)}
+              className="mt-0.5 h-5 w-5 shrink-0 accent-emerald-600"
+            />
+            <span className="min-w-0">
+              <span className="block text-sm font-bold text-ink">Shift Auto Close</span>
+              <span className="mt-0.5 block text-sm text-muted">
+                Off (default): a forgotten shift is never closed by the system — the cashier
+                closes it himself with the counted cash, as always. On: a shift still open
+                after its shift window ends closes by itself at the “Cash you should have”
+                figure, and shows an <strong>Auto closed</strong> tag in Counter History,
+                My Today and Day Close. A normal Shift Close is always counted by hand —
+                this only ever touches a forgotten shift.
+              </span>
+            </span>
+          </label>
           {notice && (
             <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-sm text-emerald-300 flex items-start justify-between gap-2">
               <span className="min-w-0 flex-1">{notice}</span>
