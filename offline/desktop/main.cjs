@@ -10,7 +10,7 @@
 // connected-systems are the same on both platforms; a Windows main
 // and Linux counters (or the reverse) work in one shop.
 
-const { app, BrowserWindow, dialog, shell, Menu, ipcMain, safeStorage, Tray, nativeImage, powerMonitor, screen } = require("electron");
+const { app, BrowserWindow, WebContentsView, dialog, shell, Menu, ipcMain, safeStorage, Tray, nativeImage, powerMonitor, screen } = require("electron");
 const dgram = require("node:dgram");
 const os = require("node:os");
 const {
@@ -45,6 +45,8 @@ const { planSyncProbe, resolveSyncConnected, probeCacheFresh, classifySyncPing, 
 const { ARROW_VALUE, BUSY_SLOTS, WATCHDOG_INTERVAL_MS, cursorSchemePlan, regAddArgs, regQueryArgs, parseRegValue, cursorReloadArgs, schemeApplied, schemeNeedsApply } = require("./cursor-scheme.cjs");
 const { REASSERT_INTERVAL_MS, cursorReassertPoint } = require("./cursor-guard.cjs");
 const { tasklistShowsPos, runCapture, delay } = require("./process-run.cjs");
+const { createTabs, addTab, switchTab, setTabUserName, requestCloseTab, partitionFor } = require("./tabs.cjs");
+const { PRIMARY_TAB_ID, tabBarModel } = require("./tabs.cjs");
 const {
   LAN_UPDATE_PORT, compareVersions, storeUpdatePackage, servablePackage,
   createLanUpdateServer, checkLanUpdate, downloadLanUpdate,
@@ -1112,6 +1114,9 @@ function splashWindow() {
     webPreferences: {
       nodeIntegration: false, contextIsolation: true,
       preload: join(__dirname, "preload.cjs"),
+      // Pehla tab (Server) apni alag session partition par —
+      // tabs.cjs; har tab ka login doosre se alag rehta hai.
+      partition: partitionFor(PRIMARY_TAB_ID),
     },
   });
   win.maximize();
@@ -1138,6 +1143,262 @@ function splashWindow() {
       ),
   );
   return win;
+}
+
+// Desktop tabs (owner Dec 31, 2026, Candela style): the POS
+// window carries a tab bar on top. The first tab IS the window
+// itself (labelled Server on the main computer, Counter on a
+// counter — see tabs.cjs); "+" opens extra tabs, each a
+// WebContentsView with its OWN session partition
+// (persist:tab-<id>), so every tab can be signed in as a
+// different user and one tab's logout never touches another.
+// Switching only shows/hides views — nothing reloads, every
+// tab keeps its page and scroll exactly as it was. All state
+// decisions (labels, close guard, active tab) live in the pure
+// tabs.cjs state machine; this section only owns the views.
+const TAB_BAR_HEIGHT = 40;
+let tabHost = null; // { win, state, bar, views: Map<id, view>, homeUrl, probeTimer }
+
+function tabBarHtml() {
+  return "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  *{box-sizing:border-box}
+  body{font-family:"Segoe UI",Arial,sans-serif;background:#2b0a0a;color:#fff;margin:0;
+    height:100vh;display:flex;align-items:center;gap:6px;padding:0 8px;overflow:hidden;
+    -webkit-user-select:none;user-select:none}
+  #tabs{display:flex;align-items:center;gap:6px;overflow:hidden;flex:1}
+  .tab{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.08);color:#e8dcc8;
+    border:1px solid rgba(255,255,255,.14);border-radius:9px;padding:6px 8px 6px 12px;
+    font-size:13px;cursor:pointer;max-width:220px;white-space:nowrap}
+  .tab.active{background:#f5b301;color:#3d0f0f;font-weight:700;border-color:#f5b301}
+  .tab .x{font-size:15px;line-height:1;padding:2px 5px;border-radius:6px;opacity:.75}
+  .tab .x:hover{opacity:1;background:rgba(0,0,0,.18)}
+  #newtab{flex:none;width:30px;height:30px;border-radius:9px;border:1px solid rgba(255,255,255,.25);
+    background:rgba(255,255,255,.08);color:#fff;font-size:18px;line-height:1;cursor:pointer}
+  #newtab:hover{background:#f5b301;color:#3d0f0f;border-color:#f5b301}
+</style></head><body>
+  <div id="tabs"></div>
+  <button id="newtab" title="Open a new tab">+</button>
+<script>
+  var tabsEl = document.getElementById("tabs");
+  function render(state) {
+    tabsEl.innerHTML = "";
+    (state.tabs || []).forEach(function (t) {
+      var b = document.createElement("button");
+      b.className = "tab" + (t.active ? " active" : "");
+      var label = document.createElement("span");
+      label.textContent = t.label;
+      var x = document.createElement("span");
+      x.className = "x";
+      x.textContent = "\\u00d7";
+      x.title = "Close tab";
+      x.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        window.offlineTabs.closeTab(t.id);
+      });
+      b.appendChild(label);
+      b.appendChild(x);
+      b.addEventListener("click", function () { window.offlineTabs.switchTab(t.id); });
+      tabsEl.appendChild(b);
+    });
+  }
+  window.offlineTabs.onState(render);
+  document.getElementById("newtab").addEventListener("click", function () {
+    window.offlineTabs.newTab();
+  });
+</script>
+</body></html>`);
+}
+
+function pushTabState(host) {
+  if (!host || host.bar.webContents.isDestroyed()) return;
+  host.bar.webContents.send("tabs:state", {
+    role: host.state.role,
+    tabs: tabBarModel(host.state),
+  });
+}
+
+// Show exactly the active tab's view; every other tab view is
+// hidden but kept alive — a switch never loads or reloads a page.
+function showActiveTab(host) {
+  for (const [id, view] of host.views) {
+    try { view.setVisible(id === host.state.activeId); } catch { /* view gone */ }
+  }
+  layoutTabHost(host);
+  pushTabState(host);
+}
+
+function primaryContentsView(win) {
+  try {
+    const children = (win.contentView && win.contentView.children) || [];
+    return children.find((v) => v.webContents === win.webContents) || null;
+  } catch { return null; }
+}
+
+function layoutTabHost(host) {
+  if (!host || host.win.isDestroyed()) return;
+  const { width, height } = host.win.getContentBounds();
+  try { host.bar.setBounds({ x: 0, y: 0, width, height: TAB_BAR_HEIGHT }); } catch { /* bar gone */ }
+  const area = { x: 0, y: TAB_BAR_HEIGHT, width, height: Math.max(0, height - TAB_BAR_HEIGHT) };
+  // The window's own page (the first tab) sits below the tab bar
+  // too, so the bar never covers the top of the POS screen.
+  const primary = primaryContentsView(host.win);
+  if (primary) {
+    try { primary.setBounds(area); } catch { /* older Electron: bar overlays the top strip */ }
+  }
+  for (const view of host.views.values()) {
+    try { view.setBounds(area); } catch { /* view gone */ }
+  }
+}
+
+async function probeTabUserName(host, tabId) {
+  const view = host.views.get(tabId);
+  if (!view || view.webContents.isDestroyed()) return;
+  try {
+    if (!/^https?:\/\//.test(view.webContents.getURL())) return;
+    const account = await Promise.race([
+      view.webContents.executeJavaScript(
+        "fetch('/api/me').then(async r=>{if(!r.ok)return{signedIn:false,name:null};" +
+        "const j=await r.json().catch(()=>null);" +
+        "const u=j&&j.user?j.user:null;" +
+        "return{signedIn:!!u,name:u?(u.full_name||(u.email?String(u.email).split('@')[0]:null)):null}}).catch(()=>null)",
+        true,
+      ),
+      new Promise((resolve) => setTimeout(() => resolve(null), 2_000)),
+    ]).catch(() => null);
+    if (tabHost !== host) return;
+    // Signed in: label takes the user's name. Signed out: the
+    // label falls back to "Tab N". No answer: label untouched.
+    if (account && typeof account.signedIn === "boolean"
+        && setTabUserName(host.state, tabId, account.signedIn ? account.name : null)) {
+      pushTabState(host);
+    }
+  } catch { /* label probe is best effort */ }
+}
+
+function openNewTab(host) {
+  if (!host || host.win.isDestroyed()) return;
+  const tab = addTab(host.state);
+  const view = new WebContentsView({
+    webPreferences: {
+      nodeIntegration: false, contextIsolation: true,
+      preload: join(__dirname, "preload.cjs"),
+      partition: partitionFor(tab.id),
+    },
+  });
+  host.views.set(tab.id, view);
+  view.webContents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url);
+    return { action: "deny" };
+  });
+  if (busyCursorSuppressed()) {
+    view.webContents.on("dom-ready", () => {
+      if (!view.webContents.isDestroyed()) {
+        view.webContents.insertCSS(BUSY_CURSOR_CSS).catch(() => {});
+      }
+    });
+  }
+  view.webContents.on("did-navigate", () => { void probeTabUserName(host, tab.id); });
+  host.win.contentView.addChildView(view);
+  const url = host.homeUrl();
+  if (url) view.webContents.loadURL(url).catch(() => {});
+  showActiveTab(host);
+  log(`New tab opened (Tab ${tab.id}); it has its own sign-in session.`);
+}
+
+async function closeTabFlow(win, host, tabId, confirmed = false) {
+  const decision = requestCloseTab(host.state, tabId, { confirmed });
+  if (decision.action === "confirm") {
+    // Server tab (tabs.cjs guard): closing it takes the shop
+    // server down with the app — warn before anything closes.
+    const { response } = await dialog.showMessageBox(win, {
+      type: "warning",
+      buttons: ["Cancel", "Close Server Tab"],
+      defaultId: 0,
+      cancelId: 0,
+      title: "Close Server tab?",
+      message: "Closing the Server tab will disconnect all counters from this computer.",
+      detail: "The POS app on this computer will exit and every counter will show Main computer disconnected until the app is opened again. Shop data is safe.",
+    });
+    if (response === 1) return closeTabFlow(win, host, tabId, true);
+    return;
+  }
+  if (decision.action === "close-window") {
+    // The primary tab IS the window. A confirmed Server close is
+    // a full app exit (that is what disconnects the counters);
+    // a Counter close keeps the normal window-close behaviour
+    // (warm in the tray where a tray exists).
+    if (host.state.role === "main") {
+      quitting = true;
+      app.quit();
+    } else if (!win.isDestroyed()) {
+      win.close();
+    }
+    return;
+  }
+  if (decision.action === "close") {
+    const view = host.views.get(decision.tabId);
+    if (view) {
+      try { win.contentView.removeChildView(view); } catch { /* already gone */ }
+      try { view.webContents.close(); } catch { /* already gone */ }
+      host.views.delete(decision.tabId);
+    }
+    showActiveTab(host);
+  }
+}
+
+// Only the tab bar view of the live tab host may drive the tabs —
+// a POS page (any tab) can never open/close/switch tabs.
+function tabHostForSender(event) {
+  const host = tabHost;
+  if (!host || host.win.isDestroyed()) return null;
+  if (event.sender !== host.bar.webContents) return null;
+  return host;
+}
+ipcMain.on("tabs:new-tab", (event) => {
+  const host = tabHostForSender(event);
+  if (host) openNewTab(host);
+});
+ipcMain.on("tabs:switch-tab", (event, id) => {
+  const host = tabHostForSender(event);
+  if (host && switchTab(host.state, id)) showActiveTab(host);
+});
+ipcMain.on("tabs:close-tab", (event, id) => {
+  const host = tabHostForSender(event);
+  if (host) void closeTabFlow(host.win, host, id);
+});
+
+function attachTabBar(win, { role, homeUrl }) {
+  if (!win || win.isDestroyed()) return null;
+  if (tabHost && tabHost.win === win) return tabHost;
+  const state = createTabs({ role });
+  const bar = new WebContentsView({
+    webPreferences: {
+      nodeIntegration: false, contextIsolation: true,
+      preload: join(__dirname, "preload.cjs"),
+    },
+  });
+  const host = { win, state, bar, views: new Map(), homeUrl, probeTimer: null };
+  tabHost = host;
+  win.contentView.addChildView(bar);
+  bar.webContents.on("did-finish-load", () => pushTabState(host));
+  bar.webContents.loadURL(tabBarHtml()).catch(() => {});
+  win.on("resize", () => layoutTabHost(host));
+  host.probeTimer = setInterval(() => {
+    for (const id of host.views.keys()) void probeTabUserName(host, id);
+  }, 30_000);
+  if (host.probeTimer.unref) host.probeTimer.unref();
+  win.once("closed", () => {
+    if (host.probeTimer) clearInterval(host.probeTimer);
+    for (const view of host.views.values()) {
+      try { view.webContents.close(); } catch { /* already gone */ }
+    }
+    host.views.clear();
+    if (tabHost === host) tabHost = null;
+  });
+  layoutTabHost(host);
+  showActiveTab(host);
+  return host;
 }
 
 ipcMain.handle("offline:retry", async () => {
@@ -3004,6 +3265,8 @@ async function bootCounter(cfg) {
     webPreferences: {
       nodeIntegration: false, contextIsolation: true,
       preload: join(__dirname, "preload.cjs"),
+      // Pehla tab (Counter) apni alag session partition par.
+      partition: partitionFor(PRIMARY_TAB_ID),
     },
   });
   mainWindow.maximize();
@@ -3026,6 +3289,13 @@ async function bootCounter(cfg) {
     if (counterRetryNow) await counterRetryNow();
   });
   showWhenReady(mainWindow, true);
+  // Tabs (owner Dec 31): pehla tab Counter khud hai; naye tabs
+  // usi main computer par khulte hain jis se ye counter is waqt
+  // connected hai (host "+" dabane par liya jata hai).
+  attachTabBar(mainWindow, { role: "counter",
+    homeUrl: () => counterConnectedHost
+      ? `http://${counterConnectedHost}:${APP_PORT}/`
+      : mainServerLoadingHtml() });
   let connectedHost = null;
   let everConnected = false;
   let wasReachable = false;
@@ -3600,6 +3870,11 @@ async function bootInner() {
     await loadUrlTimeout(mainWindow, `http://127.0.0.1:${APP_PORT}/`, 12_000).catch(() => {});
   });
   showWhenReady(mainWindow, true);
+  // Tabs (owner Dec 31): pehla tab Server khud hai; naye tabs
+  // isi local POS par khulte hain, har ek apni sign-in session
+  // ke saath.
+  attachTabBar(mainWindow, { role: "main",
+    homeUrl: () => `http://127.0.0.1:${APP_PORT}/` });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
     return { action: "deny" };

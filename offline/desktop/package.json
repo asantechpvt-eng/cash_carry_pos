@@ -8,6 +8,7 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "tabs.cjs",
       "discovery.cjs",
       "connected-systems.cjs",
       "counter-gate.cjs",

@@ -1,0 +1,165 @@
+// Desktop tabs (owner Dec 31, 2026): pure state machine in
+// tabs.cjs (partitions, labels, switch, close guard) plus the
+// main.cjs / preload / package wiring that gives every tab its
+// own Electron session partition.
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const {
+  PRIMARY_TAB_ID,
+  partitionFor,
+  primaryLabel,
+  createTabs,
+  tabLabel,
+  tabBarModel,
+  addTab,
+  switchTab,
+  setTabUserName,
+  requestCloseTab,
+  closeNeedsWarning,
+} = require("./tabs.cjs");
+
+const main = readFileSync(join(__dirname, "main.cjs"), "utf8");
+const preload = readFileSync(join(__dirname, "preload.cjs"), "utf8");
+const pkg = JSON.parse(readFileSync(join(__dirname, "package.json"), "utf8"));
+
+test("partitions: persist:tab-<id>, unique per tab, stable", () => {
+  assert.equal(partitionFor(1), "persist:tab-1");
+  assert.equal(partitionFor(2), "persist:tab-2");
+  const state = createTabs({ role: "main" });
+  const a = addTab(state);
+  const b = addTab(state);
+  const partitions = [PRIMARY_TAB_ID, a.id, b.id].map(partitionFor);
+  assert.deepEqual(partitions, ["persist:tab-1", "persist:tab-2", "persist:tab-3"]);
+  assert.equal(new Set(partitions).size, 3);
+  // Same id always maps to the same partition (login survives).
+  assert.equal(partitionFor(a.id), partitions[1]);
+  // Bad ids never produce a shared/default partition.
+  assert.equal(partitionFor(0), null);
+  assert.equal(partitionFor(-1), null);
+  assert.equal(partitionFor("x"), null);
+  assert.equal(partitionFor(1.5), null);
+});
+
+test("first tab is the role tab: Server on main, Counter on counter", () => {
+  assert.equal(primaryLabel("main"), "Server");
+  assert.equal(primaryLabel("counter"), "Counter");
+  const mainState = createTabs({ role: "main" });
+  assert.equal(mainState.tabs.length, 1);
+  assert.equal(mainState.tabs[0].primary, true);
+  assert.equal(tabLabel(mainState, mainState.tabs[0]), "Server");
+  assert.equal(mainState.activeId, PRIMARY_TAB_ID);
+  const counterState = createTabs({ role: "counter" });
+  assert.equal(tabLabel(counterState, counterState.tabs[0]), "Counter");
+  // No role yet (setup) is never labelled Server.
+  assert.equal(tabLabel(createTabs({}), createTabs({}).tabs[0]), "Counter");
+});
+
+test("new tabs: Tab N label, user name when signed in, primary label fixed", () => {
+  const state = createTabs({ role: "main" });
+  const tab = addTab(state);
+  assert.equal(tabLabel(state, tab), `Tab ${tab.id}`);
+  assert.equal(setTabUserName(state, tab.id, "  Waqas  "), true);
+  assert.equal(tabLabel(state, tab), "Waqas");
+  // Signed out again: back to Tab N.
+  assert.equal(setTabUserName(state, tab.id, null), true);
+  assert.equal(tabLabel(state, tab), `Tab ${tab.id}`);
+  // The primary tab never takes a user name.
+  assert.equal(setTabUserName(state, PRIMARY_TAB_ID, "Waqas"), false);
+  assert.equal(tabLabel(state, state.tabs[0]), "Server");
+  assert.equal(setTabUserName(state, 999, "Ghost"), false);
+});
+
+test("switch: active tab changes, unknown id is a no-op, nothing reloads", () => {
+  const state = createTabs({ role: "counter" });
+  const a = addTab(state);
+  const b = addTab(state);
+  assert.equal(state.activeId, b.id); // a fresh tab opens active
+  assert.equal(switchTab(state, a.id), true);
+  assert.equal(state.activeId, a.id);
+  assert.equal(switchTab(state, PRIMARY_TAB_ID), true);
+  assert.equal(state.activeId, PRIMARY_TAB_ID);
+  assert.equal(switchTab(state, 999), false);
+  assert.equal(state.activeId, PRIMARY_TAB_ID);
+  // Switching never adds/removes tabs.
+  assert.equal(state.tabs.length, 3);
+  const model = tabBarModel(state);
+  assert.deepEqual(model.map((t) => t.active), [true, false, false]);
+  assert.deepEqual(model.map((t) => t.label), ["Counter", `Tab ${a.id}`, `Tab ${b.id}`]);
+});
+
+test("server tab close guard: warning first, state untouched until confirmed", () => {
+  const state = createTabs({ role: "main" });
+  addTab(state);
+  assert.equal(closeNeedsWarning(state, PRIMARY_TAB_ID), true);
+  const ask = requestCloseTab(state, PRIMARY_TAB_ID);
+  assert.deepEqual(ask, { action: "confirm", reason: "server" });
+  // Nothing closed and nothing switched while asking.
+  assert.equal(state.tabs.length, 2);
+  assert.equal(state.activeId, 2);
+  const done = requestCloseTab(state, PRIMARY_TAB_ID, { confirmed: true });
+  assert.deepEqual(done, { action: "close-window", tabId: PRIMARY_TAB_ID });
+});
+
+test("counter tab and extra tabs close with no warning", () => {
+  const counter = createTabs({ role: "counter" });
+  assert.equal(closeNeedsWarning(counter, PRIMARY_TAB_ID), false);
+  assert.deepEqual(requestCloseTab(counter, PRIMARY_TAB_ID),
+    { action: "close-window", tabId: PRIMARY_TAB_ID });
+
+  const state = createTabs({ role: "main" });
+  const a = addTab(state);
+  const b = addTab(state);
+  assert.equal(closeNeedsWarning(state, a.id), false);
+  // Closing an inactive extra tab keeps the active tab.
+  const closedA = requestCloseTab(state, a.id);
+  assert.deepEqual(closedA, { action: "close", tabId: a.id, activeId: b.id });
+  assert.equal(state.tabs.length, 2);
+  // Closing the active extra tab activates the previous tab.
+  const closedB = requestCloseTab(state, b.id);
+  assert.deepEqual(closedB, { action: "close", tabId: b.id, activeId: PRIMARY_TAB_ID });
+  assert.equal(state.activeId, PRIMARY_TAB_ID);
+  assert.equal(state.tabs.length, 1);
+  // Unknown tab: no-op.
+  assert.deepEqual(requestCloseTab(state, 999), { action: "none" });
+  assert.equal(state.tabs.length, 1);
+});
+
+test("main.cjs wiring: tab bar view, per-tab partitions, no reload on switch", () => {
+  assert.match(main, /const \{ createTabs, addTab, switchTab, setTabUserName, requestCloseTab, partitionFor \} = require\("\.\/tabs\.cjs"\);/);
+  assert.match(main, /WebContentsView/);
+  // Primary tab (the window itself) runs on the first partition.
+  assert.match(main, /partition: partitionFor\(PRIMARY_TAB_ID\)/);
+  // Every extra tab view gets its own partition from the state machine.
+  assert.match(main, /partition: partitionFor\(tab\.id\)/);
+  // Tab bar actions come in on dedicated IPC channels.
+  assert.match(main, /ipcMain\.on\("tabs:new-tab", \(event\) => \{/);
+  assert.match(main, /ipcMain\.on\("tabs:switch-tab", \(event, id\) => \{/);
+  assert.match(main, /ipcMain\.on\("tabs:close-tab", \(event, id\) => \{/);
+  // Only the tab bar view itself may drive the tabs.
+  assert.match(main, /if \(event\.sender !== host\.bar\.webContents\) return null;/);
+  // Switching only shows/hides views — no loadURL in the switch path.
+  const show = main.slice(main.indexOf("function showActiveTab"), main.indexOf("function primaryContentsView"));
+  assert.match(show, /setVisible/);
+  assert.doesNotMatch(show, /loadURL/);
+  // Server close warning text (English UI).
+  assert.match(main, /Closing the Server tab will disconnect all counters from this computer\./);
+  assert.match(main, /dialog\.showMessageBox\(win, \{/);
+  // Tabs attach to both POS windows, never to the setup window.
+  const counter = main.slice(main.indexOf("async function bootCounter"), main.indexOf("function firewallRuleMissing"));
+  assert.match(counter, /attachTabBar\(mainWindow, \{ role: "counter"/);
+  const bootInner = main.slice(main.indexOf("async function bootInner"));
+  assert.match(bootInner, /attachTabBar\(mainWindow, \{ role: "main"/);
+  const setup = main.slice(main.indexOf("async function bootSetup"), main.indexOf("function startDiscoveryResponder"));
+  assert.doesNotMatch(setup, /attachTabBar/);
+});
+
+test("preload exposes the tab bar bridge; package ships tabs.cjs", () => {
+  assert.match(preload, /offlineTabs/);
+  assert.match(preload, /ipcRenderer\.send\("tabs:new-tab"\)/);
+  assert.match(preload, /ipcRenderer\.send\("tabs:switch-tab", id\)/);
+  assert.match(preload, /ipcRenderer\.send\("tabs:close-tab", id\)/);
+  assert.match(preload, /ipcRenderer\.on\("tabs:state"/);
+  assert.ok(pkg.build.files.includes("tabs.cjs"));
+});
