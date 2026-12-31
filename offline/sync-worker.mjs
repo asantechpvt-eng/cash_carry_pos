@@ -321,6 +321,11 @@ export async function syncStatus(adminUrl) {
 }
 
 // Queue every completed local sale that has not synced yet.
+// NOTE (Jan 1, 2027): offline_outbox.entity_id is uuid while
+// retail_sales.client_ref is text — Postgres has no uuid = text
+// operator, so every comparison below casts entity_id::text.
+// Without the cast this query throws, the caller only logs it,
+// and NO bill ever queues while the run can still claim success.
 // Payload is the exact stored bill (offline/sale-payload.mjs):
 // original discount components + syncSnapshot, sale date,
 // partial/split/bank, receipt adjustment and return lines, so
@@ -341,7 +346,7 @@ export async function queueLocalSales(client) {
       WHERE s.status = 'completed' AND s.client_ref IS NOT NULL
         AND NOT EXISTS (
           SELECT 1 FROM offline_outbox o
-           WHERE o.entity = 'sale' AND o.entity_id = s.client_ref
+           WHERE o.entity = 'sale' AND o.entity_id::text = s.client_ref
              AND o.synced_at IS NOT NULL)
       -- New bills first, then bills already waiting, then parked
       -- bills (payload refresh only): 200 parked bills must never
@@ -349,11 +354,11 @@ export async function queueLocalSales(client) {
       ORDER BY CASE
                  WHEN NOT EXISTS (
                    SELECT 1 FROM offline_outbox o
-                    WHERE o.entity = 'sale' AND o.entity_id = s.client_ref)
+                    WHERE o.entity = 'sale' AND o.entity_id::text = s.client_ref)
                  THEN 0
                  WHEN EXISTS (
                    SELECT 1 FROM offline_outbox o
-                    WHERE o.entity = 'sale' AND o.entity_id = s.client_ref
+                    WHERE o.entity = 'sale' AND o.entity_id::text = s.client_ref
                       AND o.synced_at IS NULL AND o.parked_at IS NULL)
                  THEN 1
                  ELSE 2
@@ -1160,14 +1165,34 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
     // the completion dialog said "finished" over data that
     // never left this computer. A run is finished ONLY when
     // the push had no error, nothing this run was allowed to
-    // send is still waiting, no row is parked unsent, and the
-    // pull was not held back.
+    // send is still waiting, no row is parked unsent, the
+    // pull was not held back, AND the Offline vs Live compare
+    // shows nothing missing on live (Jan 1, 2027).
     const pendingAllowed = await pendingCountForAllow(client, (row) =>
       pushEnabled(categories, row.entity, row.payload),
     ).catch(() => status.pending ?? 0);
     const parkedCount = status.parked ?? pushed.parked ?? 0;
+    // Same-data check after the run (best-effort): the popup
+    // shows Offline vs Live counts from the status file.
+    const compare = await runCompare();
+    // The compare is part of "finished" too (owner Jan 1, 2027):
+    // a queue-phase failure (the sale queue query throwing on
+    // uuid = text) leaves the outbox empty, so every queue-side
+    // check passes while bills never left this computer — and
+    // this run used to report ok over exactly that, with its own
+    // compare showing sales missing on live. If the counts say
+    // live is still missing records this computer holds, the run
+    // is NOT finished, whatever the queue says — the same rule
+    // the upload-first branch already applies.
+    const compareBehind = Boolean(compare && compare.missingOnLive);
+    const missingGroups = compareBehind
+      ? compare.rows
+          .filter((r) => r.status === "offline-more" || r.status === "different")
+          .map((r) => r.label)
+          .join(", ")
+      : null;
     const runOk =
-      !pushed.error && !pullSkipped && pendingAllowed === 0 && parkedCount === 0;
+      !pushed.error && !pullSkipped && pendingAllowed === 0 && parkedCount === 0 && !compareBehind;
     const runReason = pullSkipped
       ?? (pushed.error
         ? "push-stopped"
@@ -1175,7 +1200,9 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
           ? "still-waiting"
           : parkedCount > 0
             ? "records-parked"
-            : null);
+            : compareBehind
+              ? "still-missing-on-live"
+              : null);
     const runError = runOk
       ? null
       : pullSkipped
@@ -1184,10 +1211,9 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
           ? `Sync stopped: ${pushed.error}. ${pendingAllowed} record(s) are still waiting on this computer — press Send Again to send them. Nothing was lost.`
           : pendingAllowed > 0
             ? `${pendingAllowed} record(s) are still waiting to go to the live server — press Send Again to send them.`
-            : `${parkedCount} record(s) could not be sent and are set aside. ${(status.parkedBreakdown ?? []).slice(0, 3).map((g) => `${g.count} × ${g.table ?? g.entity ?? "record"}: ${g.reason ?? "the live server refused it"}`).join("; ")} Press Send Again to try them once more — nothing was lost.`;
-    // Same-data check after the run (best-effort): the popup
-    // shows Offline vs Live counts from the status file.
-    const compare = await runCompare();
+            : parkedCount > 0
+              ? `${parkedCount} record(s) could not be sent and are set aside. ${(status.parkedBreakdown ?? []).slice(0, 3).map((g) => `${g.count} × ${g.table ?? g.entity ?? "record"}: ${g.reason ?? "the live server refused it"}`).join("; ")} Press Send Again to try them once more — nothing was lost.`
+              : `Some data is still only on this computer (${missingGroups ?? "see the check below"}) — press Send Again to send what is missing. Nothing was lost.`;
     const result = {
       ok: runOk,
       reason: runReason,

@@ -271,7 +271,7 @@ export async function queueLocalMoney(client, log = console.log, categories = nu
         WHERE s.status = 'void' AND s.client_ref IS NOT NULL
           AND EXISTS (
             SELECT 1 FROM offline_outbox o
-             WHERE o.entity = 'sale' AND o.entity_id = s.client_ref
+             WHERE o.entity = 'sale' AND o.entity_id::text = s.client_ref
                AND o.synced_at IS NOT NULL)
         ORDER BY s.updated_at`,
     );
