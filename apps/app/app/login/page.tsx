@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import LoginClient from "./LoginClient";
 import { getTenantBrandingByHostname } from "@/lib/tenant-branding";
 
@@ -34,5 +34,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function LoginPage() {
   const initialBranding = await hostBranding();
-  return <LoginClient initialBranding={initialBranding} />;
+  const cookieStore = await cookies();
+  const serverTab = cookieStore.get("cc_server_tab")?.value === "1";
+  return <LoginClient initialBranding={initialBranding} serverTab={serverTab} />;
 }

@@ -43,11 +43,15 @@ import {
 
 export default function LoginClient({
   initialBranding,
+  serverTab = false,
 }: {
   /** Branding resolved on the SERVER from the request Host header
    *  (app/login/page.tsx) — the first painted frame is already the
    *  shop's own branded login, never the generic ASAN page. */
   initialBranding: TenantBranding | null;
+  /** True only in the desktop main machine's primary Server tab,
+   *  whose partition carries the cc_server_tab cookie. */
+  serverTab?: boolean;
 }) {
   const router = useRouter();
 
@@ -109,9 +113,15 @@ export default function LoginClient({
     };
   }, []);
 
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(serverTab ? "server" : "");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // "Already logged in on another device" (409) with the
+  // password just proven: offer the takeover right here — end
+  // the other session and sign in on this machine (owner
+  // Dec 31, 2026). Never set by auto sign-in: a saved login
+  // must not kick another device without a person choosing it.
+  const [sessionConflict, setSessionConflict] = useState(false);
   const [busy, setBusy] = useState(false);
   // Counter auto sign-in fires at most once per page load.
   const autoSignInAttemptedRef = useRef(false);
@@ -229,6 +239,13 @@ export default function LoginClient({
   // (fresh device on a non-tenant host).
   const [meSlugState, setMeSlugState] = useState<string | null>(null);
   useEffect(() => {
+    if (serverTab) {
+      // The Server tab always starts with the reserved username;
+      // another account's remembered or securely saved login must
+      // not replace it.
+      setEmail("server");
+      return;
+    }
     try {
       const saved = window.localStorage.getItem("asantech.login.email");
       if (saved) setEmail(saved);
@@ -364,6 +381,7 @@ export default function LoginClient({
     loginEmail: string,
     loginPassword: string,
     loginRemember: boolean,
+    forceTakeover = false,
   ): Promise<boolean> {
     // A fresh sign-in is a server round-trip: say so plainly and
     // immediately when the device is offline, instead of letting
@@ -380,6 +398,7 @@ export default function LoginClient({
     }
     setBusy(true);
     setError(null);
+    if (!forceTakeover) setSessionConflict(false);
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
@@ -388,13 +407,20 @@ export default function LoginClient({
           email: loginEmail,
           password: loginPassword,
           remember: loginRemember,
+          ...(forceTakeover ? { force: true } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Login failed");
+        // The password was proven (the server only answers 409
+        // after checking it): offer the takeover on the spot.
+        if ((data as { code?: unknown })?.code === "ALREADY_LOGGED_IN") {
+          setSessionConflict(true);
+        }
         return false;
       }
+      setSessionConflict(false);
       // A proven login clears the auto sign-in guards: the saved
       // password is now the right one, and a deliberate sign-out
       // earlier in this app session no longer blocks recovery.
@@ -791,6 +817,16 @@ export default function LoginClient({
           <p className="mt-4 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-sm text-red-300">
             {error}
           </p>
+        )}
+        {sessionConflict && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void performLogin(email, password, remember, true)}
+            className="mt-3 w-full rounded-xl border border-line bg-inset px-3.5 py-2.5 text-sm font-semibold text-ink transition hover:bg-panel disabled:opacity-50"
+          >
+            End the other session and sign in here
+          </button>
         )}
         <button
           type="submit"

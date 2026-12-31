@@ -56,19 +56,47 @@ test("first tab is the role tab: Server on main, Counter on counter", () => {
   assert.equal(tabLabel(createTabs({}), createTabs({}).tabs[0]), "Counter");
 });
 
-test("new tabs: Tab N label, user name when signed in, primary label fixed", () => {
+test("new tabs: positional labels — Tab 2, Tab 3; user name never labels", () => {
   const state = createTabs({ role: "main" });
   const tab = addTab(state);
-  assert.equal(tabLabel(state, tab), `Tab ${tab.id}`);
+  assert.equal(tabLabel(state, tab), "Tab 2");
+  const third = addTab(state);
+  assert.equal(tabLabel(state, third), "Tab 3");
+  // Signing in no longer renames the tab (owner's positional
+  // order) — the name is only recorded as state.
   assert.equal(setTabUserName(state, tab.id, "  Waqas  "), true);
-  assert.equal(tabLabel(state, tab), "Waqas");
-  // Signed out again: back to Tab N.
+  assert.equal(tabLabel(state, tab), "Tab 2");
   assert.equal(setTabUserName(state, tab.id, null), true);
-  assert.equal(tabLabel(state, tab), `Tab ${tab.id}`);
+  assert.equal(tabLabel(state, tab), "Tab 2");
   // The primary tab never takes a user name.
   assert.equal(setTabUserName(state, PRIMARY_TAB_ID, "Waqas"), false);
   assert.equal(tabLabel(state, state.tabs[0]), "Server");
   assert.equal(setTabUserName(state, 999, "Ghost"), false);
+});
+
+test("close + reopen: numbers renumber by position, never climb (no Tab 5)", () => {
+  const state = createTabs({ role: "main" });
+  const a = addTab(state);
+  const b = addTab(state);
+  const c = addTab(state);
+  assert.deepEqual(tabBarModel(state).map((t) => t.label),
+    ["Server", "Tab 2", "Tab 3", "Tab 4"]);
+  // Close the middle tabs: the rest renumber by position.
+  requestCloseTab(state, a.id);
+  assert.deepEqual(tabBarModel(state).map((t) => t.label),
+    ["Server", "Tab 2", "Tab 3"]);
+  requestCloseTab(state, b.id);
+  assert.deepEqual(tabBarModel(state).map((t) => t.label),
+    ["Server", "Tab 2"]);
+  // A fresh tab takes the NEXT POSITION (Tab 3) — never the
+  // climbed internal id the old label showed ("Tab 5").
+  const fresh = addTab(state);
+  assert.equal(tabLabel(state, fresh), "Tab 3");
+  // …but its login partition is brand new: a reopened tab never
+  // inherits a closed tab's session.
+  assert.notEqual(partitionFor(fresh.id), partitionFor(a.id));
+  assert.notEqual(partitionFor(fresh.id), partitionFor(b.id));
+  assert.notEqual(partitionFor(fresh.id), partitionFor(c.id));
 });
 
 test("switch: active tab changes, unknown id is a no-op, nothing reloads", () => {
@@ -86,7 +114,7 @@ test("switch: active tab changes, unknown id is a no-op, nothing reloads", () =>
   assert.equal(state.tabs.length, 3);
   const model = tabBarModel(state);
   assert.deepEqual(model.map((t) => t.active), [true, false, false]);
-  assert.deepEqual(model.map((t) => t.label), ["Counter", `Tab ${a.id}`, `Tab ${b.id}`]);
+  assert.deepEqual(model.map((t) => t.label), ["Counter", "Tab 2", "Tab 3"]);
 });
 
 test("server tab close guard: warning first, state untouched until confirmed", () => {
@@ -146,6 +174,11 @@ test("main.cjs wiring: tab bar view, per-tab partitions, no reload on switch", (
   // Server close warning text (English UI).
   assert.match(main, /Closing the Server tab will disconnect all counters from this computer\./);
   assert.match(main, /dialog\.showMessageBox\(win, \{/);
+  // Only the main machine's primary partition is marked as the
+  // Server tab, so only its login form prefills `server`.
+  assert.match(main, /cc_server_tab/);
+  assert.match(main, /session\s*\n?\s*\.fromPartition\(partitionFor\(PRIMARY_TAB_ID\)\)/);
+  assert.match(main, /if \(role === "main"\) \{/);
   // Tabs attach to both POS windows, never to the setup window.
   const counter = main.slice(main.indexOf("async function bootCounter"), main.indexOf("function firewallRuleMissing"));
   assert.match(counter, /attachTabBar\(mainWindow, \{ role: "counter"/);

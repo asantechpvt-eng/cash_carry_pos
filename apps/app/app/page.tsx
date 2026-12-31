@@ -199,8 +199,7 @@ export default async function HomePage() {
           {tenantName}
         </h1>
         <p className="relative mt-1.5 max-w-2xl text-sm leading-relaxed text-muted">
-          You&rsquo;re signed in and your session is unlocked with PIN. Only
-          this{" "}
+          You&rsquo;re signed in. Only this{" "}
           {businessType === "bakery"
             ? "bakery"
             : businessType === "department_store"

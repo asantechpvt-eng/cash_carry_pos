@@ -18,6 +18,7 @@ import {
   serverGateRefuses,
   serverLoginPlaceAllowed,
   serverLoginPlaceFromRequest,
+  serverLoginRefusal,
 } from "./server-account-core.ts";
 import { createSessionToken } from "./auth.ts";
 import { proxy } from "../proxy.ts";
@@ -63,13 +64,40 @@ test("server login place: header reading matches the offline recovery pattern", 
       ({ host: "127.0.0.1:3000", "x-forwarded-for": null })[name] ?? null,
     { OFFLINE_POS: "1" },
   );
-  assert.deepEqual(place, { offlinePos: true, loopbackHost: true, forwardedFor: false });
+  assert.deepEqual(place, {
+    offlinePos: true,
+    loopbackHost: true,
+    forwardedFor: false,
+    remoteAddress: null,
+  });
   const lan = serverLoginPlaceFromRequest(
     (name) =>
       ({ host: "192.168.1.10:3000", "x-forwarded-for": null })[name] ?? null,
     { OFFLINE_POS: "1" },
   );
   assert.equal(serverLoginPlaceAllowed(lan), false);
+});
+
+test("server login place: gate-stamped address decides over the Host header", () => {
+  const headers = (remoteAddress: string | null) => (name: string) =>
+    ({ host: "127.0.0.1:3100", "x-forwarded-for": null, "x-cc-remote-address": remoteAddress })[name] ?? null;
+  // A counter cannot make itself local by claiming a loopback
+  // Host: the gate saw its real LAN address.
+  const counter = serverLoginPlaceFromRequest(headers("192.168.1.44"), { OFFLINE_POS: "1" });
+  assert.equal(serverLoginPlaceAllowed(counter, ["192.168.1.10"]), false);
+  assert.match(serverLoginRefusal(counter, ["192.168.1.10"]), /came from another computer/);
+  // The same machine addressing its own server by its own LAN
+  // address (standalone test setup) is the main computer.
+  const ownLan = serverLoginPlaceFromRequest(headers("192.168.1.10"), { OFFLINE_POS: "1" });
+  assert.equal(serverLoginPlaceAllowed(ownLan, ["192.168.1.10"]), true);
+  // IPv4-mapped loopback from the local window is local too.
+  const loopback = serverLoginPlaceFromRequest(headers("::ffff:127.0.0.1"), { OFFLINE_POS: "1" });
+  assert.equal(serverLoginPlaceAllowed(loopback, []), true);
+  // The stamped path still requires the machine's own local
+  // server marker; the live web never qualifies.
+  const live = serverLoginPlaceFromRequest(headers("127.0.0.1"), {});
+  assert.equal(serverLoginPlaceAllowed(live, []), false);
+  assert.match(serverLoginRefusal(live, []), /did not come through the offline app/);
 });
 
 test("server API allowlist: only its own APIs plus me/password/logout", () => {

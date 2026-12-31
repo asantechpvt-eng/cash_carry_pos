@@ -135,6 +135,34 @@ test("CSV aur Excel screen wali hi rows/figures — Manual/Auto marker dono mein
   assert.equal(excel[4][10], 12760);
 });
 
+test("(live-drive fix) store session-window bucketing use karta hai — day-wide SUM wapas nahi aa sakta", () => {
+  const store = readFileSync(
+    new URL("./retail-daily-closing-report-store.ts", import.meta.url),
+    "utf8",
+  );
+  // The bug: a LATERAL that summed the WHOLE day's sales onto
+  // every closing row of the counter (470 + 470 = 940). The
+  // store must bucket by session window, Counter History's way.
+  assert.doesNotMatch(store, /SUM\(s2\.total_paisa\)/);
+  assert.match(store, /counterHistorySaleBuckets/);
+  assert.match(store, /session:\$\{row\.id\}/);
+});
+
+test("(live-drive shape) do closings, ek din — totals asal day sale ke barabar", () => {
+  // Owner's live shape: one counter, two sessions in one day,
+  // 3 bills, day net sale Rs 470 — session sales 385 and 85.
+  const s1 = base({ id: "s1", sale_paisa: 38500 });
+  const s2 = base({
+    id: "s2",
+    opened_at: "2026-12-30T08:05:00Z",
+    closed_at: "2026-12-30T23:00:00Z",
+    opening_float_paisa: 38500,
+    sale_paisa: 8500,
+  });
+  const t = dailyClosingTotals(buildDailyClosingRows([s1, s2]));
+  assert.equal(t.sale_paisa, 47000);
+});
+
 test("hub + route + section pins — Daily Closing Report catalog, tick aur screen", () => {
   const hub = readFileSync(
     new URL("./retail-reports-hub.ts", import.meta.url),

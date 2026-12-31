@@ -10,7 +10,7 @@
 // connected-systems are the same on both platforms; a Windows main
 // and Linux counters (or the reverse) work in one shop.
 
-const { app, BrowserWindow, WebContentsView, dialog, shell, Menu, ipcMain, safeStorage, Tray, nativeImage, powerMonitor, screen } = require("electron");
+const { app, BrowserWindow, WebContentsView, dialog, shell, Menu, ipcMain, safeStorage, Tray, nativeImage, powerMonitor, screen, session } = require("electron");
 const dgram = require("node:dgram");
 const os = require("node:os");
 const {
@@ -1380,6 +1380,22 @@ function attachTabBar(win, { role, homeUrl }) {
   });
   const host = { win, state, bar, views: new Map(), homeUrl, probeTimer: null };
   tabHost = host;
+  if (role === "main") {
+    // Only the primary partition of a main machine is the Server
+    // tab. Mark that exact session so its login form can prefill
+    // the reserved `server` username; extra tabs and counters do
+    // not receive this cookie because their partitions differ.
+    try {
+      const rawHome = typeof homeUrl === "function" ? homeUrl() : homeUrl;
+      const cookieUrl = rawHome ? new URL(rawHome).origin + "/" : null;
+      if (cookieUrl) {
+        void session
+          .fromPartition(partitionFor(PRIMARY_TAB_ID))
+          .cookies.set({ url: cookieUrl, name: "cc_server_tab", value: "1", path: "/" })
+          .catch(() => {});
+      }
+    } catch { /* prefill is best-effort; manual entry still works */ }
+  }
   win.contentView.addChildView(bar);
   bar.webContents.on("did-finish-load", () => pushTabState(host));
   bar.webContents.loadURL(tabBarHtml()).catch(() => {});

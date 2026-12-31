@@ -147,7 +147,7 @@ export function platformActionText(
     case "platform.staff_password_reset":
       return "Staff password reset";
     case "platform.staff_pin_reset":
-      return "Staff PIN reset";
+      return "Staff access reset";
     case "platform.subscription_set":
       return `Subscription set${typeof details?.plan_name === "string" ? ` — ${details.plan_name}` : ""}`;
     case "platform.subscription_cancelled":

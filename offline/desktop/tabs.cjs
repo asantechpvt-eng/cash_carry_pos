@@ -16,9 +16,16 @@
 //    including the Counter tab — closes with no warning.
 // 4. Switching tabs only changes which tab is active; no tab is
 //    ever reloaded by a switch (callers keep every view alive).
-// 5. A non-primary tab shows the name of the user signed in
-//    inside it when known, otherwise "Tab N". The primary tab's
-//    label never changes (it names the computer's role).
+// 5. Labels are POSITIONAL, always (owner Dec 31, 2026, later
+//    order): the first tab is the role label ("Server" /
+//    "Counter"), the second is "Tab 2", the third "Tab 3", and
+//    so on. Closing a tab renumbers the rest by position at
+//    once — the number can never climb (the old label used the
+//    tab's internal id, so open/close cycles reached "Tab 5").
+//    The signed-in user's name no longer labels a tab.
+//    Tab ids stay unique internally (rule 1's partitions): a
+//    new tab must never inherit a closed tab's login. Ids are
+//    never shown anywhere.
 
 const PRIMARY_TAB_ID = 1;
 
@@ -45,12 +52,13 @@ function createTabs({ role } = {}) {
   };
 }
 
-/** Display label for one tab of `state`. */
+/** Display label for one tab of `state`: positional (rule 5) —
+ *  the tab's place in the bar, never its internal id. */
 function tabLabel(state, tab) {
   if (!tab) return "";
   if (tab.primary) return primaryLabel(state.role);
-  const name = typeof tab.userName === "string" ? tab.userName.trim() : "";
-  return name || `Tab ${tab.id}`;
+  const index = state.tabs.findIndex((t) => t.id === tab.id);
+  return index >= 1 ? `Tab ${index + 1}` : "Tab";
 }
 
 /** Snapshot the tab bar renders: [{ id, label, primary, active }]. */
@@ -69,7 +77,9 @@ function findTab(state, tabId) {
 }
 
 /** "+" button: append a tab and make it active. The caller loads
- *  the start page into the new tab's own partition. */
+ *  the start page into the new tab's own partition. The id comes
+ *  from nextId and is INTERNAL only (partition identity, rule
+ *  1/5): it is never rendered — the label is the position. */
 function addTab(state) {
   const tab = { id: state.nextId, primary: false, userName: null };
   state.nextId += 1;
@@ -88,8 +98,8 @@ function switchTab(state, tabId) {
 }
 
 /** Record who is signed in inside a tab (null when signed out).
- *  Only non-primary tabs take the user's name as their label;
- *  the primary tab always keeps its role label. */
+ *  Kept as state only — labels are positional now (rule 5), so
+ *  the name never becomes the tab's label. */
 function setTabUserName(state, tabId, userName) {
   const tab = findTab(state, tabId);
   if (!tab || tab.primary) return false;

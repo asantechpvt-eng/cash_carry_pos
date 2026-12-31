@@ -21,7 +21,10 @@ export interface DailyClosingInputRow {
   opened_at: string | null;
   closed_at: string | null;
   opening_float_paisa: number;
-  /** Net sale of this counter's bucket for the day. */
+  /** Net sale of THIS session's own window only (the store
+   *  buckets the day's bills by session window, Counter
+   *  History's way) — never the whole day's sale repeated on
+   *  every closing row. */
   sale_paisa: number;
   expected_paisa: number | null;
   counted_paisa: number | null;

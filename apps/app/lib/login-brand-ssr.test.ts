@@ -25,7 +25,11 @@ const clientSrc = readFileSync(
 test("login page is a server component resolving branding from the Host header", () => {
   assert.match(pageSrc, /from "next\/headers"/);
   assert.match(pageSrc, /getTenantBrandingByHostname\(host\)/);
-  assert.match(pageSrc, /<LoginClient initialBranding=\{initialBranding\} \/>/);
+  assert.match(pageSrc, /<LoginClient initialBranding=\{initialBranding\} serverTab=\{serverTab\} \/>/);
+  // The Server-tab marker arrives from the desktop-set cookie,
+  // read on the server like the branding (owner Dec 31, 2026).
+  assert.match(pageSrc, /cookies\(\)/);
+  assert.match(pageSrc, /cc_server_tab/);
   assert.doesNotMatch(pageSrc, /"use client"/);
 });
 

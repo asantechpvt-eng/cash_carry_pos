@@ -5897,7 +5897,7 @@ function BillAuditSection() {
                           {billProfitDateTime(r.changed_at)}
                           <span className="block text-xs text-muted">
                             by {r.actor_name ?? "Not recorded"}
-                            {r.approver_name ? ` · PIN: ${r.approver_name}` : ""}
+                            {r.approver_name ? ` · approved by ${r.approver_name}` : ""}
                           </span>
                         </td>
                         <td className={tdCls}>
@@ -5988,7 +5988,7 @@ function BillAuditSection() {
                 <p className="text-sm text-muted">
                   Changed {billProfitDateTime(detail.row.changed_at)} by{" "}
                   {detail.row.actor_name ?? "Not recorded"}
-                  {detail.row.approver_name ? ` · approved by ${detail.row.approver_name} (PIN)` : ""}
+                  {detail.row.approver_name ? ` · approved by ${detail.row.approver_name}` : ""}
                   {" · "}made by {detail.row.cashier_name ?? "—"}
                   {detail.row.bill_at ? ` on ${billProfitDateTime(detail.row.bill_at)}` : ""}
                 </p>

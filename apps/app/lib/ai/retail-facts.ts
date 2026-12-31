@@ -92,8 +92,8 @@ function retailRefusalText(kind: "payroll" | "scope" | "stock_value", isManager:
   const scope = isManager ? RETAIL_SCOPE_TEXT.manager : RETAIL_SCOPE_TEXT.cashier;
   if (kind === "payroll") {
     return lang === "en"
-      ? `I can't show payroll figures — they live on the Payroll screen behind a PIN. I can help with: ${scope.en}.`
-      : `Ye hisaab main nahi dikha sakta — ye Payroll screen mein PIN ke sath mehfooz hai, wahin dekhein. Main in cheezon mein madad kar sakta hoon: ${scope.roman}.`;
+      ? `I can't show payroll figures — they live on the Payroll screen behind a password. I can help with: ${scope.en}.`
+      : `Ye hisaab main nahi dikha sakta — ye Payroll screen mein password ke sath mehfooz hai, wahin dekhein. Main in cheezon mein madad kar sakta hoon: ${scope.roman}.`;
   }
   if (kind === "stock_value") {
     return lang === "en"

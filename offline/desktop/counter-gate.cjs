@@ -97,7 +97,15 @@ function createCounterGate({ targetPort = INTERNAL_APP_PORT, isBlockedAddress, l
         port: targetPort,
         method: req.method,
         path: req.url,
-        headers: { ...req.headers, host: req.headers.host || `127.0.0.1:${targetPort}` },
+        headers: {
+          ...req.headers,
+          host: req.headers.host || `127.0.0.1:${targetPort}`,
+          // The gate is the only witness that saw the real socket
+          // address. Stamp it over any client-supplied value so
+          // the app can distinguish this machine from a counter
+          // without trusting a forgeable Host header.
+          "x-cc-remote-address": req.socket.remoteAddress || "",
+        },
       },
       (up) => {
         res.writeHead(up.statusCode || 502, up.headers);

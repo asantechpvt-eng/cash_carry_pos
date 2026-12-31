@@ -101,6 +101,37 @@ test("gate server: mid-session disconnect blocks API, heartbeat passes, reconnec
   assert.equal(r.status, 200);
 });
 
+test("gate server: stamps the real client address over a spoofed header", async (t) => {
+  const upstream = http.createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ remoteAddress: req.headers["x-cc-remote-address"] || null }));
+  });
+  const upstreamPort = await listen(upstream);
+  const gate = createCounterGate({
+    targetPort: upstreamPort,
+    isBlockedAddress: () => false,
+    isLoopback: () => false,
+  });
+  const gatePort = await listen(gate);
+  t.after(() => { gate.close(); upstream.close(); });
+  const body = await new Promise((resolve, reject) => {
+    const req = http.request({
+      host: "127.0.0.1",
+      port: gatePort,
+      path: "/api/auth/login",
+      method: "POST",
+      headers: { "x-cc-remote-address": "203.0.113.99", "Content-Type": "application/json" },
+    }, (res) => {
+      let raw = "";
+      res.on("data", (d) => { raw += d; });
+      res.on("end", () => resolve(raw));
+    });
+    req.on("error", reject);
+    req.end("{}");
+  });
+  assert.equal(JSON.parse(body).remoteAddress, "127.0.0.1");
+});
+
 test("reinstall same computer: list shows blocked, Connect clears the address", () => {
   const { buildSystemsList } = require("./connected-systems.cjs");
   let store = setAccess(parseAccessStore(null), "old-dev", false, "Counter 1",

@@ -25,21 +25,25 @@ export const SERVER_API_REFUSAL =
   "The Server account can only use the Server page.";
 
 /**
- * The place a login request is coming from, reduced to the three
- * facts the rule needs. `offlinePos` is the offline desktop server
+ * The place a login request is coming from, reduced to the facts
+ * the rule needs. `offlinePos` is the offline desktop server
  * marker (OFFLINE_POS=1, set only by the offline launcher — the
  * live web never carries it). `loopbackHost` means the request was
  * addressed to this very computer (127.0.0.1 / localhost / [::1]).
- * `forwardedFor` means a proxy/LAN hop touched the request — a
- * counter computer reaching the main computer over the LAN always
- * arrives through the desktop counter gate, never as a bare
- * loopback request. Same test the offline owner-recovery route
- * uses for "this very computer" (owner Dec 28, 2026).
+ * `forwardedFor` means a proxy/LAN hop touched the request.
+ * `remoteAddress` is the client address the desktop counter gate
+ * stamps on every request it proxies (x-cc-remote-address): the
+ * gate overwrites any incoming value with the real socket
+ * address, so a counter computer cannot forge it — it is the one
+ * witness that actually saw where the request came from.
  */
 export interface ServerLoginPlace {
   offlinePos: boolean;
   loopbackHost: boolean;
   forwardedFor: boolean;
+  /** Gate-stamped client address, or null when no gate proxied
+   *  this request (direct connection to the app). */
+  remoteAddress: string | null;
 }
 
 /** Read the place facts from a header getter + the process env. */
@@ -48,6 +52,7 @@ export function serverLoginPlaceFromRequest(
   env: { OFFLINE_POS?: string } = process.env as { OFFLINE_POS?: string },
 ): ServerLoginPlace {
   const host = (getHeader("host") ?? "").toLowerCase();
+  const remote = (getHeader("x-cc-remote-address") ?? "").trim();
   return {
     offlinePos: env.OFFLINE_POS === "1",
     loopbackHost:
@@ -55,13 +60,71 @@ export function serverLoginPlaceFromRequest(
       host.startsWith("localhost") ||
       host.startsWith("[::1]"),
     forwardedFor: Boolean(getHeader("x-forwarded-for")),
+    remoteAddress: remote || null,
   };
 }
 
-/** The Server account signs in only on the main computer itself:
- *  offline desktop server + a loopback request + no proxy hop. */
-export function serverLoginPlaceAllowed(place: ServerLoginPlace): boolean {
-  return place.offlinePos && place.loopbackHost && !place.forwardedFor;
+/** Normalise an address for comparison: drop the IPv4-mapped
+ *  IPv6 prefix and any zone id, lower-case. */
+function normalizeAddress(address: string): string {
+  let a = address.trim().toLowerCase();
+  if (a.startsWith("::ffff:")) a = a.slice("::ffff:".length);
+  const zone = a.indexOf("%");
+  if (zone >= 0) a = a.slice(0, zone);
+  return a;
+}
+
+/** Is this address THIS machine itself — a loopback address, or
+ *  one of the machine's own network addresses (its LAN IP counts:
+ *  the owner opening the app by the machine's own address on the
+ *  machine itself is still the main computer, owner Dec 31,
+ *  2026 — a standalone test machine running its own local server
+ *  was refused because its request did not arrive as bare
+ *  loopback). */
+export function isOwnMachineAddress(
+  address: string,
+  ownAddresses: readonly string[] = [],
+): boolean {
+  const a = normalizeAddress(address);
+  if (!a) return false;
+  if (a === "::1" || a === "localhost" || a.startsWith("127.")) return true;
+  return ownAddresses.some((own) => normalizeAddress(own) === a);
+}
+
+/**
+ * The Server account signs in only on a machine running its OWN
+ * local server (standalone or main mode): the offline marker
+ * must be present, AND the request must come from this very
+ * machine. When the counter gate proxied the request, its
+ * stamped client address decides — loopback or the machine's
+ * own LAN address is this machine; a counter's LAN address is
+ * not, whatever the Host header claims. With no gate in the
+ * path (a direct connection), the older test stands: loopback
+ * host and no proxy hop.
+ */
+export function serverLoginPlaceAllowed(
+  place: ServerLoginPlace,
+  ownAddresses: readonly string[] = [],
+): boolean {
+  if (!place.offlinePos) return false;
+  if (place.remoteAddress) {
+    return isOwnMachineAddress(place.remoteAddress, ownAddresses);
+  }
+  return place.loopbackHost && !place.forwardedFor;
+}
+
+/** Why a Server sign-in was refused, in plain English naming the
+ *  actual cause (owner Dec 31, 2026: the message must say what
+ *  the reason is). */
+export function serverLoginRefusal(
+  place: ServerLoginPlace,
+  ownAddresses: readonly string[] = [],
+): string {
+  if (serverLoginPlaceAllowed(place, ownAddresses)) return "";
+  if (!place.offlinePos) {
+    return "The Server account can only sign in on the main computer, in the offline app. This sign-in did not come through the offline app, so it was refused.";
+  }
+  return "The Server account can only sign in on the main computer itself. This sign-in came from another computer, so it was refused.";
 }
 
 /**

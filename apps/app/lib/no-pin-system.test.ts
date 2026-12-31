@@ -69,6 +69,38 @@ function collect(dir: string, exts: string[], out: string[]) {
   }
 }
 
+// (Owner Dec 31, 2026 — live drive) The dashboard banner still
+// read "your session is unlocked with PIN" after the removal:
+// JSX prose is not a label/placeholder, so the patterns above
+// missed it. On the surfaces a shop user actually reads — the
+// dashboard, every retail screen, the platform audit labels and
+// the retail assistant's replies — the WORD itself must never
+// appear in active code (comments/history stripped, as above).
+const VISIBLE_TEXT_FILES: string[] = ["app/page.tsx"];
+const VISIBLE_TEXT_DIRS: string[] = ["app/retail"];
+const VISIBLE_TEXT_EXTRA: string[] = [
+  "app/platform/platform-shared.tsx",
+  "lib/ai/retail-facts.ts",
+];
+
+test("no PIN word in visible text on shop-facing surfaces", () => {
+  const files: string[] = [];
+  for (const rel of [...VISIBLE_TEXT_FILES, ...VISIBLE_TEXT_EXTRA]) {
+    files.push(join(appRoot, rel));
+  }
+  for (const rel of VISIBLE_TEXT_DIRS) {
+    collect(join(appRoot, rel), [".ts", ".tsx"], files);
+  }
+  const violations: string[] = [];
+  for (const file of files) {
+    const rel = relative(repoRoot, file).replaceAll("\\", "/");
+    const code = stripComments(readFileSync(file, "utf8"));
+    const m = code.match(/\bPIN\b/);
+    if (m) violations.push(`${rel}: visible PIN word (${m[0]})`);
+  }
+  assert.deepEqual(violations, []);
+});
+
 test("no active PIN-system code remains in apps/app or offline", () => {
   const files: string[] = [];
   collect(join(appRoot, "app"), [".ts", ".tsx"], files);

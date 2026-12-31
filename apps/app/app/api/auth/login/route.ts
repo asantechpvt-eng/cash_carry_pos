@@ -9,12 +9,14 @@ import {
 import {
   SINGLE_LOGIN_MESSAGE,
   claimActiveSessionForTenant,
+  forceClaimActiveSessionForTenant,
   newSessionId,
 } from "@/lib/active-session";
 import {
-  SERVER_LOGIN_REFUSAL,
+  ownMachineAddresses,
   serverLoginPlaceAllowed,
   serverLoginPlaceFromRequest,
+  serverLoginRefusal,
 } from "@/lib/server-account";
 
 // POST /api/auth/login — email + password.
@@ -27,10 +29,16 @@ export async function POST(req: Request) {
     email?: unknown;
     password?: unknown;
     remember?: unknown;
+    force?: unknown;
   } | null;
   const email = typeof body?.email === "string" ? body.email.trim() : "";
   const password = typeof body?.password === "string" ? body.password : "";
   const remember = body?.remember === true;
+  // "End the other session and sign in here" (owner Dec 31,
+  // 2026): honoured ONLY below, after the password has been
+  // proven and the tenant / server-place gates have passed —
+  // a wrong password can never end the holder's session.
+  const force = body?.force === true;
   if (!email || !password) {
     return NextResponse.json(
       { error: "Username and password are required" },
@@ -83,9 +91,10 @@ export async function POST(req: Request) {
   const isServerAccount = user.is_server_account === true;
   if (isServerAccount) {
     const place = serverLoginPlaceFromRequest((name) => req.headers.get(name));
-    if (!serverLoginPlaceAllowed(place)) {
+    const own = ownMachineAddresses();
+    if (!serverLoginPlaceAllowed(place, own)) {
       return NextResponse.json(
-        { error: SERVER_LOGIN_REFUSAL, code: "SERVER_ACCOUNT_PLACE" },
+        { error: serverLoginRefusal(place, own), code: "SERVER_ACCOUNT_PLACE" },
         { status: 403 },
       );
     }
@@ -100,14 +109,22 @@ export async function POST(req: Request) {
   // account for this device. Another fresh session (web or the
   // offline sync device) holding it refuses this login in plain
   // English; a stale holder (unseen 30 minutes) is taken over.
+  // With force (the password above already proven — the login
+  // page's "End the other session and sign in here"), the holder
+  // row is replaced at once: the classic trap was the owner's
+  // OWN machine after an Update, where the old session stayed
+  // fresh and the new tab read as "another device".
   const sessionId = newSessionId();
-  const claimed = await claimActiveSessionForTenant({
+  const claimArgs = {
     tenantId: user.tenant_id,
     userId: user.user_id,
     sessionId,
-    source: "web",
+    source: "web" as const,
     deviceLabel: (req.headers.get("user-agent") || "").slice(0, 160) || null,
-  });
+  };
+  const claimed = force
+    ? await forceClaimActiveSessionForTenant(claimArgs)
+    : await claimActiveSessionForTenant(claimArgs);
   if (!claimed) {
     return NextResponse.json(
       { error: SINGLE_LOGIN_MESSAGE, code: "ALREADY_LOGGED_IN" },

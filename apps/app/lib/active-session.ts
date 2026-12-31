@@ -101,6 +101,68 @@ export async function claimActiveSessionForTenant(args: {
 }
 
 /**
+ * FORCE claim (owner Dec 31, 2026 — "apni hi machine par another
+ * device wala lockout kabhi na phanse"): after an Update the old
+ * session row can stay fresh on the SAME machine (the new tab
+ * system reads as a second device), and the account holder had
+ * no road in but waiting out the stale window. The login route
+ * offers "End the other session and sign in here" — this is the
+ * claim behind it. It replaces the holder row unconditionally;
+ * the old token dies on its next held check, exactly like a
+ * stale takeover or an owner force logout.
+ *
+ * The ONLY caller is the login route, and only AFTER the
+ * password has been proven (bcrypt) and the tenant / server
+ * place gates have passed — a wrong password never reaches
+ * this function, so a stranger can never kick the holder out.
+ */
+export async function forceClaimActiveSession(
+  client: PoolClient,
+  args: {
+    tenantId: string;
+    userId: string;
+    sessionId: string;
+    source: ActiveSessionSource;
+    deviceLabel?: string | null;
+  },
+): Promise<boolean> {
+  const { rows } = await client.query<{ session_id: string }>(
+    `INSERT INTO user_active_sessions
+       (user_id, tenant_id, session_id, source, device_label, created_at, last_seen_at)
+     VALUES ($1, $2, $3, $4, $5, now(), now())
+     ON CONFLICT (user_id) DO UPDATE
+        SET tenant_id = EXCLUDED.tenant_id,
+            session_id = EXCLUDED.session_id,
+            source = EXCLUDED.source,
+            device_label = EXCLUDED.device_label,
+            created_at = now(),
+            last_seen_at = now()
+     RETURNING session_id`,
+    [
+      args.userId,
+      args.tenantId,
+      args.sessionId,
+      args.source,
+      args.deviceLabel ?? null,
+    ],
+  );
+  return rows.length > 0;
+}
+
+/** Force claim inside its own tenant transaction (web login). */
+export async function forceClaimActiveSessionForTenant(args: {
+  tenantId: string;
+  userId: string;
+  sessionId: string;
+  source: ActiveSessionSource;
+  deviceLabel?: string | null;
+}): Promise<boolean> {
+  return withTenant(args.tenantId, (client) =>
+    forceClaimActiveSession(client, args),
+  );
+}
+
+/**
  * Is this token still the session holding the account? Touches the
  * heartbeat at most once a minute. A missing/different row means
  * logout, force logout, or a stale takeover happened elsewhere —
