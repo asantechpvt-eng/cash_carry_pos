@@ -9,8 +9,10 @@ import {
 import {
   SINGLE_LOGIN_MESSAGE,
   claimActiveSessionForTenant,
+  fetchActiveSessionHolderForTenant,
   forceClaimActiveSessionForTenant,
   newSessionId,
+  shouldAutoTakeover,
 } from "@/lib/active-session";
 import {
   ownMachineAddresses,
@@ -122,9 +124,30 @@ export async function POST(req: Request) {
     source: "web" as const,
     deviceLabel: (req.headers.get("user-agent") || "").slice(0, 160) || null,
   };
-  const claimed = force
+  let claimed = force
     ? await forceClaimActiveSessionForTenant(claimArgs)
     : await claimActiveSessionForTenant(claimArgs);
+  if (!claimed) {
+    // Dead-holder auto-takeover (owner Dec 31, 2026): the claim
+    // above refuses while the holder is inside the 30-minute
+    // takeover window — but a holder whose heartbeat has been
+    // silent past the PRESENCE window is not a live login at
+    // all (every live app beats every minute; this is a tab or
+    // app that closed without signing out, its row left
+    // behind). It has no right to wall the account holder out:
+    // the password is already proven and every gate above has
+    // passed, so take the account over at once. A holder that
+    // IS presence-fresh is genuinely open somewhere — it keeps
+    // the 409 below, and the login page's explicit takeover
+    // button remains the road in for that case.
+    const holder = await fetchActiveSessionHolderForTenant({
+      tenantId: user.tenant_id,
+      userId: user.user_id,
+    }).catch(() => null);
+    if (holder && shouldAutoTakeover(holder.lastSeenAtMs, Date.now())) {
+      claimed = await forceClaimActiveSessionForTenant(claimArgs);
+    }
+  }
   if (!claimed) {
     return NextResponse.json(
       { error: SINGLE_LOGIN_MESSAGE, code: "ALREADY_LOGGED_IN" },

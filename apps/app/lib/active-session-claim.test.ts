@@ -15,6 +15,7 @@ import {
   isHolderStale,
   isPresenceFresh,
   sessionStillHeld,
+  shouldAutoTakeover,
   type ActiveSessionHolder,
 } from "./active-session-core.ts";
 
@@ -180,4 +181,21 @@ test("presence: connected means heartbeat within minutes, never the 30-min takeo
     false,
   );
   assert.ok(PRESENCE_FRESH_MINUTES < STALE_AFTER_MINUTES);
+});
+
+test("auto-takeover: presence-dead holder never blocks a proven login; presence-fresh holder does", () => {
+  // Leftover row (tab/app closed without sign-out): last beat
+  // 18 minutes ago — inside the 30-minute takeover window, far
+  // outside the presence window. It must NOT block.
+  const leftover = Date.parse("2026-12-31T07:27:00+05:00");
+  const now = Date.parse("2026-12-31T07:45:00+05:00");
+  assert.equal(shouldAutoTakeover(leftover, now), true);
+  // Genuinely live holder (beat a minute ago): keeps blocking —
+  // the single-login rule and the explicit takeover button own
+  // that case.
+  assert.equal(shouldAutoTakeover(now - 1 * MIN, now), false);
+  assert.equal(shouldAutoTakeover(now - PRESENCE_FRESH_MINUTES * MIN, now), false);
+  assert.equal(shouldAutoTakeover(now - PRESENCE_FRESH_MINUTES * MIN - 1, now), true);
+  // No holder row at all: nothing to take over (claim already won).
+  assert.equal(shouldAutoTakeover(null, now), false);
 });

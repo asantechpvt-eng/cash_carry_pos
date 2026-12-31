@@ -1307,6 +1307,60 @@ function openNewTab(host) {
   log(`New tab opened (Tab ${tab.id}); it has its own sign-in session.`);
 }
 
+// Session release on close (owner Dec 31, 2026): a tab that
+// closes — or the app quitting — must give its sign-in back at
+// once. Before this, closing a tab only destroyed the view; the
+// account's active-session row stayed behind in the database,
+// so the Server page kept showing that account "Connected" on
+// a stale heartbeat and the login page walled the same account
+// out with "already logged in" although it was signed in
+// nowhere. Release = the app's own logout call with that tab
+// partition's cookies (the route deletes the holder row), then
+// the partition's cookies are cleared so no ghost sign-in
+// survives in a dead partition. Best-effort and bounded: a
+// close must never hang on it.
+async function releaseTabSession(tabId) {
+  try {
+    const sess = session.fromPartition(partitionFor(tabId));
+    const cookies = await sess.cookies.get({
+      url: `http://127.0.0.1:${APP_PORT}/`,
+    });
+    const header = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+    if (header) {
+      await new Promise((resolve) => {
+        const req = http.request(
+          {
+            host: "127.0.0.1", port: APP_PORT, path: "/api/auth/logout",
+            method: "POST", timeout: 1500,
+            headers: { cookie: header, "content-length": "0" },
+          },
+          (res) => { res.resume(); res.on("end", resolve); },
+        );
+        req.on("error", () => resolve());
+        req.on("timeout", () => { req.destroy(); resolve(); });
+        req.end();
+      });
+    }
+    await sess.clearStorageData({ storages: ["cookies"] }).catch(() => {});
+  } catch { /* best-effort: the presence window ages any leftover out */ }
+}
+
+/** Release every tab session this window ever held (app quit). */
+async function releaseAllTabSessions() {
+  const ids = new Set([PRIMARY_TAB_ID]);
+  try {
+    const state = tabHost?.state;
+    if (state) {
+      for (const t of state.tabs ?? []) ids.add(t.id);
+      for (let id = PRIMARY_TAB_ID + 1; id < (state.nextId ?? PRIMARY_TAB_ID + 1); id++) ids.add(id);
+    }
+  } catch { /* primary only */ }
+  await Promise.race([
+    Promise.all([...ids].map((id) => releaseTabSession(id))),
+    new Promise((resolve) => setTimeout(resolve, 2500)),
+  ]);
+}
+
 async function closeTabFlow(win, host, tabId, confirmed = false) {
   const decision = requestCloseTab(host.state, tabId, { confirmed });
   if (decision.action === "confirm") {
@@ -1338,6 +1392,10 @@ async function closeTabFlow(win, host, tabId, confirmed = false) {
     return;
   }
   if (decision.action === "close") {
+    // Pehle is tab ki sign-in release karo (upar wala note),
+    // phir view band — band tab ki session kabhi peeche nahi
+    // rehni chahiye.
+    await releaseTabSession(decision.tabId);
     const view = host.views.get(decision.tabId);
     if (view) {
       try { win.contentView.removeChildView(view); } catch { /* already gone */ }
@@ -4289,7 +4347,23 @@ if (!app.requestSingleInstanceLock()) {
     stopAll();
     app.quit();
   });
-  app.on("before-quit", () => {
+  let sessionReleaseDone = false;
+  app.on("before-quit", (event) => {
+    // Session release pehle (owner Dec 31, 2026): app band
+    // honay par har tab ki sign-in wapas kar do taake koi
+    // account band app ke peeche "connected" ya login-blocked
+    // na reh jaye. Release ke liye app server zinda chahiye,
+    // is liye stopAll is ke BAAD chalta hai; quit ek dafa
+    // rok kar release mukammal karke dobara bulaya jata hai.
+    if (!sessionReleaseDone) {
+      sessionReleaseDone = true;
+      event.preventDefault();
+      void releaseAllTabSessions().finally(() => {
+        stopAll();
+        app.quit();
+      });
+      return;
+    }
     // Always: a counter has no launcher, and its printer
     // service must not stay behind as an orphan holding the
     // port against the next start/update (owner Dec 22).

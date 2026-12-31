@@ -28,6 +28,29 @@ export function isPresenceFresh(lastSeenAtMs: number, nowMs: number): boolean {
   return nowMs - lastSeenAtMs <= PRESENCE_FRESH_MINUTES * 60_000;
 }
 
+/**
+ * Login block rule (owner Dec 31, 2026, same order): a session
+ * that is not actually alive has no right to block a login. The
+ * claim's 30-minute staleness rule still governs the atomic SQL,
+ * but when a claim is refused the login route asks this: is the
+ * holder's heartbeat already presence-dead (no beat inside
+ * PRESENCE_FRESH_MINUTES, while every live app beats every
+ * minute)? Then the holder is a leftover — a tab or app that
+ * closed without signing out — and the password-proven login
+ * takes the account over at once, no "already logged in" wall
+ * and no button to hunt for. A holder that IS presence-fresh is
+ * genuinely open somewhere: it keeps blocking (the single-login
+ * rule), and the login page's explicit takeover button remains
+ * the road in for that case.
+ */
+export function shouldAutoTakeover(
+  holderLastSeenAtMs: number | null,
+  nowMs: number,
+): boolean {
+  if (holderLastSeenAtMs === null) return false;
+  return !isPresenceFresh(holderLastSeenAtMs, nowMs);
+}
+
 export type ActiveSessionSource = "web" | "offline";
 
 export function newSessionId(): string {

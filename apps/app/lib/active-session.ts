@@ -25,12 +25,15 @@ import {
 } from "./active-session-core";
 
 export {
+  PRESENCE_FRESH_MINUTES,
   SINGLE_LOGIN_MESSAGE,
   STALE_AFTER_MINUTES,
   decideClaim,
   isHolderStale,
+  isPresenceFresh,
   newSessionId,
   sessionStillHeld,
+  shouldAutoTakeover,
   type ActiveSessionHolder,
   type ActiveSessionSource,
   type ClaimDecision,
@@ -189,6 +192,36 @@ export async function activeSessionStillHeld(args: {
       [args.userId, args.sessionId],
     );
     return (check.rowCount ?? 0) > 0;
+  });
+}
+
+/**
+ * The current holder row for an account (session id + heartbeat),
+ * or null when the account is free. The login route reads this
+ * after a refused claim to apply shouldAutoTakeover: a holder
+ * whose heartbeat is presence-dead is a leftover, not a live
+ * login, and must not wall the account holder out.
+ */
+export async function fetchActiveSessionHolderForTenant(args: {
+  tenantId: string;
+  userId: string;
+}): Promise<{ sessionId: string; lastSeenAtMs: number } | null> {
+  return withTenant(args.tenantId, async (client) => {
+    const { rows } = await client.query<{
+      session_id: string;
+      last_seen_at: string;
+    }>(
+      `SELECT session_id, last_seen_at
+         FROM user_active_sessions
+        WHERE user_id = $1`,
+      [args.userId],
+    );
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      sessionId: row.session_id,
+      lastSeenAtMs: new Date(row.last_seen_at).getTime(),
+    };
   });
 }
 

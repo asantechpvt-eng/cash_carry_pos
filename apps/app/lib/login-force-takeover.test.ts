@@ -71,3 +71,18 @@ test("login page par takeover button — conflict par hi, auto sign-in kabhi for
   // counter auto sign-in callers pass only three arguments.
   assert.match(loginClient, /forceTakeover = false/);
 });
+
+test("dead holder auto-takeover: refused claim ke baad, 409 se pehle, password ke baad", () => {
+  // The route must consult the holder and the presence rule
+  // between the refused claim and the 409 — and still only
+  // after the password proof (the order pin above covers the
+  // force call; this one covers the auto path).
+  const bcryptAt = route.indexOf("bcrypt.compare");
+  const holderAt = route.indexOf("fetchActiveSessionHolderForTenant({");
+  const decideAt = route.indexOf("shouldAutoTakeover(holder.lastSeenAtMs, Date.now())");
+  const refuseAt = route.indexOf('code: "ALREADY_LOGGED_IN"');
+  assert.ok(holderAt > -1, "route must read the holder after a refused claim");
+  assert.ok(decideAt > -1, "route must apply shouldAutoTakeover to the holder");
+  assert.ok(bcryptAt < holderAt && holderAt < decideAt && decideAt < refuseAt,
+    "auto-takeover sits after password proof and before the 409");
+});

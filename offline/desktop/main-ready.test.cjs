@@ -60,3 +60,15 @@ test("main.cjs wiring: readiness goes through pickMainReady and reads isServerAc
   assert.doesNotMatch(main, /ownerReady = me\.role === "owner"/);
   assert.doesNotMatch(main, /ownerReady = role2 === "owner"/);
 });
+
+test("session release wiring: tab close releases, quit releases all before stopAll", () => {
+  assert.match(main, /async function releaseTabSession\(tabId\)/);
+  assert.match(main, /\/api\/auth\/logout/);
+  // Tab close: release runs before the view is destroyed.
+  const closeAt = main.indexOf('if (decision.action === "close")');
+  const releaseAt = main.indexOf("await releaseTabSession(decision.tabId)");
+  assert.ok(closeAt > -1 && releaseAt > closeAt, "closeTabFlow must release the closing tab");
+  // Quit: release is gated once and stopAll runs after it.
+  assert.match(main, /sessionReleaseDone/);
+  assert.match(main, /releaseAllTabSessions\(\)\.finally/);
+});
