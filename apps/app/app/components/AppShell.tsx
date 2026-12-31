@@ -1797,6 +1797,21 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     void cacheCurrentDocument();
   }, [bare, pathname, refreshMe]);
 
+  // Presence heartbeat (owner Dec 31, 2026): while this app is
+  // open and signed in, /api/me is re-read every minute even on a
+  // screen where nothing else polls — the read touches this
+  // account's presence heartbeat server-side (at most once a
+  // minute), so "Connected" on the main computer's Server page
+  // means THIS app is open right now, and a closed app stops
+  // looking connected within minutes instead of half an hour.
+  // refreshMe's own 45-second recent-success throttle keeps this
+  // from doubling a probe navigation just made.
+  useEffect(() => {
+    if (bare) return;
+    const t = setInterval(() => void refreshMeRef.current(), 60_000);
+    return () => clearInterval(t);
+  }, [bare]);
+
   // Connectivity: when the link drops, say so; when it returns,
   // revalidate the identity — the server's word replaces the
   // cache's.

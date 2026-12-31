@@ -3,14 +3,20 @@
 // an existing source; nothing new is tracked:
 //   * connected counters — user_active_sessions (migration 239),
 //     the one-account-one-login presence registry: a counter is
-//     "connected" while its account's heartbeat is fresh (the same
-//     30-minute staleness rule the login claim uses).
+//     "connected" only while its account's heartbeat is fresh
+//     under the PRESENCE rule (PRESENCE_FRESH_MINUTES — minutes,
+//     matched to the app's 60-second /api/me heartbeat), NOT the
+//     30-minute login-takeover staleness rule. The 30-minute rule
+//     once drove this flag and an account whose app had closed
+//     showed green "Connected" for half an hour on a stale
+//     last-seen (owner Dec 31, 2026 photo: owner shown connected,
+//     last seen 7:27, while signed in nowhere).
 //   * session history — retail_cash_counts, the same rows the
 //     Counter History screen reads (lib/retail-counter-history.ts
 //     family), newest first, no actions of any kind.
 
 import type { PoolClient } from "pg";
-import { STALE_AFTER_MINUTES } from "./active-session-core.ts";
+import { isPresenceFresh } from "./active-session-core.ts";
 
 export interface ConnectedCounterRow {
   user_id: string;
@@ -48,10 +54,9 @@ export async function fetchConnectedCounters(
       ORDER BY s.last_seen_at DESC`,
     [serverUserId],
   );
-  const staleMs = STALE_AFTER_MINUTES * 60_000;
   return rows.map((r) => ({
     ...r,
-    connected: now.getTime() - new Date(r.last_seen_at).getTime() <= staleMs,
+    connected: isPresenceFresh(new Date(r.last_seen_at).getTime(), now.getTime()),
   }));
 }
 

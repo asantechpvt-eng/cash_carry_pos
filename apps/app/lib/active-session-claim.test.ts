@@ -9,9 +9,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  PRESENCE_FRESH_MINUTES,
   STALE_AFTER_MINUTES,
   decideClaim,
   isHolderStale,
+  isPresenceFresh,
   sessionStillHeld,
   type ActiveSessionHolder,
 } from "./active-session-core.ts";
@@ -154,4 +156,28 @@ test("one account's clash never blocks the other two accounts", () => {
   // ...while owner and Counter 1 keep working / re-claiming.
   assert.equal(reg.claim("owner", "s-owner", NOW + MIN).allowed, true);
   assert.equal(reg.claim("counter1", "s-c1", NOW + MIN).allowed, true);
+});
+
+test("presence: connected means heartbeat within minutes, never the 30-min takeover rule (owner Dec 31 photo)", () => {
+  // The owner's exact case: last seen 7:27, looked at after the
+  // server had been running since 7:39 — the account was signed
+  // in nowhere, yet the old rule showed it green for 30 minutes.
+  const lastSeen = Date.parse("2026-12-31T07:27:00+05:00");
+  const lookedAt = Date.parse("2026-12-31T07:45:00+05:00");
+  assert.equal(isPresenceFresh(lastSeen, lookedAt), false);
+  // A live app heartbeats every minute: 1-2 minutes old is live.
+  assert.equal(isPresenceFresh(lastSeen, lastSeen + 1 * MIN), true);
+  assert.equal(isPresenceFresh(lastSeen, lastSeen + 2 * MIN), true);
+  // Boundary: exactly PRESENCE_FRESH_MINUTES is still fresh, one
+  // millisecond past it is not — and the window is far below the
+  // takeover staleness rule, which stays untouched.
+  assert.equal(
+    isPresenceFresh(lastSeen, lastSeen + PRESENCE_FRESH_MINUTES * MIN),
+    true,
+  );
+  assert.equal(
+    isPresenceFresh(lastSeen, lastSeen + PRESENCE_FRESH_MINUTES * MIN + 1),
+    false,
+  );
+  assert.ok(PRESENCE_FRESH_MINUTES < STALE_AFTER_MINUTES);
 });
