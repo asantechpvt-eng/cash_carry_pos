@@ -1733,8 +1733,9 @@ export interface AutoClosedShift {
 }
 
 /**
- * (Owner Dec 31, 2026 — migration 266) Shift Auto Close, the
- * owner's own Settings choice (default OFF). When ON, a shift
+ * (Owner Dec 31, 2026 — migration 266; default ON from
+ * migration 267) Shift Auto Close, the owner's own Settings
+ * choice. When ON, a shift
  * that was FORGOTTEN — its session row still open on a business
  * date before today's shift date — closes by itself at its own
  * drawer figure: counted = "Cash you should have" (expected,
@@ -1744,7 +1745,8 @@ export interface AutoClosedShift {
  * pending list can all show the plain "Auto closed" tag.
  * Manual Shift Close is untouched and stays counted-first; this
  * sweep only ever touches a still-open row of a PAST day, and
- * only while the owner keeps the option ON. No Cash Shortage /
+ * only while the option is ON (the default — an explicit OFF
+ * stored by the owner in Settings stops it completely). No Cash Shortage /
  * Cash Extra journal hit is posted (counted == expected is a
  * zero variance by construction; a floored negative day keeps
  * its variance on the row only, exactly like the owner's
@@ -1859,6 +1861,14 @@ export async function forceSettleCashBucket(
      *  parallel counted row in the same bucket must not absorb
      *  the clear while the open row stays open. */
     countId?: string | null;
+    /** (Owner Dec 31, 2026 — migration 267) The pending-day
+     *  auto-close sweep settles through here: the row is stamped
+     *  auto_closed (and day_auto_closed when this write closes
+     *  the DAY, not a shift), so the Daily Closing Report and
+     *  every other surface tag it "Auto closed". Absent = a
+     *  manual road, tags stay false. */
+    autoClosed?: boolean;
+    dayAutoClosed?: boolean;
   },
 ): Promise<ForceSettleBucketResult> {
   await lockCashSessionBucket(
@@ -1921,6 +1931,7 @@ export async function forceSettleCashBucket(
               variance_paisa = $4, counted_by = $5,
               deposit_paisa = 0, deposit_bank_id = NULL,
               next_float_paisa = $2, closed_at = now(),
+              auto_closed = $7, day_auto_closed = $8,
               note = COALESCE(note, $6), updated_at = now()
         WHERE id = $1 AND counted_cash_paisa IS NULL
         RETURNING *`,
@@ -1931,6 +1942,8 @@ export async function forceSettleCashBucket(
         counted - input.expectedPaisa,
         userId,
         input.note,
+        input.autoClosed === true,
+        input.dayAutoClosed === true,
       ],
     );
     if (res.rowCount) {
@@ -1943,9 +1956,9 @@ export async function forceSettleCashBucket(
     `INSERT INTO retail_cash_counts
        (tenant_id, branch_id, counter_no, business_date, float_paisa,
         counted_cash_paisa, expected_cash_paisa, variance_paisa,
-        counted_by, note, closed_at, deposit_paisa, deposit_bank_id,
-        next_float_paisa, origin)
-     VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,now(),0,NULL,$6,$11)
+        counted_by, opened_by, note, closed_at, deposit_paisa, deposit_bank_id,
+        next_float_paisa, origin, auto_closed, day_auto_closed)
+     VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$14,$10,now(),0,NULL,$6,$11,$12,$13)
      RETURNING *`,
     [
       tenantId,
@@ -1959,6 +1972,12 @@ export async function forceSettleCashBucket(
       userId,
       input.note,
       cashCountOriginForRuntime(),
+      input.autoClosed === true,
+      input.dayAutoClosed === true,
+      // A day-auto-close row stands for the whole day: its
+      // opener is the actor the sweep ran for. A manual force
+      // row keeps opened_by NULL, exactly as before.
+      input.dayAutoClosed === true ? userId : null,
     ],
   );
   return { id: res.rows[0].id as string, counted_paisa: counted, already_counted: false };

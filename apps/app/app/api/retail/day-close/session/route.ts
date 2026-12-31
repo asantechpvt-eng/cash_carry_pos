@@ -18,7 +18,6 @@ import {
   resolveReportScope,
 } from "@/lib/retail-counter-session";
 import {
-  autoCloseForgottenShifts,
   fetchCashSession,
   fetchCounterDrawerExpected,
   fetchPendingPreviousCloses,
@@ -38,6 +37,7 @@ import { MoneyJournalError } from "@/lib/retail-money-movement-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
 import { currentShiftDate } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import { autoClosePendingDays } from "@/lib/retail-pending-day-close-db";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { counterSeatMismatch, deviceCounterMismatch, pickTillCounterNo } from "@/lib/retail-device-counter";
 
@@ -166,17 +166,20 @@ export async function GET(req: Request) {
   const identity = await withTenant(session.tenantId, (client) =>
     ensureTillCounterNo(client, session.tenantId, session.userId),
   );
-  // (Owner Dec 31, 2026 — Shift Auto Close, Settings choice,
-  // default OFF) The first read of a new day settles a forgotten
-  // shift the owner chose to auto-close: at its own "Cash you
-  // should have", tagged Auto closed. OFF = no-op, the standing
-  // close-it-yourself rule. The sweep's "today" is always the
-  // CURRENT shift date, never a ?date= being viewed.
+  // (Owner Dec 31, 2026 — Auto Close, Settings choice, default
+  // ON from migration 267) The first read of a new day runs the
+  // full sweep: a forgotten shift settles at its own "Cash you
+  // should have", tagged Auto closed, and a day still pending
+  // after its shifts closed settles too. Explicit OFF = no-op.
+  // The sweep's "today" is always the CURRENT shift date, never
+  // a ?date= being viewed.
   await withTenant(session.tenantId, async (client) => {
     const shiftNow = await fetchShiftSettings(client);
-    await autoCloseForgottenShifts(client, session.tenantId, {
+    await autoClosePendingDays(client, {
+      tenantId: session.tenantId,
+      userId: session.userId,
+      shift: shiftNow,
       today: currentShiftDate(new Date(), shiftNow),
-      actorUserId: session.userId,
     });
   }).catch(() => {});
   // (Owner Dec 31, 2026) Machine/login counter mismatch: the
@@ -428,16 +431,19 @@ export async function POST(req: Request) {
   try {
     const outcome = await withTenant(session.tenantId, async (client) => {
       const settings = await fetchRetailCashSettings(client);
-      // (Owner Dec 31, 2026 — Shift Auto Close) When the owner
-      // has the option ON, a forgotten shift settles itself
-      // first (at its own figure, tagged), so the pending list
-      // stays clean. OFF = it simply stays pending; either way
-      // the new session below opens without waiting for it.
+      // (Owner Dec 31, 2026 — Auto Close, default ON) The full
+      // sweep runs first: a forgotten shift settles itself (at
+      // its own figure, tagged) and a still-pending day settles
+      // too, so the pending list stays clean. Explicit OFF = it
+      // simply stays pending; either way the new session below
+      // opens without waiting for it.
       {
         const shiftSettings = await fetchShiftSettings(client);
-        await autoCloseForgottenShifts(client, session.tenantId, {
+        await autoClosePendingDays(client, {
+          tenantId: session.tenantId,
+          userId: session.userId,
+          shift: shiftSettings,
           today: currentShiftDate(new Date(), shiftSettings),
-          actorUserId: session.userId,
         });
       }
       // (Owner Dec 31, 2026 — easy-method order) No close-first

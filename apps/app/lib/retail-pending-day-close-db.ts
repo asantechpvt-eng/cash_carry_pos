@@ -7,7 +7,10 @@ import {
 import { splitLegsFromStored } from "@/lib/retail-split";
 import { cashYouShouldHavePaisa } from "@/lib/retail-day-close-easy";
 import {
+  PENDING_DAY_CLOSE_LOOKBACK_DAYS,
+  addDaysIso,
   pendingBucketKey,
+  pendingDayAutoCloseBuckets,
   pendingDayCloses,
   pendingDaySettle,
   pendingFloorDate,
@@ -16,6 +19,7 @@ import {
   type PendingDay,
   type PendingDayFigures,
 } from "@/lib/retail-pending-day-close";
+import { fetchShiftAutoCloseEnabled } from "@/lib/retail-shift-settings-store";
 import {
   businessShiftDateSql,
   shiftDateSql,
@@ -23,10 +27,12 @@ import {
 } from "@/lib/retail-shift-time";
 import {
   CashCloseGuardError,
+  autoCloseForgottenShifts,
   cashCountOriginForRuntime,
   fetchCounterDrawerExpected,
   forceSettleCashBucket,
   submitCashCount,
+  type AutoClosedShift,
 } from "@/lib/retail-cash-counts-store";
 import { CashVarianceHitError } from "@/lib/retail-cash-variance-hit-store";
 import { HeldBillsPendingError } from "@/lib/retail-held-receipts";
@@ -766,6 +772,134 @@ export async function computePendingDays(
     });
   }
   return pendingDayCloses({ today, activity, closedDates });
+}
+
+
+export interface AutoClosePendingDaysOutcome {
+  /** Shifts settled by the shift sweep (autoCloseForgottenShifts). */
+  shifts: AutoClosedShift[];
+  /** Past days this sweep closed completely (date strings). */
+  days: string[];
+  /** Buckets written for those days. */
+  buckets: number;
+  /** Pending days left after the sweep (recomputed truth). */
+  pending_count_after: number;
+}
+
+/**
+ * The FULL Auto Close sweep (owner Dec 31, 2026 — migration
+ * 267, default ON): after a day ends, nothing that was left
+ * open stays pending.
+ *   1. Forgotten SHIFTS settle first (autoCloseForgottenShifts)
+ *      at their own "Cash you should have", tagged Auto closed.
+ *   2. Then every day that is STILL pending — all its shifts
+ *      closed but the day itself open (a selling bucket that
+ *      never had a session row, an activity-only day) — settles
+ *      bucket by bucket through forceSettleCashBucket at the
+ *      same figures the pending list itself computes
+ *      (pendingDayAutoCloseBuckets over the day's clear
+ *      buckets), each row stamped auto_closed + day_auto_closed
+ *      so the Daily Closing Report tags it as an Auto day close.
+ * Counted = expected by construction (floored at Rs 0), so the
+ * variance follows the locked counted − expected formula and
+ * the next session's opening carries from the counted figure
+ * exactly as a manual close's does — no formula is changed and
+ * no journal hit is posted (the force-settle road's standing
+ * rule). A day is only reported closed when the recomputed
+ * pending list no longer holds it — never a false success.
+ * Explicit OFF in Settings: the sweep does nothing at all.
+ * Runs inside the caller's transaction; the session read, the
+ * pending-days read and the dashboard read call it first, so
+ * the first screen after login already shows the truth.
+ */
+export async function autoClosePendingDays(
+  client: PoolClient,
+  args: {
+    tenantId: string;
+    userId: string;
+    shift: ShiftSettings;
+    today: string;
+  },
+): Promise<AutoClosePendingDaysOutcome> {
+  const { tenantId, userId, shift, today } = args;
+  const empty: AutoClosePendingDaysOutcome = {
+    shifts: [],
+    days: [],
+    buckets: 0,
+    pending_count_after: 0,
+  };
+  if (!(await fetchShiftAutoCloseEnabled(client))) return empty;
+  const shifts = await autoCloseForgottenShifts(client, tenantId, {
+    today,
+    actorUserId: userId,
+  });
+  // Cheap gate first: the set-based floor probe answers whether
+  // ANY past day is still unclosed, so a clean shop never pays
+  // for the full pending computation on every read.
+  const floor = await findPendingFloorDate(client, {
+    branchId: null,
+    shift,
+    today,
+  });
+  if (!floor) {
+    return { ...empty, shifts };
+  }
+  const yesterday = addDaysIso(today, -1);
+  const from = addDaysIso(today, -PENDING_DAY_CLOSE_LOOKBACK_DAYS);
+  const pending = await computePendingDays(client, {
+    branchId: null,
+    shift,
+    from,
+    yesterday,
+    today,
+  });
+  if (pending.length === 0) return { ...empty, shifts };
+  const fallbackCounterNo = await ensureTillCounterNo(
+    client,
+    tenantId,
+    userId,
+  ).catch(() => null);
+  const closedDays: string[] = [];
+  let bucketsWritten = 0;
+  for (const day of pending) {
+    const plan = pendingDayAutoCloseBuckets(day, fallbackCounterNo);
+    if (plan.noFallback) continue;
+    let dayFailed = false;
+    for (const bucket of plan.buckets) {
+      try {
+        await forceSettleCashBucket(client, tenantId, userId, {
+          businessDate: day.date,
+          counterNo: bucket.counter_no,
+          branchId: bucket.branch_id,
+          expectedPaisa: bucket.expected_paisa,
+          floatPaisa: bucket.float_paisa,
+          note: "Auto closed — this day was left pending after its shifts closed, and Auto Close is ON in Settings. Closed at the cash it should have.",
+          countId: bucket.count_id,
+          autoClosed: true,
+          dayAutoClosed: true,
+        });
+        bucketsWritten++;
+      } catch (e) {
+        dayFailed = true;
+        logClearFailure("auto-close pending day", day.date, bucket.counter_no, e);
+      }
+    }
+    if (!dayFailed) closedDays.push(day.date);
+  }
+  const after = await computePendingDays(client, {
+    branchId: null,
+    shift,
+    from,
+    yesterday,
+    today,
+  });
+  const stillPending = new Set(after.map((d) => d.date));
+  return {
+    shifts,
+    days: closedDays.filter((d) => !stillPending.has(d)),
+    buckets: bucketsWritten,
+    pending_count_after: after.length,
+  };
 }
 
 /** Plain-English reason one clear bucket could not settle,

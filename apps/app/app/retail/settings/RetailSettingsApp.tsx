@@ -1125,12 +1125,16 @@ function ShiftTimeCard() {
   const [startTime, setStartTime] = useState("07:00");
   const [endTime, setEndTime] = useState("03:00");
   // (Owner Dec 31, 2026) Shift Auto Close — the owner's own
-  // choice, default OFF. ON: a shift left open past its shift
-  // window closes by itself at the "Cash you should have"
-  // figure and shows an "Auto closed" tag everywhere. OFF: a
-  // forgotten shift is never closed by the system — the
-  // cashier closes it himself, counted by hand, as always.
-  const [autoClose, setAutoClose] = useState(false);
+  // choice, default ON (migration 267). The toggle STARTS ON so
+  // the card never flashes OFF before the saved value loads;
+  // the load below then applies the saved value exactly (only
+  // an explicit OFF stored by the owner shows OFF). ON: a shift
+  // or day left open past its shift window closes by itself at
+  // the "Cash you should have" figure and shows an "Auto closed"
+  // tag everywhere. OFF (owner's own choice): a forgotten shift
+  // is never closed by the system — the cashier closes it
+  // himself, counted by hand, as always.
+  const [autoClose, setAutoClose] = useState(true);
 
   useEffect(() => {
     (async () => {
@@ -1140,7 +1144,7 @@ function ShiftTimeCard() {
         );
         setStartTime(data.settings.shift_start_time);
         setEndTime(data.settings.shift_end_time);
-        setAutoClose(data.settings.shift_auto_close_enabled === true);
+        setAutoClose(data.settings.shift_auto_close_enabled !== false);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Failed to load shift time");
       } finally {
@@ -1171,7 +1175,7 @@ function ShiftTimeCard() {
       if (!res.ok || !data.settings) throw new Error(data.error ?? "The settings could not be saved.");
       setStartTime(data.settings.shift_start_time);
       setEndTime(data.settings.shift_end_time);
-      setAutoClose(data.settings.shift_auto_close_enabled === true);
+      setAutoClose(data.settings.shift_auto_close_enabled !== false);
       setNotice("Shift settings saved.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "The settings could not be saved.");
@@ -1209,12 +1213,13 @@ function ShiftTimeCard() {
             <span className="min-w-0">
               <span className="block text-sm font-bold text-ink">Shift Auto Close</span>
               <span className="mt-0.5 block text-sm text-muted">
-                Off (default): a forgotten shift is never closed by the system — the cashier
-                closes it himself with the counted cash, as always. On: a shift still open
-                after its shift window ends closes by itself at the “Cash you should have”
-                figure, and shows an <strong>Auto closed</strong> tag in Counter History,
-                My Today and Day Close. A normal Shift Close is always counted by hand —
-                this only ever touches a forgotten shift.
+                On (default): a shift still open after its shift window ends — and a day
+                still pending after all its shifts closed — closes by itself at the
+                “Cash you should have” figure, and shows an <strong>Auto closed</strong> tag
+                in Counter History, My Today, Day Close and the Daily Closing Report. Off:
+                a forgotten shift is never closed by the system — the cashier closes it
+                himself with the counted cash, as always. A normal Shift Close is always
+                counted by hand — this only ever touches a forgotten shift or day.
               </span>
             </span>
           </label>

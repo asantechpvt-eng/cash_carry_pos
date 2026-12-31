@@ -109,6 +109,7 @@ import {
 } from "../components/PremiumFilterBar";
 import { CustomReportBuilder } from "../components/CustomReportBuilder";
 import { CounterSessionReportSection } from "./CounterSessionReportSection";
+import { DailyClosingReportSection } from "./DailyClosingReportSection";
 import { DataMovementReportSection } from "./DataMovementReportSection";
 import { NimbusReportFilter } from "../components/NimbusReportFilter";
 import { SafeDownloadButton } from "../components/SafeDownload";
@@ -8619,6 +8620,7 @@ const REPORT_SECTIONS: Record<string, (dept?: string) => ReactNode> = {
   "pra-sales-tax": () => <TaxInvoicesSection authority="PRA" />,
   consolidated: () => <ConsolidatedReportSection />,
   "counter-sessions": () => <CounterSessionReportSection />,
+  "daily-closing": () => <DailyClosingReportSection />,
   "data-movement": () => <DataMovementReportSection />,
   "z-reports": () => <ZReportsSection />,
   "audit-trail": () => <AuditTrailSection />,

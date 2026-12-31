@@ -263,6 +263,71 @@ export function pendingSettleScope(input: {
   };
 }
 
+/** One bucket the pending-day auto-close sweep must settle for
+ *  a day, with that bucket's own figures (owner Dec 31, 2026 —
+ *  migration 267). */
+export interface PendingDayAutoCloseBucket {
+  counter_no: number;
+  branch_id: string | null;
+  /** The still-open session row's id when the bucket IS that
+   *  row — the settle writes onto this exact row. */
+  count_id: string | null;
+  expected_paisa: number;
+  float_paisa: number;
+}
+
+/**
+ * The settle list for ONE pending day under Auto Close (owner
+ * Dec 31, 2026 — migration 267): every bucket the day's own
+ * clear list carries (unsettled selling buckets + still-open
+ * session rows, each with its own drawer's "Cash you should
+ * have"), else — an activity-only day with no bucket of its
+ * own — the fallback till bucket carrying the DAY's figure.
+ * Pure: the DB sweep (autoClosePendingDays) writes exactly
+ * this list through forceSettleCashBucket, so what the pending
+ * list showed and what auto-close settles can never differ.
+ * `noFallback` is true when an activity-only day has no till
+ * to land on — the sweep leaves that day pending and visible,
+ * never a silent fake close.
+ */
+export function pendingDayAutoCloseBuckets(
+  day: PendingDayFigures,
+  fallbackCounterNo: number | null,
+): {
+  buckets: PendingDayAutoCloseBucket[];
+  fallbackDay: boolean;
+  noFallback: boolean;
+} {
+  const buckets: PendingDayAutoCloseBucket[] = (day.clear_buckets ?? []).map(
+    (b) => ({
+      counter_no: b.counter_no,
+      branch_id: b.branch_id,
+      count_id: b.count_id ?? null,
+      expected_paisa: b.expected_paisa,
+      float_paisa: b.float_paisa,
+    }),
+  );
+  if (buckets.length > 0) {
+    return { buckets, fallbackDay: false, noFallback: false };
+  }
+  if (fallbackCounterNo == null) {
+    return { buckets: [], fallbackDay: true, noFallback: true };
+  }
+  return {
+    buckets: [
+      {
+        counter_no: fallbackCounterNo,
+        branch_id: null,
+        count_id: null,
+        expected_paisa: day.cash_expected_paisa,
+        float_paisa: day.float_paisa,
+      },
+    ],
+    fallbackDay: true,
+    noFallback: false,
+  };
+}
+
 /** How far back pending days are looked for. */
 export const PENDING_DAY_CLOSE_LOOKBACK_DAYS = 31;
 
