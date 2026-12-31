@@ -45,7 +45,7 @@ export interface ServerLoginPlace {
 /** Read the place facts from a header getter + the process env. */
 export function serverLoginPlaceFromRequest(
   getHeader: (name: string) => string | null,
-  env: { OFFLINE_POS?: string } = process.env,
+  env: { OFFLINE_POS?: string } = process.env as { OFFLINE_POS?: string },
 ): ServerLoginPlace {
   const host = (getHeader("host") ?? "").toLowerCase();
   return {

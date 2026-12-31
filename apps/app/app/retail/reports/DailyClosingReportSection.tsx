@@ -122,6 +122,7 @@ export function DailyClosingReportSection() {
       </p>
       <PremiumFilterBar
         defaultCollapsed
+        hasActiveFilters={range.from !== today || range.to !== today}
         title="Daily Closing Report filters"
         resultText={
           data
