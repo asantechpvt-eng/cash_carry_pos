@@ -31,7 +31,7 @@ import {
   ownerClearPendingDay,
 } from "@/lib/retail-pending-day-close-db";
 import { CashVarianceHitError } from "@/lib/retail-cash-variance-hit-store";
-import { autoCloseForgottenShifts } from "@/lib/retail-cash-counts-store";
+import { autoClosePendingDays } from "@/lib/retail-pending-day-close-db";
 import { HeldBillsPendingError } from "@/lib/retail-held-receipts";
 import { pgErrorResponse } from "@/lib/pg-errors";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
@@ -113,13 +113,17 @@ export async function GET(req: Request) {
   const branchId = scope.branchId;
 
   const pending = await withTenant(session.tenantId, async (client) => {
-    // (Owner Dec 31, 2026 — Shift Auto Close) When the owner
-    // has the option ON, forgotten shifts settle themselves
-    // before the list is computed, so the list never shows a
-    // day the system was told to close on its own. OFF = no-op.
-    await autoCloseForgottenShifts(client, session.tenantId, {
+    // (Owner Dec 31, 2026 — Auto Close, default ON from
+    // migration 267) The full sweep runs before the list is
+    // computed: forgotten shifts settle themselves, and a day
+    // still pending after its shifts closed settles too — so
+    // the list never shows a day the system was told to close
+    // on its own. Explicit OFF in Settings = no-op.
+    await autoClosePendingDays(client, {
+      tenantId: session.tenantId,
+      userId: session.userId,
+      shift: scope.shift,
       today,
-      actorUserId: session.userId,
     }).catch(() => {});
     return computePendingDays(client, { branchId, shift: scope.shift, from, yesterday, today });
   });

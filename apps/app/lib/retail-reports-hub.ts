@@ -421,6 +421,13 @@ export const REPORT_GROUPS: ReportGroup[] = [
         roles: MANAGERS,
       },
       {
+        id: "daily-closing",
+        title: "Daily Closing Report",
+        description: "Every closing in the period — manual or auto, shift close or day close — with date, counter, opened by, closed by, opening, sale, expected, counted, variance and closing time.",
+        keywords: "daily closing report shift close day close auto closed manual closing history",
+        roles: MANAGERS,
+      },
+      {
         id: "data-movement",
         title: "Data Movement Report",
         description: "What data moved between the offline main computer and Live, which way and how much — every sync run with period, direction and category filters, download and print. Recorded on the main computer, so it is fullest in the offline app on the main computer.",

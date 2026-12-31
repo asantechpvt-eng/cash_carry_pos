@@ -23,13 +23,25 @@ export async function fetchShiftSettings(
   }
 }
 
-/** (Owner Dec 31, 2026 — migration 266) Shift Auto Close, the
- *  owner's own Settings choice, default OFF. When ON, a shift
- *  left open past its shift window closes by itself at its
- *  "Cash you should have" figure, tagged Auto closed. A pre-266
- *  database (column missing) reads as OFF — the standing rule
- *  (a forgotten shift is never closed by the system) holds
- *  until the owner himself turns the option ON. */
+/** (Owner Dec 31, 2026 — migration 267) Auto Close is ON by
+ *  default: ON unless the owner himself turned it OFF in
+ *  Settings. A stored value decides only when it is a real
+ *  boolean: an explicit false is the owner's own OFF and stays
+ *  OFF; true is ON; a missing row, a NULL, or any non-boolean
+ *  value means the owner never chose — and the default is ON.
+ *  Pure, so the route, the store and the tests share one rule. */
+export function resolveAutoCloseEnabled(value: unknown): boolean {
+  return value !== false;
+}
+
+/** (Owner Dec 31, 2026 — migrations 266 + 267) Shift Auto Close,
+ *  the owner's own Settings choice, default ON (267). When ON, a
+ *  shift left open past its shift window — and a past day left
+ *  pending — closes by itself at its "Cash you should have"
+ *  figure, tagged Auto closed. No settings row at all reads as
+ *  ON (the owner never chose); only an explicit OFF stored by
+ *  the owner reads as OFF. A pre-267 database (column missing)
+ *  also reads as ON — 267 is the owner's standing order. */
 export async function fetchShiftAutoCloseEnabled(
   client: PoolClient,
 ): Promise<boolean> {
@@ -37,8 +49,10 @@ export async function fetchShiftAutoCloseEnabled(
     const res = await client.query(
       `SELECT retail_shift_auto_close_enabled FROM tenant_settings LIMIT 1`,
     );
-    return res.rows[0]?.retail_shift_auto_close_enabled === true;
+    return resolveAutoCloseEnabled(
+      res.rows[0]?.retail_shift_auto_close_enabled,
+    );
   } catch {
-    return false;
+    return true;
   }
 }

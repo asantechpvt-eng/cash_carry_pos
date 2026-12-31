@@ -17,7 +17,10 @@ import {
   resolveShiftSettings,
   type ShiftSettings,
 } from "@/lib/retail-shift-time";
-import { SHIFT_SETTINGS_COLS } from "@/lib/retail-shift-settings-store";
+import {
+  SHIFT_SETTINGS_COLS,
+  resolveAutoCloseEnabled,
+} from "@/lib/retail-shift-settings-store";
 
 // /api/retail/settings/shift — shift time (231, owner Dec 10, 2026:
 // 07:00 AM to 03:00 AM). GET is open to any retail session so every
@@ -35,8 +38,11 @@ async function readResolved(
   return resolveShiftSettings(res.rows[0] ?? null);
 }
 
-/** (Owner Dec 31, 2026 — migration 266) Shift Auto Close flag,
- *  read defensively: a pre-266 database answers OFF. */
+/** (Owner Dec 31, 2026 — migrations 266 + 267) Auto Close flag:
+ *  ON by default — no row / no value reads as ON, and only the
+ *  owner's own explicit OFF reads as OFF (the one shared rule in
+ *  resolveAutoCloseEnabled, so this route and the sweep can
+ *  never disagree). */
 async function readAutoClose(
   client: PoolClient,
   tenantId: string,
@@ -46,9 +52,11 @@ async function readAutoClose(
       `SELECT retail_shift_auto_close_enabled FROM tenant_settings WHERE tenant_id = $1`,
       [tenantId],
     );
-    return res.rows[0]?.retail_shift_auto_close_enabled === true;
+    return resolveAutoCloseEnabled(
+      res.rows[0]?.retail_shift_auto_close_enabled,
+    );
   } catch {
-    return false;
+    return true;
   }
 }
 

@@ -51,6 +51,7 @@ import {
 import { parseDateRange, shiftIsoDays } from "@/lib/retail-date-filter";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
+import { autoClosePendingDays } from "@/lib/retail-pending-day-close-db";
 import {
   returnedRefundElsewhereExprSql,
   voidRefundElsewhereSql,
@@ -250,6 +251,18 @@ export async function GET(req: Request) {
     // (231, owner Dec 10) Today = current SHIFT date (07:00-03:00).
     const shift = await fetchShiftSettings(client);
     const date = currentShiftDate(new Date(), shift);
+    // (Owner Dec 31, 2026 — Auto Close, default ON) The
+    // dashboard is the first read after login: run the full
+    // sweep first (forgotten shifts + still-pending days), so
+    // Counter History and every figure below already show the
+    // settled truth. Explicit OFF = no-op; a sweep failure
+    // never blocks the dashboard.
+    await autoClosePendingDays(client, {
+      tenantId: session.tenantId,
+      userId: session.userId,
+      shift,
+      today: date,
+    }).catch(() => {});
     // (owner Dec 17) Date filter: ?from&to drives the selected
     // performance cards; ?ch_from&ch_to drives Counter History
     // cards + Session History (default last 30 shift days).
