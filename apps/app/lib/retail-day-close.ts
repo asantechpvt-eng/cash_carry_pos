@@ -182,16 +182,23 @@ export interface DayCloseBucket {
    *  report still shows the returns plainly, like the voids line. */
   returns_count: number;
   returns_paisa: number;
-  /** (Dec 15 audit group 2) The labelled sales identity every
-   *  surface shows: Gross Sales − Returns = Net Sales, exact.
-   *  Gross Sales = completed bills' payable BEFORE returns
-   *  (Σ total_paisa); Net Sales = after returns (bill returns
-   *  and manual bill-less returns). gross_paisa above is the
-   *  pre-discount subtotal net of returned lines — a different
-   *  figure, never labelled just "sales". Dashboard/Sales report
-   *  used to show the pre-return figure as plain "Total Sale"
-   *  while Day Close showed net — Rs 17,220 vs Rs 16,020 with
-   *  Rs 1,200 returns unexplained. */
+  /** (Dec 31, owner order — supersedes the Dec 15 audit label)
+   *  The labelled sales identity every surface shows:
+   *  Gross Sales − Discount = Net Sales, exact. Gross Sales =
+   *  completed bills' PRE-DISCOUNT subtotal, net of returned
+   *  lines (Σ subtotal_paisa − returned_gross_paisa) — the same
+   *  figure as gross_paisa above, the one Per-Cashier Summary
+   *  calls "Sales before discount" and Product Profit calls
+   *  "Sales Before Discount". Net Sales = after discount and
+   *  after returns (bill returns netted inside Gross/Discount;
+   *  manual bill-less returns drop Net directly — see the
+   *  manualReturns block). The Dec 15 definition (Gross Sales =
+   *  Σ total_paisa, the post-discount payable) made "Gross
+   *  Sales" read Rs 385 on a day whose bills were Rs 445 with
+   *  Rs 60 discount — the owner ordered the pre-discount
+   *  meaning on Dec 31, 2026. returns_paisa stays a plainly
+   *  shown memo figure; it is already inside the Gross/Discount
+   *  netting for bill returns. */
   gross_sales_paisa: number;
   net_sales_paisa: number;
 }
@@ -351,7 +358,13 @@ function addSale(bucket: DayCloseBucket, row: DayCloseSaleRow): void {
   bucket.discount_paisa +=
     row.discount_paisa - (row.returned_discount_paisa ?? 0);
   bucket.total_paisa += row.total_paisa - returned;
-  bucket.gross_sales_paisa += row.total_paisa;
+  // (Dec 31, owner order) Gross Sales = the PRE-DISCOUNT subtotal
+  // net of returned lines — the identical increment gross_paisa
+  // takes, so the labelled Gross Sales and "Sales before
+  // discount" can never drift apart, and Gross Sales − Discount
+  // = Net Sales holds exactly (see the field doc).
+  bucket.gross_sales_paisa +=
+    row.subtotal_paisa - (row.returned_gross_paisa ?? 0);
   bucket.net_sales_paisa += row.total_paisa - returned;
   if (returned > 0) {
     bucket.returns_count += 1;
@@ -652,8 +665,10 @@ export function summarizeDayClose(
       if (!mr.cash_only) {
         bucket.returns_count += 1;
         bucket.returns_paisa += mr.total_paisa;
-        // Manual return: Gross Sales unchanged, Net Sales drops —
-        // Gross − Returns = Net stays exact.
+        // Manual return: Gross Sales unchanged (the sale was
+        // never in this day's Gross), Net Sales drops by the
+        // returned amount — the returns line explains the gap
+        // between Gross − Discount and Net on such a day.
         bucket.net_sales_paisa -= mr.total_paisa;
       }
       bucket.cash_paisa -= mr.refund_paisa;

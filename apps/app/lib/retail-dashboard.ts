@@ -116,8 +116,9 @@ export function summarizeRetailSales(
       const manualFirst = (manualGroups.get(key) ?? [])[0];
       return {
         // Whole bucket — returns + Gross/Net Sales included
-        // (Dec 15 audit: rows dropped returns, so the report
-        // could not show Gross − Returns = Net).
+        // (Dec 15 audit: rows dropped returns; Dec 31: Gross
+        // Sales is the before-discount figure, so the report
+        // shows Gross − Discount = Net with Returns alongside).
         ...bucket,
         key,
         date: groupBy === "day" ? key : null,

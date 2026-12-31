@@ -68,6 +68,28 @@ test("discount: gross is the pre-discount subtotal and gross − discount = tota
   assert.equal(c.gross_paisa - c.discount_paisa, c.total_paisa);
 });
 
+test("Gross Sales label = before-discount kul sale (owner Dec 31 live case: bills 445, discount 60, net 385)", () => {
+  // The exact live figures of Dec 31, 2026: bill 1 Rs 350 with
+  // Rs 50 discount, bill 2 Rs 95 (0.25 × Rs 380) with Rs 10
+  // discount. Today Summary / Day Close / Store Sales showed
+  // "Gross Sales 385" (the post-discount payable) while
+  // Per-Cashier "Sales before discount" showed the true 445.
+  const s = summarizeDayClose([
+    row({ subtotal_paisa: 35000, discount_paisa: 5000, total_paisa: 30000 }),
+    row({ subtotal_paisa: 9500, discount_paisa: 1000, total_paisa: 8500 }),
+  ]);
+  const c = s.consolidated;
+  assert.equal(c.gross_sales_paisa, 44500);
+  assert.equal(c.gross_sales_paisa, c.gross_paisa);
+  assert.equal(c.discount_paisa, 6000);
+  assert.equal(c.net_sales_paisa, 38500);
+  assert.equal(c.total_paisa, 38500);
+  assert.equal(c.gross_sales_paisa - c.discount_paisa, c.net_sales_paisa);
+  // Every level carries the same labelled figure.
+  assert.equal(s.counters[0].gross_sales_paisa, 44500);
+  assert.equal(s.cashiers[0].gross_sales_paisa, 44500);
+});
+
 test("void exclusion: a voided sale leaves every money total, counted only in void stats", () => {
   const s = summarizeDayClose([
     row({}),

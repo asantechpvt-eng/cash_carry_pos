@@ -1,7 +1,8 @@
 // Exact-figure tests for Dec 15, 2026 audit group 2 (money
 // tie-out): counter drawer attribution, split cash leg in My
 // Today/drawer, purchase returns out of the cash list, and
-// Gross Sales − Returns = Net Sales. All amounts paisa.
+// Gross Sales (before discount) − Discount = Net Sales
+// (Dec 31, 2026 owner-ordered Gross Sales meaning). All amounts paisa.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -121,7 +122,7 @@ test("split bill cash leg Rs2,000 is in the counter cash sale / drawer", () => {
   assert.equal(summary.consolidated.card_paisa, 300000);
 });
 
-test("Gross Sales 17,220 − Returns 1,200 = Net Sales 16,020 everywhere", () => {
+test("Gross Sales is before-discount, returned items out: 16,020 − Discount 0 = Net Sales 16,020 everywhere", () => {
   const rows = [
     sale({
       subtotal_paisa: 1722000,
@@ -133,12 +134,16 @@ test("Gross Sales 17,220 − Returns 1,200 = Net Sales 16,020 everywhere", () =>
     }),
   ];
   const summary = summarizeDayClose(rows);
-  assert.equal(summary.consolidated.gross_sales_paisa, 1722000);
+  // (Dec 31) Gross Sales = subtotal 17,220 − returned lines'
+  // gross 1,200 = 16,020 (the before-discount figure, returned
+  // items already out); discount is 0, so Net Sales is the same.
+  assert.equal(summary.consolidated.gross_sales_paisa, 1602000);
+  assert.equal(summary.consolidated.gross_sales_paisa, summary.consolidated.gross_paisa);
   assert.equal(summary.consolidated.returns_paisa, 120000);
   assert.equal(summary.consolidated.net_sales_paisa, 1602000);
   assert.equal(
     summary.consolidated.gross_sales_paisa -
-      summary.consolidated.returns_paisa,
+      summary.consolidated.discount_paisa,
     summary.consolidated.net_sales_paisa,
   );
   // Sales report rows carry the same three figures (not dropped).
@@ -146,7 +151,7 @@ test("Gross Sales 17,220 − Returns 1,200 = Net Sales 16,020 everywhere", () =>
     rows.map((r) => ({ ...r, branch_id: "b1", sale_date: DATE })),
     "day",
   );
-  assert.equal(report.rows[0].gross_sales_paisa, 1722000);
+  assert.equal(report.rows[0].gross_sales_paisa, 1602000);
   assert.equal(report.rows[0].returns_paisa, 120000);
   assert.equal(report.rows[0].net_sales_paisa, 1602000);
   assert.equal(report.totals.net_sales_paisa, 1602000);

@@ -715,17 +715,22 @@ export default function OwnerDayCloseApp() {
               <Line
                 label="Gross Sales"
                 paisa={c.gross_sales_paisa ?? c.total_paisa}
-                sub={`${c.bills} bills · discount given ${formatPaisa(c.discount_paisa)}`}
+                sub={`${c.bills} bills · before discount`}
               />
               <Line
-                label="Less: Returns"
-                paisa={-c.returns_paisa}
-                sub={`${c.returns_count} bills`}
+                label="Less: Discount"
+                paisa={-c.discount_paisa}
+                sub="discount given on the day's bills"
               />
               <Line
                 label="Net Sales"
                 paisa={c.net_sales_paisa ?? c.total_paisa}
                 strong
+              />
+              <Line
+                label="Returns"
+                paisa={c.returns_paisa}
+                sub={`${c.returns_count} bills · already taken out of the figures above`}
               />
               <Line
                 label="Void bills"

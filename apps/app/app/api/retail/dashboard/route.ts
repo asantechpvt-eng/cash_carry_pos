@@ -1277,8 +1277,9 @@ export async function GET(req: Request) {
       },
       today: {
         sales_count: totals.bills,
-        // Gross Sales − Returns = Net Sales (Dec 15 audit label
-        // tie with Day Close / Sales report).
+        // Gross Sales (before discount) − Discount = Net Sales
+        // (Dec 31 owner-ordered label; ties with Day Close /
+        // Sales report / Per-Cashier "Sales before discount").
         gross_sales_paisa: totals.gross_sales_paisa,
         returns_paisa: totals.returns_paisa,
         net_sales_paisa: totals.net_sales_paisa,

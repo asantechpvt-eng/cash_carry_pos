@@ -405,11 +405,8 @@ export function ZReportButton({
           <hr className="my-2 border-dashed border-line" />
           <SlipRow label="Bills" value={String(c.bills)} />
           <SlipRow label="Gross Sales" value={formatPaisa(c.gross_sales_paisa ?? c.total_paisa)} />
-          {c.returns_paisa > 0 && (
-            <SlipRow label="Less: Returns" value={formatPaisa(c.returns_paisa)} />
-          )}
           {c.discount_paisa > 0 && (
-            <SlipRow label="Discount given" value={formatPaisa(c.discount_paisa)} />
+            <SlipRow label="Less: Discount" value={formatPaisa(c.discount_paisa)} />
           )}
           <SlipRow label="Net Sales" value={formatPaisa(c.net_sales_paisa ?? c.total_paisa)} bold />
           <hr className="my-2 border-dashed border-line" />
