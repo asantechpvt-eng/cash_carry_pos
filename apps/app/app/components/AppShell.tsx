@@ -89,6 +89,7 @@ import {
   IconReports,
   IconReservations,
   IconRider,
+  IconServer,
   IconSettings,
   IconSignOut,
   IconStore,
@@ -195,6 +196,10 @@ type Icon = ComponentType<SVGProps<SVGSVGElement>>;
 
 const NAV: { href: string; label: string; icon: Icon }[] = [
   { href: "/", label: "Home", icon: IconHome },
+  // Server (owner Dec 31, 2026; migration 268): the Server
+  // account's ONLY entry — navVisible below renders it for that
+  // account alone and renders nothing else for it.
+  { href: "/server", label: "Server", icon: IconServer },
   { href: "/owner-dashboard", label: "Accounting Dashboard", icon: IconOwner },
   { href: "/assistant", label: "AI Assistant", icon: IconAssistant },
   { href: "/till", label: "POS Till", icon: IconTill },
@@ -387,6 +392,9 @@ interface Me {
   } | null;
   pinVerified: boolean;
   role: string | null;
+  /** Server account (migration 268): this account's sidebar is
+   *  exactly one entry — the Server page (see navVisible). */
+  isServerAccount?: boolean;
   features: FeatureSet | null;
   // Business type (035): the FIRST nav gate — ahead of roles and
   // feature switches. Null until /api/me resolves it.
@@ -825,6 +833,14 @@ function navVisible(
   deniedModules?: ReadonlySet<string>,
   myPermissions?: ReadonlySet<string> | null,
 ): boolean {
+  // Server account (migration 268): its sidebar is exactly the
+  // Server page, and the Server page is shown to no one else.
+  // Checked before every other gate (business type included) so
+  // no suite entry can ever leak into this account's sidebar and
+  // the Server entry can never leak into anyone else's. The API
+  // confinement is separate (app proxy gate) — this is display.
+  if (role === "server") return href === "/server";
+  if (href === "/server") return false;
   // Counter login: restaurant/bakery entries NEVER render
   // (owner Dec 18, 2026 urgent: Roster / Karigar / POS Till /
   // Orders / Menu mixed into the counter sidebar).
@@ -2579,10 +2595,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // may open, wearing its parent's icon. With an empty query the
   // list is exactly the top-level entries, so the sidebar itself
   // never changes — inner hits appear only as search results.
+  // Server account (migration 268): the flag on /api/me is the
+  // authority — when it is set, the nav gates see the "server"
+  // seat whatever the role row says, so the sidebar collapses to
+  // the Server page alone (navVisible's first rule).
+  const shellRole = me?.isServerAccount ? "server" : me?.role;
   const visibleNavItems = NAV.filter((item) =>
     navVisible(
       item.href,
-      me?.role,
+      shellRole,
       me?.features,
       me?.businessType,
       !!me?.user?.section_id,
@@ -2591,13 +2612,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     ),
   );
   const sidebarInnerEntries = buildSidebarInnerEntries({
-    role: me?.role,
+    role: shellRole,
     businessType: me?.businessType,
     permissions: myPermissions,
     parentVisible: (href) =>
       navVisible(
         href,
-        me?.role,
+        shellRole,
         me?.features,
         me?.businessType,
         !!me?.user?.section_id,
@@ -3300,7 +3321,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             {navLoading ? (
               <NavSkeletonPills />
             ) : (
-              NAV.filter((item) => navVisible(item.href, me?.role, me?.features, me?.businessType, !!me?.user?.section_id, deniedModules, myPermissions)).map((item) => {
+              NAV.filter((item) => navVisible(item.href, shellRole, me?.features, me?.businessType, !!me?.user?.section_id, deniedModules, myPermissions)).map((item) => {
               const active = isActive(pathname, item.href);
               const I = item.icon;
               return (

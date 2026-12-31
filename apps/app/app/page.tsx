@@ -53,7 +53,7 @@ export default async function HomePage() {
   if (!session) redirect("/login");
   if (!session.pinVerified) redirect("/pin");
 
-  const { tenantName, branches, lowStockCount, features, showWizard, role, homeWidgets, businessType } =
+  const { tenantName, branches, lowStockCount, features, showWizard, role, homeWidgets, businessType, isServerAccount } =
     await withTenant(session.tenantId, async (client) => {
       const state = await getSetupState(client, session.tenantId);
       // Display Customize (schema 029): the tenant's Home widget
@@ -64,13 +64,14 @@ export default async function HomePage() {
         [session.tenantId],
       );
       const homeWidgets = normalizeHomeWidgets(widgetsRow.rows[0]?.home_widgets);
-      const roleRow = await client.query<{ role_name: string | null }>(
-        `SELECT lower(r.name) AS role_name
+      const roleRow = await client.query<{ role_name: string | null; is_server_account: boolean }>(
+        `SELECT lower(r.name) AS role_name, u.is_server_account
            FROM users u LEFT JOIN roles r ON r.id = u.role_id
           WHERE u.id = $1`,
         [session.userId],
       );
       const role = roleRow.rows[0]?.role_name ?? session.role ?? null;
+      const isServerAccount = roleRow.rows[0]?.is_server_account === true;
       // Phase 7 (M10): low-stock badge on the Inventory card below —
       // count of tracked ingredients at/below reorder level, all branches.
       const low = await fetchLowStock(client, null);
@@ -100,8 +101,16 @@ export default async function HomePage() {
             roleRow.rows[0]?.role_name ?? session.role ?? null,
             state,
           ),
+        isServerAccount,
       };
     });
+
+  // Server account (migration 268): its ONLY screen is the Server
+  // page — Home is never rendered for it, whatever its role row
+  // says. Every entry path resolves "/" through this page, so this
+  // one redirect is the whole landing mechanism (same pattern as
+  // the staff role landing below).
+  if (isServerAccount) redirect("/server");
 
   // Staff PWA role landing: staff roles never settle on Home — each
   // is sent straight to the screen it works on (cashier → till,

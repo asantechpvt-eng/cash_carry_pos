@@ -65,6 +65,7 @@ export async function GET() {
     );
     const user = await client.query(
       `SELECT u.id, u.full_name, u.email, lower(r.name) AS role_name,
+              u.is_server_account,
               u.branch_id, u.section_id, s.name AS section_name
          FROM users u
          LEFT JOIN roles r ON r.id = u.role_id
@@ -125,6 +126,12 @@ export async function GET() {
     // to hide nav entries whose APIs would 403 — the API gate itself
     // never trusts the client).
     role: userRole ?? session.role ?? null,
+    // Server account (migration 268): the shell shows this account
+    // ONLY the Server page. Cosmetic here — the real confinement is
+    // the login place gate + the app proxy's API gate.
+    isServerAccount:
+      (data.user as { is_server_account?: boolean } | null)
+        ?.is_server_account === true,
     // The tenant's effective feature set (013, platform-controlled;
     // absence-means-enabled). The shell hides disabled modules
     // cosmetically — requireFeature is the real gate.

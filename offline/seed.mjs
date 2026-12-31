@@ -18,11 +18,63 @@ import bcrypt from "bcryptjs";
 import pg from "pg";
 import { repairBranchMapping } from "./branch-repair.mjs";
 import { healLocalLogins, rewriteLoginFilePins } from "./local-login-repair.mjs";
+import {
+  SERVER_ACCOUNT_EMAIL,
+  SERVER_ACCOUNT_NAME,
+  SERVER_ACCOUNT_ROLE,
+  resolveServerSeedCredentials,
+  serverLoginLine,
+} from "./server-account.mjs";
 import { correctDec30CashExtra } from "./cash-extra-correction.mjs";
 import { normalizeUserName } from "./user-name.mjs";
 
 function genPassword() {
   return randomBytes(9).toString("base64").replace(/[^a-zA-Z0-9]/g, "").slice(0, 10) + "7!";
+}
+
+// Server account (owner Dec 31, 2026; migration 268): ONE flagged
+// account (users.is_server_account) whose only job is to keep the
+// server on and show its status page. Created here — and only
+// here — because the seed/launcher runs on the main install (the
+// computer that runs the local server); a counter computer never
+// runs the seed, so it never gains this account locally, and the
+// app refuses this login anywhere except the main computer's own
+// offline app anyway. The role carries NO permissions ('{}').
+// Created ONCE: an existing flagged account (or the seed email)
+// is left completely alone, so a password/PIN the owner changed
+// in Users is never overwritten by a later start. Returns the
+// login.txt line to record when (and only when) it created the
+// account.
+async function ensureServerAccount(client, tenantId, branchId, loginText) {
+  const existing = await client.query(
+    `SELECT id FROM users
+      WHERE tenant_id = $1
+        AND (is_server_account = true OR lower(email) = $2)
+      LIMIT 1`,
+    [tenantId, SERVER_ACCOUNT_EMAIL],
+  );
+  if (existing.rowCount > 0) return null;
+  let role = await client.query(
+    "SELECT id FROM roles WHERE tenant_id = $1 AND name = $2 LIMIT 1",
+    [tenantId, SERVER_ACCOUNT_ROLE],
+  );
+  if (role.rowCount === 0) {
+    role = await client.query(
+      "INSERT INTO roles (tenant_id, name, permissions) VALUES ($1, $2, '{}') RETURNING id",
+      [tenantId, SERVER_ACCOUNT_ROLE],
+    );
+  }
+  const creds = resolveServerSeedCredentials(loginText);
+  const user = await client.query(
+    `INSERT INTO users (tenant_id, branch_id, role_id, full_name, email, is_server_account)
+     VALUES ($1, $2, $3, $4, $5, true) RETURNING id`,
+    [tenantId, branchId ?? null, role.rows[0].id, SERVER_ACCOUNT_NAME, creds.email],
+  );
+  await client.query(
+    "INSERT INTO user_credentials (user_id, tenant_id, password_hash, pin_hash) VALUES ($1, $2, $3, $4)",
+    [user.rows[0].id, tenantId, await bcrypt.hash(creds.password, 10), await bcrypt.hash(creds.pin, 10)],
+  );
+  return serverLoginLine(creds);
 }
 
 export async function seedShop(adminUrl, offlineDir) {
@@ -202,6 +254,27 @@ export async function seedShop(adminUrl, offlineDir) {
         );
         extraLoginLine = `Counter 2: counter2@offline.local / ${password} / PIN ${pin}`;
       }
+      // Server account (owner Dec 31, 2026; migration 268): the
+      // main install gains its one Server login on upgrade too —
+      // created once, never re-credentialed (see the helper).
+      let serverLine = null;
+      try {
+        const branchForServer = await client.query(
+          "SELECT id FROM branches WHERE tenant_id = $1 ORDER BY created_at LIMIT 1",
+          [tenantId],
+        );
+        const loginTextForServer = existsSync(join(offlineDir, "login.txt"))
+          ? readFileSync(join(offlineDir, "login.txt"), "utf8")
+          : null;
+        serverLine = await ensureServerAccount(
+          client,
+          tenantId,
+          branchForServer.rows[0]?.id ?? null,
+          loginTextForServer,
+        );
+      } catch (e) {
+        console.log(`[server-account] seed pass failed: ${e?.message || e}`);
+      }
       // Local login self-heal (owner Dec 16): an install broken
       // by the old import deactivation reactivates Waqas +
       // Counter 1/2 on update/start, credentials from login.txt.
@@ -282,12 +355,17 @@ export async function seedShop(adminUrl, offlineDir) {
           if (extraLoginLine && !text.includes("counter2@offline.local")) {
             text = text.replace(/\n*$/, "\n") + extraLoginLine + "\n";
           }
+          if (serverLine && !text.includes(SERVER_ACCOUNT_EMAIL)) {
+            text = text.replace(/\n*$/, "\n") + serverLine + "\n";
+          }
           writeFileSync(loginFile, text, { mode: 0o600 });
           chmodSync(loginFile, 0o600);
-        } else if (extraLoginLine) {
+        } else if (extraLoginLine || serverLine) {
           writeFileSync(loginFile, [
             "Alkareem Cash and Carry offline login (this PC only — do not share)",
-            extraLoginLine, "",
+            ...(extraLoginLine ? [extraLoginLine] : []),
+            ...(serverLine ? [serverLine] : []),
+            "",
           ].join("\n"), { mode: 0o600 });
           chmodSync(loginFile, 0o600);
         }
@@ -356,6 +434,11 @@ export async function seedShop(adminUrl, offlineDir) {
        VALUES ($1, $2, 'POS-80')`,
       [tenantId, branchId],
     );
+    // Server account (owner Dec 31, 2026; migration 268): fresh
+    // installs get it in the same transaction, with the documented
+    // default credentials (offline/server-account.mjs), written to
+    // login.txt below like every other seed login.
+    const freshServerLine = await ensureServerAccount(client, tenantId, branchId, null);
     await client.query("COMMIT");
 
     const loginFile = join(offlineDir, "login.txt");
@@ -366,6 +449,7 @@ export async function seedShop(adminUrl, offlineDir) {
         `Waqas (Owner): owner@offline.local / ${ownerPassword} / PIN ${ownerPin}`,
         `Counter 1: counter@offline.local / ${counterPassword} / PIN ${counterPin}`,
         `Counter 2: counter2@offline.local / ${counter2Password} / PIN ${counter2Pin}`,
+        ...(freshServerLine ? [freshServerLine] : []),
         "",
       ].join("\n"),
       { mode: 0o600 },

@@ -11,6 +11,11 @@ import {
   claimActiveSessionForTenant,
   newSessionId,
 } from "@/lib/active-session";
+import {
+  SERVER_LOGIN_REFUSAL,
+  serverLoginPlaceAllowed,
+  serverLoginPlaceFromRequest,
+} from "@/lib/server-account";
 
 // POST /api/auth/login — email + password.
 // The credential row is fetched through the SECURITY DEFINER auth_lookup()
@@ -67,6 +72,25 @@ export async function POST(req: Request) {
     );
   }
 
+  // Server account place gate (owner Dec 31, 2026; migration 268):
+  // the Server account signs in ONLY inside the offline app on the
+  // main computer itself. The live web and counter computers (which
+  // reach the main computer over the LAN, never as a bare loopback
+  // request) are refused here — after the password check, so the
+  // message can never probe whether the account exists, and before
+  // the single-login claim, so a refused try never takes the
+  // account over. Normal accounts never enter this branch.
+  const isServerAccount = user.is_server_account === true;
+  if (isServerAccount) {
+    const place = serverLoginPlaceFromRequest((name) => req.headers.get(name));
+    if (!serverLoginPlaceAllowed(place)) {
+      return NextResponse.json(
+        { error: SERVER_LOGIN_REFUSAL, code: "SERVER_ACCOUNT_PLACE" },
+        { status: 403 },
+      );
+    }
+  }
+
   // Role claim for API role-gating (lib/api.ts requireRole): resolved
   // once here, inside the user's own tenant under RLS, so gated routes
   // never need a per-request lookup for tokens issued from now on.
@@ -98,6 +122,7 @@ export async function POST(req: Request) {
     role,
     sessionId,
     remember,
+    serverAccount: isServerAccount,
   });
   await setSessionCookie(token, remember);
   return NextResponse.json({
