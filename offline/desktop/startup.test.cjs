@@ -146,7 +146,12 @@ test("session close clears Session ON and opening float button stays same screen
   const easy = readFileSync(join(__dirname, "..", "..", "apps", "app", "app", "retail", "day-close", "EasyDayClose.tsx"), "utf8");
   assert.match(easy, /Shift closed ✓ · Session OFF/);
   assert.match(easy, /Session OFF — open the next session with opening float/);
-  assert.match(easy, /closedSession && !isPastDay/);
+  // (Owner Dec 31, 2026) Pending/past-day handling removed from
+  // the popup entirely — it only ever works on the current shift
+  // date now, so the closed-session banner keys off the close
+  // alone; there is no past-day branch left to exclude.
+  assert.match(easy, /\{closedSession && \(/);
+  assert.doesNotMatch(easy, /isPastDay/);
   const counter = readFileSync(join(__dirname, "..", "..", "apps", "app", "app", "retail", "counter", "CounterApp.tsx"), "utf8");
   assert.match(counter, /Session OFF · \$\{tillLabel\(tillCounterNo\)\} · Open Session/);
   assert.match(counter, /onSessionOpened/);
