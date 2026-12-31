@@ -31,6 +31,9 @@ contextBridge.exposeInMainWorld("offlineTabs", {
   newTab: () => ipcRenderer.send("tabs:new-tab"),
   switchTab: (id) => ipcRenderer.send("tabs:switch-tab", id),
   closeTab: (id) => ipcRenderer.send("tabs:close-tab", id),
+  expandTabs: () => ipcRenderer.send("tabs:expand"),
+  collapseTabs: () => ipcRenderer.send("tabs:collapse"),
+  barEnter: () => ipcRenderer.send("tabs:bar-enter"),
   onState: (cb) => ipcRenderer.on("tabs:state", (_event, state) => cb(state)),
 });
 contextBridge.exposeInMainWorld("offlineApp", {

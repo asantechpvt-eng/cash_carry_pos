@@ -48,6 +48,7 @@ const { tasklistShowsPos, runCapture, delay } = require("./process-run.cjs");
 const { pickMainReady } = require("./main-ready.cjs");
 const { createTabs, addTab, switchTab, setTabUserName, requestCloseTab, partitionFor } = require("./tabs.cjs");
 const { PRIMARY_TAB_ID, tabBarModel } = require("./tabs.cjs");
+const { computeTabLayout, tabBarHtml, tabHandleHtml } = require("./tab-bar-layout.cjs");
 const {
   LAN_UPDATE_PORT, compareVersions, storeUpdatePackage, servablePackage,
   createLanUpdateServer, checkLanUpdate, downloadLanUpdate,
@@ -1157,66 +1158,34 @@ function splashWindow() {
 // tab keeps its page and scroll exactly as it was. All state
 // decisions (labels, close guard, active tab) live in the pure
 // tabs.cjs state machine; this section only owns the views.
-const TAB_BAR_HEIGHT = 40;
-let tabHost = null; // { win, state, bar, views: Map<id, view>, homeUrl, probeTimer }
-
-function tabBarHtml() {
-  return "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html>
-<html><head><meta charset="utf-8"><style>
-  *{box-sizing:border-box}
-  body{font-family:"Segoe UI",Arial,sans-serif;background:#2b0a0a;color:#fff;margin:0;
-    height:100vh;display:flex;align-items:center;gap:6px;padding:0 8px;overflow:hidden;
-    -webkit-user-select:none;user-select:none}
-  #tabs{display:flex;align-items:center;gap:6px;overflow:hidden;flex:1}
-  .tab{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.08);color:#e8dcc8;
-    border:1px solid rgba(255,255,255,.14);border-radius:9px;padding:6px 8px 6px 12px;
-    font-size:13px;cursor:pointer;max-width:220px;white-space:nowrap}
-  .tab.active{background:#f5b301;color:#3d0f0f;font-weight:700;border-color:#f5b301}
-  .tab .x{font-size:15px;line-height:1;padding:2px 5px;border-radius:6px;opacity:.75}
-  .tab .x:hover{opacity:1;background:rgba(0,0,0,.18)}
-  #newtab{flex:none;width:30px;height:30px;border-radius:9px;border:1px solid rgba(255,255,255,.25);
-    background:rgba(255,255,255,.08);color:#fff;font-size:18px;line-height:1;cursor:pointer}
-  #newtab:hover{background:#f5b301;color:#3d0f0f;border-color:#f5b301}
-</style></head><body>
-  <div id="tabs"></div>
-  <button id="newtab" title="Open a new tab">+</button>
-<script>
-  var tabsEl = document.getElementById("tabs");
-  function render(state) {
-    tabsEl.innerHTML = "";
-    (state.tabs || []).forEach(function (t) {
-      var b = document.createElement("button");
-      b.className = "tab" + (t.active ? " active" : "");
-      var label = document.createElement("span");
-      label.textContent = t.label;
-      var x = document.createElement("span");
-      x.className = "x";
-      x.textContent = "\\u00d7";
-      x.title = "Close tab";
-      x.addEventListener("click", function (ev) {
-        ev.stopPropagation();
-        window.offlineTabs.closeTab(t.id);
-      });
-      b.appendChild(label);
-      b.appendChild(x);
-      b.addEventListener("click", function () { window.offlineTabs.switchTab(t.id); });
-      tabsEl.appendChild(b);
-    });
-  }
-  window.offlineTabs.onState(render);
-  document.getElementById("newtab").addEventListener("click", function () {
-    window.offlineTabs.newTab();
-  });
-</script>
-</body></html>`);
-}
+//
+// Collapsible bar (owner Dec 31, 2026, later order): the bar
+// is NOT a permanent strip. Electron 33 never exposes the
+// window's OWN WebContentsView through contentView.children
+// (live-probed on 33.2.1), so the primary tab's page cannot
+// be pushed down — a permanent strip overlay buried the top
+// of the page (the sidebar brand header) on every screen.
+// The bar now rests COLLAPSED: a slim handle pill floats at
+// the top-centre and every view gets the full window height.
+// Hover/click on the pill expands the full bar and moves
+// every tab view below it; picking a tab, opening a new one,
+// the pointer leaving, or the Hide button collapses it
+// again. Geometry + both chrome pages live in the pure
+// tab-bar-layout.cjs; this section only applies the bounds.
+let tabHost = null; // { win, state, bar, handle, expanded, views: Map<id, view>, homeUrl, probeTimer }
 
 function pushTabState(host) {
-  if (!host || host.bar.webContents.isDestroyed()) return;
-  host.bar.webContents.send("tabs:state", {
+  if (!host) return;
+  const payload = {
     role: host.state.role,
     tabs: tabBarModel(host.state),
-  });
+  };
+  if (host.bar && !host.bar.webContents.isDestroyed()) {
+    host.bar.webContents.send("tabs:state", payload);
+  }
+  if (host.handle && !host.handle.webContents.isDestroyed()) {
+    host.handle.webContents.send("tabs:state", payload);
+  }
 }
 
 // Show exactly the active tab's view; every other tab view is
@@ -1229,27 +1198,50 @@ function showActiveTab(host) {
   pushTabState(host);
 }
 
-function primaryContentsView(win) {
-  try {
-    const children = (win.contentView && win.contentView.children) || [];
-    return children.find((v) => v.webContents === win.webContents) || null;
-  } catch { return null; }
-}
-
 function layoutTabHost(host) {
   if (!host || host.win.isDestroyed()) return;
   const { width, height } = host.win.getContentBounds();
-  try { host.bar.setBounds({ x: 0, y: 0, width, height: TAB_BAR_HEIGHT }); } catch { /* bar gone */ }
-  const area = { x: 0, y: TAB_BAR_HEIGHT, width, height: Math.max(0, height - TAB_BAR_HEIGHT) };
-  // The window's own page (the first tab) sits below the tab bar
-  // too, so the bar never covers the top of the POS screen.
-  const primary = primaryContentsView(host.win);
-  if (primary) {
-    try { primary.setBounds(area); } catch { /* older Electron: bar overlays the top strip */ }
+  const layout = computeTabLayout({ width, height, expanded: host.expanded === true });
+  // Expanded: the full bar shows and the handle hides. Collapsed:
+  // only the slim handle pill shows and every tab view gets the
+  // FULL window — the page header is never under a strip. (The
+  // window's own page cannot be bounds-managed in Electron 33 —
+  // see the section header — which is exactly why the resting
+  // state is collapsed and the bar collapses again the moment
+  // a tab is picked.)
+  if (host.bar) {
+    try {
+      if (layout.bar) {
+        host.bar.setBounds(layout.bar);
+        host.bar.setVisible(true);
+      } else {
+        host.bar.setVisible(false);
+      }
+    } catch { /* bar gone */ }
+  }
+  if (host.handle) {
+    try {
+      if (layout.handle) {
+        host.handle.setBounds(layout.handle);
+        host.handle.setVisible(true);
+      } else {
+        host.handle.setVisible(false);
+      }
+    } catch { /* handle gone */ }
   }
   for (const view of host.views.values()) {
-    try { view.setBounds(area); } catch { /* view gone */ }
+    try { view.setBounds(layout.area); } catch { /* view gone */ }
   }
+}
+
+/** Expand or collapse the tab bar (owner Dec 31, 2026:
+ *  hover/click on the slim handle expands it; it must never
+ *  sit on the header as a permanent strip). */
+function setBarExpanded(host, expanded) {
+  if (!host || host.win.isDestroyed()) return;
+  if (host.expanded === expanded) return;
+  host.expanded = expanded;
+  layoutTabHost(host);
 }
 
 async function probeTabUserName(host, tabId) {
@@ -1406,25 +1398,49 @@ async function closeTabFlow(win, host, tabId, confirmed = false) {
   }
 }
 
-// Only the tab bar view of the live tab host may drive the tabs —
-// a POS page (any tab) can never open/close/switch tabs.
+// Only the tab chrome views (the full bar and the collapsed
+// handle) of the live tab host may drive the tabs — a POS page
+// (any tab) can never open/close/switch tabs or move the bar.
 function tabHostForSender(event) {
   const host = tabHost;
   if (!host || host.win.isDestroyed()) return null;
-  if (event.sender !== host.bar.webContents) return null;
-  return host;
+  if (event.sender === host.bar.webContents) return host;
+  if (host.handle && event.sender === host.handle.webContents) return host;
+  return null;
 }
 ipcMain.on("tabs:new-tab", (event) => {
   const host = tabHostForSender(event);
-  if (host) openNewTab(host);
+  if (host) {
+    openNewTab(host);
+    // The new tab is on screen now — the bar goes back to its
+    // slim handle so the page header is fully visible again.
+    setBarExpanded(host, false);
+  }
 });
 ipcMain.on("tabs:switch-tab", (event, id) => {
   const host = tabHostForSender(event);
-  if (host && switchTab(host.state, id)) showActiveTab(host);
+  if (host && switchTab(host.state, id)) {
+    showActiveTab(host);
+    setBarExpanded(host, false);
+  }
 });
 ipcMain.on("tabs:close-tab", (event, id) => {
   const host = tabHostForSender(event);
   if (host) void closeTabFlow(host.win, host, id);
+});
+ipcMain.on("tabs:expand", (event) => {
+  const host = tabHostForSender(event);
+  if (host) setBarExpanded(host, true);
+});
+ipcMain.on("tabs:collapse", (event) => {
+  const host = tabHostForSender(event);
+  if (host) setBarExpanded(host, false);
+});
+ipcMain.on("tabs:bar-enter", (event) => {
+  // The bar page runs its own leave-grace timer; an enter only
+  // needs the bar to stay/be expanded while the pointer is on it.
+  const host = tabHostForSender(event);
+  if (host) setBarExpanded(host, true);
 });
 
 function attachTabBar(win, { role, homeUrl }) {
@@ -1437,7 +1453,19 @@ function attachTabBar(win, { role, homeUrl }) {
       preload: join(__dirname, "preload.cjs"),
     },
   });
-  const host = { win, state, bar, views: new Map(), homeUrl, probeTimer: null };
+  const handle = new WebContentsView({
+    webPreferences: {
+      nodeIntegration: false, contextIsolation: true,
+      preload: join(__dirname, "preload.cjs"),
+    },
+  });
+  // The handle page is transparent around its pill — the view
+  // itself must be transparent too, or the pill floats inside
+  // a white box instead of over the page.
+  try { handle.setBackgroundColor("#00000000"); } catch { /* older Electron: page bg shows */ }
+  // The bar rests collapsed (owner Dec 31, 2026): expanded is
+  // only ever a momentary state while the user works the tabs.
+  const host = { win, state, bar, handle, expanded: false, views: new Map(), homeUrl, probeTimer: null };
   tabHost = host;
   if (role === "main") {
     // Only the primary partition of a main machine is the Server
@@ -1456,8 +1484,11 @@ function attachTabBar(win, { role, homeUrl }) {
     } catch { /* prefill is best-effort; manual entry still works */ }
   }
   win.contentView.addChildView(bar);
+  win.contentView.addChildView(handle);
   bar.webContents.on("did-finish-load", () => pushTabState(host));
   bar.webContents.loadURL(tabBarHtml()).catch(() => {});
+  handle.webContents.on("did-finish-load", () => pushTabState(host));
+  handle.webContents.loadURL(tabHandleHtml()).catch(() => {});
   win.on("resize", () => layoutTabHost(host));
   host.probeTimer = setInterval(() => {
     for (const id of host.views.keys()) void probeTabUserName(host, id);

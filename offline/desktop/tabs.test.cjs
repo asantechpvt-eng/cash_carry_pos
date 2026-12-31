@@ -165,10 +165,12 @@ test("main.cjs wiring: tab bar view, per-tab partitions, no reload on switch", (
   assert.match(main, /ipcMain\.on\("tabs:new-tab", \(event\) => \{/);
   assert.match(main, /ipcMain\.on\("tabs:switch-tab", \(event, id\) => \{/);
   assert.match(main, /ipcMain\.on\("tabs:close-tab", \(event, id\) => \{/);
-  // Only the tab bar view itself may drive the tabs.
-  assert.match(main, /if \(event\.sender !== host\.bar\.webContents\) return null;/);
+  // Only the tab chrome views themselves (the full bar and the
+  // collapsed handle) may drive the tabs — never a POS page.
+  assert.match(main, /if \(event\.sender === host\.bar\.webContents\) return host;/);
+  assert.match(main, /if \(host\.handle && event\.sender === host\.handle\.webContents\) return host;/);
   // Switching only shows/hides views — no loadURL in the switch path.
-  const show = main.slice(main.indexOf("function showActiveTab"), main.indexOf("function primaryContentsView"));
+  const show = main.slice(main.indexOf("function showActiveTab"), main.indexOf("function layoutTabHost"));
   assert.match(show, /setVisible/);
   assert.doesNotMatch(show, /loadURL/);
   // Server close warning text (English UI).
