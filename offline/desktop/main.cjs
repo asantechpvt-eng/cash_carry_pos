@@ -45,6 +45,7 @@ const { planSyncProbe, resolveSyncConnected, probeCacheFresh, classifySyncPing, 
 const { ARROW_VALUE, BUSY_SLOTS, WATCHDOG_INTERVAL_MS, cursorSchemePlan, regAddArgs, regQueryArgs, parseRegValue, cursorReloadArgs, schemeApplied, schemeNeedsApply } = require("./cursor-scheme.cjs");
 const { REASSERT_INTERVAL_MS, cursorReassertPoint } = require("./cursor-guard.cjs");
 const { tasklistShowsPos, runCapture, delay } = require("./process-run.cjs");
+const { pickMainReady } = require("./main-ready.cjs");
 const { createTabs, addTab, switchTab, setTabUserName, requestCloseTab, partitionFor } = require("./tabs.cjs");
 const { PRIMARY_TAB_ID, tabBarModel } = require("./tabs.cjs");
 const {
@@ -3896,31 +3897,28 @@ async function bootInner() {
     return { action: "deny" };
   });
   installMenu();
-  // Counters may connect only while the OWNER account is logged
-  // in on this computer (Dec 15 retest: any non-login page used
-  // to open the gate, so Counter 1 logged in on the main PC let
-  // counters in). Ask the POS itself who is signed in, with this
-  // window's session cookie; only role "owner" opens the gate.
-  const refreshOwnerReady = async () => {
+  // Counters may connect only while the main computer itself
+  // holds an authorised sign-in (Dec 15 retest: any non-login
+  // page used to open the gate, so Counter 1 logged in on the
+  // main PC let counters in — a counter account still never
+  // counts). The authorised sign-ins are the OWNER account and,
+  // since the Server ID landed (owner Dec 31, 2026), the SERVER
+  // account: it exists precisely so the server can be ON with
+  // counters connected while the owner's own ID is logged out,
+  // and it can only sign in on this very computer. The decision
+  // itself is pure (main-ready.cjs): the 1.1.200 shell asked
+  // only role === "owner", so a Server sign-in answered role
+  // "server", readiness stayed false, and every counter sat on
+  // "Waiting for the main system" while the server ran.
+  // Every tab has its own session, so every tab is asked; an
+  // authorised sign-in in ANY tab of this window opens the gate.
+  const fetchMeWithSession = async (sess) => {
     try {
-      // Page ke andar se /api/me (owner Dec 16: main 192.168.1.8
-      // found, owner login hai phir bhi "owner not logged in" —
-      // bahar se cookie nikalna fail ho raha tha). Same-origin
-      // fetch cookie khud bhejta hai, gate hamesha sahi.
-      const me = await mainWindow.webContents.executeJavaScript(
-        "fetch('/api/me').then(r=>r.json()).then(j=>j?{role:j.role||null,name:(j.user&&j.user.full_name)||null,username:(j.user&&j.user.email)||null}:null).catch(()=>null)",
-        true,
-      ).catch(() => null);
-      if (me?.role) {
-        ownerReady = me.role === "owner";
-        mainAccountState = ownerReady ? { name: me.name, username: me.username } : null;
-        return;
-      }
-      const cookies = await mainWindow.webContents.session.cookies.get({
+      const cookies = await sess.cookies.get({
         url: `http://127.0.0.1:${APP_PORT}/`,
       });
       const header = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
-      const role2 = await new Promise((resolve) => {
+      return await new Promise((resolve) => {
         const req = http.get(
           {
             host: "127.0.0.1", port: APP_PORT, path: "/api/me",
@@ -3930,24 +3928,73 @@ async function bootInner() {
             let raw = "";
             res.on("data", (d) => { raw += d; });
             res.on("end", () => {
-              try { resolve(JSON.parse(raw)?.role ?? null); }
-              catch { resolve(null); }
+              try {
+                const j = JSON.parse(raw);
+                resolve(j ? {
+                  role: j.role || null,
+                  isServerAccount: j.isServerAccount === true || (j.user && j.user.is_server_account) === true,
+                  name: (j.user && j.user.full_name) || null,
+                  username: (j.user && j.user.email) || null,
+                } : null);
+              } catch { resolve(null); }
             });
           },
         );
         req.on("error", () => resolve(null));
         req.on("timeout", () => { req.destroy(); resolve(null); });
       });
-      ownerReady = role2 === "owner";
+    } catch {
+      return null;
+    }
+  };
+  const refreshOwnerReady = async () => {
+    try {
+      // Page ke andar se /api/me (owner Dec 16: main 192.168.1.8
+      // found, owner login hai phir bhi "owner not logged in" —
+      // bahar se cookie nikalna fail ho raha tha). Same-origin
+      // fetch cookie khud bhejta hai, gate hamesha sahi. Ye
+      // window ka apna page pehla (Server) tab hai.
+      const pageMe = await mainWindow.webContents.executeJavaScript(
+        "fetch('/api/me').then(r=>r.json()).then(j=>j?{role:j.role||null,isServerAccount:(j.isServerAccount===true||!!(j.user&&j.user.is_server_account)),name:(j.user&&j.user.full_name)||null,username:(j.user&&j.user.email)||null}:null).catch(()=>null)",
+        true,
+      ).catch(() => null);
+      const mes = [pageMe];
+      // Baqi tabs (har ek apni session partition): cookie rasta.
+      const seenSessions = new Set([mainWindow.webContents.session]);
+      const extraSessions = [];
+      try {
+        for (const view of tabHost?.views?.values() ?? []) {
+          const sess = view?.webContents?.session;
+          if (sess && !seenSessions.has(sess)) {
+            seenSessions.add(sess);
+            extraSessions.push(sess);
+          }
+        }
+      } catch { /* tab host not ready yet */ }
+      for (const sess of extraSessions) {
+        mes.push(await fetchMeWithSession(sess));
+      }
+      // Page fetch fail ho to is window ki apni session ka
+      // cookie rasta bhi try karo (purana fallback, ab server
+      // flag ke sath).
+      if (!pageMe) mes.push(await fetchMeWithSession(mainWindow.webContents.session));
+      const hit = pickMainReady(mes);
+      ownerReady = hit.ready;
+      mainAccountState = hit.account;
     } catch {
       ownerReady = false;
+      mainAccountState = null;
     }
   };
   const trackOwnerLogin = (_event, url) => {
     try {
-      const path = new URL(url).pathname;
-      if (path.startsWith("/login")) { ownerReady = false; mainAccountState = null; }
-      else void refreshOwnerReady();
+      new URL(url);
+      // /login par bhi foran band karne ki bajaye asal halat
+      // dobara gin lo: doosre tab mein authorised sign-in ho to
+      // gate khula rahe, na ho to yehi recompute band kar deta
+      // hai — Dec 15 wala logout-par-band usool qaim, lekin ek
+      // tab ke logout se doosre tab ka gate nahi girta.
+      void refreshOwnerReady();
     } catch { /* data: pages */ }
   };
   // Logout / session expiry may not navigate: re-check regularly.
