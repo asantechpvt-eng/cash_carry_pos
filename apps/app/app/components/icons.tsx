@@ -181,6 +181,14 @@ export const IconSettings = (p: P) => (
   </svg>
 );
 
+export const IconServer = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="3.5" y="4" width="17" height="6.5" rx="1.8" />
+    <rect x="3.5" y="13.5" width="17" height="6.5" rx="1.8" />
+    <circle cx="7.2" cy="7.2" r="0.6" fill="currentColor" />
+    <circle cx="7.2" cy="16.7" r="0.6" fill="currentColor" />
+  </svg>
+);
 export const IconStore = (p: P) => (
   <svg {...base(p)}>
     <path d="M4 7.5 5.5 3.5h13L20 7.5a2.6 2.6 0 0 1-5.2 0 2.6 2.6 0 0 1-5.6 0 2.6 2.6 0 0 1-5.2 0Z" />

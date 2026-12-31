@@ -43,6 +43,14 @@ export interface SessionClaims {
   sessionId?: string | null;
   /** Remember-me long session (30 days) vs one shift (12 hours). */
   remember?: boolean;
+  /**
+   * Server account (migration 268): the signed-in user is the
+   * tenant's Server account. Set at login from the DB flag (never
+   * from a role); the app proxy gate (app/proxy.ts) confines such
+   * a session to the Server page APIs. Absent/false for every
+   * normal account and every pre-268 token.
+   */
+  serverAccount?: boolean;
 }
 
 export async function createSessionToken(
@@ -53,6 +61,7 @@ export async function createSessionToken(
     role: claims.role,
     sid: claims.sessionId ?? null,
     rem: claims.remember === true,
+    srv: claims.serverAccount === true,
   })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(claims.userId)
@@ -74,6 +83,7 @@ export async function readSession(): Promise<SessionClaims | null> {
       role: typeof payload.role === "string" ? (payload.role === "counter" ? "cashier" : payload.role) : null,
       sessionId: typeof payload.sid === "string" ? payload.sid : null,
       remember: payload.rem === true,
+      serverAccount: payload.srv === true,
     };
   } catch {
     return null;

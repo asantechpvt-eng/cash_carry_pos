@@ -74,6 +74,11 @@ export interface AuthLookupRow {
   /** Phase 10 (M16): the tenant's platform status — login refuses a
    *  suspended/closed tenant AFTER the password check. */
   tenant_status: string;
+  /** Migration 268: the Server account (owner Dec 31, 2026) — login
+   *  refuses it everywhere except the offline app on the main
+   *  computer itself. Absent on pre-268 databases (undefined =
+   *  normal account). */
+  is_server_account?: boolean;
 }
 
 /** Find the credential row for one email (login only — see header note). */
