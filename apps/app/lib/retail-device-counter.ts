@@ -98,14 +98,14 @@ export function counterNameWarning(input: {
 
 /** (Owner Dec 31, 2026 — later order) The two session-open
  *  refusal guards that used to live here are REMOVED on the
- *  owner's direct order: the Dec 19 name/seat block
- *  (counterSeatMismatch) and the Dec 31 machine/login block
- *  (deviceCounterMismatch). Any counter ID may sign in on any
- *  counter system and the owner ID may sign in on a counter;
- *  a session always opens in the signed-in account's OWN till
- *  bucket (pickTillCounterNo — the stored till identity), so
- *  hisaab stays per-account and never mixes. Do not re-add a
- *  machine/login or name/seat refusal at session open. */
+ *  owner's direct order: the Dec 19 name/seat block and the
+ *  Dec 31 machine/login block. Any counter ID may sign in on
+ *  any counter system and the owner ID may sign in on a
+ *  counter; a session always opens in the signed-in account's
+ *  OWN till bucket (pickTillCounterNo — the stored till
+ *  identity), so hisaab stays per-account and never mixes.
+ *  Do not re-add a machine/login or name/seat refusal at
+ *  session open. */
 
 type CounterStorage = Pick<Storage, "getItem" | "setItem">;
 
