@@ -36,7 +36,7 @@ const {
 } = require("./counter-loop.cjs");
 const { STARTUP_ATTEMPTS, shouldHeal, startupReason, shouldExtendStartup, healPlan, launcherReadyToOpen } = require("./startup-heal.cjs");
 const { randomUUID } = require("node:crypto");
-const { evaluateLicense, verifyLicenseKey, machineCodeFrom } = require("./license.cjs");
+const { evaluateLicense, verifyLicenseKey, machineCodeFrom, inheritedLicenseStatus } = require("./license.cjs");
 const { GPU_FLAG_FILE, bootFlagPlan, decideGpuMode, nextBlankStreak, shouldFallbackToSoftware } = require("./gpu-mode.cjs");
 const { SYNC_SERVER_FILE, normalizeSyncServerUrl, planSyncServerChange, pickRegisteredServerUrl, isRetiredSyncServerUrl, planRetiredSyncCleanup, firstSyncPendingLive } = require("./sync-server.cjs");
 const { BUSY_CURSOR_CSS, busyCursorSuppressed } = require("./cursor-mode.cjs");
@@ -1280,6 +1280,20 @@ function openNewTab(host) {
     },
   });
   host.views.set(tab.id, view);
+  // Extra tabs are never the machine's own primary tab: mark
+  // the partition before the first page loads, so a counter's
+  // saved-login auto sign-in cannot fire here and hijack the
+  // tab the user opened to sign in with a different ID.
+  try {
+    const rawHome = typeof host.homeUrl === "function" ? host.homeUrl() : host.homeUrl;
+    const cookieUrl = rawHome ? new URL(rawHome).origin + "/" : null;
+    if (cookieUrl) {
+      void session
+        .fromPartition(partitionFor(tab.id))
+        .cookies.set({ url: cookieUrl, name: "cc_primary_tab", value: "0", path: "/" })
+        .catch(() => {});
+    }
+  } catch { /* marker is best-effort */ }
   view.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
     return { action: "deny" };
@@ -1483,6 +1497,26 @@ function attachTabBar(win, { role, homeUrl }) {
       }
     } catch { /* prefill is best-effort; manual entry still works */ }
   }
+  if (role === "counter") {
+    // Only the primary partition of a counter is the counter's
+    // OWN tab (owner Dec 31, 2026): the saved-login auto
+    // sign-in belongs there alone. A new tab opened by hand is
+    // marked cc_primary_tab=0 in openNewTab, so its login page
+    // stays a plain form where ANY other ID — another counter
+    // or the owner — can sign in with its own separate session.
+    // Older desktop builds set neither cookie and the login
+    // page keeps its legacy behaviour for them.
+    try {
+      const rawHome = typeof homeUrl === "function" ? homeUrl() : homeUrl;
+      const cookieUrl = rawHome ? new URL(rawHome).origin + "/" : null;
+      if (cookieUrl) {
+        void session
+          .fromPartition(partitionFor(PRIMARY_TAB_ID))
+          .cookies.set({ url: cookieUrl, name: "cc_primary_tab", value: "1", path: "/" })
+          .catch(() => {});
+      }
+    } catch { /* marker is best-effort; manual login still works */ }
+  }
   win.contentView.addChildView(bar);
   win.contentView.addChildView(handle);
   bar.webContents.on("did-finish-load", () => pushTabState(host));
@@ -1609,6 +1643,14 @@ function writeLicenseState(state) {
   } catch { /* best effort */ }
 }
 function licenseStatusNow() {
+  // Counter computers hold no license of their own (owner
+  // Dec 31, 2026): the shop license lives on the main computer
+  // and the counter inherits its evaluated state from the
+  // discovery replies. The local trial clock never starts on a
+  // counter, no trial bar shows, and no local state is written.
+  if (currentRole === "counter") {
+    return inheritedLicenseStatus(lastFoundMain ? lastFoundMain.license : null);
+  }
   const now = Date.now();
   const state = readLicenseState();
   const status = evaluateLicense(state, { now, machineCode: licenseMachineCode() });
@@ -1623,6 +1665,9 @@ function licenseStatusNow() {
 ipcMain.handle("offline:license-status", () => licenseStatusNow());
 ipcMain.handle("offline:license-activate", (event, key) => {
   if (!localAppSenderOk(event)) return { ok: false, error: "Enter the license key in the offline POS app." };
+  if (currentRole === "counter") {
+    return { ok: false, error: "This counter uses the main computer's license. Please enter the renewal key on the main computer." };
+  }
   if (typeof key !== "string" || key.length > 4000) {
     return { ok: false, error: "This license key is not valid. Please check the key and try again." };
   }
@@ -3080,6 +3125,13 @@ function startDiscoveryResponder() {
     const reply = encodeMainReply({
       host, port: APP_PORT, ownerReady, counterName, disconnected,
       version: VERSION, updatePort: LAN_UPDATE_PORT,
+      // Shop license summary (owner Dec 31, 2026): evaluated
+      // read-only here — answering discovery must never start
+      // this machine's trial clock as a side effect.
+      license: evaluateLicense(readLicenseState(), {
+        now: Date.now(),
+        machineCode: licenseMachineCode(),
+      }),
     });
     sock.send(reply, rinfo.port, rinfo.address, () => {});
   };

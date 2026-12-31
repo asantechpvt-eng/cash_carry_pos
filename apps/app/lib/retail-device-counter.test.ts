@@ -13,7 +13,6 @@ import {
   OWNER_TILL_COUNTER_NO,
   tillLabel,
   pickTillCounterNo,
-  counterSeatMismatch,
 } from "./retail-device-counter.ts";
 
 function fakeStorage(initial: Record<string, string> = {}) {
@@ -181,49 +180,48 @@ test("till identity migration safe: long counter name cast nahi, duplicate ident
   assert.ok(store.includes("!taken.has(parsed)"));
 });
 
-test("Counter 1 login with Counter 3 till is a mismatch, never a session (owner Dec 19)", () => {
-  const msg = counterSeatMismatch({ name: "Counter 1", email: "counter@offline.local", identityCounterNo: 3 });
-  assert.ok(msg?.includes("signed in as Counter 1"));
-  assert.ok(msg?.includes("till is set to Counter 3"));
-  assert.ok(msg?.includes("session was not opened"));
-  assert.equal(counterSeatMismatch({ name: "Counter 1", email: "counter1@shop.local", identityCounterNo: 1 }), null);
-  assert.equal(counterSeatMismatch({ name: "Ali", email: "ali@shop.local", identityCounterNo: 3 }), null);
-  assert.equal(counterSeatMismatch({ name: "Counter 2", identityCounterNo: null }), null);
-});
-
-test("session open route blocks name/seat mismatch server-side", () => {
-  const route = readFileSync(new URL("../app/api/retail/day-close/session/route.ts", import.meta.url), "utf8");
-  assert.ok(route.includes("counterSeatMismatch"));
-  assert.ok(route.includes("status: 409"));
+test("session card still titles itself with the signed-in till", () => {
   const card = readFileSync(new URL("../app/retail/day-close/EasyDayClose.tsx", import.meta.url), "utf8");
   assert.ok(card.includes("shownCounterNo"));
   assert.ok(card.includes("Session — ${tillLabel(shownCounterNo)}"));
 });
 
-// (Owner Dec 31, 2026) Machine/login mismatch: a session must
-// always land in the right counter bucket — a different
-// counter's login on this machine refuses plainly, never mixes.
-import { deviceCounterMismatch } from "./retail-device-counter.ts";
-
-test("device/login mismatch: Counter 2 login on the Counter 1 system is refused with both numbers named", () => {
-  const msg = deviceCounterMismatch({ deviceCounterNo: 1, identityCounterNo: 2, role: "cashier" });
-  assert.ok(msg && msg.includes("Counter 1") && msg.includes("Counter 2"));
+// (Owner Dec 31, 2026 — later order, supersedes the Dec 19
+// name/seat block and the Dec 31 machine/login block) Any
+// counter ID may sign in on ANY counter system, and the owner
+// ID may sign in on a counter; session open is never refused
+// for a mismatch. The session bucket is always the signed-in
+// account's own stored till identity, so hisaab stays the
+// account's own whichever machine the person is standing at.
+test("no session-open refusal guards remain (owner Dec 31 later order)", () => {
+  const lib = readFileSync(new URL("./retail-device-counter.ts", import.meta.url), "utf8");
+  assert.ok(!lib.includes("export function counterSeatMismatch"));
+  assert.ok(!lib.includes("export function deviceCounterMismatch"));
+  const route = readFileSync(new URL("../app/api/retail/day-close/session/route.ts", import.meta.url), "utf8");
+  assert.ok(!route.includes("counterSeatMismatch"));
+  assert.ok(!route.includes("deviceCounterMismatch"));
+  assert.ok(!route.includes("device_counter_mismatch"));
+  const card = readFileSync(new URL("../app/retail/day-close/EasyDayClose.tsx", import.meta.url), "utf8");
+  assert.ok(!card.includes("device_counter_mismatch"));
+  assert.ok(!card.includes("deviceMismatch"));
 });
 
-test("device/login match: same seat opens normally", () => {
-  assert.equal(deviceCounterMismatch({ deviceCounterNo: 2, identityCounterNo: 2, role: "counter" }), null);
-});
-
-test("device/login mismatch: owner and supervisor tills are never machine seats", () => {
-  assert.equal(deviceCounterMismatch({ deviceCounterNo: 1, identityCounterNo: 99, role: "owner" }), null);
-  assert.equal(deviceCounterMismatch({ deviceCounterNo: 1, identityCounterNo: 89, role: "supervisor" }), null);
-});
-
-test("device/login mismatch: an explicit manage action is never blocked", () => {
-  assert.equal(deviceCounterMismatch({ deviceCounterNo: 1, identityCounterNo: 2, role: "cashier", manageCounter: true }), null);
-});
-
-test("device/login mismatch: no device number reported, no block (older client)", () => {
-  assert.equal(deviceCounterMismatch({ deviceCounterNo: null, identityCounterNo: 2, role: "cashier" }), null);
-  assert.equal(deviceCounterMismatch({ deviceCounterNo: 1, identityCounterNo: null, role: "cashier" }), null);
+test("session bucket is the signed-in account's own till, never the machine's number", () => {
+  // Counter 2's ID standing at the Counter 1 system: the open
+  // request may carry counter 1, the bucket is still till 2.
+  assert.equal(
+    pickTillCounterNo({ identityCounterNo: 2, requestedCounterNo: 1, role: "cashier" }),
+    2,
+  );
+  // Counter 1's ID on the Counter 2 system: bucket stays 1.
+  assert.equal(
+    pickTillCounterNo({ identityCounterNo: 1, requestedCounterNo: 2, role: "counter" }),
+    1,
+  );
+  // Owner ID on a counter system: the owner till (99), never a
+  // counter seat.
+  assert.equal(
+    pickTillCounterNo({ identityCounterNo: OWNER_TILL_COUNTER_NO, requestedCounterNo: 1, role: "owner" }),
+    OWNER_TILL_COUNTER_NO,
+  );
 });

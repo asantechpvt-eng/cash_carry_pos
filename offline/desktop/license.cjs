@@ -157,6 +157,43 @@ function evaluateLicense(state, opts = {}) {
   };
 }
 
+/**
+ * Counter computers hold NO license of their own (owner
+ * Dec 31, 2026): the license belongs to the SHOP — the main
+ * computer — and a counter connected to a licensed main is
+ * licensed, full stop. No trial bar and no renewal screen may
+ * ever appear on a counter for its own machine.
+ *
+ * `mainLicense` is the main computer's evaluated summary as it
+ * arrives in the LAN discovery reply ({ status, plan, daysLeft,
+ * expiresAt } or null when no main has answered yet). The
+ * counter mirrors the main's state exactly: main active →
+ * counter active; main expired → counter shows the same locked
+ * state (the key itself is entered on the main computer). No
+ * answer yet → a neutral, unlocked, nothing-shown status: the
+ * counter cannot work without the main anyway (it sits on the
+ * "waiting for the main system" screen), and its own trial
+ * clock must never start or lock anything.
+ */
+function inheritedLicenseStatus(mainLicense) {
+  const m = mainLicense && typeof mainLicense === "object" ? mainLicense : null;
+  if (
+    m &&
+    (m.status === "trial" || m.status === "active" || m.status === "expired" || m.status === "clock") &&
+    typeof m.daysLeft === "number"
+  ) {
+    return {
+      status: m.status,
+      plan: m.plan === "trial" || m.plan === "month" ? m.plan : null,
+      shop: null,
+      expiresAt: typeof m.expiresAt === "number" ? m.expiresAt : null,
+      daysLeft: m.daysLeft,
+      locked: m.status === "expired" || m.status === "clock",
+    };
+  }
+  return { status: "active", plan: null, shop: null, expiresAt: null, daysLeft: 999, locked: false };
+}
+
 module.exports = {
   LICENSE_PUBLIC_KEY_PEM,
   TRIAL_DAYS,
@@ -164,4 +201,5 @@ module.exports = {
   verifyLicenseKey,
   machineCodeFrom,
   evaluateLicense,
+  inheritedLicenseStatus,
 };

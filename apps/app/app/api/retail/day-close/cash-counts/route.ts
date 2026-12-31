@@ -200,13 +200,6 @@ export async function POST(req: Request) {
         {
           floatCorrectionAllowed: false,
           preserveOpenFloat: true,
-          // (Owner Dec 27, 2026) Same exact-row rule as the easy
-          // close: the previous-shift step's save lands on the
-          // stale row it names, never a different bucket row.
-          targetCountId:
-            typeof body.countId === "string" && body.countId !== ""
-              ? body.countId
-              : null,
         },
       );
       await audit(client, session, "retail.cash_count.submit", "retail_cash_count", count.id as string, {

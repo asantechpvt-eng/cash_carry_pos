@@ -523,7 +523,6 @@ test("migration 267 + sweep wiring pins — default true, day tag, triggers", ()
   assert.match(pendingDb, /export async function autoClosePendingDays/);
   assert.match(pendingDb, /dayAutoClosed: true/);
   for (const rel of [
-    "../app/api/retail/day-close/pending/route.ts",
     "../app/api/retail/day-close/session/route.ts",
     "../app/api/retail/dashboard/route.ts",
   ]) {

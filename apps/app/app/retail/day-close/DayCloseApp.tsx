@@ -26,7 +26,7 @@ import { formatPaisa, rupeesToPaisa } from "@/lib/money";
 import { discountPercent } from "@/lib/retail-day-close";
 import { CashMovementsCard, ZReportButton } from "./CashTruthSections";
 import { CashDrawerNote, DayCloseSteps, EasySummary, SessionCard, type EasyBlock } from "./EasyDayClose";
-import { PendingDayCloses } from "./PendingDayCloses";
+
 import DailySummaryButton from "../components/DailySummaryButton";
 import {
   Card,
@@ -412,14 +412,11 @@ export default function DayCloseApp() {
       />
 
       <div className="retail-scroll">
-      {/* Pending Shift Closes (owner Dec 10 ~14:00): missed days
-          saaf upar, oldest first settle. Renders nothing when
-          every past day is settled. */}
-      <PendingDayCloses
-        branch={branch}
-        onSettled={() => setReloadKey((k) => k + 1)}
-        canClearAll={data?.scope.role === "owner"}
-      />
+      {/* (Owner Dec 31, 2026) The Pending Shift Closes banner is
+          removed from the software: Shift Auto Close settles a
+          forgotten day itself, so no pending list, Settle or
+          Clear lives here any more. Closed days stay readable
+          in Counter History and the Daily Closing Report. */}
       <ErrorBox error={error} onDismiss={() => setError(null)} />
       {data && data.scope.cashier_scoped && (
         <p className="mt-4 rounded-xl border border-line bg-panel px-4 py-3 text-sm text-muted">
@@ -455,34 +452,50 @@ export default function DayCloseApp() {
       </div>
       {/* CLOSE VIEW — one screen: left the plain summary ending in
           ONE line "Cash you should have"; right the session card
-          and the numbered steps. Nothing else competes with it. */}
+          and the numbered steps. Nothing else competes with it.
+          The session card + steps exist only for the CURRENT
+          shift day (owner Dec 31, 2026): a past day picked in
+          the date box is history — its closings are read in
+          Counter History and the Daily Closing Report, and no
+          Settle/close form is offered for it any more. */}
       {view === "close" && data && c && (
         <div className="mb-4 grid items-start gap-4 lg:grid-cols-5">
           <div className="lg:col-span-3">
-            <Card title="Today's Summary">
+            <Card title={date === currentShiftDate() ? "Today's Summary" : "Day Summary"}>
               <EasySummary bucket={c} easy={data.easy} compact />
             </Card>
           </div>
           <div className="flex flex-col gap-4 lg:col-span-2">
-            <SessionCard
-              date={date}
-              counterNo={counter.trim() === "" ? (data.till_counter_no ?? 1) : Number(counter) || 1}
-              manageCounter={counter.trim() !== ""}
-              branchId={branch}
-              onChanged={() => void load()}
-            />
-            <DayCloseSteps
-              date={date}
-              branchId={branch}
-              counters={(() => {
-                const own = counter.trim() === "" ? (data.till_counter_no ?? 1) : Number(counter) || 1;
-                const all = data.counters.map((ct) => ct.counter_no);
-                return [own, ...all.filter((n) => n !== own)];
-              })()}
-              easy={data.easy}
-              ownCounterNo={counter.trim() === "" ? (data.till_counter_no ?? null) : Number(counter) || null}
-              onClosed={() => setReloadKey((k) => k + 1)}
-            />
+            {date === currentShiftDate() ? (
+              <>
+                <SessionCard
+                  date={date}
+                  counterNo={counter.trim() === "" ? (data.till_counter_no ?? 1) : Number(counter) || 1}
+                  manageCounter={counter.trim() !== ""}
+                  branchId={branch}
+                  onChanged={() => void load()}
+                />
+                <DayCloseSteps
+                  date={date}
+                  branchId={branch}
+                  counters={(() => {
+                    const own = counter.trim() === "" ? (data.till_counter_no ?? 1) : Number(counter) || 1;
+                    const all = data.counters.map((ct) => ct.counter_no);
+                    return [own, ...all.filter((n) => n !== own)];
+                  })()}
+                  easy={data.easy}
+                  ownCounterNo={counter.trim() === "" ? (data.till_counter_no ?? null) : Number(counter) || null}
+                  onClosed={() => setReloadKey((k) => k + 1)}
+                />
+              </>
+            ) : (
+              <Card title="Day closed">
+                <p className="text-sm text-muted">
+                  This day is closed. Its closings are in Counter History and
+                  the Daily Closing Report.
+                </p>
+              </Card>
+            )}
           </div>
         </div>
       )}

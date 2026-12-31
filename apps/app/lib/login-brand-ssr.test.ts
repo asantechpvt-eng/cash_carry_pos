@@ -25,11 +25,15 @@ const clientSrc = readFileSync(
 test("login page is a server component resolving branding from the Host header", () => {
   assert.match(pageSrc, /from "next\/headers"/);
   assert.match(pageSrc, /getTenantBrandingByHostname\(host\)/);
-  assert.match(pageSrc, /<LoginClient initialBranding=\{initialBranding\} serverTab=\{serverTab\} \/>/);
+  assert.match(pageSrc, /<LoginClient initialBranding=\{initialBranding\} serverTab=\{serverTab\} tabKind=\{tabKind\} \/>/);
   // The Server-tab marker arrives from the desktop-set cookie,
   // read on the server like the branding (owner Dec 31, 2026).
+  // The primary/extra tab marker rides the same road (owner
+  // Dec 31, 2026 — a counter's hand-opened tab must not auto
+  // sign-in, so another ID can sign in there).
   assert.match(pageSrc, /cookies\(\)/);
   assert.match(pageSrc, /cc_server_tab/);
+  assert.match(pageSrc, /cc_primary_tab/);
   assert.doesNotMatch(pageSrc, /"use client"/);
 });
 

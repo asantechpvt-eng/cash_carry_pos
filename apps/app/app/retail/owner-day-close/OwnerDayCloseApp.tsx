@@ -16,7 +16,7 @@ import { CashFlowBadge, ModeBadge } from "@/lib/CashFlowBadge";
 import { cashFlowOfAmount, entryModeBadge, isCashMethod, paymentModeLabel, type CashFlowDirection } from "@/lib/cash-flow-label";
 import { csvEscape } from "@/lib/retail-csv";
 import { DayClosePopup, SessionCard } from "../day-close/EasyDayClose";
-import { PendingDayCloses } from "../day-close/PendingDayCloses";
+
 import {
   OWNER_DAY_CLOSE_PRESETS,
   ownerDayCloseCsvRows,
@@ -642,10 +642,11 @@ export default function OwnerDayCloseApp() {
         </span>
       </div>
 
-      {/* Pending Day Closes (owner Dec 10 ~14:00): kal close miss
-          ho to pending din + har din ka hisaab saaf yahin, oldest
-          first settle. Nothing renders when all settled. */}
-      <PendingDayCloses branch={branch} title="Pending Day Closes" onSettled={() => void load()} canClearAll />
+      {/* (Owner Dec 31, 2026) The Pending Day Closes section is
+          removed from the software: Shift Auto Close settles a
+          forgotten day itself, so no pending list, Settle or
+          Clear lives here any more. Closed days stay readable
+          in Counter History and the Daily Closing Report. */}
 
       {error ? <ErrorBox error={error} /> : null}
       {loading && !data ? (

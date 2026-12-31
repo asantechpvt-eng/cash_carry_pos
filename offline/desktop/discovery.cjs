@@ -8,7 +8,32 @@ const DISCOVERY_PORT = 3101;
 const DISCOVER_MESSAGE = "CASHCARRY_MAIN_DISCOVER_V1";
 const APP_ID = "cash-carry-offline-pos";
 
-function encodeMainReply({ host, port, ownerReady, counterName, version, updatePort, disconnected }) {
+/** The main computer's license summary as counters may see it
+ *  (owner Dec 31, 2026: license dukaan ki hoti hai, machine ki
+ *  nahi). Only the evaluated state travels — never the key, the
+ *  machine code or the shop record. Anything malformed → null,
+ *  and a null summary makes the counter fall back to its neutral
+ *  unlocked state, never to its own trial clock. */
+function cleanLicenseSummary(license) {
+  if (!license || typeof license !== "object") return null;
+  const status = license.status;
+  if (status !== "trial" && status !== "active" && status !== "expired" && status !== "clock") {
+    return null;
+  }
+  const daysLeft = Number(license.daysLeft);
+  if (!Number.isFinite(daysLeft) || daysLeft < 0) return null;
+  return {
+    status,
+    plan: license.plan === "trial" || license.plan === "month" ? license.plan : null,
+    daysLeft: Math.min(Math.floor(daysLeft), 99999),
+    expiresAt:
+      typeof license.expiresAt === "number" && Number.isFinite(license.expiresAt)
+        ? license.expiresAt
+        : null,
+  };
+}
+
+function encodeMainReply({ host, port, ownerReady, counterName, version, updatePort, disconnected, license }) {
   return Buffer.from(JSON.stringify({
     app: APP_ID, role: "main", host, port, ownerReady: !!ownerReady && !disconnected,
     // Owner disconnected this counter from the main computer
@@ -21,6 +46,10 @@ function encodeMainReply({ host, port, ownerReady, counterName, version, updateP
     // package from the main computer over the shop network.
     version: version || null,
     updatePort: Number(updatePort) > 0 ? Number(updatePort) : null,
+    // Shop license state (owner Dec 31, 2026): counters inherit
+    // the main computer's license — a licensed main means every
+    // counter is licensed, with no trial bar of its own.
+    license: cleanLicenseSummary(license),
   }));
 }
 
@@ -93,6 +122,7 @@ function decodeMainReply(buf, fallbackHost) {
       disconnected: !!msg.disconnected, counterName: msg.counterName || null,
       version: typeof msg.version === "string" ? msg.version.slice(0, 30) : null,
       updatePort: Number(msg.updatePort) > 0 ? Number(msg.updatePort) : null,
+      license: cleanLicenseSummary(msg.license),
     };
   } catch {
     return null;
@@ -229,6 +259,7 @@ module.exports = {
   DISCOVERY_PORT,
   DISCOVER_MESSAGE,
   APP_ID,
+  cleanLicenseSummary,
   encodeMainReply,
   decodeMainReply,
   encodeDiscoverRequest,

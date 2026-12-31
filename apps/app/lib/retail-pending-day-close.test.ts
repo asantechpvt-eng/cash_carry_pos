@@ -1,6 +1,9 @@
-// Unit tests for pending day closes
-// (lib/retail-pending-day-close.ts, owner Dec 10 ~14:00: missed
-// day close ke pending din saaf dikhen, oldest first settle).
+// Unit tests for the unclosed-day finder + Auto Close bucket
+// math (lib/retail-pending-day-close.ts). The pending LIST and
+// its Settle scope are gone from the software (owner Dec 31,
+// 2026 — Auto Close settles forgotten days itself); what these
+// tests pin now is the engine that finds an unclosed day and
+// works out which buckets the sweep must settle.
 // Run: node --test --import ./test-loader.mjs lib/retail-pending-day-close.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +12,6 @@ import {
   pendingDayCloses,
   pendingDaySettle,
   pendingFloorDate,
-  pendingSettleScope,
   type PendingDayFigures,
 } from "./retail-pending-day-close.ts";
 
@@ -238,15 +240,6 @@ test("NULL-branch selling day settles unscoped, never on the page branch", () =>
   });
   assert.equal(cov.closed, false);
   assert.deepEqual(cov.settle, { branch_id: null, counter_no: 1 });
-  assert.deepEqual(
-    pendingSettleScope({
-      settle_counter_no: cov.settle?.counter_no,
-      settle_branch_id: cov.settle?.branch_id,
-      till_counter_no: 98,
-      page_branch: "b1",
-    }),
-    { counterNo: 1, branchId: "all" },
-  );
   // Us din ki counted row jab NULL branch + usi counter par aa
   // jaye to din band ho jata hai (jo "all" scope wala close deta
   // hai).
@@ -258,44 +251,6 @@ test("NULL-branch selling day settles unscoped, never on the page branch", () =>
   assert.equal(done.closed, true);
 });
 
-test("settle scope: stamped branch rides through; no target keeps the old fallback", () => {
-  assert.deepEqual(
-    pendingSettleScope({
-      settle_counter_no: 1,
-      settle_branch_id: "b2",
-      till_counter_no: 98,
-      page_branch: "b1",
-    }),
-    { counterNo: 1, branchId: "b2" },
-  );
-  assert.deepEqual(
-    pendingSettleScope({
-      settle_counter_no: null,
-      settle_branch_id: null,
-      till_counter_no: 98,
-      page_branch: "b1",
-    }),
-    { counterNo: 98, branchId: "b1" },
-  );
-});
-
-// Activity-only day (owner Dec 27, 2026): no sale, no session —
-// the single Settle must land on the same real bucket the bulk
-// clear uses: the viewer's till counter, UNSCOPED. On the page
-// branch it wrote a branch-scoped close with the wrong figures
-// and the day stayed pending behind a "successful" settle.
-test("settle scope: activity-only day opens unscoped on the till counter", () => {
-  assert.deepEqual(
-    pendingSettleScope({
-      settle_counter_no: null,
-      settle_branch_id: null,
-      till_counter_no: 98,
-      page_branch: "b1",
-      activity_only: true,
-    }),
-    { counterNo: 98, branchId: "all" },
-  );
-});
 
 // (Owner Dec 29, 2026 — the third pending failure) A selling
 // day whose counter ALSO has a session still open on another

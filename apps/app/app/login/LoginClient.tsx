@@ -44,6 +44,7 @@ import {
 export default function LoginClient({
   initialBranding,
   serverTab = false,
+  tabKind = null,
 }: {
   /** Branding resolved on the SERVER from the request Host header
    *  (app/login/page.tsx) — the first painted frame is already the
@@ -52,6 +53,11 @@ export default function LoginClient({
   /** True only in the desktop main machine's primary Server tab,
    *  whose partition carries the cc_server_tab cookie. */
   serverTab?: boolean;
+  /** Desktop tab kind from the cc_primary_tab cookie (owner
+   *  Dec 31, 2026): the counter's saved-login auto sign-in runs
+   *  in its primary tab only — a hand-opened extra tab is where
+   *  another ID signs in with its own separate session. */
+  tabKind?: "primary" | "extra" | null;
 }) {
   const router = useRouter();
 
@@ -316,6 +322,7 @@ export default function LoginClient({
           const decision = decideCounterAutoSignIn({
             hasBridge: true,
             role: saved.role,
+            tabKind,
             hostname: window.location.hostname,
             savedUsername: saved.username,
             savedPassword: saved.password,

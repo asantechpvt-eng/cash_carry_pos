@@ -39,6 +39,18 @@ test("counter on new main IP, signed out, saved login: auto sign-in fires", () =
   );
 });
 
+test("a hand-opened extra tab never auto sign-in (owner Dec 31: another ID signs in there)", () => {
+  assert.deepEqual(decideCounterAutoSignIn({ ...READY, tabKind: "extra" }), {
+    ok: false,
+    reason: "extra-tab",
+  });
+  // The primary tab keeps the Dec 19 behaviour exactly.
+  assert.deepEqual(decideCounterAutoSignIn({ ...READY, tabKind: "primary" }), { ok: true });
+  // Older desktop builds mark no tab: legacy behaviour, fires.
+  assert.deepEqual(decideCounterAutoSignIn({ ...READY, tabKind: null }), { ok: true });
+  assert.deepEqual(decideCounterAutoSignIn({ ...READY }), { ok: true });
+});
+
 test("owner / main computer never auto sign-in", () => {
   assert.deepEqual(decideCounterAutoSignIn({ ...READY, role: "main" }), {
     ok: false,

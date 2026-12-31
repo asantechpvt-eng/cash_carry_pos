@@ -219,50 +219,6 @@ export interface PendingDay extends PendingDayFigures {
   settleable: boolean;
 }
 
-/**
- * The scope the Settle popup must open with (owner Dec 26, 2026 —
- * doosri photo ke baad bhi offline-local din settle nahi ho rahe
- * thay): counter = the day's settle target, never the viewer's own
- * till. Branch: the target bucket's own branch when it has one.
- * When the target bucket's branch is NULL — purani (Nov-era /
- * offline-local) rows jin par branch stamp hi nahi laga tha — the
- * popup MUST open unscoped ("all"): the page's selected branch
- * (owner ke PC par default Branch 1) ko filter bana kar bhejne se
- * day-close ki sales query `branch_id = <Branch 1>` laga deti hai
- * aur NULL-branch wali sales bahar reh jati hain — popup mein sab
- * Rs 0, aur jo close record banta hai woh bhi Branch 1 bucket par
- * banta hai, jo NULL selling bucket ko kabhi cover nahi karta, to
- * din hamesha pending rehta hai. Unscoped khulne par server close
- * ko usi din ki open session ke branch (NULL) par resolve karta
- * hai, jo selling bucket se exact match karta hai.
- */
-export function pendingSettleScope(input: {
-  settle_counter_no?: number | null;
-  settle_branch_id?: string | null;
-  till_counter_no?: number | null;
-  page_branch: string;
-  /** Activity-only day (owner Dec 27, 2026): money moved but
-   *  no bill was sold and no session was opened, so the day
-   *  has NO settle target of its own. Its single Settle must
-   *  land on the same real bucket the bulk clear uses — the
-   *  viewer's till counter, UNSCOPED ("all"): opening it on
-   *  the page's selected branch wrote the close onto a
-   *  branch-scoped bucket with that branch's figures while
-   *  the day's activity sat unscoped, and the day could stay
-   *  pending behind a "successful" settle. Unscoped, the
-   *  server resolves the close onto the day itself. */
-  activity_only?: boolean;
-}): { counterNo: number; branchId: string } {
-  return {
-    counterNo: input.settle_counter_no ?? input.till_counter_no ?? 1,
-    branchId:
-      input.settle_branch_id ??
-      (input.settle_counter_no != null || input.activity_only
-        ? "all"
-        : input.page_branch),
-  };
-}
-
 /** One bucket the pending-day auto-close sweep must settle for
  *  a day, with that bucket's own figures (owner Dec 31, 2026 —
  *  migration 267). */

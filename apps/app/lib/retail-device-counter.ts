@@ -96,51 +96,16 @@ export function counterNameWarning(input: {
   return `Counter ${preferred} already belongs to another user, so this user was given ${tillLabel(input.assignedCounterNo)}. Every counter keeps its own separate accounts — rename this user to ${tillLabel(input.assignedCounterNo)} to avoid confusion.`;
 }
 
-/** Name/seat mismatch (owner Dec 19, 2026: Counter 1 login,
- *  session opened on Counter 3): the login name asks for one
- *  counter seat but the till identity is another. Returns the
- *  plain-English refusal, or null when name and seat agree (or
- *  the name asks for no seat). A session must never open on a
- *  different counter than the signed-in name — hisaab mix. */
-export function counterSeatMismatch(input: {
-  name: string | null | undefined;
-  email?: string | null | undefined;
-  identityCounterNo: number | null | undefined;
-}): string | null {
-  const preferred = preferredCounterNo(input.name, input.email);
-  if (preferred === null || preferred > MAX_COUNTER_NO) return null;
-  if (input.identityCounterNo == null) return null;
-  if (preferred === input.identityCounterNo) return null;
-  return `You are signed in as Counter ${preferred}, but your till is set to ${tillLabel(input.identityCounterNo)}. The session was not opened, so the accounts do not mix. Ask the owner to fix your counter in Users, then sign in again.`;
-}
-
-/** Machine/login mismatch (owner Dec 31, 2026): a session must
- *  always land in the RIGHT counter bucket. When a counter-seat
- *  user (Counter 2) signs in on a machine whose own counter
- *  number is a different seat (Counter 1), opening the session
- *  would punch this machine's work into the other counter's
- *  bucket — two machines writing one bucket, hisaab mixed. The
- *  open is refused plainly instead, naming both numbers: the
- *  person signs in with THIS system's counter login, or the
- *  owner corrects the system's counter number in Settings.
- *  Owner/Supervisor tills (80..99) are not machine seats and
- *  are never blocked; an explicit manage action (owner settling
- *  another counter) is never blocked either. Returns the
- *  refusal text, or null when machine and login agree. */
-export function deviceCounterMismatch(input: {
-  deviceCounterNo: number | null | undefined;
-  identityCounterNo: number | null | undefined;
-  role: string | null | undefined;
-  manageCounter?: boolean;
-}): string | null {
-  if (input.manageCounter === true) return null;
-  const role = (input.role ?? "").toLowerCase();
-  if (role !== "cashier" && role !== "counter") return null;
-  if (!isCounterSeatNo(input.deviceCounterNo)) return null;
-  if (!isCounterSeatNo(input.identityCounterNo)) return null;
-  if (input.deviceCounterNo === input.identityCounterNo) return null;
-  return `This system is ${tillLabel(input.deviceCounterNo)}, but you are signed in as ${tillLabel(input.identityCounterNo)}. The session was not opened, so the two counters' accounts do not mix. Sign in with this system's own counter login, or ask the owner to set this system's counter number in Settings → Counter Behaviour.`;
-}
+/** (Owner Dec 31, 2026 — later order) The two session-open
+ *  refusal guards that used to live here are REMOVED on the
+ *  owner's direct order: the Dec 19 name/seat block
+ *  (counterSeatMismatch) and the Dec 31 machine/login block
+ *  (deviceCounterMismatch). Any counter ID may sign in on any
+ *  counter system and the owner ID may sign in on a counter;
+ *  a session always opens in the signed-in account's OWN till
+ *  bucket (pickTillCounterNo — the stored till identity), so
+ *  hisaab stays per-account and never mixes. Do not re-add a
+ *  machine/login or name/seat refusal at session open. */
 
 type CounterStorage = Pick<Storage, "getItem" | "setItem">;
 

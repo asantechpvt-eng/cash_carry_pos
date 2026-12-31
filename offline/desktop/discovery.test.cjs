@@ -14,7 +14,7 @@ test("main reply round-trips host, port and owner-ready", () => {
   // advertised virtual-adapter address was unreachable on Wi-Fi).
   assert.deepEqual(decodeMainReply(buf, "192.168.1.10"), {
     host: "192.168.1.10", port: 3100, ownerReady: true, disconnected: false, counterName: null,
-    version: "1.1.18", updatePort: 3102,
+    version: "1.1.18", updatePort: 3102, license: null,
   });
   assert.equal(decodeMainReply(buf, "192.168.1.77").host, "192.168.1.77");
   // An older main computer sends no version: counter simply waits.
@@ -24,6 +24,32 @@ test("main reply round-trips host, port and owner-ready", () => {
   );
   assert.equal(old.version, null);
   assert.equal(old.updatePort, null);
+});
+
+test("main reply carries the shop license summary for counters (owner Dec 31)", () => {
+  const buf = encodeMainReply({
+    host: "192.168.1.10", port: 3100, ownerReady: true,
+    version: "1.1.205", updatePort: 3102,
+    license: { status: "active", plan: "month", daysLeft: 24, expiresAt: 1799000000000, key: "AK1.secret" },
+  });
+  const found = decodeMainReply(buf, "192.168.1.10");
+  // Only the evaluated summary travels — never the key itself.
+  assert.deepEqual(found.license, {
+    status: "active", plan: "month", daysLeft: 24, expiresAt: 1799000000000,
+  });
+  // A trial main shows as trial with its own days left.
+  const trial = decodeMainReply(encodeMainReply({
+    host: "192.168.1.10", port: 3100, ownerReady: true,
+    license: { status: "trial", plan: "trial", daysLeft: 3, expiresAt: 1799000000000 },
+  }), "192.168.1.10");
+  assert.equal(trial.license.status, "trial");
+  assert.equal(trial.license.daysLeft, 3);
+  // Garbage license shapes clean to null (counter then uses its
+  // neutral unlocked fallback, never its own trial clock).
+  for (const bad of ["x", 42, { status: "free" }, { status: "active", daysLeft: -1 }, { status: "active" }, null]) {
+    const b = encodeMainReply({ host: "192.168.1.10", port: 3100, ownerReady: true, license: bad });
+    assert.equal(decodeMainReply(b, "192.168.1.10").license, null, String(JSON.stringify(bad)));
+  }
 });
 
 test("foreign or broken replies are ignored", () => {

@@ -1,8 +1,7 @@
 "use client";
 
 // Server page (owner Dec 31, 2026; migration 268) — the Server
-// account's only screen. Three read-only blocks, refreshed every
-// 20 seconds:
+// account's only screen. Three read-only blocks:
 //   1. Server status — running, since when, this system's role
 //      and name (GET /api/server/status).
 //   2. Connected counters — the accounts currently signed in on
@@ -10,8 +9,14 @@
 //   3. Session History — the last 30 days of counter sessions
 //      (GET /api/server/sessions), read-only: no buttons, no
 //      actions, nothing here can change any figure.
+// (Owner Dec 31, 2026) The page keeps ITSELF fresh — the owner
+// never reloads it by hand: all three blocks re-read every 5
+// seconds, again the moment the window/tab comes back into
+// view, and a "Live · Updated <time>" line under the header
+// shows the last successful refresh, so a new session or a
+// close at any counter appears here on its own within seconds.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { formatPaisa } from "@/lib/money";
 
 interface ServerStatus {
@@ -82,15 +87,26 @@ export default function ServerApp() {
   const [truncated, setTruncated] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const inFlight = useRef(false);
+  const hasData = useRef(false);
 
   const load = useCallback(async () => {
+    // Never stack two refreshes: a slow read simply skips this
+    // tick and the next one lands a few seconds later.
+    if (inFlight.current) return;
+    inFlight.current = true;
     try {
       const [statusRes, sessionsRes] = await Promise.all([
         fetch("/api/server/status"),
         fetch("/api/server/sessions"),
       ]);
       if (!statusRes.ok || !sessionsRes.ok) {
-        setError("Could not load the server status. It will try again shortly.");
+        // A single failed tick never blanks good data or flashes
+        // an error over it — the next tick retries on its own.
+        if (!hasData.current) {
+          setError("Could not load the server status. It will try again shortly.");
+        }
         return;
       }
       const status = await statusRes.json();
@@ -101,17 +117,35 @@ export default function ServerApp() {
       setSessions(Array.isArray(sess.sessions) ? sess.sessions : []);
       setTruncated(sess.truncated === true);
       setError("");
+      hasData.current = true;
+      setUpdatedAt(new Date());
     } catch {
-      setError("Could not load the server status. It will try again shortly.");
+      if (!hasData.current) {
+        setError("Could not load the server status. It will try again shortly.");
+      }
     } finally {
+      inFlight.current = false;
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => void load(), 20000);
-    return () => window.clearInterval(timer);
+    const timer = window.setInterval(() => void load(), 5000);
+    // Coming back to this window/tab refreshes at once instead
+    // of waiting out the rest of the interval (background timers
+    // are throttled by the browser).
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    const onFocus = () => void load();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
+    };
   }, [load]);
 
   return (
@@ -126,6 +160,12 @@ export default function ServerApp() {
         <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-muted">
           This account only keeps the server running and shows its status.
           Nothing on this page can change any sale, setting or figure.
+        </p>
+        <p className="mt-3 flex items-center gap-2 text-xs font-semibold text-muted" aria-live="polite">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-[#22c55e]" />
+          {updatedAt
+            ? `Live — updated ${updatedAt.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", second: "2-digit" })} · refreshes by itself every few seconds`
+            : "Live — refreshes by itself every few seconds"}
         </p>
       </header>
 

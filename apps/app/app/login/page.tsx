@@ -36,5 +36,12 @@ export default async function LoginPage() {
   const initialBranding = await hostBranding();
   const cookieStore = await cookies();
   const serverTab = cookieStore.get("cc_server_tab")?.value === "1";
-  return <LoginClient initialBranding={initialBranding} serverTab={serverTab} />;
+  // Desktop tab marker (owner Dec 31, 2026): the shell stamps
+  // cc_primary_tab=1 on the primary tab's partition and =0 on
+  // every hand-opened extra tab. Absent on the live web and on
+  // older desktop builds — the auto sign-in keeps its legacy
+  // behaviour there.
+  const primaryTab = cookieStore.get("cc_primary_tab")?.value;
+  const tabKind = primaryTab === "1" ? "primary" : primaryTab === "0" ? "extra" : null;
+  return <LoginClient initialBranding={initialBranding} serverTab={serverTab} tabKind={tabKind} />;
 }

@@ -4,7 +4,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { generateKeyPairSync, sign } = require("node:crypto");
 const {
-  verifyLicenseKey, evaluateLicense, machineCodeFrom, TRIAL_DAYS,
+  verifyLicenseKey, evaluateLicense, machineCodeFrom, TRIAL_DAYS, inheritedLicenseStatus,
 } = require("./license.cjs");
 
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
@@ -80,6 +80,31 @@ test("active month key, then expiry locks", () => {
   const expired = evaluateLicense(state, { now: NOW + 31 * DAY * 1000, publicKeyPem: PUB });
   assert.equal(expired.status, "expired");
   assert.equal(expired.locked, true);
+});
+
+test("counter inherits the main computer's license (owner Dec 31)", () => {
+  // Licensed main: counter is licensed, nothing shows.
+  const active = inheritedLicenseStatus({ status: "active", plan: "month", daysLeft: 24, expiresAt: 1799000000000 });
+  assert.equal(active.status, "active");
+  assert.equal(active.locked, false);
+  assert.equal(active.daysLeft, 24);
+  // Main in trial with days left: counter mirrors it exactly.
+  const trial = inheritedLicenseStatus({ status: "trial", plan: "trial", daysLeft: 3, expiresAt: 1799000000000 });
+  assert.equal(trial.status, "trial");
+  assert.equal(trial.daysLeft, 3);
+  assert.equal(trial.locked, false);
+  // Main expired: counter shows the same locked state (the key
+  // is entered on the main computer, not here).
+  const expired = inheritedLicenseStatus({ status: "expired", plan: "month", daysLeft: 0, expiresAt: 1799000000000 });
+  assert.equal(expired.locked, true);
+  // No main answer yet / garbage: neutral, unlocked, and above
+  // the 5-day warning line — a counter NEVER starts its own
+  // trial and never shows its own trial bar.
+  for (const none of [null, undefined, "x", { status: "free" }, { status: "active" }]) {
+    const s = inheritedLicenseStatus(none);
+    assert.equal(s.locked, false, String(JSON.stringify(none)));
+    assert.ok(s.daysLeft > 5, String(JSON.stringify(none)));
+  }
 });
 
 test("clock set back more than a day locks with clock status", () => {

@@ -17,7 +17,7 @@
 // plain words (Short / Extra / matches).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { readDeviceCounterNo, tillLabel } from "@/lib/retail-device-counter";
+import { tillLabel } from "@/lib/retail-device-counter";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
@@ -300,7 +300,7 @@ export function EasySummary({
   compact?: boolean;
   /** Shift Close popup right column: sale as one line, no card row. */
   hideCards?: boolean;
-  /** Past-day settle (pending day closes): the date's sale, not today's. */
+  /** Custom sale section title (defaults to "Today's Sale"). */
   saleTitle?: string;
 }) {
   const blind = easy.blind_close_enabled;
@@ -588,19 +588,12 @@ export function DayCloseSteps({
   manageAll = false,
   heldBillsPending,
   onOpenHeldBills,
-  targetCountId,
 }: {
   date: string;
   /** Apni till identity — is se alag counter select ho to
    *  explicit management close (server manage flag). */
   ownCounterNo?: number | null;
   manageAll?: boolean;
-  /** (Owner Dec 29, 2026) The exact session row this close
-   *  must land on (the pending Settle popup names the day's
-   *  still-open session row). The close routes already honour
-   *  it as targetCountId — the save can never drift onto a
-   *  different bucket's row. */
-  targetCountId?: string | null;
   /** Branch id or "all" (page picker value). */
   branchId: string;
   /** Counter numbers with activity today (for the selector). */
@@ -618,9 +611,6 @@ export function DayCloseSteps({
   const blind = easy.blind_close_enabled;
   const { pending: heldPending, blocking: heldBlocking } =
     useHeldBillsPending(heldBillsPending);
-  const isPastDay =
-    date !==
-    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date());
   const [counterNo, setCounterNo] = useState<number>(ownCounterNo ?? counters[0] ?? 1);
   const [countedRs, setCountedRs] = useState("");
   const [busy, setBusy] = useState(false);
@@ -686,6 +676,21 @@ export function DayCloseSteps({
     [easy.counts, counterNo, branchId],
   );
   const showClosed = (closedNow ?? existingClose) && !again;
+  // (Owner Dec 31, 2026) The panel always opens on the CURRENT
+  // session's fresh state: when the loaded data holds no close
+  // for this bucket — a new session has opened since the last
+  // close (the day-close read hides a counted row while its
+  // counter's session is open again) — any result this card was
+  // still holding from the earlier close is dropped, so the
+  // cashier lands straight on "Write the counted cash here",
+  // never on the old close's result with a "Count again" detour.
+  useEffect(() => {
+    if (!existingClose) {
+      setClosedNow(null);
+      setAgain(false);
+      setClosedBranchId(null);
+    }
+  }, [existingClose]);
   const countedPaisa = countedRs.trim() === "" ? null : rupeesToPaisa(countedRs);
 
   async function closeDay() {
@@ -719,7 +724,6 @@ export function DayCloseSteps({
         counterNo,
         manageCounter: manageAll || (ownCounterNo != null && counterNo !== ownCounterNo),
         ...(closeBranchId ? { branchId: closeBranchId } : {}),
-        ...(targetCountId ? { countId: targetCountId } : {}),
         countedCashPaisa: countedPaisa,
         depositPaisa,
         ...(depositPaisa > 0 && depositBankId ? { depositBankId } : {}),
@@ -870,7 +874,7 @@ export function DayCloseSteps({
                 )}
                 {countedPaisa !== null && countedPaisa >= 0 && (
                   <p className="pb-2 text-sm text-muted">
-                    {isPastDay ? "Kept in drawer (next day float):" : "Keep in drawer for tomorrow:"}{" "}
+                    {"Keep in drawer for tomorrow:"}{" "}
                     <strong className="text-ink">
                       {formatPaisa(
                         Math.max(countedPaisa - (rupeesToPaisa(depositRs) ?? 0), 0),
@@ -891,7 +895,7 @@ export function DayCloseSteps({
                 >
                   {busy ? "Closing…" : "Shift Close"}
                 </button>
-                <p className="mt-1 text-sm text-muted">{isPastDay ? "Press this button — this shift will be settled, deposit will go to bank, kept cash becomes the next day's float." : "Press this button — session will close, deposit will go to bank, kept cash becomes tomorrow's float."}</p>
+                <p className="mt-1 text-sm text-muted">Press this button — session will close, deposit will go to bank, kept cash becomes tomorrow&apos;s float.</p>
               </div>
             </li>
           </ol>
@@ -934,21 +938,15 @@ export function DayClosePopup({
   onClose,
   onShiftClosed,
   onSessionOpened,
-  date: dateProp,
   manageCounter = false,
   heldBillsPending,
   onOpenHeldBills,
-  countId,
 }: {
   mode: "close" | "today";
   counterNo: number;
-  /** (Owner Dec 29, 2026) The exact session row this popup's
-   *  close must land on — the pending Settle popup passes the
-   *  day's still-open session row id. */
-  countId?: string | null;
-  /** Management surface (pending settle / owner page): selected
-   *  counter hi close ho, identity force na ho. Till popup me
-   *  false — apni till identity jeet-ti hai. */
+  /** Management surface (owner page): selected counter hi
+   *  close ho, identity force na ho. Till popup me false —
+   *  apni till identity jeet-ti hai. */
   manageCounter?: boolean;
   branchId: string;
   onClose: () => void;
@@ -960,25 +958,17 @@ export function DayClosePopup({
   onShiftClosed?: (closed: { counterNo: number; branchId: string | null }) => void;
   /** Next session opened from this same screen. */
   onSessionOpened?: () => void;
-  /** Pending day settle (owner Dec 10): close a past date with
-   *  the same flow. Defaults to today, exactly as before. */
-  date?: string;
   heldBillsPending?: number;
   onOpenHeldBills?: () => void;
 }) {
   const [data, setData] = useState<DayCloseFetch | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [closedSession, setClosedSession] = useState<{ counterNo: number; branchId: string | null } | null>(null);
-  const today = currentShiftDate();
-  const date = dateProp ?? today;
-  const isPastDay = date !== today;
-  const dateLabel = new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
+  // (Owner Dec 31, 2026) The popup only ever works on the
+  // CURRENT shift day — the past-day Settle mode that used to
+  // open it for a pending day is removed with the rest of the
+  // pending handling (Auto Close settles forgotten days).
+  const date = currentShiftDate();
 
   // Esc closes the popup (owner Dec 6).
   useEscapeClose(true, onClose);
@@ -1036,11 +1026,7 @@ export function DayClosePopup({
       >
         <div className={`${mode === "today" ? "mb-2" : "mb-3"} flex items-center justify-between`}>
           <h2 className="text-lg font-bold text-ink">
-            {mode === "close"
-              ? isPastDay
-                ? `Shift Close — ${dateLabel}`
-                : "Shift Close"
-              : "My Today"}
+            {mode === "close" ? "Shift Close" : "My Today"}
           </h2>
           <DialogCloseButton
             onClose={onClose}
@@ -1067,21 +1053,18 @@ export function DayClosePopup({
                 easy={data.easy}
                 ownCounterNo={counterNo}
                 manageAll={manageCounter}
-                targetCountId={countId ?? null}
                 heldBillsPending={heldBillsPending}
                 onOpenHeldBills={onOpenHeldBills}
                 onClosed={(closed) => {
                   void load();
-                  if (!isPastDay) {
-                    // Same screen (owner Dec 17): Session ON saaf,
-                    // Session OFF clear, opening float + Open
-                    // Session button yahin — popup band nahi hota.
-                    setClosedSession(closed);
-                    onShiftClosed?.(closed);
-                  }
+                  // Same screen (owner Dec 17): Session ON saaf,
+                  // Session OFF clear, opening float + Open
+                  // Session button yahin — popup band nahi hota.
+                  setClosedSession(closed);
+                  onShiftClosed?.(closed);
                 }}
               />
-              {closedSession && !isPastDay && (
+              {closedSession && (
                 <div className="mt-2 [&>section]:p-3 [&_.card-body]:mt-1">
                   <p className="mb-1.5 rounded-xl border border-line bg-raised px-3 py-1.5 text-sm font-extrabold text-ink">
                     Session OFF — open the next session with opening float
@@ -1102,8 +1085,8 @@ export function DayClosePopup({
               )}
             </div>
             <div>
-              <Card title={isPastDay ? `${dateLabel} Summary` : "Today's Summary"}>
-                <EasySummary bucket={data.consolidated} easy={data.easy} compact hideCards saleTitle={isPastDay ? `${dateLabel} Sale` : undefined} />
+              <Card title="Today's Summary">
+                <EasySummary bucket={data.consolidated} easy={data.easy} compact hideCards />
               </Card>
             </div>
           </div>
@@ -1640,273 +1623,6 @@ export function CashDrawerNote({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Previous shift closing first (owner Dec 25, 2026): a shift whose
-// Shift Close was forgotten stays open — NO auto-close, the system
-// never fills in the counted cash. When the next shift is started,
-// this closing step comes FIRST: the cashier sees the old day's
-// figures, counts the cash, writes the counted amount himself and
-// saves the closing through the normal Shift Close route. Only
-// then does the new session open (its float carried from that
-// closing). Oldest pending shift first, one at a time.
-// ---------------------------------------------------------------------------
-
-export interface PendingPreviousCloseInfo {
-  count_id: string;
-  business_date: string;
-  branch_id: string | null;
-  float_paisa: number;
-  expected_paisa: number;
-}
-
-function shiftDateLabel(iso: string): string {
-  return new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
-
-export function PreviousShiftCloseStep({
-  pending,
-  pendingCount,
-  counterNo,
-  branchId,
-  blind,
-  manageCounter = false,
-  canClearStuck = false,
-  currentSessionOpen = false,
-  onClosed,
-}: {
-  pending: PendingPreviousCloseInfo;
-  /** How many previous shifts are still open, this one included. */
-  pendingCount: number;
-  counterNo: number;
-  /** Page picker value ("all" or a branch id). The pending
-   *  shift's own branch wins when the server reported one. */
-  branchId: string;
-  blind: boolean;
-  manageCounter?: boolean;
-  /** (Owner Dec 27, 2026) The owner-only one-click escape shows
-   *  only for the owner; the server enforces the same rule. */
-  canClearStuck?: boolean;
-  /** (Owner Dec 30, 2026) Today's session is already open
-   *  beside the old one (parallel rows): the step is offered
-   *  anyway — closing the old shift here never touches
-   *  today's session — and the heading says so instead of
-   *  claiming a new shift is waiting to open. */
-  currentSessionOpen?: boolean;
-  onClosed: (closed: { countedPaisa: number; nextFloatPaisa: number | null }) => void;
-}) {
-  const [countedRs, setCountedRs] = useState("");
-  const [depositRs, setDepositRs] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [clearArmed, setClearArmed] = useState(false);
-  const [clearBusy, setClearBusy] = useState(false);
-  const countedPaisa = countedRs.trim() === "" ? null : rupeesToPaisa(countedRs);
-
-  async function clearStuckShift() {
-    setErr(null);
-    setClearBusy(true);
-    try {
-      const res = await apiPost<{
-        count: EasyCount;
-        cleared_count_ids: string[];
-      }>("/api/retail/day-close/session", {
-        action: "clear_stuck",
-        countId: pending.count_id,
-      });
-      try {
-        window.dispatchEvent(new Event(RETAIL_DAY_CLOSE_COMPLETED_EVENT));
-      } catch {
-        /* voice is best-effort */
-      }
-      onClosed({
-        countedPaisa: res.count.counted_cash_paisa,
-        nextFloatPaisa: res.count.next_float_paisa ?? null,
-      });
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "This shift could not be cleared. Try again.");
-      setClearArmed(false);
-    } finally {
-      setClearBusy(false);
-    }
-  }
-
-  async function closePreviousShift() {
-    setErr(null);
-    if (countedPaisa === null || countedPaisa < 0) {
-      setErr("First count the cash in the drawer, then write the amount here.");
-      return;
-    }
-    const depositPaisa = depositRs.trim() === "" ? 0 : (rupeesToPaisa(depositRs) ?? -1);
-    if (depositPaisa < 0) {
-      setErr("Write a valid bank deposit amount, or leave it empty.");
-      return;
-    }
-    if (depositPaisa > countedPaisa) {
-      setErr("Bank deposit cannot be more than the counted cash.");
-      return;
-    }
-    setBusy(true);
-    try {
-      const body = {
-        businessDate: pending.business_date,
-        counterNo,
-        manageCounter,
-        // (Owner Dec 27, 2026) Close THIS row — the one on screen.
-        countId: pending.count_id,
-        ...(pending.branch_id
-          ? { branchId: pending.branch_id }
-          : branchId !== "all"
-            ? { branchId }
-            : {}),
-        countedCashPaisa: countedPaisa,
-        depositPaisa,
-      };
-      const res = blind
-        ? await apiPost<{ count: EasyCount }>("/api/retail/day-close/cash-counts", body)
-        : await apiPost<{ count: EasyCount }>("/api/retail/day-close/close", body);
-      try {
-        window.dispatchEvent(new Event(RETAIL_DAY_CLOSE_COMPLETED_EVENT));
-      } catch {
-        /* voice is best-effort */
-      }
-      onClosed({
-        countedPaisa: res.count.counted_cash_paisa,
-        nextFloatPaisa: res.count.next_float_paisa ?? null,
-      });
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "The previous shift could not be closed. Try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div>
-      <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-base font-bold text-ink">
-        A previous shift is still open — {tillLabel(counterNo)}&apos;s shift of{" "}
-        {shiftDateLabel(pending.business_date)} was never closed.{" "}
-        {currentSessionOpen
-          ? "Close it here whenever you are ready — today's session stays open and is not affected."
-          : "It does not stop today's work: the new session below can open now, and this shift can be closed here at any time. Its cash stays in its own account."}
-        {pendingCount > 1
-          ? ` ${pendingCount} previous shifts are waiting — oldest first.`
-          : ""}
-      </p>
-      <div className="mt-3">
-        <Row label="Opening float" value={formatPaisa(pending.float_paisa)} compact />
-        <Row label="Cash you should have" value={formatPaisa(pending.expected_paisa)} strong compact />
-      </div>
-      <ol className="mt-3 flex flex-col gap-3">
-        <li className="flex gap-3">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-sm font-bold text-white">1</span>
-          <p className="pt-0.5 text-base text-ink">
-            <strong>Count the cash</strong> in the drawer for that shift.
-          </p>
-        </li>
-        <li className="flex gap-3">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-sm font-bold text-white">2</span>
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="text-sm text-muted">
-              <strong className="text-ink">Write the counted cash here</strong> (Rs)
-              <input
-                className={inputCls}
-                type="text"
-                inputMode="decimal"
-                placeholder="Count the drawer"
-                value={countedRs}
-                autoFocus
-                onChange={(e) => setCountedRs(e.target.value)}
-                aria-label="Counted cash for the previous shift in rupees"
-              />
-            </label>
-            <label className="text-sm text-muted">
-              Bank deposit (Rs, if any)
-              <input
-                className={inputCls}
-                type="text"
-                inputMode="decimal"
-                placeholder="0"
-                value={depositRs}
-                onChange={(e) => setDepositRs(e.target.value)}
-                aria-label="Bank deposit from the counted cash in rupees"
-              />
-            </label>
-          </div>
-        </li>
-        <li className="flex gap-3">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-sm font-bold text-white">3</span>
-          <div className="pt-0.5">
-            <button
-              type="button"
-              className={btnCls}
-              disabled={busy}
-              onClick={() => void closePreviousShift()}
-            >
-              {busy ? "Closing…" : "Shift Close — save this closing"}
-            </button>
-            {countedPaisa !== null && countedPaisa >= 0 && (
-              <DifferenceLine
-                countedPaisa={countedPaisa}
-                shouldHavePaisa={pending.expected_paisa}
-              />
-            )}
-          </div>
-        </li>
-      </ol>
-      {canClearStuck && (
-        <div className="mt-4 border-t border-line pt-3">
-          <p className="text-sm text-muted">
-            <strong className="text-ink">Owner — is this old shift stuck?</strong>{" "}
-            Clear it in one click at the cash it should have (
-            {formatPaisa(Math.max(pending.expected_paisa, 0))}). The day is
-            settled as it is, with no difference, and the clear is written in
-            the audit log. No counting is needed.
-          </p>
-          {clearArmed ? (
-            <div className="mt-2 flex flex-wrap gap-2">
-              <button
-                type="button"
-                className={btnCls}
-                disabled={clearBusy}
-                onClick={() => void clearStuckShift()}
-              >
-                {clearBusy ? "Clearing…" : "Yes, clear this shift"}
-              </button>
-              <button
-                type="button"
-                className={btnCls}
-                disabled={clearBusy}
-                onClick={() => setClearArmed(false)}
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              className={`${btnCls} mt-2`}
-              disabled={busy}
-              onClick={() => setClearArmed(true)}
-            >
-              Clear this stuck shift (owner)
-            </button>
-          )}
-        </div>
-      )}
-      {err && (
-        <p className="mt-3 rounded-xl border border-red-500/30 bg-red-500/[0.06] px-3 py-2 text-sm text-red-500">
-          {err}
-        </p>
-      )}
-    </div>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Session open/close (213, owner Dec 9: "session open close wala b
@@ -1943,7 +1659,7 @@ export function SessionCard({
   compact = false,
   onAlreadyOpen,
 }: {
-  /** Explicit business date (Day Close past-day settle, Dashboard).
+  /** Explicit business date (Day Close page, Dashboard).
    *  Omit for "today": the server then resolves the SHIFT date
    *  itself (tenant shift settings), so the card and the counter
    *  gate can never disagree between midnight and shift end —
@@ -1974,28 +1690,12 @@ export function SessionCard({
   const [floatRs, setFloatRs] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  // (Owner Dec 31, 2026 — easy-method order, superseding the
-  // Dec 25 close-first rule) Previous shifts still open are
-  // offered for closing in PreviousShiftCloseStep, but they no
-  // longer hide or block the open form below: the new session
-  // opens right away and each shift keeps its own hisaab.
-  const [pendingCloses, setPendingCloses] = useState<PendingPreviousCloseInfo[]>([]);
-  const [blindClose, setBlindClose] = useState(false);
-  const [canClearStuck, setCanClearStuck] = useState(false);
-  // (Owner Dec 31, 2026) This system's counter number vs the
-  // signed-in till: a different counter seat's login never
-  // opens a session on this machine (hisaab mix guard).
-  const [deviceMismatch, setDeviceMismatch] = useState<string | null>(null);
-  const [justClosed, setJustClosed] = useState<{
-    countedPaisa: number;
-    nextFloatPaisa: number | null;
-  } | null>(null);
   const onAlreadyOpenRef = useRef(onAlreadyOpen);
   onAlreadyOpenRef.current = onAlreadyOpen;
 
   const load = useCallback(async () => {
     try {
-      const query = new URLSearchParams({ counter: String(counterNo), device: String(readDeviceCounterNo()) });
+      const query = new URLSearchParams({ counter: String(counterNo) });
       if (date) query.set("date", date);
       if (branchId !== "all") query.set("branch", branchId);
       if (manageCounter) query.set("manage", "1");
@@ -2004,16 +1704,8 @@ export function SessionCard({
         counter_no?: number;
         suggested_float_paisa: number;
         opening_float_locked_paisa?: number | null;
-        pending_previous_close?: PendingPreviousCloseInfo[];
-        blind_close_enabled?: boolean;
-        can_clear_stuck?: boolean;
-        device_counter_mismatch?: string | null;
       }>(`/api/retail/day-close/session?${query.toString()}`);
-      setDeviceMismatch(res.device_counter_mismatch ?? null);
       if (typeof res.counter_no === "number") setServerCounterNo(res.counter_no);
-      setPendingCloses(res.pending_previous_close ?? []);
-      setBlindClose(res.blind_close_enabled === true);
-      setCanClearStuck(res.can_clear_stuck === true);
       setSession(res.session);
       if (res.session.state === "open") onAlreadyOpenRef.current?.(res.session.float_paisa);
       setSuggested(res.suggested_float_paisa ?? 0);
@@ -2037,7 +1729,6 @@ export function SessionCard({
         action: "open",
         ...(date ? { businessDate: date } : {}),
         counterNo: shownCounterNo,
-        deviceCounterNo: readDeviceCounterNo(),
         manageCounter,
         ...(branchId !== "all" ? { branchId } : {}),
         floatPaisa,
@@ -2060,7 +1751,6 @@ export function SessionCard({
         action: "reopen",
         ...(date ? { businessDate: date } : {}),
         counterNo: shownCounterNo,
-        deviceCounterNo: readDeviceCounterNo(),
         manageCounter,
         ...(branchId !== "all" ? { branchId } : {}),
         ...(floatPaisa !== undefined ? { floatPaisa } : {}),
@@ -2084,40 +1774,10 @@ export function SessionCard({
   }
   return (
     <Card title={`Session — ${tillLabel(shownCounterNo)}`}>
-      {deviceMismatch && (
-        <p className="mb-3 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-base font-bold text-red-600">
-          {deviceMismatch}
-        </p>
-      )}
       {session.state === "open" && (
         <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-base font-bold text-emerald-600">
           Session ON ✓ · Opening float {formatPaisa(session.float_paisa)}
           {session.opened_by_name ? ` · opened by ${session.opened_by_name}` : ""}
-        </p>
-      )}
-      {pendingCloses.length > 0 && (
-        <PreviousShiftCloseStep
-          pending={pendingCloses[0]}
-          pendingCount={pendingCloses.length}
-          counterNo={shownCounterNo}
-          branchId={branchId}
-          blind={blindClose}
-          manageCounter={manageCounter}
-          canClearStuck={canClearStuck}
-          currentSessionOpen={session.state === "open"}
-          onClosed={(closedInfo) => {
-            setJustClosed(closedInfo);
-            void load();
-            onChanged?.();
-          }}
-        />
-      )}
-      {justClosed && session.state !== "open" && (
-        <p className="mb-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-base font-bold text-emerald-600">
-          Previous shift closed ✓ · Counted {formatPaisa(justClosed.countedPaisa)}
-          {justClosed.nextFloatPaisa !== null
-            ? ` · Opening float for the new shift: ${formatPaisa(justClosed.nextFloatPaisa)}`
-            : ""}
         </p>
       )}
       {session.state === "closed" && (

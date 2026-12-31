@@ -20,8 +20,6 @@ import {
 import {
   fetchCashSession,
   fetchCounterDrawerExpected,
-  fetchPendingPreviousCloses,
-  forceClearStuckShift,
   openCashSession,
   reopenCashSession,
   resolveCloseBranchId,
@@ -39,7 +37,7 @@ import { currentShiftDate } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 import { autoClosePendingDays } from "@/lib/retail-pending-day-close-db";
 import { ensureTillCounterNo } from "@/lib/retail-till-identity-store";
-import { counterSeatMismatch, deviceCounterMismatch, pickTillCounterNo } from "@/lib/retail-device-counter";
+import { pickTillCounterNo } from "@/lib/retail-device-counter";
 
 // Session open/close (213, owner Dec 9: "session open close wala b
 // scene bnao float mn opening kr k phr session on ho hr day ka").
@@ -182,20 +180,13 @@ export async function GET(req: Request) {
       today: currentShiftDate(new Date(), shiftNow),
     });
   }).catch(() => {});
-  // (Owner Dec 31, 2026) Machine/login counter mismatch: the
-  // client reports this system's own counter number (?device=);
-  // when it names a different counter seat than the signed-in
-  // user's till, the card says so plainly instead of quietly
-  // showing — and opening — the other counter's bucket.
-  const deviceParam = params.get("device");
-  const deviceCounterNo =
-    deviceParam !== null && /^\d+$/.test(deviceParam) ? Number(deviceParam) : null;
-  const deviceMismatch = deviceCounterMismatch({
-    deviceCounterNo,
-    identityCounterNo: identity,
-    role,
-    manageCounter,
-  });
+  // (Owner Dec 31, 2026 — later order, supersedes the morning
+  // machine/login guard) Koi bhi counter ID kisi bhi counter
+  // system par login ho sakti hai, owner ID bhi counter par:
+  // the card always shows the SIGNED-IN account's own bucket
+  // (pickTillCounterNo = stored till identity), never the
+  // machine's number, so hisaab stays the account's own
+  // whichever system the person is standing at.
   const counter = pickTillCounterNo({
     identityCounterNo: identity,
     requestedCounterNo: counterNo,
@@ -210,23 +201,17 @@ export async function GET(req: Request) {
     resolved.mainBranchId,
   );
   const data = await withTenant(session.tenantId, async (client) => {
-    // (Owner Dec 25, 2026) Closing first, never auto-close: a
-    // previous shift that was never Shift-Closed is only
-    // REPORTED here — the session card shows that shift's
-    // closing screen first, the cashier counts and closes it
-    // himself, and only then can today's session open (the
-    // opening float then carries from that closing). Nothing is
-    // closed or filled in by the system.
-    const pendingPreviousClose = await fetchPendingPreviousCloses(
-      client,
-      { businessDate: date, counterNo: counter, branchId },
-    );
+    // (Owner Dec 31, 2026 — final order) No pending-shift
+    // reporting lives here any more: the Auto Close sweep
+    // above has already settled any forgotten shift of a past
+    // day (tagged "Auto closed"), so there is no pending list
+    // for this read to carry. Closed shifts stay readable in
+    // Counter History and the Daily Closing Report.
     const cashSession = await fetchCashSession(client, date, counter, branchId);
     const drawer = await fetchCounterDrawerExpected(client, date, counter, branchId);
     const settings = await fetchRetailCashSettings(client);
     const wave2 = await fetchRetailWave2Settings(client);
     return {
-      pending_previous_close: pendingPreviousClose,
       blind_close_enabled: wave2.retail_blind_close_enabled === true,
       session: cashSession,
       drawer,
@@ -252,14 +237,6 @@ export async function GET(req: Request) {
     date,
     counter_no: counter,
     branch_id: branchId,
-    // (Owner Dec 27, 2026) Only the owner gets the one-click
-    // "clear this stuck shift" escape in the session card.
-    can_clear_stuck: role === "owner",
-    // (Owner Dec 31, 2026) Non-null when this system's counter
-    // number and the signed-in till are different counter
-    // seats: the card shows the reason and no session opens
-    // from this machine under the wrong login.
-    device_counter_mismatch: deviceMismatch,
     ...data,
   });
 }
@@ -271,51 +248,14 @@ export async function POST(req: Request) {
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
   const action = body.action;
-  if (action !== "open" && action !== "reopen" && action !== "clear_stuck") {
-    return badRequest('action must be "open", "reopen" or "clear_stuck"');
+  if (action !== "open" && action !== "reopen") {
+    return badRequest('action must be "open" or "reopen"');
   }
-  if (action === "clear_stuck") {
-    // (Owner Dec 27, 2026) The owner's one-click escape for a
-    // previous shift that will not close: settles the exact stale
-    // row at its own drawer figure, no counting, no held-bill or
-    // float guard in the way. Owner role only — the server
-    // enforces it even if a screen shows the button wrongly.
-    const role = await sessionRole(session);
-    if (role !== "owner") {
-      return forbidden("Only the owner can clear a stuck shift.");
-    }
-    const countId =
-      typeof body.countId === "string" && body.countId !== "" ? body.countId : null;
-    if (!countId) return badRequest("countId is required");
-    try {
-      const outcome = await withTenant(session.tenantId, async (client) => {
-        const cleared = await forceClearStuckShift(
-          client,
-          session.tenantId,
-          session.userId,
-          countId,
-        );
-        if ("error" in cleared) return cleared;
-        await audit(client, session, "retail.session.clear_stuck", "retail_cash_count", countId, {
-          counter_no: cleared.count.counter_no,
-          branch_id: (cleared.count.branch_id as string | null) ?? null,
-          business_date: String(cleared.count.business_date).slice(0, 10),
-          counted_cash_paisa: cleared.count.counted_cash_paisa,
-          expected_cash_paisa: cleared.count.expected_cash_paisa,
-          cleared_count_ids: cleared.cleared_count_ids,
-        });
-        return cleared;
-      });
-      if ("error" in outcome) {
-        return NextResponse.json({ error: outcome.error }, { status: outcome.status });
-      }
-      return NextResponse.json(outcome);
-    } catch (err) {
-      const pg = pgErrorResponse(err);
-      if (pg) return pg;
-      throw err;
-    }
-  }
+  // (Owner Dec 31, 2026 — final order) The old one-click
+  // stuck-shift escape is removed with the rest of the pending
+  // handling: Auto Close settles a forgotten shift itself, so
+  // no screen and no endpoint clears a stuck shift by hand
+  // any more.
   const date =
     typeof body.businessDate === "string" && DATE_RE.test(body.businessDate)
       ? body.businessDate
@@ -343,44 +283,15 @@ export async function POST(req: Request) {
   const identity = await withTenant(session.tenantId, (client) =>
     ensureTillCounterNo(client, session.tenantId, session.userId),
   );
-  // Name/seat mismatch (owner Dec 19, 2026): a Counter 1 login
-  // must never open a Counter 3 session. Block plainly instead
-  // of mixing hisaab; the owner fixes the seat in Users (or the
-  // offline duplicate-account heal merges the two Counter 1s).
-  if (body.manageCounter !== true && (role === "cashier" || role === "counter")) {
-    const me = await withTenant(session.tenantId, async (client) => {
-      const r = await client.query<{ full_name: string | null; email: string | null }>(
-        "SELECT full_name, email FROM users WHERE id = $1",
-        [session.userId],
-      );
-      return r.rows[0] ?? null;
-    });
-    const mismatch = counterSeatMismatch({
-      name: me?.full_name,
-      email: me?.email,
-      identityCounterNo: identity,
-    });
-    if (mismatch) {
-      return NextResponse.json({ error: mismatch }, { status: 409 });
-    }
-  }
-  // (Owner Dec 31, 2026) Machine/login mismatch, enforced at
-  // the open itself: this system reports its own counter
-  // number (deviceCounterNo); a different counter seat's login
-  // never opens a session on this machine — the two counters'
-  // hisaab can never mix through one machine.
-  if (action === "open" || action === "reopen") {
-    const deviceMismatch = deviceCounterMismatch({
-      deviceCounterNo:
-        typeof body.deviceCounterNo === "number" ? body.deviceCounterNo : null,
-      identityCounterNo: identity,
-      role,
-      manageCounter: body.manageCounter === true,
-    });
-    if (deviceMismatch) {
-      return NextResponse.json({ error: deviceMismatch }, { status: 409 });
-    }
-  }
+  // (Owner Dec 31, 2026 — later order, supersedes BOTH older
+  // guards) Session open is NEVER refused for a machine/login
+  // or name/seat mismatch. Any counter ID may sign in on any
+  // counter system, and the owner ID may sign in on a counter
+  // too; the session simply opens in the SIGNED-IN account's
+  // own till bucket (pickTillCounterNo below = the stored till
+  // identity), so every session's hisaab stays its own and
+  // nothing mixes. The Dec 19 name/seat block and the Dec 31
+  // machine/login block are removed on this order.
   const counter = pickTillCounterNo({
     identityCounterNo: identity,
     requestedCounterNo: counterNo,
@@ -433,10 +344,10 @@ export async function POST(req: Request) {
       const settings = await fetchRetailCashSettings(client);
       // (Owner Dec 31, 2026 — Auto Close, default ON) The full
       // sweep runs first: a forgotten shift settles itself (at
-      // its own figure, tagged) and a still-pending day settles
-      // too, so the pending list stays clean. Explicit OFF = it
-      // simply stays pending; either way the new session below
-      // opens without waiting for it.
+      // its own figure, tagged) and a day still open after its
+      // shifts settles too, so no pending state ever forms.
+      // Explicit OFF = the sweep does nothing; either way the
+      // new session below opens without waiting for it.
       {
         const shiftSettings = await fetchShiftSettings(client);
         await autoClosePendingDays(client, {
@@ -447,10 +358,10 @@ export async function POST(req: Request) {
         });
       }
       // (Owner Dec 31, 2026 — easy-method order) No close-first
-      // check stands here any more: a still-open previous shift
-      // never blocks this opening. It stays pending on its own
-      // (the session card keeps offering its closing step) and
-      // its hisaab stays in its own session window.
+      // check stands here: a still-open previous shift never
+      // blocks this opening. The sweep above has settled it
+      // (Auto Close), and its hisaab stays in its own session
+      // window either way.
       if (action === "open") {
         // (235) Server enforces the last-close float — the client
         // lock is display only. When the setting is ON and a
