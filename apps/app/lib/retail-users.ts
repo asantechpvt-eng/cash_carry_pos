@@ -37,7 +37,6 @@ export interface RetailUserCreate {
   /** Null exactly when recordOnly is true — a record-only member has no role. */
   role: RetailMatrixRole | null;
   password: string;
-  pin: string | null;
   branchId: string | null;
   /** Record-only (owner order Dec 8, 2026): no login account is made —
    *  email/role/password are all empty and the route creates an inert
@@ -77,10 +76,10 @@ export interface RetailUserUpdate {
 }
 
 /** Parse POST /api/retail/users. Returns the cleaned fields or a
- *  plain error string (the route turns it into a 400). Password/PIN
+ *  plain error string (the route turns it into a 400). Password
  *  strength is checked by the route with the shared rules (password
- *  >= 4, PIN 4-6 digits via lib/pin) so the messages match the rest
- *  of the product; this parser only shapes the fields. */
+ *  >= 4) so the messages match the rest of the product; this parser
+ *  only shapes the fields. */
 export function parseRetailUserCreate(
   body: Record<string, unknown> | null | undefined,
 ): RetailUserCreate | { error: string } {
@@ -91,9 +90,9 @@ export function parseRetailUserCreate(
   const branchId = typeof body.branchId === "string" && body.branchId !== "" ? body.branchId : null;
   // Record-only (owner order Dec 8, 2026): "Create login account?"
   // unticked — just the name (and optional phone) is needed; there is
-  // no email, no role, no password and no PIN to validate.
+  // no email, no role and no password to validate.
   if (body.recordOnly === true) {
-    return { name, email: "", phone, role: null, password: "", pin: null, branchId, recordOnly: true };
+    return { name, email: "", phone, role: null, password: "", branchId, recordOnly: true };
   }
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   if (!isValidLoginUsername(email)) {
@@ -105,12 +104,11 @@ export function parseRetailUserCreate(
     };
   }
   const password = typeof body.password === "string" ? body.password : "";
-  const pin = typeof body.pin === "string" && body.pin !== "" ? body.pin : null;
-  return { name, email, phone, role: body.role, password, pin, branchId, recordOnly: false };
+  return { name, email, phone, role: body.role, password, branchId, recordOnly: false };
 }
 
 /** Parse PATCH /api/retail/users/[userId] — name + phone only. Role,
- *  PIN, password and active status have their own routes with their
+ *  password and active status have their own routes with their
  *  own gates, exactly like the staff family. */
 export function parseRetailUserUpdate(
   body: Record<string, unknown> | null | undefined,

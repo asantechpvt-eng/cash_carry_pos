@@ -237,7 +237,7 @@ export async function GET(req: Request) {
 // unitPricePaisa? }], payment: { method:
 // "cash" | "card" | "split" | "credit" | "jazzcash" | "easypaisa" |
 // "bank_transfer" | "cash_on_delivery", givenPaisa }, customerId?,
-// branchId?, counterNo?, discountPaisa?, rateType?, approvalPin?,
+// branchId?, counterNo?, discountPaisa?, rateType?, approvalPassword?,
 // paymentStatus? ("paid" | "unpaid" | "partial"), amountReceivedPaisa?,
 // salespersonName?, note?, saleDate? }
 // rateType: when omitted, a wholesale/distributor customer resolves
@@ -245,7 +245,7 @@ export async function GET(req: Request) {
 // resolved rate as both rate_type and rateType. "credit" requires a
 // customer, books the total to the credit ledger in the same
 // transaction, and enforces the customer's limit (409; a supervisor
-// approvalPin may approve an over-limit sale, never a zero limit).
+// approvalPassword may approve an over-limit sale, never a zero limit).
 // paymentStatus "unpaid" is the same credit flow under the
 // checkout's name (stored method 'credit'); "partial" is cash-only
 // with 0 < received < total, the remainder on credit.

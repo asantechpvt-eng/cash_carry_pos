@@ -22,7 +22,7 @@ import type { PoolClient } from "pg";
 import { audit, type SessionClaims } from "@/lib/api";
 import { cogsReport } from "@/lib/inventory";
 import { cogsPostingLines } from "@/lib/cogs-posting";
-import { verifySupervisorPin } from "@/lib/pin";
+import { verifySupervisorPassword } from "@/lib/approver";
 import { fail, isFailure, type ApiFailure } from "@/lib/till";
 
 export type { ApiFailure };
@@ -279,7 +279,7 @@ export async function reverseJournalEntry(
   client: PoolClient,
   session: SessionClaims,
   entryId: string,
-  opts: { pin?: string | null; requirePin: boolean; memo?: string },
+  opts: { password?: string | null; requirePassword: boolean; memo?: string },
 ): Promise<Record<string, unknown> | ApiFailure> {
   // (Mix3 A) Serialize reversals of one entry: the is_reversed
   // check below is check-then-insert with no unique index, so
@@ -308,15 +308,15 @@ export async function reverseJournalEntry(
     String(original.entry_date).slice(0, 10),
   );
   if (closed) return closed;
-  if (opts.requirePin) {
-    if (!opts.pin) {
+  if (opts.requirePassword) {
+    if (!opts.password) {
       return fail(402, {
-        error: "Reversing a posting requires the supervisor PIN",
+        error: "Reversing a posting requires the supervisor password",
         code: "APPROVAL_REQUIRED",
       });
     }
-    const approver = await verifySupervisorPin(client, opts.pin);
-    if (!approver) return fail(401, { error: "Incorrect supervisor PIN" });
+    const approver = await verifySupervisorPassword(client, opts.password);
+    if (!approver) return fail(401, { error: "Incorrect supervisor password" });
   }
   const today = await todayPkt(client);
   const mirror = await insertJournalEntry(client, session, {

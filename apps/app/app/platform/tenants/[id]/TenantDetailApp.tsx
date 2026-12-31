@@ -54,9 +54,9 @@ interface AuditRow {
 }
 interface StaffRow {
   id: string; name: string; email: string | null; role: string | null;
-  is_active: boolean; pin_set: boolean; created_at: string;
+  is_active: boolean; created_at: string;
 }
-type StaffAction = "deactivate" | "reactivate" | "reset_password" | "reset_pin";
+type StaffAction = "deactivate" | "reactivate" | "reset_password";
 
 function fmtSubDate(iso: string): string {
   const d = new Date(`${iso}T00:00:00`);
@@ -246,11 +246,11 @@ export default function TenantDetailApp({ tenantId, adminName, adminEmail }: { t
 
   // Staff management: AsanTech creates and manages every staff
   // account for the restaurant (the restaurant does nothing). The
-  // list never carries hashes — pin_set is a boolean from the API.
+  // list never carries hashes.
   const [staff, setStaff] = useState<StaffRow[] | null>(null);
   const [staffBusy, setStaffBusy] = useState(false);
   const [staffForm, setStaffForm] = useState({
-    name: "", email: "", role: "cashier" as StaffRole, password: "", pin: "",
+    name: "", email: "", role: "cashier" as StaffRole, password: "",
   });
   const [pendingAction, setPendingAction] = useState<{
     userId: string; action: StaffAction;
@@ -264,7 +264,7 @@ export default function TenantDetailApp({ tenantId, adminName, adminEmail }: { t
   // notice/error replaces it. Never persisted, never logged; the
   // audit trail records only the reset action itself.
   const [resetEcho, setResetEcho] = useState<{
-    name: string; kind: "password" | "PIN"; value: string;
+    name: string; kind: "password"; value: string;
   } | null>(null);
   const [echoCopied, setEchoCopied] = useState(false);
 
@@ -314,12 +314,11 @@ export default function TenantDetailApp({ tenantId, adminName, adminEmail }: { t
           email: staffForm.email,
           role: staffForm.role,
           password: staffForm.password,
-          pin: staffForm.pin || undefined,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error ?? "Staff create failed");
-      setStaffForm({ name: "", email: "", role: staffForm.role, password: "", pin: "" });
+      setStaffForm({ name: "", email: "", role: staffForm.role, password: "" });
       setNotice("Staff account created — they can sign in straight away");
       await Promise.all([loadStaff(), load()]);
     } catch (e) {
@@ -342,10 +341,7 @@ export default function TenantDetailApp({ tenantId, adminName, adminEmail }: { t
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             action,
-            value:
-              action === "reset_password" || action === "reset_pin"
-                ? submittedValue
-                : undefined,
+            value: action === "reset_password" ? submittedValue : undefined,
           }),
         },
       );
@@ -354,14 +350,14 @@ export default function TenantDetailApp({ tenantId, adminName, adminEmail }: { t
       setPendingAction(null);
       setResetValue("");
       await Promise.all([loadStaff(), load()]);
-      if (action === "reset_password" || action === "reset_pin") {
+      if (action === "reset_password") {
         // One-time echo card (Staff card, below) replaces the plain
         // success line for resets — the admin copies the value from
         // here to hand to the restaurant; it is never shown again.
         setEchoCopied(false);
         setResetEcho({
           name: user.name,
-          kind: action === "reset_password" ? "password" : "PIN",
+          kind: "password",
           value: submittedValue,
         });
       } else {
@@ -754,10 +750,8 @@ export default function TenantDetailApp({ tenantId, adminName, adminEmail }: { t
           {resetEcho && (
             <div className="mt-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3.5 shadow-sm">
               <p className="text-sm font-medium text-emerald-200">
-                {resetEcho.kind === "password" ? "Password" : "PIN"} reset
-                for {resetEcho.name} — here is the new{" "}
-                {resetEcho.kind === "password" ? "password" : "PIN"} to
-                hand over:
+                Password reset for {resetEcho.name} — here is the new
+                password to hand over:
               </p>
               <div className="mt-2.5 flex flex-wrap items-center gap-3">
                 <code className="select-all rounded-lg bg-inset px-3.5 py-2 font-mono text-xl font-semibold tracking-wide text-ink field-inset">
@@ -798,9 +792,6 @@ export default function TenantDetailApp({ tenantId, adminName, adminEmail }: { t
                       <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${user.is_active ? "bg-emerald-500/12 text-emerald-300 ring-emerald-400/25" : "bg-red-500/12 text-red-300 ring-red-400/25"}`}>
                         {user.is_active ? "Active" : "Deactivated"}
                       </span>
-                      <span className="text-xs text-muted">
-                        {user.pin_set ? "PIN set" : "No PIN"}
-                      </span>
                       <span className="ml-auto flex flex-wrap gap-1.5">
                         {user.is_active ? (
                           <button
@@ -826,13 +817,6 @@ export default function TenantDetailApp({ tenantId, adminName, adminEmail }: { t
                         >
                           Reset password
                         </button>
-                        <button
-                          className={btnGhostCls}
-                          disabled={staffBusy}
-                          onClick={() => { setPendingAction({ userId: user.id, action: "reset_pin" }); setResetValue(""); setResetEcho(null); }}
-                        >
-                          Reset PIN
-                        </button>
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs text-muted">{user.email ?? "—"}</p>
@@ -848,7 +832,7 @@ export default function TenantDetailApp({ tenantId, adminName, adminEmail }: { t
                           </p>
                         )}
                         {action === "reactivate" && (
-                          <p className="text-sm">Reactivate {user.name}? Sign-in will work again with their existing password and PIN.</p>
+                          <p className="text-sm">Reactivate {user.name}? Sign-in will work again with their existing password.</p>
                         )}
                         {action === "reset_password" && (
                           <Field label={`New password for ${user.name} (min 4 characters)`}>
@@ -862,26 +846,12 @@ export default function TenantDetailApp({ tenantId, adminName, adminEmail }: { t
                             />
                           </Field>
                         )}
-                        {action === "reset_pin" && (
-                          <Field label={`New PIN for ${user.name} (1–6 digits)`}>
-                            <input
-                              className={inputCls}
-                              type="text"
-                              inputMode="numeric"
-                              autoComplete="off"
-                              value={resetValue}
-                              onChange={(e) => setResetValue(e.target.value)}
-                              placeholder="e.g. 2468"
-                            />
-                          </Field>
-                        )}
                         <div className="mt-2 flex gap-2">
                           <button
                             className={action === "deactivate" ? btnDangerCls : btnCls}
                             disabled={
                               staffBusy ||
-                              (action === "reset_password" && resetValue.length < 4) ||
-                              (action === "reset_pin" && !/^\d{1,6}$/.test(resetValue))
+                              (action === "reset_password" && resetValue.length < 4)
                             }
                             onClick={() => void runStaffAction(user)}
                           >
@@ -921,9 +891,6 @@ export default function TenantDetailApp({ tenantId, adminName, adminEmail }: { t
               <Field label="Password (min 4 characters)">
                 <input className={inputCls} type="text" autoComplete="off" value={staffForm.password} onChange={(e) => setStaffForm({ ...staffForm, password: e.target.value })} placeholder="Set their starting password" />
               </Field>
-              <Field label="PIN (optional, 1–6 digits)">
-                <input className={inputCls} inputMode="numeric" value={staffForm.pin} onChange={(e) => setStaffForm({ ...staffForm, pin: e.target.value })} placeholder="Can also be set later" />
-              </Field>
             </div>
             <div className="mt-3">
               <button
@@ -932,8 +899,7 @@ export default function TenantDetailApp({ tenantId, adminName, adminEmail }: { t
                   staffBusy ||
                   !staffForm.name.trim() ||
                   !staffForm.email.trim() ||
-                  staffForm.password.length < 4 ||
-                  (staffForm.pin !== "" && !/^\d{1,6}$/.test(staffForm.pin))
+                  staffForm.password.length < 4
                 }
                 onClick={() => void addStaff()}
               >

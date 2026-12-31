@@ -275,12 +275,12 @@ test("B5: offline movement/session-close without counter parks, never Counter 1"
   assert.ok(!sync.includes("if (v === null || v === undefined) return 1;"));
 });
 
-test("B6: void route role gate — till seats only, tick + PIN unchanged", () => {
+test("B6: void route role gate — till seats only, tick + password approval unchanged", () => {
   const route = read("../app/api/retail/sales/[id]/void/route.ts");
   assert.ok(route.includes('const ROLES = ["owner", "supervisor", "cashier"]'));
   const roleAt = route.indexOf("requireRole(session, [...ROLES])");
   const permAt = route.indexOf('requirePermission(session, "void_bill")');
   assert.ok(roleAt > 0, "requireRole enforced");
   assert.ok(permAt > roleAt, "void_bill tick still checked after role");
-  assert.ok(route.includes("verifySupervisorPin"), "PIN approval unchanged");
+  assert.ok(route.includes("verifySupervisorPassword"), "password approval unchanged");
 });

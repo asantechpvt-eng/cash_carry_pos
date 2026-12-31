@@ -152,7 +152,7 @@ test("batch (b): a 409 opens the checkout modal armed UNPAID with the supervisor
 test("batch (b): completeCheckoutSale honours the override in validation, body and notice", () => {
   assert.match(
     counterApp,
-    /const completeCheckoutSale = async \(\s*approvalPin\?: string,\s*overrides\?: \{/,
+    /const completeCheckoutSale = async \(\s*approvalPassword\?: string,\s*overrides\?: \{/,
   );
   assert.match(counterApp, /const effStatus: CheckoutPaymentStatus =/);
   assert.match(counterApp, /const effMethod: CounterTender =/);

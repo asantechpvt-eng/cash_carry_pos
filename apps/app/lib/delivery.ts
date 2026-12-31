@@ -15,7 +15,7 @@
 // transition for a settled day is refused (see transitionAssignment).
 import type { PoolClient } from "pg";
 import { audit, type SessionClaims } from "@/lib/api";
-import { verifySupervisorPin } from "@/lib/pin";
+import { verifySupervisorPassword } from "@/lib/approver";
 import { fail, type ApiFailure } from "@/lib/till";
 import {
   notifyRiderAssigned,
@@ -332,7 +332,7 @@ export async function getSettlement(
 export async function settleRiderDay(
   client: PoolClient,
   session: SessionClaims,
-  args: { branchId: string; riderUserId: string; tradingDay: string; pin: string },
+  args: { branchId: string; riderUserId: string; tradingDay: string; password: string },
 ): Promise<Record<string, unknown> | ApiFailure> {
   const branch = await client.query(
     "SELECT id FROM branches WHERE id = $1 AND is_active = true",
@@ -356,8 +356,8 @@ export async function settleRiderDay(
       settlement: existing,
     });
   }
-  const approver = await verifySupervisorPin(client, args.pin);
-  if (!approver) return fail(401, { error: "Incorrect supervisor PIN" });
+  const approver = await verifySupervisorPassword(client, args.password);
+  if (!approver) return fail(401, { error: "Incorrect supervisor password" });
 
   const figures = await computeRiderDay(client, args.branchId, args.riderUserId, args.tradingDay);
   const inserted = await client.query(

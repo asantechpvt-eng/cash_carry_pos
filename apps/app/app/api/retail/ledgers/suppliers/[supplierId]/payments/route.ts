@@ -393,7 +393,7 @@ export async function DELETE(req: Request, { params }: Ctx) {
           client,
           session,
           row.journal_entry_id,
-          { requirePin: false, memo: "Supplier payment deleted — reversal" },
+          { requirePassword: false, memo: "Supplier payment deleted — reversal" },
         );
         if (isFailure(reversal)) throw new MoneyJournalError(reversal);
       }

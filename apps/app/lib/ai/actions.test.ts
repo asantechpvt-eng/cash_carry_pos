@@ -42,15 +42,15 @@ test("registry: v1 catalogue is complete and well-formed", () => {
   for (const def of ACTION_REGISTRY) {
     assert.ok(def.roles.length > 0, `${def.id} needs roles`);
     if (!def.mutating) {
-      assert.equal(def.pinRequired, false, `${def.id}: read actions never need PIN`);
+      assert.equal(def.pinRequired, false, `${def.id}: read actions never need a PIN step`);
     }
   }
 });
 
-test("registry: storefront toggle is owner-only + PIN (mirrors the Settings screen)", () => {
+test("registry: storefront toggle is owner-only (mirrors the Settings screen)", () => {
   const def = getActionDef("settings.storefront_toggle");
   assert.deepEqual(def?.roles, ["owner"]);
-  assert.equal(def?.pinRequired, true);
+  assert.equal(def?.pinRequired, false);
   assert.equal(def?.mutating, true);
 });
 

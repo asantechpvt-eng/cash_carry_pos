@@ -11,7 +11,7 @@
 //  - Owner additionally: role changes and device registration (the
 //    device key is shown once, at registration).
 //  - NOBODY sees salary data here — pay stays in Payroll & HR
-//    (owner-only + PIN) exactly as before.
+//    (owner-only) exactly as before.
 // Attendance days carry their source honestly: Machine (fingerprint
 // feed), Manual (hand-added, with who), Corrected (a manager/owner
 // fix over the original — the raw punches stay listed as evidence).
@@ -271,8 +271,9 @@ export default function StaffApp() {
 // Register a new staff member in-tenant. The role options are the
 // ones the SERVER says this actor may create (owner: every canonical
 // role; manager: cashier/waiter/kitchen/rider only) — the API
-// enforces the same matrix. The PIN is set here and never shown
-// again; the staff code is assigned automatically by the database.
+// enforces the same matrix. The password is set here and never
+// shown again; the staff code is assigned automatically by the
+// database.
 function AddStaffCard({ myRole, branches, creatableRoles, businessType, onCreated }: {
   myRole: string;
   branches: { id: string; name: string }[];
@@ -287,7 +288,6 @@ function AddStaffCard({ myRole, branches, creatableRoles, businessType, onCreate
   const [role, setRole] = useState("");
   const [branchId, setBranchId] = useState("");
   const [password, setPassword] = useState("");
-  const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -314,20 +314,20 @@ function AddStaffCard({ myRole, branches, creatableRoles, businessType, onCreate
   async function create() {
     setBusy(true); setError(null); setDone(null);
     try {
-      const d = await api<{ staff: { full_name: string; staff_code: string | null; pin_set: boolean; section_name: string | null } }>("/api/staff", {
+      const d = await api<{ staff: { full_name: string; staff_code: string | null; section_name: string | null } }>("/api/staff", {
         method: "POST",
         body: JSON.stringify({
           name, email, phone: phone || undefined, role: chosenRole,
-          branchId: branchId || undefined, password, pin: pin || undefined,
+          branchId: branchId || undefined, password,
           sectionId: isSectionStaff ? sectionId : undefined,
         }),
       });
       setDone(
         `${d.staff.full_name} added${d.staff.staff_code ? ` — staff code ${d.staff.staff_code}` : ""}` +
         `${d.staff.section_name ? ` — Section Staff for ${d.staff.section_name}` : ""}. ` +
-        `Share the login password${d.staff.pin_set ? " and PIN" : ""} with them directly — neither is shown again.`,
+        `Share the login password with them directly — it is not shown again.`,
       );
-      setName(""); setEmail(""); setPhone(""); setPassword(""); setPin(""); setSectionId("");
+      setName(""); setEmail(""); setPhone(""); setPassword(""); setSectionId("");
       onCreated();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not add the staff member");
@@ -365,7 +365,6 @@ function AddStaffCard({ myRole, branches, creatableRoles, businessType, onCreate
               </Field>
             )}
             <Field label="Login password"><input type="password" className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 4 characters" /></Field>
-            <Field label="PIN (set now)"><input inputMode="numeric" className={inputCls} value={pin} onChange={(e) => setPin(e.target.value)} placeholder="1–6 digits" /></Field>
             <button className={btnCls} disabled={busy || !name || !email || password.length < 4 || (isSectionStaff && !sectionId)} onClick={() => void create()}>
               Add member
             </button>
@@ -386,12 +385,12 @@ function AddStaffCard({ myRole, branches, creatableRoles, businessType, onCreate
               ? isRetailFamilyBusinessType(businessType)
                 ? "As manager you can add cashier, rider, purchaser and Section Staff. Owner and accountant accounts are created by the owner."
                 : "As manager you can add cashier, waiter, kitchen, rider, purchaser and Section Staff. Owner and accountant accounts are created by the owner."
-              : "The staff code is assigned automatically. The PIN can be reset later from the member's detail."}
+              : "The staff code is assigned automatically. The password can be reset later from the member's detail."}
           </p>
         </>
       ) : (
         <p className="text-sm text-muted">
-          Register a new member with their role, login and PIN — they can sign in right away.
+          Register a new member with their role and login — they can sign in right away.
         </p>
       )}
     </Card>
@@ -454,7 +453,7 @@ function StaffDetail({ userId, myRole, myId, businessType, onBack }: {
 
   const [roleSel, setRoleSel] = useState("");
   const [deviceId, setDeviceId] = useState("");
-  const [pinInput, setPinInput] = useState("");
+  const [passwordInput, setPasswordInput] = useState("");
   // Inventory section assignment (069, desi pack). The sections
   // endpoint only exists for desi tenants — elsewhere it 403s and
   // the editor simply never renders.
@@ -542,17 +541,17 @@ function StaffDetail({ userId, myRole, myId, businessType, onBack }: {
     } finally { setBusy(false); }
   }
 
-  async function resetPin() {
-    if (!/^\d{1,6}$/.test(pinInput)) { setError("PIN must be 1–6 digits"); return; }
+  async function resetPassword() {
+    if (passwordInput.length < 4) { setError("Password must be at least 4 characters"); return; }
     setBusy(true); setError(null); setNotice(null);
     try {
-      await api(`/api/staff/${userId}/pin`, {
-        method: "PUT", body: JSON.stringify({ pin: pinInput }),
+      await api(`/api/staff/${userId}/password`, {
+        method: "PUT", body: JSON.stringify({ password: passwordInput }),
       });
-      setPinInput("");
-      setNotice("PIN reset — the new PIN is set (it is never shown again). Tell the member directly.");
+      setPasswordInput("");
+      setNotice("Password reset — the new password is set (it is never shown again). Tell the member directly.");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "PIN reset failed");
+      setError(e instanceof Error ? e.message : "Password reset failed");
     } finally { setBusy(false); }
   }
 
@@ -691,12 +690,12 @@ function StaffDetail({ userId, myRole, myId, businessType, onBack }: {
         <Card title="Account">
           <div className="flex flex-wrap items-end gap-3">
             {canManageStaffMember(myRole, staff.role_name) && (
-              <Field label="Reset PIN">
+              <Field label="Reset password">
                 <span className="flex gap-2">
-                  <input inputMode="numeric" className={inputCls} value={pinInput}
-                    onChange={(e) => setPinInput(e.target.value)} placeholder="New PIN (1–6 digits)" />
-                  <button className={btnGhostCls} disabled={busy || !/^\d{1,6}$/.test(pinInput)} onClick={() => void resetPin()}>
-                    Reset PIN
+                  <input type="password" className={inputCls} value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)} placeholder="New password (at least 4 characters)" />
+                  <button className={btnGhostCls} disabled={busy || passwordInput.length < 4} onClick={() => void resetPassword()}>
+                    Reset password
                   </button>
                 </span>
               </Field>
@@ -708,7 +707,7 @@ function StaffDetail({ userId, myRole, myId, businessType, onBack }: {
             )}
           </div>
           <p className="mt-2 text-xs text-muted">
-            PINs are set only — never displayed. Deactivation blocks sign-in immediately.
+            Passwords are set only — never displayed. Deactivation blocks sign-in immediately.
             {myRole === "supervisor" && (isRetailFamilyBusinessType(businessType)
               ? " As manager you can do this for cashier, rider, purchaser and Section Staff accounts."
               : " As manager you can do this for cashier, waiter, kitchen and rider accounts.")}
@@ -807,10 +806,8 @@ interface AdvanceRow {
 }
 
 // Advances on the staff detail — OWNER ONLY, and the endpoint behind
-// it additionally demands a PIN-verified session (the payroll money
-// posture). The manager never sees this block: attendance is the
-// manager's domain, pay is not. If the owner's session has not been
-// PIN-unlocked, the block says so instead of failing silently.
+// it is owner-only (the payroll money posture). The manager never
+// sees this block: attendance is the manager's domain, pay is not.
 function AdvancesBlock({ userId }: { userId: string }) {
   const [view, setView] = useState<{
     advances: AdvanceRow[]; outstanding_paisa: number;
@@ -834,8 +831,8 @@ function AdvancesBlock({ userId }: { userId: string }) {
     <Card title="Advances">
       {denied ? (
         <p className="text-sm text-muted">
-          Advances are money data — they need a PIN-verified owner session. Unlock with your PIN
-          (Payroll &amp; HR) and this block will load. ({denied})
+          Advances are money data — they are visible to the owner only.
+          ({denied})
         </p>
       ) : !view ? (
         <p className="text-sm text-muted">Loading…</p>
@@ -943,8 +940,7 @@ function RiderWorkBlock({ userId, month }: { userId: string; month: string }) {
 // decides the same queue from the leaves tab in Payroll & HR.
 // Approving writes 'leave' attendance rows for the covered dates
 // (the route skips days already worked). A rejection needs its
-// reason — the requester sees it on My Requests. The decider's
-// session must be PIN-verified, like every payroll decision.
+// reason — the requester sees it on My Requests.
 function LeaveRequestsTab({ onDecided }: { onDecided: () => void }) {
   const [leaves, setLeaves] = useState<LeaveRequestRow[]>([]);
   const [decideReason, setDecideReason] = useState("");

@@ -2,7 +2,7 @@
 
 // Payroll & HR (Phase 10, M14). Employees are the tenant's login users
 // with an HR profile. The salary sheet is computed by the server from
-// the recorded attendance + adjustments; finalizing (supervisor PIN)
+// the recorded attendance + adjustments; finalizing (supervisor password)
 // freezes it and posts it into the accounting books.
 
 import Link from "next/link";
@@ -415,7 +415,6 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
   const [newPhone, setNewPhone] = useState("");
   const [newRole, setNewRole] = useState("");
   const [newPassword, setNewPassword] = useState("");
-  const [newPin, setNewPin] = useState("");
   const [editing, setEditing] = useState<Employee | null>(null);
   const [salary, setSalary] = useState("");
   const [designation, setDesignation] = useState("");
@@ -477,7 +476,7 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
 
   function resetAddForm() {
     setNewName(""); setNewEmail(""); setNewPhone("");
-    setNewPassword(""); setNewPin("");
+    setNewPassword("");
     setCreateLogin(true);
     setDesignation(""); setSalary(""); setDailyRate("");
     setBasis("30"); setStatus("active"); setCommission("0");
@@ -619,7 +618,6 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
       if (!newEmail.trim()) { setError("Enter the login email"); return; }
       if (!newRole) { setError("Choose a role"); return; }
       if (newPassword.length < 4) { setError("Password must be at least 4 characters"); return; }
-      if (newPin && !/^\d{1,6}$/.test(newPin)) { setError("PIN must be 1–6 digits"); return; }
     }
     const validationError = profileValidationError();
     if (validationError) { setError(validationError); return; }
@@ -634,7 +632,6 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
               phone: newPhone.trim() || null,
               role: newRole,
               password: newPassword,
-              pin: newPin || null,
             }
           : {
               name: newName.trim(),
@@ -810,9 +807,6 @@ function EmployeesTab({ employees, reload, setError, setNotice, retail = false, 
               </Field>
               <Field label="Password" hint="At least 4 characters — the staff member logs in with this.">
                 <input className={inputCls} type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
-              </Field>
-              <Field label="PIN (optional)" hint="1–6 digits for till approvals. Leave blank for none.">
-                <input className={inputCls} value={newPin} onChange={(e) => setNewPin(e.target.value)} inputMode="numeric" placeholder="e.g. 1234" />
               </Field>
             </>
           )}
@@ -1538,7 +1532,7 @@ function AttendanceTab({ employees, setError, setNotice, easy = false }: {
   const [date, setDate] = useState(todayStr());
   const [records, setRecords] = useState<AttRecord[]>([]);
   const [marks, setMarks] = useState<Record<string, string>>({});
-  const [pin, setPin] = useState("");
+  const [password, setPassword] = useState("");
   const [scan, setScan] = useState("");
   const [settings, setSettings] = useState<PayrollSettingsData | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1577,11 +1571,11 @@ function AttendanceTab({ employees, setError, setNotice, easy = false }: {
   }
 
   async function punch(body: { userId?: string; staffCode?: string; action?: "in" | "out" }) {
-    if (!pin) { setError("Enter the supervisor PIN to punch staff in/out"); return; }
+    if (!password) { setError("Enter the supervisor password to punch staff in/out"); return; }
     setBusy(true); setError(null); setNotice(null);
     try {
       const d = await api<{ action: string; full_name: string }>("/api/payroll/attendance/punch", {
-        method: "POST", body: JSON.stringify({ ...body, pin }),
+        method: "POST", body: JSON.stringify({ ...body, password }),
       });
       setNotice(`${d.full_name} — punched ${d.action === "in" ? "IN" : "OUT"}`);
       setScan("");
@@ -1687,11 +1681,11 @@ function AttendanceTab({ employees, setError, setNotice, easy = false }: {
         </div>
         {isToday && (
           <div className="mt-3 flex flex-wrap items-end gap-3 rounded-xl border border-line bg-inset/40 p-3">
-            <Field label="Supervisor PIN" hint="Type the PIN once, then press IN or OUT next to the name.">
+            <Field label="Supervisor password" hint="Type the password once, then press IN or OUT next to the name.">
               <input
-                type="password" inputMode="numeric" className={`${inputCls} w-40`}
-                value={pin} onChange={(e) => setPin(e.target.value)}
-                placeholder="PIN" autoComplete="off"
+                type="password" className={`${inputCls} w-40`}
+                value={password} onChange={(e) => setPassword(e.target.value)}
+                placeholder="Password" autoComplete="off"
               />
             </Field>
             <Field label="Staff card" hint="Or scan the staff card — first scan IN, second scan OUT.">
@@ -1800,11 +1794,11 @@ function AttendanceTab({ employees, setError, setNotice, easy = false }: {
       </div>
       {isToday && (
         <div className="mt-3 flex flex-wrap items-end gap-3 rounded-xl border border-line bg-inset/40 p-3">
-          <Field label="Supervisor PIN (to punch staff)">
+          <Field label="Supervisor password (to punch staff)">
             <input
-              type="password" inputMode="numeric" className={`${inputCls} w-40`}
-              value={pin} onChange={(e) => setPin(e.target.value)}
-              placeholder="PIN" autoComplete="off"
+              type="password" className={`${inputCls} w-40`}
+              value={password} onChange={(e) => setPassword(e.target.value)}
+              placeholder="Password" autoComplete="off"
             />
           </Field>
           <Field label="Scan employee card" hint="Scan the barcode card, or type the staff code and press Enter — first scan IN, second scan OUT.">
@@ -1890,7 +1884,7 @@ function AttendanceTab({ employees, setError, setNotice, easy = false }: {
         deducts one day&rsquo;s salary (monthly salary ÷ basis days, default 30) — mark or
         correct the day here or in the Month Register and the auto absent goes away.
         Approved leave writes itself here as “On leave” and never deducts. Punching for a staff
-        member needs the supervisor PIN; the approver is recorded in the audit log.
+        member needs the supervisor password; the approver is recorded in the audit log.
       </p>
     </Card>
   );
@@ -1998,7 +1992,7 @@ function RegisterTab({ setError, setNotice }: {
             AA auto absent (past workday, no punch — deducts one day&rsquo;s salary) · LV on leave ·
             · off day (weekly: {data.weekly_off_day === "none" ? "none" : data.weekly_off_day}; monthly: {(data.monthly_off_days ?? []).length ? (data.monthly_off_days ?? []).map((d) => d === 31 ? "month end" : d).join(", ") : "none"}). A present day with only an IN punch shows
             “OUT missing” when you click it — it still counts present, never absent. Click any
-            day to see its punches or correct it with a reason + supervisor PIN; a correction
+            day to see its punches or correct it with a reason + supervisor password; a correction
             always wins over auto absent.
           </p>
         </>
@@ -2039,13 +2033,13 @@ function RegisterDayModal({ emp, day, busy, setBusy, setError, setNotice, onClos
   const [clockIn, setClockIn] = useState(toLocal(day.clock_in_at));
   const [clockOut, setClockOut] = useState(toLocal(day.clock_out_at));
   const [reason, setReason] = useState("");
-  const [pin, setPin] = useState("");
+  const [password, setPassword] = useState("");
   const worked = workedHoursLabel(day.clock_in_at, day.clock_out_at, 0);
 
   async function save(ev: FormEvent) {
     ev.preventDefault();
     if (!reason.trim()) { setError("Give a reason for the correction"); return; }
-    if (!pin) { setError("Enter the supervisor PIN"); return; }
+    if (!password) { setError("Enter the supervisor password"); return; }
     setBusy(true); setError(null); setNotice(null);
     try {
       await api("/api/payroll/attendance/regularize", {
@@ -2057,7 +2051,7 @@ function RegisterDayModal({ emp, day, busy, setBusy, setError, setNotice, onClos
           clockInAt: clockIn ? new Date(clockIn).toISOString() : null,
           clockOutAt: clockOut ? new Date(clockOut).toISOString() : null,
           reason: reason.trim(),
-          pin,
+          password,
         }),
       });
       setNotice(`Attendance corrected for ${emp.full_name} — ${day.date}`);
@@ -2099,8 +2093,8 @@ function RegisterDayModal({ emp, day, busy, setBusy, setError, setNotice, onClos
                 <option value="half">Half day</option>
               </select>
             </Field>
-            <Field label="Supervisor PIN">
-              <input type="password" inputMode="numeric" className={inputCls} value={pin} onChange={(e) => setPin(e.target.value)} autoComplete="off" />
+            <Field label="Supervisor password">
+              <input type="password" className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
             </Field>
             <Field label="Clock in">
               <input type="datetime-local" className={inputCls} value={clockIn} onChange={(e) => setClockIn(e.target.value)} />
@@ -2555,7 +2549,7 @@ function SheetsTab({ setError, setNotice }: {
   const [period, setPeriod] = useState(thisMonth());
   const [sheets, setSheets] = useState<Sheet[]>([]);
   const [sheet, setSheet] = useState<Sheet | null>(null);
-  const [pin, setPin] = useState("");
+  const [supPassword, setSupPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [slip, setSlip] = useState<SalarySlipData | null>(null);
 
@@ -2609,14 +2603,14 @@ function SheetsTab({ setError, setNotice }: {
 
   async function finalize() {
     if (!sheet) return;
-    if (!pin) { setError("Enter the supervisor PIN to finalize"); return; }
+    if (!supPassword) { setError("Enter the supervisor password to finalize"); return; }
     setBusy(true); setError(null); setNotice(null);
     try {
       const d = await api<{ sheet: Sheet }>(`/api/payroll/sheets/${sheet.id}/finalize`, {
-        method: "POST", body: JSON.stringify({ supervisorPin: pin }),
+        method: "POST", body: JSON.stringify({ supervisorPassword: supPassword }),
       });
       setSheet(d.sheet);
-      setPin("");
+      setSupPassword("");
       setNotice("Sheet finalized — figures frozen and posted to Accounting (Dr Salary Expense / Cr Salary Payable)");
       await load();
     } catch (e) {
@@ -2735,9 +2729,9 @@ function SheetsTab({ setError, setNotice }: {
           {sheet.status === "draft" ? (
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <input
-                type="password" inputMode="numeric" placeholder="Supervisor PIN"
+                type="password" placeholder="Supervisor password"
                 className="w-48 rounded-lg border border-line px-3 py-2"
-                value={pin} onChange={(e) => setPin(e.target.value)}
+                value={supPassword} onChange={(e) => setSupPassword(e.target.value)}
               />
               <button className={btnCls} disabled={busy} onClick={() => void finalize()}>
                 Finalize & post to books

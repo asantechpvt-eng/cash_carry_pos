@@ -50,7 +50,7 @@
 // the bill stays intact and the cashier never leaves the counter.
 // Only Exit navigates (to the Dashboard — that is its purpose).
 // Sales Return opens the void flow as a panel (today's bills +
-// supervisor PIN), reusing /retail/sales' own API. The printer
+// supervisor password), reusing /retail/sales' own API. The printer
 // panel's settings link opens in a NEW tab, so the counter tab
 // and its bill are never left behind either.
 //
@@ -1359,7 +1359,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
   // Paid stays put — End / the Pay button completes, as before.
   const adjustmentRef = useRef<HTMLInputElement>(null);
   // (Dec 6) Void popup: Enter in Reason lands on the PIN field.
-  const voidPinRef = useRef<HTMLInputElement>(null);
+  const voidPasswordRef = useRef<HTMLInputElement>(null);
   const focusRailField = (el: HTMLInputElement | null) => {
     el?.focus();
     el?.select();
@@ -2966,7 +2966,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
   const [returnError, setReturnError] = useState<string | null>(null);
   const [returnMsg, setReturnMsg] = useState<string | null>(null);
   const [voidTarget, setVoidTarget] = useState<RetailSaleSummaryRow | null>(null);
-  const [voidPin, setVoidPin] = useState("");
+  const [voidPassword, setVoidPassword] = useState("");
   // (173, Candela C5) Void reason — required by the API (a void
   // without a reason is refused server-side).
   const [voidReason, setVoidReason] = useState("");
@@ -2996,7 +2996,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     togglePanel("return");
     if (opening) {
       setVoidTarget(null);
-      setVoidPin("");
+      setVoidPassword("");
       setVoidReason("");
       setVoidError(null);
       setReturnMsg(null);
@@ -3004,22 +3004,22 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     }
   };
   const submitVoid = async () => {
-    if (!canVoid || !voidTarget || voidPin.trim() === "" || voidReason.trim() === "") return;
+    if (!canVoid || !voidTarget || voidPassword.trim() === "" || voidReason.trim() === "") return;
     setVoidBusy(true);
     setVoidError(null);
     try {
       const res = await fetch(`/api/retail/sales/${voidTarget.id}/void`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ pin: voidPin, reason: voidReason.trim() }),
+        body: JSON.stringify({ password: voidPassword, reason: voidReason.trim() }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setVoidError(data?.error ?? "Voiding failed. Check the PIN and try again.");
+        setVoidError(data?.error ?? "Voiding failed. Check the password and try again.");
         return;
       }
       setVoidTarget(null);
-      setVoidPin("");
+      setVoidPassword("");
       setVoidReason("");
       setReturnMsg(
         `Bill ${saleSlipRef(voidTarget)} voided — stock returned, bill reversed.`,
@@ -6219,7 +6219,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                                 className={panelBtn}
                                 onClick={() => {
                                   setVoidTarget(s);
-                                  setVoidPin("");
+                                  setVoidPassword("");
                                   setVoidReason("");
                                   setVoidError(null);
                                 }}
@@ -6243,7 +6243,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                     </p>
                     <p className="mt-0.5 text-xs text-muted">
                       Voiding returns the stock and reverses the bill.
-                      Enter the reason and your supervisor PIN to confirm.
+                      Enter the reason and your supervisor password to confirm.
                     </p>
                     <div className="mt-2 flex flex-wrap items-end gap-2">
                       <label className="text-muted">
@@ -6262,36 +6262,35 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                             if (e.key !== "Enter") return;
                             e.preventDefault();
                             e.stopPropagation();
-                            voidPinRef.current?.focus();
-                            voidPinRef.current?.select();
+                            voidPasswordRef.current?.focus();
+                            voidPasswordRef.current?.select();
                           }}
                           aria-label="Reason for voiding the bill"
                         />
                       </label>
                       <label className="text-muted">
-                        Supervisor PIN
+                        Supervisor password
                         <input
-                          ref={voidPinRef}
+                          ref={voidPasswordRef}
                           type="password"
                           className={panelFieldCls}
                           style={{ ...panelFieldStyle, marginTop: 4 }}
-                          value={voidPin}
-                          inputMode="numeric"
+                          value={voidPassword}
                           autoFocus
-                          onChange={(e) => setVoidPin(e.target.value)}
+                          onChange={(e) => setVoidPassword(e.target.value)}
                           onKeyDown={(e) => {
                             if (e.key === "Enter") {
                               e.preventDefault();
                               void submitVoid();
                             }
                           }}
-                          aria-label="Supervisor PIN to void the bill"
+                          aria-label="Supervisor password to void the bill"
                         />
                       </label>
                       <button
                         type="button"
                         className={panelPrimaryBtn}
-                        disabled={voidBusy || voidPin.trim() === "" || voidReason.trim() === ""}
+                        disabled={voidBusy || voidPassword.trim() === "" || voidReason.trim() === ""}
                         onClick={() => void submitVoid()}
                       >
                         {voidBusy ? "Voiding…" : "Void bill"}
@@ -6410,7 +6409,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
             setRecentBillsOpen(false);
             setOpenPanel("return");
             setVoidTarget(row);
-            setVoidPin("");
+            setVoidPassword("");
             setVoidReason("");
             setVoidError(null);
             setReturnMsg(null);

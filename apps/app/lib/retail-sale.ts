@@ -489,9 +489,9 @@ export interface RetailSaleInput {
    *  always wins; without one, a wholesale/distributor customer
    *  resolves the bill to the wholesale rate (039, store-side). */
   rateTypeExplicit: boolean;
-  /** Owner/supervisor PIN approving an over-limit credit sale (039).
+  /** Owner/supervisor password approving an over-limit credit sale (039).
    *  Verified in the store, only when the limit check needs it. */
-  approvalPin: string | null;
+  approvalPassword: string | null;
   /** Loyalty points the cashier asked to redeem (063, Wave 2 b6).
    *  Whole points; the store validates them against the customer's
    *  balance and the amount due, and computes their paisa value —
@@ -955,12 +955,12 @@ export function parseRetailSaleBody(
     };
   }
 
-  let approvalPin: string | null = null;
-  if (body.approvalPin !== undefined && body.approvalPin !== null) {
-    if (typeof body.approvalPin !== "string" || body.approvalPin.length > 12) {
-      return { error: "approvalPin must be a PIN string" };
+  let approvalPassword: string | null = null;
+  if (body.approvalPassword !== undefined && body.approvalPassword !== null) {
+    if (typeof body.approvalPassword !== "string" || body.approvalPassword.length > 200) {
+      return { error: "approvalPassword must be a password string" };
     }
-    approvalPin = body.approvalPin;
+    approvalPassword = body.approvalPassword;
   }
 
   let loyaltyRedeemPoints: number | null = null;
@@ -1077,7 +1077,7 @@ export function parseRetailSaleBody(
     counterNo,
     rateType,
     rateTypeExplicit,
-    approvalPin,
+    approvalPassword,
     loyaltyRedeemPoints,
     clientRef,
     paymentStatus,

@@ -151,7 +151,6 @@ export async function POST(req: Request) {
       {
         tenantId: pinnedTenantId,
         userId: user.user_id,
-        pinVerified: true,
         role: "owner",
       },
       "offline_sync_device_registered",

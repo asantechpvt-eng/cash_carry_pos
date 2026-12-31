@@ -23,7 +23,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireRole(session, ["owner"], { pin: true });
+  const denied = await requireRole(session, ["owner"]);
   if (denied) return denied;
 
   const name = new URL(req.url).searchParams.get("name");

@@ -90,12 +90,12 @@ test("deliver body: balance method cash/card/credit only, bank refused", () => {
   assert.deepEqual(parseAdvanceDeliverBody({ balanceMethod: "cash" }), {
     balanceMethod: "cash",
     counterNo: 1,
-    approvalPin: null,
+    approvalPassword: null,
   });
   assert.deepEqual(parseAdvanceDeliverBody({ balanceMethod: "credit", counterNo: 2 }), {
     balanceMethod: "credit",
     counterNo: 2,
-    approvalPin: null,
+    approvalPassword: null,
   });
   assert.ok("error" in parseAdvanceDeliverBody({ balanceMethod: "bank" }));
   assert.ok("error" in parseAdvanceDeliverBody({ balanceMethod: "cash", counterNo: 0 }));

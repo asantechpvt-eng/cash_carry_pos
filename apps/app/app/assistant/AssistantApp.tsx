@@ -82,11 +82,8 @@ export default function AssistantApp() {
       )}
       {brief?.pin_required && (
         <div className="mb-4 rounded-2xl border border-line bg-panel px-4 py-3 text-[13px] text-muted">
-          For sales and report figures, please{" "}
-          <a href="/pin" className="font-semibold text-emerald-300 underline">
-            verify your PIN
-          </a>{" "}
-          first — the other cards and alerts are available either way.
+          Some figures are owner-only — the other cards and alerts are
+          available either way.
         </div>
       )}
 

@@ -17,7 +17,6 @@ const SAMPLE = {
   user: { id: "u1", full_name: "Ali Cashier", email: "c@x.pk" },
   role: "cashier",
   features: { rider: true },
-  pinVerified: true,
   subscription: null,
 };
 
@@ -31,7 +30,6 @@ test("save → load roundtrip preserves the identity", () => {
   assert.equal(loaded.tenant?.name, "Cheezenes Restaurant");
   assert.equal(loaded.user?.id, "u1");
   assert.equal(loaded.role, "cashier");
-  assert.equal(loaded.pinVerified, true);
   assert.deepEqual(loaded.features, { rider: true });
 });
 
@@ -64,20 +62,18 @@ test("clear removes the record", () => {
   assert.equal(loadBootIdentity(s), null);
 });
 
-test("null tenant/user and pinVerified=false survive honestly", () => {
+test("null tenant/user survive honestly", () => {
   const s = new MemoryKeyValueStorage();
   saveBootIdentity(s, {
     tenant: null,
     user: null,
     role: null,
     features: null,
-    pinVerified: false,
-    subscription: null,
+      subscription: null,
   });
   const loaded = loadBootIdentity(s);
   assert.ok(loaded);
   assert.equal(loaded.tenant, null);
-  assert.equal(loaded.pinVerified, false);
 });
 
 test("saveMeAsBootIdentity maps a /api/me payload like the shell", () => {
@@ -85,8 +81,7 @@ test("saveMeAsBootIdentity maps a /api/me payload like the shell", () => {
   saveMeAsBootIdentity(s, {
     tenant: { id: "t1", name: "KKR Restaurant", slug: "kkrrestaurant" },
     user: { id: "u9", full_name: "Test Waiter", email: "testwaiter@sheco.pk" },
-    pinVerified: true,
-    role: "waiter",
+      role: "waiter",
     features: { waiter: true },
     subscription: null,
     businessType: "desi_restaurant",
@@ -96,7 +91,6 @@ test("saveMeAsBootIdentity maps a /api/me payload like the shell", () => {
   assert.equal(loaded.tenant?.name, "KKR Restaurant");
   assert.equal(loaded.user?.full_name, "Test Waiter");
   assert.equal(loaded.role, "waiter");
-  assert.equal(loaded.pinVerified, true);
   assert.equal(loaded.businessType, "desi_restaurant");
 });
 
@@ -110,16 +104,14 @@ test("a later sign-in replaces the cached identity (user switch)", () => {
     user: { id: "u1", full_name: "Owner", email: "owner@x.pk" },
     role: "owner",
     features: {},
-    pinVerified: true,
-  });
+    });
   assert.equal(loadBootIdentity(s)?.role, "owner");
   saveMeAsBootIdentity(s, {
     tenant: { id: "t1", name: "KKR Restaurant", slug: "kkrrestaurant" },
     user: { id: "u9", full_name: "Test Waiter", email: "testwaiter@sheco.pk" },
     role: "waiter",
     features: { waiter: true },
-    pinVerified: true,
-  });
+    });
   const loaded = loadBootIdentity(s);
   assert.equal(loaded?.role, "waiter");
   assert.equal(loaded?.user?.full_name, "Test Waiter");

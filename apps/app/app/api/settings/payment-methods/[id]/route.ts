@@ -22,7 +22,7 @@ const TYPES = ["cash", "card", "wallet", "bank", "other"];
 export async function PUT(req: Request, { params }: Ctx) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireRole(session, ["owner"], { pin: true });
+  const denied = await requireRole(session, ["owner"]);
   if (denied) return denied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid payment method id");
@@ -81,7 +81,7 @@ export async function PUT(req: Request, { params }: Ctx) {
 export async function DELETE(_req: Request, { params }: Ctx) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireRole(session, ["owner"], { pin: true });
+  const denied = await requireRole(session, ["owner"]);
   if (denied) return denied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid payment method id");

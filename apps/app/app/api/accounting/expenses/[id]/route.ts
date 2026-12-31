@@ -47,7 +47,7 @@ export async function PUT(req: Request, { params }: Ctx) {
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "accounting");
   if (featureDenied) return featureDenied;
-  const denied = await requireRole(session, ACCOUNTING_BOOKS_ROLES, { pin: true });
+  const denied = await requireRole(session, ACCOUNTING_BOOKS_ROLES);
   if (denied) return denied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid expense id");
@@ -127,7 +127,7 @@ export async function DELETE(_req: Request, { params }: Ctx) {
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "accounting");
   if (featureDenied) return featureDenied;
-  const denied = await requireRole(session, ACCOUNTING_BOOKS_ROLES, { pin: true });
+  const denied = await requireRole(session, ACCOUNTING_BOOKS_ROLES);
   if (denied) return denied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid expense id");

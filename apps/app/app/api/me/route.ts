@@ -72,13 +72,6 @@ export async function GET() {
         WHERE u.id = $1`,
       [session.userId],
     );
-    // Whether the caller HAS a PIN at all (never the PIN or its hash).
-    // The PIN screen and the Account page use this to offer "Set your
-    // PIN" instead of a dead-end verify form (RBAC completion / F2).
-    const cred = await client.query<{ pin_set: boolean }>(
-      "SELECT pin_hash IS NOT NULL AS pin_set FROM user_credentials WHERE user_id = $1",
-      [session.userId],
-    );
     const features = await getTenantFeatures(client, session.tenantId);
     // The tenant's current subscription record (016), reduced to the
     // slim badge the shell needs. Derived with the SAME rule the
@@ -99,7 +92,6 @@ export async function GET() {
     return {
       tenant: tenant.rows[0] ?? null,
       user: user.rows[0] ?? null,
-      pinSet: cred.rows[0]?.pin_set ?? false,
       features,
       subscription,
     };
@@ -119,8 +111,6 @@ export async function GET() {
     // ever read as "restaurant".
     businessType: coerceBusinessType(data.tenant?.business_type),
     user: data.user ? user : null,
-    pinVerified: session.pinVerified,
-    pinSet: data.pinSet,
     // The caller's role (DB truth; the shell uses it only cosmetically
     // to hide nav entries whose APIs would 403 — the API gate itself
     // never trusts the client).

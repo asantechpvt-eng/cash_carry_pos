@@ -10,7 +10,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
-import { verifySupervisorPin } from "@/lib/pin";
+import { verifySupervisorPassword } from "@/lib/approver";
 import { pgErrorResponse } from "@/lib/pg-errors";
 import {
   DATA_RESET_ROLES,
@@ -95,9 +95,9 @@ export async function POST(req: Request) {
           payload: { error: DATA_RESET_RUNNING_MESSAGE },
         } as const;
       }
-      const approver = await verifySupervisorPin(client, parsed.pin);
+      const approver = await verifySupervisorPassword(client, parsed.password);
       if (!approver || approver.roleName.toLowerCase() !== "owner") {
-        return { status: 401, payload: { error: "Incorrect owner PIN" } } as const;
+        return { status: 401, payload: { error: "Incorrect owner password" } } as const;
       }
       // Retry guard: an identical reset that already finished in
       // the last few minutes (its page timed out, the server did

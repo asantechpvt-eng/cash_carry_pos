@@ -8,11 +8,11 @@ import {
 } from "@/lib/business-type";
 
 // Admin pages require the same full session as the home page:
-// signed in AND PIN-verified.
+// signed in with username + password (the only sign-in step since
+// the PIN system was removed on Dec 31, 2026).
 export async function requireAdminSession(): Promise<SessionClaims> {
   const session = await readSession();
   if (!session) redirect("/login");
-  if (!session.pinVerified) redirect("/pin");
   return session;
 }
 

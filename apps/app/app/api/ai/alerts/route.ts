@@ -25,7 +25,6 @@ export async function GET() {
       ? {
           kind: "manager",
           isOwner: role === "owner",
-          pinVerified: session.pinVerified === true,
         }
       : { kind: "role", role, userId: session.userId };
   const result = await withTenant(session.tenantId, (client) =>

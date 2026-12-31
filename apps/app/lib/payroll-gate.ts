@@ -16,15 +16,14 @@ import { tenantBusinessType } from "@/lib/features";
 import { isRetailFamilyBusinessType } from "@/lib/business-type";
 import { requirePermission } from "@/lib/retail-permissions";
 
-/** The payroll money surface gate (was: requireRole(session,
- *  PAYROLL_ROLES, { pin: true })). Retail-family tenants also admit
+/** The payroll money surface gate (requireRole(session,
+ *  PAYROLL_ROLES)). Retail-family tenants also admit
  *  the supervisor; restaurant tenants are unchanged. */
 export async function requirePayrollRole(session: SessionClaims) {
   const businessType = await tenantBusinessType(session.tenantId);
   const denied = await requireRole(
     session,
     payrollRolesForBusinessType(businessType),
-    { pin: true },
   );
   if (denied) return denied;
   // Per-user ticks (Dec 9): retail-family tenants also need the
@@ -36,8 +35,8 @@ export async function requirePayrollRole(session: SessionClaims) {
   return null;
 }
 
-/** The payroll-admin gate (was: requireRole(session,
- *  OWNER_ONLY_ROLES, { pin: true }) — attendance admin, month
+/** The payroll-admin gate (requireRole(session,
+ *  OWNER_ONLY_ROLES) — attendance admin, month
  *  register, leave creation). Retail-family tenants also admit the
  *  supervisor; restaurant tenants stay owner-only. */
 export async function requirePayrollAdminRole(session: SessionClaims) {
@@ -45,7 +44,6 @@ export async function requirePayrollAdminRole(session: SessionClaims) {
   const denied = await requireRole(
     session,
     payrollAdminRolesForBusinessType(businessType),
-    { pin: true },
   );
   if (denied) return denied;
   if (isRetailFamilyBusinessType(businessType)) {

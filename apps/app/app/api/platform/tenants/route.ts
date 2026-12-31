@@ -19,7 +19,6 @@ import {
   type BusinessType,
 } from "@/lib/business-type";
 import { ensureMainStoreLocation } from "@/lib/provision-main-store";
-import { isValidPinFormat } from "@/lib/pin";
 import {
   deriveSubscriptionStatus,
   type SubscriptionBadge,
@@ -66,7 +65,7 @@ export async function GET() {
 
 // POST /api/platform/tenants — onboard a business end-to-end.
 // Body: { name, slug, planName?, monthlyFeePaisa?, ownerName,
-//         ownerEmail, ownerPassword, ownerPin?, businessType?,
+//         ownerEmail, ownerPassword, businessType?,
 //         bakeryKarkhanaEnabled?, bakeryShelfLifeDefaultDays? }
 // businessType (035; desi 042; bakery + department_store 144) is
 // "restaurant" (the default), "retail", "desi_restaurant",
@@ -76,10 +75,9 @@ export async function GET() {
 // karkhana on/off (default ON) and default shelf-life days
 // (default 7) in tenant_settings, used by the karkhana module
 // (D4); the fields are ignored for every other business type.
-// ownerPin is OPTIONAL (015): when given (4–6 digits) the new owner
-// can unlock PIN-gated areas from their first sign-in; when omitted
-// the owner sets their own PIN via /api/auth/pin/set. Either way only
-// the bcrypt hash ever leaves this handler.
+// Only the owner's bcrypt password hash ever leaves this handler
+// (the PIN system was removed on Dec 31, 2026 — username + password
+// is the only credential).
 // Provisioning runs the Phase 0 path in ONE database transaction
 // (tenant, Main Branch, owner role + user, default settings,
 // storefront settings). The owner's password is bcrypt-hashed here
@@ -100,7 +98,6 @@ export async function POST(req: Request) {
   const ownerName = typeof body.ownerName === "string" ? body.ownerName.trim() : "";
   const ownerEmail = typeof body.ownerEmail === "string" ? body.ownerEmail.trim() : "";
   const ownerPassword = typeof body.ownerPassword === "string" ? body.ownerPassword : "";
-  const ownerPin = typeof body.ownerPin === "string" ? body.ownerPin : "";
   const planName =
     typeof body.planName === "string" && body.planName.trim()
       ? body.planName.trim()
@@ -150,12 +147,6 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
-  if (ownerPin && !isValidPinFormat(ownerPin)) {
-    return NextResponse.json(
-      { error: "Owner PIN must be 1–6 digits", code: "PIN_INVALID" },
-      { status: 400 },
-    );
-  }
   if (!Number.isInteger(monthlyFeePaisa) || (monthlyFeePaisa as number) < 0) {
     return NextResponse.json(
       { error: "monthlyFeePaisa must be a non-negative integer" },
@@ -164,7 +155,6 @@ export async function POST(req: Request) {
   }
 
   const passwordHash = await bcrypt.hash(ownerPassword, 10);
-  const pinHash = ownerPin ? await bcrypt.hash(ownerPin, 10) : null;
   let created;
   try {
     created = await provisionTenant({
@@ -175,7 +165,7 @@ export async function POST(req: Request) {
       ownerName,
       ownerEmail,
       ownerPasswordHash: passwordHash,
-      ownerPinHash: pinHash,
+      ownerPinHash: null,
       businessType,
     });
   } catch (err) {
@@ -244,7 +234,7 @@ export async function POST(req: Request) {
   await platformAudit(created.tenant_id, admin, "platform.tenant_create", created.tenant_id, {
     name, slug, plan_name: planName, monthly_fee_paisa: monthlyFeePaisa,
     business_type: businessType,
-    owner_email: ownerEmail, owner_pin_set: Boolean(pinHash),
+    owner_email: ownerEmail,
   });
   const tenants = await platformListTenants();
   const tenant = tenants.find((t) => t.tenant_id === created.tenant_id) ?? null;

@@ -20,7 +20,7 @@ import { parseReportFilters } from "@/lib/reports";
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const roleDenied = await requireRole(session, ACCOUNTING_BOOKS_ROLES, { pin: true });
+  const roleDenied = await requireRole(session, ACCOUNTING_BOOKS_ROLES);
   if (roleDenied) return roleDenied;
   const featureDenied = await requireFeature(session, "inventory");
   if (featureDenied) return featureDenied;

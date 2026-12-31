@@ -26,7 +26,7 @@ export async function PUT(req: Request, { params }: Ctx) {
   if (!session) return unauthorized();
   const suiteDenied = await requireRestaurantTenant(session);
   if (suiteDenied) return suiteDenied;
-  const denied = await requireRole(session, ["owner"], { pin: true });
+  const denied = await requireRole(session, ["owner"]);
   if (denied) return denied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid delivery zone id");
@@ -70,7 +70,7 @@ export async function DELETE(_req: Request, { params }: Ctx) {
   if (!session) return unauthorized();
   const suiteDenied = await requireRestaurantTenant(session);
   if (suiteDenied) return suiteDenied;
-  const denied = await requireRole(session, ["owner"], { pin: true });
+  const denied = await requireRole(session, ["owner"]);
   if (denied) return denied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid delivery zone id");

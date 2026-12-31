@@ -95,7 +95,7 @@ export default function SalesApp() {
 
   // PIN void dialog (the same void Shift Close uses).
   const [voidSale, setVoidSale] = useState<RetailSaleSummaryRow | null>(null);
-  const [pin, setPin] = useState("");
+  const [password, setPassword] = useState("");
   // (173, Candela C5) Void reason — required by the API.
   const [voidReason, setVoidReason] = useState("");
   const [voidError, setVoidError] = useState<string | null>(null);
@@ -197,11 +197,11 @@ export default function SalesApp() {
     setVoidError(null);
     try {
       await apiPost(`/api/retail/sales/${voidSale.id}/void`, {
-        pin,
+        password,
         reason: voidReason.trim(),
       });
       setVoidSale(null);
-      setPin("");
+      setPassword("");
       setVoidReason("");
       setReloadKey((k) => k + 1);
     } catch (e) {
@@ -367,7 +367,7 @@ export default function SalesApp() {
                               className={btnGhostCls}
                               onClick={() => {
                                 setVoidSale(r);
-                                setPin("");
+                                setPassword("");
                                 setVoidReason("");
                                 setVoidError(null);
                               }}
@@ -391,7 +391,7 @@ export default function SalesApp() {
         <Card title={`Void bill ${saleBillRef(voidSale.id)}`}>
           <p className="mb-4 text-sm text-muted">
             Voiding returns the stock and reverses the bill ({formatPaisa(voidSale.total_paisa)}
-            {voidSale.customer_name ? `, ${voidSale.customer_name}` : ""}). Enter the reason and your supervisor PIN to confirm.
+            {voidSale.customer_name ? `, ${voidSale.customer_name}` : ""}). Enter the reason and your supervisor password to confirm.
           </p>
           <div
             className="flex flex-wrap items-end gap-3"
@@ -410,14 +410,13 @@ export default function SalesApp() {
               />
             </label>
             <label className="text-sm text-muted">
-              Supervisor PIN
+              Supervisor password
               <input
                 type="password"
                 className={inputCls}
-                value={pin}
-                inputMode="numeric"
+                value={password}
                 autoFocus
-                onChange={(e) => setPin(e.target.value)}
+                onChange={(e) => setPassword(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
@@ -426,7 +425,7 @@ export default function SalesApp() {
                 }}
               />
             </label>
-            <button type="button" className={btnCls} disabled={voiding || pin.trim() === "" || voidReason.trim() === ""} onClick={() => void submitVoid()}>
+            <button type="button" className={btnCls} disabled={voiding || password.trim() === "" || voidReason.trim() === ""} onClick={() => void submitVoid()}>
               {voiding ? "Voiding…" : "Void bill"}
             </button>
             <button type="button" className={btnGhostCls} disabled={voiding} onClick={() => setVoidSale(null)}>

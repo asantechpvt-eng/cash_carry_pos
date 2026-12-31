@@ -4,7 +4,7 @@
 //
 // How a bill can change here (whole sense, better than Nimbus):
 // a completed bill is NEVER edited and NEVER deleted — the only
-// ways to change it are Void (supervisor PIN + required reason,
+// ways to change it are Void (supervisor password + required reason,
 // stock and credit reversed) and a line Return (required reason,
 // stock restored, refund/credit split recorded). So this report
 // is the complete record of every bill that stopped counting at

@@ -51,7 +51,6 @@ export const dynamic = "force-dynamic";
 export default async function HomePage() {
   const session = await readSession();
   if (!session) redirect("/login");
-  if (!session.pinVerified) redirect("/pin");
 
   const { tenantName, branches, lowStockCount, features, showWizard, role, homeWidgets, businessType } =
     await withTenant(session.tenantId, async (client) => {

@@ -1085,10 +1085,10 @@ function CashCard() {
             </label>
           </div>
           <div className="grid gap-5 sm:grid-cols-3">
-            <Field label="Lock the till after (minutes)" hint="0 = the till never locks itself. After this many minutes without use, the till asks for the sign-in PIN again. The bill stays exactly as it was.">
+            <Field label="Lock the till after (minutes)" hint="0 = the till never locks itself. After this many minutes without use, the till asks for the sign-in password again. The bill stays exactly as it was.">
               <input inputMode="numeric" value={idleMinutes} onChange={(e) => setIdleMinutes(e.target.value)} className={inputCls} placeholder="0" />
             </Field>
-            <Field label="Supervisor approval for stock counts (Rs)" hint="A stock count whose largest line difference is worth more than this needs a supervisor PIN before it can be finalized.">
+            <Field label="Supervisor approval for stock counts (Rs)" hint="A stock count whose largest line difference is worth more than this needs a supervisor password before it can be finalized.">
               <input inputMode="numeric" value={thresholdRs} onChange={(e) => setThresholdRs(e.target.value)} className={inputCls} placeholder="1000" />
             </Field>
             <Field label="Default opening float (Rs)" hint="The float prefilled on the Shift Close count form each day. The cashier can still change it.">
@@ -2552,7 +2552,7 @@ function ScaleTestCard() {
 
 /** Data Reset (183, owner order Nov 29; tick options Dec 14) —
  *  tick what to reset, unticked data stays (Settings → Data
- *  Reset). Owner only + owner PIN, type-RESET confirmation; the
+ *  Reset). Owner only + owner password, type-RESET confirmation; the
  *  server snapshots everything first (automatic backup) and the
  *  last reset can be restored from this card. Categories, counts
  *  and dependencies come from lib/retail-data-reset.ts. The card
@@ -2578,8 +2578,8 @@ function DataResetCard() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [confirmText, setConfirmText] = useState("");
-  const [pin, setPin] = useState("");
-  const [restorePin, setRestorePin] = useState("");
+  const [password, setPassword] = useState("");
+  const [restorePassword, setRestorePassword] = useState("");
   const [lastReset, setLastReset] = useState<LastResetInfo | null>(null);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
@@ -2691,7 +2691,7 @@ function DataResetCard() {
         scope: scopeType === "all" ? { type: "all" } : { type: "range", from, to },
         branchId: branchId || null,
         confirm: confirmText,
-        pin,
+        password,
       });
       const total = Object.values(res.categoryCounts).reduce((a, b) => a + b, 0);
       setNotice(
@@ -2701,7 +2701,7 @@ function DataResetCard() {
             : ""),
       );
       setConfirmText("");
-      setPin("");
+      setPassword("");
       await load();
     } catch (err) {
       // Even with the long wait, never tell the owner to retry a
@@ -2720,7 +2720,7 @@ function DataResetCard() {
             "Data reset complete — the server finished it even though this page stopped waiting. A backup snapshot was saved; the last reset can be restored below.",
           );
           setConfirmText("");
-          setPin("");
+          setPassword("");
           await load();
           return;
         }
@@ -2754,11 +2754,11 @@ function DataResetCard() {
     try {
       const res = await apiPostLong<{ restoredCounts: Record<string, number> }>(
         "/api/retail/data-reset/restore",
-        { pin: restorePin },
+        { password: restorePassword },
       );
       const total = Object.values(res.restoredCounts).reduce((a, b) => a + b, 0);
       setNotice(`Restore complete — ${total} record(s) brought back.`);
-      setRestorePin("");
+      setRestorePassword("");
       await load();
     } catch (err) {
       if (err instanceof Error && err.name === "TimeoutError") {
@@ -2770,7 +2770,7 @@ function DataResetCard() {
           setNotice(
             "Restore complete — the server finished it even though this page stopped waiting.",
           );
-          setRestorePin("");
+          setRestorePassword("");
           await load();
           return;
         }
@@ -2920,8 +2920,8 @@ function DataResetCard() {
               <Field label='Type RESET to confirm' hint="This cannot be undone except by restoring the snapshot below.">
                 <input value={confirmText} onChange={(e) => setConfirmText(e.target.value)} className={inputCls} placeholder="RESET" autoComplete="off" />
               </Field>
-              <Field label="Your PIN">
-                <input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} className={inputCls} placeholder="PIN" autoComplete="off" />
+              <Field label="Your password">
+                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} className={inputCls} placeholder="Password" autoComplete="off" />
               </Field>
             </div>
 
@@ -2947,8 +2947,8 @@ function DataResetCard() {
               </p>
               {lastReset.restorable && (
                 <form onKeyDown={handleEnterToNextField} onSubmit={onRestore} className="mt-3 flex flex-wrap items-end gap-3">
-                  <Field label="Your PIN">
-                    <input type="password" inputMode="numeric" value={restorePin} onChange={(e) => setRestorePin(e.target.value)} className={inputCls} placeholder="PIN" autoComplete="off" />
+                  <Field label="Your password">
+                    <input type="password" value={restorePassword} onChange={(e) => setRestorePassword(e.target.value)} className={inputCls} placeholder="Password" autoComplete="off" />
                   </Field>
                   <button type="submit" className={btnGhostCls} disabled={busy}>
                     Restore last reset
@@ -2973,7 +2973,7 @@ function DataResetCard() {
 /** Month Closing (183, owner order Nov 29) — close a month so no
  *  sale, GRN, expense or return can be created inside it. The
  *  close freezes a summary (sales, profit, expenses, cash counts,
- *  receivables, payables); reopening needs the PIN and is
+ *  receivables, payables); reopening needs your password and is
  *  audit-logged. */
 interface ClosedMonthRow {
   id: string;
@@ -2990,8 +2990,8 @@ function MonthClosingCard() {
   const [busy, setBusy] = useState(false);
   const [months, setMonths] = useState<ClosedMonthRow[]>([]);
   const [month, setMonth] = useState("");
-  const [pin, setPin] = useState("");
-  const [reopenPins, setReopenPins] = useState<Record<string, string>>({});
+  const [password, setPassword] = useState("");
+  const [reopenPasswords, setReopenPasswords] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     try {
@@ -3022,14 +3022,14 @@ function MonthClosingCard() {
     try {
       const res = await apiPost<{ closed: ClosedMonthRow }>("/api/retail/month-close", {
         month,
-        pin,
+        password,
       });
       setMonths((prev) => [res.closed, ...prev]);
       setNotice(
         `Month ${res.closed.month} closed — sales ${formatPaisa(res.closed.summary.sales_total_paisa)}, profit ${formatPaisa(res.closed.summary.profit_paisa)}. No new records can be created in this month.`,
       );
       setMonth("");
-      setPin("");
+      setPassword("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "The month could not be closed.");
     } finally {
@@ -3044,7 +3044,7 @@ function MonthClosingCard() {
     try {
       const res = await apiPost<{ closed: ClosedMonthRow }>("/api/retail/month-close/reopen", {
         month: row.month,
-        pin: reopenPins[row.id] ?? "",
+        password: reopenPasswords[row.id] ?? "",
       });
       setMonths((prev) => prev.map((m) => (m.id === row.id ? res.closed : m)));
       setNotice(`Month ${row.month} reopened — records can be created in it again.`);
@@ -3064,15 +3064,15 @@ function MonthClosingCard() {
           <p className="max-w-2xl text-sm leading-relaxed text-muted">
             Close a month to freeze it: no sale, GRN, expense or return dated
             inside a closed month can be created. The close saves a summary of
-            the month. A closed month can be reopened with your PIN.
+            the month. A closed month can be reopened with your password.
           </p>
 
           <form onKeyDown={handleEnterToNextField} onSubmit={onClose} className="flex flex-wrap items-end gap-3">
             <Field label="Month to close">
               <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className={inputCls} />
             </Field>
-            <Field label="Your PIN">
-              <input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} className={inputCls} placeholder="PIN" autoComplete="off" />
+            <Field label="Your password">
+              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} className={inputCls} placeholder="Password" autoComplete="off" />
             </Field>
             <button type="submit" className={btnCls} disabled={busy}>
               {busy ? "Closing…" : "Close month"}
@@ -3096,13 +3096,12 @@ function MonthClosingCard() {
                       <span className="flex items-center gap-2">
                         <input
                           type="password"
-                          inputMode="numeric"
-                          value={reopenPins[row.id] ?? ""}
+                          value={reopenPasswords[row.id] ?? ""}
                           onChange={(e) =>
-                            setReopenPins((prev) => ({ ...prev, [row.id]: e.target.value }))
+                            setReopenPasswords((prev) => ({ ...prev, [row.id]: e.target.value }))
                           }
                           className={inputCls}
-                          placeholder="PIN"
+                          placeholder="Password"
                           autoComplete="off"
                         />
                         <button type="button" className={btnGhostCls} disabled={busy} onClick={() => void onReopen(row)}>

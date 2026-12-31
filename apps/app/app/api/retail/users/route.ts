@@ -14,7 +14,6 @@ import {
   unauthorized,
   type SessionClaims,
 } from "@/lib/api";
-import { isValidPinFormat } from "@/lib/pin";
 import { requireRetailModule } from "@/lib/retail-roles";
 import {
   fetchMyPermissions,
@@ -84,8 +83,8 @@ async function tenantBusinessType(session: SessionClaims) {
 }
 
 // GET /api/retail/users — the tenant's users for the Users screen:
-// identity + role + branch + active + whether a PIN is set (never
-// the PIN or password, hashed or otherwise). Also returns the
+// identity + role + branch + active (never the password, hashed or
+// otherwise). Also returns the
 // branches for the add form and the roles THIS actor may create.
 export async function GET() {
   const session = await requireSession();
@@ -99,7 +98,6 @@ export async function GET() {
       `SELECT u.id AS user_id, u.full_name, u.email, u.phone,
               u.staff_code, u.is_active, u.branch_id, u.till_counter_no,
               r.name AS role_name, b.name AS branch_name,
-              (c.pin_hash IS NOT NULL) AS has_pin,
               (s.user_id IS NOT NULL
                  AND s.last_seen_at > now() - interval '30 minutes')
                 AS logged_in,
@@ -108,7 +106,6 @@ export async function GET() {
          FROM users u
          LEFT JOIN roles r ON r.id = u.role_id
          LEFT JOIN branches b ON b.id = u.branch_id
-         LEFT JOIN user_credentials c ON c.user_id = u.id
          LEFT JOIN user_active_sessions s ON s.user_id = u.id
         -- Record-only staff (owner Dec 8, 2026: email NULL + role NULL)
         -- are payroll records, not login accounts — they never appear
@@ -259,7 +256,6 @@ export async function POST(req: Request) {
             email: null,
             role_name: null,
             staff_code: userRes.rows[0].staff_code,
-            pin_set: false,
           },
         };
       });
@@ -304,12 +300,6 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
-  if (parsed.pin !== null && !isValidPinFormat(parsed.pin)) {
-    return NextResponse.json(
-      { error: "PIN must be 1–6 digits", code: "PIN_INVALID" },
-      { status: 400 },
-    );
-  }
   if (parsed.branchId !== null && !isUuid(parsed.branchId)) {
     return badRequest("branchId is invalid");
   }
@@ -340,7 +330,6 @@ export async function POST(req: Request) {
   }
 
   const passwordHash = await bcrypt.hash(parsed.password, 10);
-  const pinHash = parsed.pin ? await bcrypt.hash(parsed.pin, 10) : null;
 
   try {
     const result = await withTenant(session.tenantId, async (client) => {
@@ -385,9 +374,9 @@ export async function POST(req: Request) {
       );
       const userId = userRes.rows[0].id;
       await client.query(
-        `INSERT INTO user_credentials (user_id, tenant_id, password_hash, pin_hash)
-         VALUES ($1, $2, $3, $4)`,
-        [userId, session.tenantId, passwordHash, pinHash],
+        `INSERT INTO user_credentials (user_id, tenant_id, password_hash)
+         VALUES ($1, $2, $3)`,
+        [userId, session.tenantId, passwordHash],
       );
       if (ticks !== null) {
         await storeUserPermissions(client, session.tenantId, userId, ticks);
@@ -412,7 +401,6 @@ export async function POST(req: Request) {
         name: parsed.name,
         email: parsed.email,
         role: parsed.role,
-        pin_set: parsed.pin !== null,
         created_by_role: actorRole,
         till_counter_no: tillCounterNo,
         ...(ticks !== null ? { permissions: ticks } : {}),
@@ -426,8 +414,7 @@ export async function POST(req: Request) {
           email: parsed.email,
           role_name: parsed.role,
           staff_code: userRes.rows[0].staff_code,
-          pin_set: parsed.pin !== null,
-          till_counter_no: tillCounterNo,
+            till_counter_no: tillCounterNo,
           till_label:
             tillCounterNo === null ? null : tillLabel(tillCounterNo),
           till_warning: tillWarning,

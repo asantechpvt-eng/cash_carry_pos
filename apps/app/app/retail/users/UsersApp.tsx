@@ -2,8 +2,8 @@
 
 // Users screen (owner order, Dec 3 2026) — /retail/users.
 // The owner adds users himself, with roles: name, login email,
-// password, till PIN, role. The list below manages them — edit
-// name/phone, change role, reset PIN, reset password,
+// password and role. The list below manages them — edit
+// name/phone, change role, reset password,
 // deactivate/reactivate. Passwords and PINs are set-only: the
 // fields are always blank and nothing secret is ever shown back.
 // Who may do what is the retail staff matrix (lib/retail-users —
@@ -67,7 +67,6 @@ interface RetailUserRow {
   role_name: string | null;
   branch_name: string | null;
   till_counter_no?: number | null;
-  has_pin: boolean;
   logged_in?: boolean;
   session_source?: string | null;
   permissions: string[];
@@ -93,7 +92,7 @@ function roleLabel(role: string | null): string {
   return isRetailMatrixRole(role) ? RETAIL_MATRIX_ROLE_LABELS[role] : role;
 }
 
-type RowAction = "edit" | "role" | "branch" | "pin" | "password" | "permissions" | null;
+type RowAction = "edit" | "role" | "branch" | "password" | "permissions" | null;
 
 
 // Grouped permission tick cards (Dec 9, 2026): plain-English name
@@ -237,7 +236,6 @@ export default function UsersApp() {
   const [role, setRole] = useState("");
   const [branchId, setBranchId] = useState("");
   const [password, setPassword] = useState("");
-  const [pin, setPin] = useState("");
 
   // Per-row action panel
   const [actionUserId, setActionUserId] = useState<string | null>(null);
@@ -247,7 +245,6 @@ export default function UsersApp() {
   const [editEmail, setEditEmail] = useState("");
   const [editRole, setEditRole] = useState("");
   const [editBranch, setEditBranch] = useState("");
-  const [newPin, setNewPin] = useState("");
   const [newPassword, setNewPassword] = useState("");
 
   const load = useCallback(async () => {
@@ -310,7 +307,6 @@ export default function UsersApp() {
     setEditRole(u.role_name ?? "");
     setEditTicks(u.permissions ?? []);
     setEditBranch(u.branch_id ?? branches[0]?.id ?? "");
-    setNewPin("");
     setNewPassword("");
   }
 
@@ -352,7 +348,6 @@ export default function UsersApp() {
           phone: phone || undefined,
           role,
           password,
-          pin: pin || undefined,
           branchId: branchId || undefined,
           ...(businessType === "bakery" ? {} : { permissions: addTicks }),
         }),
@@ -370,7 +365,6 @@ export default function UsersApp() {
       setEmail("");
       setPhone("");
       setPassword("");
-      setPin("");
     }, () => message);
   }
 
@@ -477,15 +471,6 @@ export default function UsersApp() {
     }, "Branch changed — the user now works in that branch only.");
   }
 
-  async function onPinSave(u: RetailUserRow) {
-    await run(async () => {
-      await api(`/api/retail/users/${u.user_id}/pin`, {
-        method: "PUT",
-        body: JSON.stringify({ pin: newPin }),
-      });
-    }, "PIN reset — give the new PIN to the user.");
-  }
-
   async function onPasswordSave(u: RetailUserRow) {
     await run(async () => {
       await api(`/api/retail/users/${u.user_id}/password`, {
@@ -528,7 +513,7 @@ export default function UsersApp() {
     <div className="retail-neat retail-fit space-y-4">
       <PageHeader
         title="Users"
-        subtitle="One place for users and security: add a new user, reset username / password / PIN, see who is logged in, and tick each person's access in the matrix below — Counter 1, Counter 2, Counter 3, everyone. Each counter user gets their own separate till and accounts."
+        subtitle="One place for users and security: add a new user, reset username / password, see who is logged in, and tick each person's access in the matrix below — Counter 1, Counter 2, Counter 3, everyone. Each counter user gets their own separate till and accounts."
         back="sidebar"
       />
       <div className="retail-scroll space-y-4">
@@ -611,16 +596,6 @@ export default function UsersApp() {
                 required
               />
             </Field>
-            <Field label="Till PIN (optional)" hint="1–6 digits. Needed for till approvals.">
-              <input
-                className={inputCls}
-                type="password"
-                inputMode="numeric"
-                value={pin}
-                onChange={(e) => setPin(e.target.value)}
-                autoComplete="new-password"
-              />
-            </Field>
             <div className="flex items-end">
               <button className={btnCls} disabled={busy}>
                 Add user
@@ -660,7 +635,6 @@ export default function UsersApp() {
                     <th className={thCls}>Role</th>
                     <th className={thCls}>Till</th>
                     <th className={thCls}>Branch</th>
-                    <th className={thCls}>PIN</th>
                     <th className={thCls}>Permissions</th>
                     <th className={thCls}>Status</th>
                     <th className={`${thCls} text-right`}>Actions</th>
@@ -697,7 +671,6 @@ export default function UsersApp() {
                             )}
                           </td>
                           <td className={tdCls}>{u.branch_name ?? "—"}</td>
-                          <td className={tdCls}>{u.has_pin ? "Set" : "Not set"}</td>
                           <td className={tdCls}>
                             {u.role_name === "owner"
                               ? "Full access"
@@ -751,14 +724,6 @@ export default function UsersApp() {
                                     Branch
                                   </button>
                                 )}
-                                <button
-                                  type="button"
-                                  className={btnGhostCls}
-                                  disabled={busy}
-                                  onClick={() => openAction(u, "pin")}
-                                >
-                                  Reset PIN
-                                </button>
                                 <button
                                   type="button"
                                   className={btnGhostCls}
@@ -925,32 +890,6 @@ export default function UsersApp() {
                                   onClick={() => void onPermissionsSave(u)}
                                 >
                                   Save permissions
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                        {open && action === "pin" && (
-                          <tr key={`${u.user_id}-pin`} className={trCls}>
-                            <td className={tdCls} colSpan={9}>
-                              <div className="flex flex-wrap items-end gap-3">
-                                <Field label="New PIN" hint="1–6 digits.">
-                                  <input
-                                    className={inputCls}
-                                    type="password"
-                                    inputMode="numeric"
-                                    value={newPin}
-                                    onChange={(e) => setNewPin(e.target.value)}
-                                    autoComplete="new-password"
-                                  />
-                                </Field>
-                                <button
-                                  type="button"
-                                  className={btnCls}
-                                  disabled={busy}
-                                  onClick={() => void onPinSave(u)}
-                                >
-                                  Reset PIN
                                 </button>
                               </div>
                             </td>

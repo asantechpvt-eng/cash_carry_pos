@@ -18,7 +18,7 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // Locks the recipe lines (snapshots them onto the order) and checks
 // raw stock at the karkhana covers planned_qty x BOM. Short stock
 // refuses 400 RAW_SHORT naming the ingredient — unless the body
-// carries { approvalPin } from an owner/supervisor, which overrides
+// carries { approvalPassword } from an owner/supervisor, which overrides
 // the start (the shortfall must be covered by a GRN before the
 // order can complete). No stock is deducted here.
 const WRITE_ROLES = ["owner", "supervisor", "karigar"] as const;
@@ -42,12 +42,12 @@ export async function POST(
   const roleDenied = await requireRole(session, [...WRITE_ROLES]);
   if (roleDenied) return roleDenied;
   const body = (await readJson(req)) ?? {};
-  const approvalPin =
-    typeof body.approvalPin === "string" ? body.approvalPin : null;
+  const approvalPassword =
+    typeof body.approvalPassword === "string" ? body.approvalPassword : null;
   const { id } = await params;
   try {
     const outcome = await withTenant(session.tenantId, (client) =>
-      startProductionOrder(client, session, id, { approvalPin }),
+      startProductionOrder(client, session, id, { approvalPassword }),
     );
     if ("error" in outcome) {
       if (outcome.code) {

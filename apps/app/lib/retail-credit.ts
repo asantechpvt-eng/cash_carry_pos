@@ -76,13 +76,13 @@ export type CreditLimitDecision =
  * May a credit sale of `newCreditPaisa` proceed without a supervisor
  * approval?
  *   - limit 0  → "no_credit_line": NO credit is allowed at all. A
- *     supervisor PIN cannot override a zero limit — a limit must be
+ *     supervisor password cannot override a zero limit — a limit must be
  *     set on the customer first (deliberate choice, 039: a PIN
  *     override exists to stretch a real credit line for a known
  *     customer, not to invent one for a customer the shop has never
  *     extended credit to).
  *   - outstanding + new > limit → "over_limit": refused unless a
- *     valid owner/supervisor approvalPin is supplied (the store
+ *     valid owner/supervisor approvalPassword is supplied (the store
  *     verifies it; this function only states the rule).
  *   - otherwise → "allow".
  */

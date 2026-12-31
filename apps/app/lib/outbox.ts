@@ -182,9 +182,9 @@ export interface OfflineSaleOp {
   discount: OfflineDiscountSelection | null;
   discountRuleId: string | null;
   discountReasonId: string | null;
-  /** Supervisor PIN captured at the till for an approval discount. It is
+  /** Supervisor password captured at the till for an approval discount. It is
    *  verified by the server at sync; the sale itself is never un-sold. */
-  approvalPin: string | null;
+  approvalPassword: string | null;
   serviceCharges: OfflineServiceCharge[];
   /** Schema 044 (Desi till): the per-bill percent overrides the sale
    *  was rung with, so sync re-prices the snapshot at the same rates
@@ -379,7 +379,7 @@ export class Outbox {
         | "discount"
         | "discountRuleId"
         | "discountReasonId"
-        | "approvalPin"
+        | "approvalPassword"
         | "campaigns"
         | "promotionsStacking"
         | "servicePercentOverride"

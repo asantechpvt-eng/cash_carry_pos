@@ -11,14 +11,12 @@ import {
   readLocalSession,
 } from "./local-session.ts";
 import { BOOT_IDENTITY_KEY, saveBootIdentity } from "./boot-identity.ts";
-import { PIN_VERIFIERS_KEY } from "./local-pin.ts";
 
 const IDENTITY = {
   tenant: { id: "t1", name: "KKR", slug: "kkr" },
   user: { id: "u1", full_name: "Owner One", email: "o@x.pk" },
   role: "owner",
   features: null,
-  pinVerified: true,
   subscription: null,
   businessType: "desi_restaurant",
 };
@@ -72,30 +70,15 @@ test("outbox: queued ops counted with totals; failed counted apart", () => {
   assert.equal(snap.hasStake, true);
 });
 
-test("a PIN verifier alone = stake (the offline way back in)", () => {
-  const s = new MemorySessionStorage();
-  s.set(
-    PIN_VERIFIERS_KEY,
-    JSON.stringify([
-      { userId: "u1", tenantId: "t1", saltB64: "AA==", hashB64: "BB==", iterations: 150000, capturedAt: "2026-10-21T00:00:00.000Z" },
-    ]),
-  );
-  const snap = readLocalSession(s);
-  assert.equal(snap.hasPinVerifier, true);
-  assert.equal(snap.hasStake, true);
-});
-
 test("corrupt slots read as empty, never throw", () => {
   const s = new MemorySessionStorage();
   s.set(BOOT_IDENTITY_KEY, "{not json");
   s.set(OUTBOX_KEY, "][");
   s.set(`${TILL_SESSION_KEY_PREFIX}b9`, "garbage");
-  s.set(PIN_VERIFIERS_KEY, "42");
   const snap = readLocalSession(s);
   assert.equal(snap.identity, null);
   assert.equal(snap.queuedCount, 0);
   assert.equal(snap.hasOpenTillSession, false);
-  assert.equal(snap.hasPinVerifier, false);
   assert.equal(snap.hasStake, false);
 });
 

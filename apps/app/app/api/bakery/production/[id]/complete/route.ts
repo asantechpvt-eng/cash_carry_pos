@@ -22,8 +22,8 @@ import { pgErrorResponse } from "@/lib/pg-errors";
 // qty = actual yield, expiry = today + shelf_life_days, cost = actual
 // raw cost per unit. Short stock at completion refuses 400 RAW_SHORT
 // and the order stays in_progress. Over-yield (actual > planned)
-// needs { approvalPin } unless the actor is owner/supervisor.
-//   { actualYieldQty, wastageQty?, wastageReason?, approvalPin? }
+// needs { approvalPassword } unless the actor is owner/supervisor.
+//   { actualYieldQty, wastageQty?, wastageReason?, approvalPassword? }
 const WRITE_ROLES = ["owner", "supervisor", "karigar"] as const;
 
 async function gate(session: SessionClaims) {

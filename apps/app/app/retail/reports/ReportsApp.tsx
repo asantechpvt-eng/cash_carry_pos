@@ -5751,7 +5751,7 @@ function BillAuditSection() {
         Every bill that was voided, deleted, edited or adjusted by a return — who made
         the bill, who changed it and when, the amount before and after, and the reason.
         A completed bill is never edited or deleted here: a wrong bill is voided with a
-        supervisor PIN and reason, or items are returned with a reason — so every change
+        supervisor password and reason, or items are returned with a reason — so every change
         stays on record. Click a row to see the bill.
       </p>
       <NimbusReportFilter

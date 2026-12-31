@@ -12,7 +12,7 @@ export async function GET() {
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "accounting");
   if (featureDenied) return featureDenied;
-  const denied = await requireRole(session, ACCOUNTING_BOOKS_ROLES, { pin: true });
+  const denied = await requireRole(session, ACCOUNTING_BOOKS_ROLES);
   if (denied) return denied;
   const rows = await withTenant(session.tenantId, async (client) => {
     await ensureChartOfAccounts(client, session.tenantId);

@@ -25,7 +25,7 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireRole(session, ["owner"], { pin: true });
+  const denied = await requireRole(session, ["owner"]);
   if (denied) return denied;
 
   let form: FormData;

@@ -184,11 +184,6 @@ export function capabilityText(role: string, lang: Lang): string {
     : `That question is outside the information I can see. I can help with: ${scope.en} — try asking about one of those.`;
 }
 
-function pinText(lang: Lang): string {
-  return lang === "roman"
-    ? "Sale aur reports wale figures ke liye pehle PIN verify karna lazmi hai (Reports ki tarah). Upar PIN laga kar phir poochein — figures foran mil jayen ge."
-    : "Sales and report figures need your PIN first, exactly like the Reports screens. Verify your PIN above, then ask again — the figures will come straight away.";
-}
 
 // ---------------------------------------------------------------------
 // Fact builders per role. Each returns display cards + a plain-text
@@ -299,7 +294,6 @@ async function managerBrief(
   includeYesterday: boolean,
 ): Promise<RoleBrief> {
   const tenantId = session.tenantId;
-  const pin = session.pinVerified === true;
   const cards: AiCard[] = [];
   const facts: string[] = [];
   const data: Record<string, unknown> = {};
@@ -309,7 +303,7 @@ async function managerBrief(
   data.tradingDay = today;
 
   const reportsOn = await featureEnabledWithClient(client, tenantId, "reports");
-  if (reportsOn && pin) {
+  if (reportsOn) {
     const daily = await dailySales(client, {
       from: null, to: null, branchId: null, cashierId: null,
     });
@@ -380,8 +374,6 @@ async function managerBrief(
         ? "Theft Radar today: no staff flags."
         : `Theft Radar today: ${flagged.map((s) => `${s.name ?? "Staff"} has ${s.flags.length} flag(s): ${s.flags.map((f) => f.label).join("; ")}`).join(". ")}.`,
     );
-  } else if (reportsOn && !pin) {
-    pinRequired = true;
   }
 
   if (await featureEnabledWithClient(client, tenantId, "inventory")) {
@@ -477,7 +469,6 @@ async function managerBrief(
   const alertsRes = await computeSmartAlerts(client, tenantId, {
     kind: "manager",
     isOwner: role === "owner",
-    pinVerified: pin,
   });
   data.alerts = alertsRes.alerts;
   data.alertCount = alertsRes.alerts.length;
@@ -1050,8 +1041,8 @@ const HELP_TEXT: Record<string, { en: string; roman: string }> = {
     roman: "Mujh se aaj ya kal ki sale, top items, low stock, staff flags (Theft Radar), open sessions, alerts ya subscription poochein — ya ye poochein ke POS mein koi kaam KAISE hota hai, main asal screens par mukammal steps bata dunga: price badalna, item add karna, stock entry, online ordering on/off, day close, aur bohat kuch. Main sirf guide aur report karta hoon — khud kuch change, add ya delete nahi karta. Refund, void aur payroll apni screens par hi rahen ge, un ke steps bhi main bata sakta hoon.",
   },
   cashier: {
-    en: "Ask me about your open session, your sales today or your open orders — or ask me how to do anything at the till and I'll give you the exact steps. I can't create or change an order myself: I guide, you tap. For a refund or void you still need the normal process with a supervisor PIN — I can explain the steps but never apply one.",
-    roman: "Mujh se apni session, aaj ki apni sale ya apne open orders poochein — ya till par koi kaam karne ka tareeqa poochein, main mukammal steps bata dunga. Main khud order bana ya change nahi sakta: main guide karta hoon, tap aap karte hain. Refund ya void ke liye wahi purana tareeqa hai — supervisor PIN lazmi hai; main sirf steps bata sakta hoon, apply nahi kar sakta.",
+    en: "Ask me about your open session, your sales today or your open orders — or ask me how to do anything at the till and I'll give you the exact steps. I can't create or change an order myself: I guide, you tap. For a refund or void you still need the normal process with a supervisor password — I can explain the steps but never apply one.",
+    roman: "Mujh se apni session, aaj ki apni sale ya apne open orders poochein — ya till par koi kaam karne ka tareeqa poochein, main mukammal steps bata dunga. Main khud order bana ya change nahi sakta: main guide karta hoon, tap aap karte hain. Refund ya void ke liye wahi purana tareeqa hai — supervisor password lazmi hai; main sirf steps bata sakta hoon, apply nahi kar sakta.",
   },
   waiter: {
     en: "Ask me about your open orders and tables. I can see only the orders you opened.",
@@ -1388,9 +1379,7 @@ async function conversationalAnswer(
   }
 
   if (available && (kb.length > 0 || figuresBlock)) {
-    const pinNote = brief.pinRequired
-      ? "\nNOTE: this user's sales figures are PIN-locked right now and are NOT in the figures above — if they ask for sales figures, tell them to verify their PIN first, exactly like the Reports screens."
-      : "";
+    const pinNote = "";
     try {
       const text = await getAiProvider().complete(
         [
@@ -1630,18 +1619,6 @@ export async function answerQuestion(
     return conversationalAnswer(client, session, role, question, lang);
   }
   const isManager = role === "owner" || role === "supervisor";
-  if (isManager && MONEY_INTENTS.has(intent) && !session.pinVerified) {
-    return {
-      answer: pinText(lang),
-      source: "template",
-      model_available: await aiModelAvailable(),
-      intent,
-      refused: false,
-      pin_required: true,
-      cards: [],
-      ...NO_ACTION,
-    };
-  }
 
   if (intent === "help") {
     const help = HELP_TEXT[role] ?? HELP_TEXT.cashier;

@@ -38,7 +38,7 @@ export async function POST(
   // with PIN — deciding a leave is HR, not money; these rows carry
   // no salary figure. The /payroll page itself stays owner +
   // accountant, so the supervisor decides from Staff instead.
-  const roleDenied = await requireRole(session, LEAVE_DECIDE_ROLES, { pin: true });
+  const roleDenied = await requireRole(session, LEAVE_DECIDE_ROLES);
   if (roleDenied) return roleDenied;
   const featureDenied = await requireFeature(session, "payroll");
   if (featureDenied) return featureDenied;

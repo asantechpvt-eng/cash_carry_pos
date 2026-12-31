@@ -49,7 +49,7 @@ export async function GET(req: Request) {
 export async function PUT(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireRole(session, ["owner"], { pin: true });
+  const denied = await requireRole(session, ["owner"]);
   if (denied) return denied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");

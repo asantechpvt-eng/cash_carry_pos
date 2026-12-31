@@ -3,7 +3,7 @@
 // Bakery production (149, Phase B/D4) — karkhana orders: draft →
 // in_progress → completed | cancelled. Start snapshots the recipe
 // lines and checks karkhana raw stock (short stock refuses with the
-// ingredient named, unless a supervisor PIN approves the start).
+// ingredient named, unless a supervisor password approves the start).
 // Complete deducts raw batches FEFO and creates the finished batch
 // at the Karkhana with qty = actual yield, expiry = today +
 // shelf life, cost = actual raw cost per unit. Finished goods move
@@ -151,7 +151,7 @@ export default function ProductionApp() {
     actualYieldQty: "",
     wastageQty: "0",
     wastageReason: "",
-    approvalPin: "",
+    approvalPassword: "",
   });
 
   const load = useCallback(async () => {
@@ -294,7 +294,7 @@ export default function ProductionApp() {
             : `Order ${data.order.orderNo} cancelled — nothing was deducted`,
       );
       setStartPin("");
-      setCompleteForm({ actualYieldQty: "", wastageQty: "0", wastageReason: "", approvalPin: "" });
+      setCompleteForm({ actualYieldQty: "", wastageQty: "0", wastageReason: "", approvalPassword: "" });
     } catch (e2) {
       setError(e2 instanceof Error ? e2.message : `Failed to ${action} order`);
     } finally {
@@ -636,14 +636,14 @@ export default function ProductionApp() {
               <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 16 }}>
                 {selected.status === "draft" ? (
                   <>
-                    <Field label="Supervisor PIN (only if raw stock is short)">
+                    <Field label="Supervisor password (only if raw stock is short)">
                       <input
                         className={inputCls}
                         type="password"
                         inputMode="numeric"
                         value={startPin}
                         onChange={(e) => setStartPin(e.target.value)}
-                        placeholder="Approval PIN"
+                        placeholder="Approval password"
                       />
                     </Field>
                     <div style={{ display: "flex", alignItems: "end", gap: 8 }}>
@@ -651,7 +651,7 @@ export default function ProductionApp() {
                         className={btnCls}
                         disabled={busy}
                         onClick={() =>
-                          act(selected, "start", startPin ? { approvalPin: startPin } : {})
+                          act(selected, "start", startPin ? { approvalPassword: startPin } : {})
                         }
                       >
                         Start production
@@ -699,16 +699,16 @@ export default function ProductionApp() {
                         placeholder="Required when wastage > 0"
                       />
                     </Field>
-                    <Field label="Supervisor PIN (only if yield is over planned)">
+                    <Field label="Supervisor password (only if yield is over planned)">
                       <input
                         className={inputCls}
                         type="password"
                         inputMode="numeric"
-                        value={completeForm.approvalPin}
+                        value={completeForm.approvalPassword}
                         onChange={(e) =>
-                          setCompleteForm({ ...completeForm, approvalPin: e.target.value })
+                          setCompleteForm({ ...completeForm, approvalPassword: e.target.value })
                         }
-                        placeholder="Approval PIN"
+                        placeholder="Approval password"
                       />
                     </Field>
                     <div style={{ display: "flex", alignItems: "end", gap: 8 }}>
@@ -720,7 +720,7 @@ export default function ProductionApp() {
                             actualYieldQty: Number(completeForm.actualYieldQty),
                             wastageQty: Number(completeForm.wastageQty || 0),
                             wastageReason: completeForm.wastageReason || undefined,
-                            approvalPin: completeForm.approvalPin || undefined,
+                            approvalPassword: completeForm.approvalPassword || undefined,
                           })
                         }
                       >

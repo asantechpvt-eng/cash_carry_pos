@@ -890,7 +890,7 @@ export async function submitCashCount(
   if (input.counted_cash_paisa !== null) {
     await syncCashVarianceHit(
       client,
-      { tenantId, userId, pinVerified: false, role: null },
+      { tenantId, userId, role: null },
       {
         id: row.id as string,
         branch_id: (row.branch_id as string | null) ?? null,

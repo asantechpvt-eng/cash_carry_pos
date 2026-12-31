@@ -9,7 +9,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
-import { verifySupervisorPin } from "@/lib/pin";
+import { verifySupervisorPassword } from "@/lib/approver";
 import { pgErrorResponse } from "@/lib/pg-errors";
 import { DATA_RESET_ROLES } from "@/lib/retail-data-reset";
 import {
@@ -33,9 +33,9 @@ export async function POST(req: Request) {
   if (denied) return denied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
-  const pin = body.pin;
-  if (typeof pin !== "string" || !/^\d{4,6}$/.test(pin)) {
-    return badRequest("Enter your PIN to restore the data");
+  const password = body.password;
+  if (typeof password !== "string" || password.length === 0) {
+    return badRequest("Enter your password to restore the data");
   }
 
   try {
@@ -49,9 +49,9 @@ export async function POST(req: Request) {
           payload: { error: DATA_RESET_RUNNING_MESSAGE },
         } as const;
       }
-      const approver = await verifySupervisorPin(client, pin);
+      const approver = await verifySupervisorPassword(client, password);
       if (!approver || approver.roleName.toLowerCase() !== "owner") {
-        return { status: 401, payload: { error: "Incorrect owner PIN" } } as const;
+        return { status: 401, payload: { error: "Incorrect owner password" } } as const;
       }
       const result = await restoreLastReset(client, session);
       if ("error" in result) {

@@ -24,7 +24,7 @@ export async function GET(
 ) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const roleDenied = await requireRole(session, ["owner"], { pin: true });
+  const roleDenied = await requireRole(session, ["owner"]);
   if (roleDenied) return roleDenied;
   const featureDenied = await requireFeature(session, "payroll");
   if (featureDenied) return featureDenied;

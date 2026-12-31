@@ -9,7 +9,7 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
-import { verifySupervisorPin } from "@/lib/pin";
+import { verifySupervisorPassword } from "@/lib/approver";
 import { pgErrorResponse } from "@/lib/pg-errors";
 import { parseMonthCloseBody } from "@/lib/retail-month-close";
 import {
@@ -53,9 +53,9 @@ export async function POST(req: Request) {
 
   try {
     const outcome = await withTenant(session!.tenantId, async (client) => {
-      const approver = await verifySupervisorPin(client, parsed.pin);
+      const approver = await verifySupervisorPassword(client, parsed.password);
       if (!approver) {
-        return { status: 401, payload: { error: "Incorrect PIN" } } as const;
+        return { status: 401, payload: { error: "Incorrect password" } } as const;
       }
       const result = await closeRetailMonth(client, session!, parsed.month);
       if ("error" in result) {

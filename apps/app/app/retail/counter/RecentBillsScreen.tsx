@@ -10,7 +10,7 @@
 // surfaces: View loads the stored detail
 // (GET /api/retail/sales/[id]), Print is the DUPLICATE reprint
 // path, Return opens the line-level return form, Void opens
-// the Return panel's void form (reason + supervisor PIN).
+// the Return panel's void form (reason + supervisor password).
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -576,7 +576,7 @@ export function RecentBillsScreen(props: {
                           type="button"
                           className={rowBtn}
                           onClick={() => props.onVoidSale(selected)}
-                          title="Void this bill (reason + supervisor PIN)"
+                          title="Void this bill (reason + supervisor password)"
                         >
                           Void
                         </button>

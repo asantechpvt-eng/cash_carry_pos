@@ -50,9 +50,9 @@
 // and canViewSalarySlip below, never through these lists.
 //
 // Deliberately NOT here: PIN-approval roles for till actions (voids,
-// refunds, discount approvals — lib/pin.ts verifySupervisorPin) stay
+// refunds, discount approvals — lib/approver.ts verifySupervisorPassword) stay
 // owner + supervisor. An accountant is not a till approver, and a
-// supervisor's approval PIN does not become an accounting login.
+// supervisor's approval password does not become an accounting login.
 
 import { isRetailFamilyBusinessType } from "@/lib/business-type";
 

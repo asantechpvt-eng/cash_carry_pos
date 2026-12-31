@@ -58,13 +58,13 @@ export interface MonthSummary {
 
 export function parseMonthCloseBody(
   body: Record<string, unknown>,
-): { month: string; pin: string } | { error: string } {
+): { month: string; password: string } | { error: string } {
   if (!isValidMonth(body.month)) {
     return { error: "Month must be in YYYY-MM format" };
   }
-  const pin = body.pin;
-  if (typeof pin !== "string" || !/^\d{4,6}$/.test(pin)) {
-    return { error: "Enter your PIN to confirm" };
+  const password = body.password;
+  if (typeof password !== "string" || password.length === 0) {
+    return { error: "Enter your password to confirm" };
   }
-  return { month: body.month, pin };
+  return { month: body.month, password };
 }

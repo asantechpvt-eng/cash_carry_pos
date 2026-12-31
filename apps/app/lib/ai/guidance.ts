@@ -198,19 +198,19 @@ export const GUIDE_TOPICS: Record<string, GuideTopic> = {
       en: [
         "Open Orders and open the order (an unpaid order can also be voided from the till's order panel).",
         "Use the Void action on the order and give the reason.",
-        "A supervisor's PIN is asked — voids and refunds are never silent.",
+        "A supervisor's password is asked — voids and refunds are never silent.",
         "A paid order is refunded the same way; the owner is notified automatically.",
       ],
       roman: [
         "Orders kholein aur order open karein (unpaid order till ke order panel se bhi void ho sakta hai).",
         "Order par Void wala action use karein aur wajah likhein.",
-        "Supervisor ka PIN manga jayega — void aur refund kabhi chhup kar nahi hote.",
+        "Supervisor ka password manga jayega — void aur refund kabhi chhup kar nahi hote.",
         "Paid order isi tareeqe se refund hota hai; owner ko khud-ba-khud notification chala jata hai.",
       ],
       ur: [
         "Orders کھولیں اور آرڈر کھولیں (غیر ادا شدہ آرڈر ٹل کے آرڈر پینل سے بھی منسوخ ہو سکتا ہے)۔",
         "آرڈر پر Void والا ایکشن استعمال کریں اور وجہ لکھیں۔",
-        "سپروائزر کا PIN مانگا جائے گا — منسوخی اور ریفنڈ کبھی چھپ کر نہیں ہوتے۔",
+        "سپروائزر کا پاس ورڈ مانگا جائے گا — منسوخی اور ریفنڈ کبھی چھپ کر نہیں ہوتے۔",
         "ادا شدہ آرڈر اسی طریقے سے ریفنڈ ہوتا ہے؛ مالک کو خود بخود نوٹیفکیشن چلا جاتا ہے۔",
       ],
     },

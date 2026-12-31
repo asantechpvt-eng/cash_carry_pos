@@ -12,7 +12,6 @@ import {
   requireSession,
   unauthorized,
 } from "@/lib/api";
-import { isValidPinFormat } from "@/lib/pin";
 import {
   STAFF_ROLES,
   isStaffRole,
@@ -114,7 +113,6 @@ export async function POST(req: Request) {
   const phone = typeof body?.phone === "string" ? body.phone.trim() || null : null;
   const role = body?.role;
   const password = typeof body?.password === "string" ? body.password : "";
-  const pin = typeof body?.pin === "string" && body.pin !== "" ? body.pin : null;
   const branchId = typeof body?.branchId === "string" ? body.branchId : null;
   const sectionId = typeof body?.sectionId === "string" ? body.sectionId : null;
 
@@ -150,12 +148,6 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
-  if (pin !== null && !isValidPinFormat(pin)) {
-    return NextResponse.json(
-      { error: "PIN must be 1–6 digits", code: "PIN_INVALID" },
-      { status: 400 },
-    );
-  }
   if (branchId !== null && !isUuid(branchId)) return badRequest("branchId is invalid");
   if (role === "section_staff") {
     if (sectionId === null) {
@@ -172,7 +164,6 @@ export async function POST(req: Request) {
   }
 
   const passwordHash = await bcrypt.hash(password, 10);
-  const pinHash = pin ? await bcrypt.hash(pin, 10) : null;
 
   const result = await withTenant(session.tenantId, async (client) => {
     // Cash & Carry (retail family) mein same name kabhi dobara
@@ -225,12 +216,12 @@ export async function POST(req: Request) {
     );
     const userId = userRes.rows[0].id;
     await client.query(
-      `INSERT INTO user_credentials (user_id, tenant_id, password_hash, pin_hash)
-       VALUES ($1, $2, $3, $4)`,
-      [userId, session.tenantId, passwordHash, pinHash],
+      `INSERT INTO user_credentials (user_id, tenant_id, password_hash)
+       VALUES ($1, $2, $3)`,
+      [userId, session.tenantId, passwordHash],
     );
     await audit(client, session, "staff.create", "users", userId, {
-      name, email, role, pin_set: pin !== null, created_by_role: session.role,
+      name, email, role, created_by_role: session.role,
       ...(role === "section_staff" ? { section_id: sectionId } : {}),
     });
     return {
@@ -241,7 +232,6 @@ export async function POST(req: Request) {
         email,
         role_name: role,
         staff_code: userRes.rows[0].staff_code,
-        pin_set: pin !== null,
         section_id: role === "section_staff" ? sectionId : null,
         section_name: sectionName,
       },

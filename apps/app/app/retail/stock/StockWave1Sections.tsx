@@ -175,13 +175,13 @@ function CountsSection({
   const [jumpQuery, setJumpQuery] = useState("");
   // Count variance approval (165, Phase 2): when the largest line
   // difference is worth more than the owner's limit, finalizing
-  // needs a supervisor PIN. The 409 response carries the figures;
+  // needs a supervisor password. The 409 response carries the figures;
   // the PIN retry goes through the same endpoint.
   const [approvalNeeded, setApprovalNeeded] = useState<{
     maxVariancePaisa: number;
     thresholdPaisa: number;
   } | null>(null);
-  const [approvalPin, setApprovalPin] = useState("");
+  const [approvalPassword, setApprovalPin] = useState("");
   const [approvalErr, setApprovalErr] = useState<string | null>(null);
 
   const loadCounts = useCallback(async () => {
@@ -259,9 +259,9 @@ function CountsSection({
     }
   }
 
-  async function finalize(approvalPin?: string) {
+  async function finalize(approvalPassword?: string) {
     if (!detail) return;
-    if (!approvalPin && !confirm("Finalize this count? Variances will be applied to stock and recorded in the adjustment ledger.")) return;
+    if (!approvalPassword && !confirm("Finalize this count? Variances will be applied to stock and recorded in the adjustment ledger.")) return;
     setBusy(true);
     setErr(null);
     setApprovalErr(null);
@@ -272,7 +272,7 @@ function CountsSection({
       const res = await fetch(`/api/retail/stock/counts/${detail.id}/finalize`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(approvalPin ? { approvalPin } : {}),
+        body: JSON.stringify(approvalPassword ? { approvalPassword } : {}),
       });
       const data = (await res.json().catch(() => ({}))) as {
         error?: string;
@@ -297,7 +297,7 @@ function CountsSection({
       // Audit Stock list (its own list shows the finalized row).
       if (embedded) onExit?.();
     } catch (e) {
-      if (approvalPin) setApprovalErr((e as Error).message);
+      if (approvalPassword) setApprovalErr((e as Error).message);
       else setErr((e as Error).message);
     } finally {
       setBusy(false);
@@ -473,29 +473,28 @@ function CountsSection({
               <p className="mt-1 text-sm text-ink2">
                 The largest difference in this count is worth {formatPaisa(approvalNeeded.maxVariancePaisa)} —
                 more than the {formatPaisa(approvalNeeded.thresholdPaisa)} approval limit set for this
-                shop. A supervisor PIN is required before the variances can be applied.
+                shop. A supervisor password is required before the variances can be applied.
               </p>
               <form onKeyDown={handleEnterToNextField}
                 className="mt-3 flex flex-wrap items-end gap-3"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (!/^\d{1,6}$/.test(approvalPin)) {
-                    setApprovalErr("Enter a supervisor PIN.");
+                  if (!approvalPassword) {
+                    setApprovalErr("Enter a supervisor password.");
                     return;
                   }
-                  void finalize(approvalPin);
+                  void finalize(approvalPassword);
                 }}
               >
                 <label className="text-sm text-muted">
-                  Supervisor PIN
+                  Supervisor password
                   <input
                     className={inputCls}
                     type="password"
-                    inputMode="numeric"
                     autoComplete="off"
-                    value={approvalPin}
-                    onChange={(e) => setApprovalPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                    placeholder="PIN"
+                    value={approvalPassword}
+                    onChange={(e) => setApprovalPin(e.target.value)}
+                    placeholder="Password"
                   />
                 </label>
                 <button type="submit" className={btnCls} disabled={busy}>

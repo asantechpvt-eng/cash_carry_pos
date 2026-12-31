@@ -60,7 +60,7 @@ import type {
   OfflineSaleOp,
   OfflineServiceCharge,
 } from "@/lib/outbox";
-import { verifySupervisorPin } from "@/lib/pin";
+import { verifySupervisorPassword } from "@/lib/approver";
 import { parseOrderContext } from "@/lib/order-context";
 import {
   campaignDiscountName,
@@ -338,7 +338,7 @@ export function parseOfflineOp(raw: unknown): OfflineSaleOp | ApiFailure {
     discount,
     discountRuleId: isUuid(o.discountRuleId) ? o.discountRuleId : null,
     discountReasonId: isUuid(o.discountReasonId) ? o.discountReasonId : null,
-    approvalPin: typeof o.approvalPin === "string" && o.approvalPin ? o.approvalPin : null,
+    approvalPassword: typeof o.approvalPassword === "string" && o.approvalPassword ? o.approvalPassword : null,
     serviceCharges: charges,
     servicePercentOverride,
     taxPercentOverride,
@@ -904,8 +904,8 @@ export async function syncOfflineSale(
     }
     const requires = ruleRow ? ruleRow.requires_approval : Boolean(op.discount.rule.requiresApproval);
     if (requires) {
-      if (op.approvalPin) {
-        const approver = await verifySupervisorPin(client, op.approvalPin);
+      if (op.approvalPassword) {
+        const approver = await verifySupervisorPassword(client, op.approvalPassword);
         if (approver) discountApprovedBy = approver.userId;
         else approvalFailed = true;
       } else {

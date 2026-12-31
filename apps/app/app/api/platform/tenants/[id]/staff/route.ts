@@ -3,7 +3,6 @@ import bcrypt from "bcryptjs";
 import { withTenant } from "@asantech/db";
 import { isUuid, readJson } from "@/lib/api";
 import { platformAudit, readPlatformSession } from "@/lib/platform";
-import { isValidPinFormat } from "@/lib/pin";
 import {
   fetchStaffRow,
   listStaff,
@@ -18,10 +17,10 @@ import { STAFF_ROLES, isStaffRole } from "@/lib/staff-roles";
 // door), every action audited into the affected tenant's audit_log.
 //
 // GET  /api/platform/tenants/[id]/staff — the tenant's staff list:
-//      id, name, email, role, is_active, pin_set (boolean — hashes
-//      are never selected), created_at.
+//      id, name, email, role, is_active, created_at (hashes are
+//      never selected).
 // POST /api/platform/tenants/[id]/staff — create one staff account:
-//      { name, email, role, password, pin? }. The role row is
+//      { name, email, role, password }. The role row is
 //      find-or-created inside the tenant (the same seed pattern the
 //      hand-provisioned test staff used); email is unique per tenant
 //      (uq_users_tenant_email) and a case-insensitive duplicate is a
@@ -65,7 +64,6 @@ export async function POST(
     typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
   const role = body?.role;
   const password = typeof body?.password === "string" ? body.password : "";
-  const pin = typeof body?.pin === "string" ? body.pin : "";
   if (!name || name.length > 160) {
     return NextResponse.json(
       { error: "Staff name is required" },
@@ -93,15 +91,7 @@ export async function POST(
       { status: 400 },
     );
   }
-  if (pin && !isValidPinFormat(pin)) {
-    return NextResponse.json(
-      { error: "PIN must be 1–6 digits", code: "PIN_INVALID" },
-      { status: 400 },
-    );
-  }
-
   const passwordHash = await bcrypt.hash(password, 10);
-  const pinHash = pin ? await bcrypt.hash(pin, 10) : null;
 
   const result = await withTenant(id, async (client) => {
     const dupe = await client.query<{ id: string }>(
@@ -128,9 +118,9 @@ export async function POST(
     );
     const userId = userRes.rows[0].id;
     await client.query(
-      `INSERT INTO user_credentials (user_id, tenant_id, password_hash, pin_hash)
-       VALUES ($1, $2, $3, $4)`,
-      [userId, id, passwordHash, pinHash],
+      `INSERT INTO user_credentials (user_id, tenant_id, password_hash)
+       VALUES ($1, $2, $3)`,
+      [userId, id, passwordHash],
     );
     const staff = await fetchStaffRow(client, userId);
     return { conflict: false as const, staff };
@@ -149,7 +139,7 @@ export async function POST(
     admin,
     "platform.staff_create",
     result.staff?.id ?? null,
-    { name, email, role, pin_set: Boolean(pinHash) },
+    { name, email, role },
     "user",
   );
   return NextResponse.json({ staff: result.staff }, { status: 201 });

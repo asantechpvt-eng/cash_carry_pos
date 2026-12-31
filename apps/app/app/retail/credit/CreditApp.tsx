@@ -1226,7 +1226,7 @@ export default function CreditApp({
                 <p className="text-sm text-muted">
                   Credit limit changes and customer type are owner / supervisor actions.
                   A limit of 0 means no credit line — credit sales are refused and cannot be
-                  approved with a PIN.
+                  approved with a supervisor password.
                 </p>
                 <div className="mt-3 grid gap-3 sm:grid-cols-3">
                   <label className="text-sm text-muted">

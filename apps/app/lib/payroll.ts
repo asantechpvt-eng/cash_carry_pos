@@ -74,7 +74,7 @@ import {
   insertJournalEntry,
   periodOf,
 } from "@/lib/accounting";
-import { verifySupervisorPin } from "@/lib/pin";
+import { verifySupervisorPassword } from "@/lib/approver";
 import { tradingDayOf } from "@/lib/reports";
 import { fail, isFailure, type ApiFailure } from "@/lib/till";
 import {
@@ -1512,7 +1512,7 @@ export async function fetchSalarySheet(client: PoolClient, sheetId: string) {
   return { ...head.rows[0], lines: normLines };
 }
 
-/** Finalize a draft sheet: supervisor PIN, period-open, tracked
+/** Finalize a draft sheet: supervisor password, period-open, tracked
  *  advances reconciled + settled (031) and confirmed staff self
  *  orders reconciled + settled after them (052), freeze + post ONE journal
  *  entry for the sheet's net total (Dr Salary Expense 5300 / Cr
@@ -1522,7 +1522,7 @@ export async function finalizeSalarySheet(
   client: PoolClient,
   session: SessionClaims,
   sheetId: string,
-  pin: string | null,
+  password: string | null,
 ): Promise<Record<string, unknown> | ApiFailure> {
   const sheet = await fetchSalarySheet(client, sheetId);
   if (!sheet) return fail(404, { error: "Salary sheet not found" });
@@ -1532,14 +1532,14 @@ export async function finalizeSalarySheet(
       code: "SHEET_FINALIZED",
     });
   }
-  if (!pin) {
+  if (!password) {
     return fail(402, {
-      error: "Finalizing a salary sheet requires the supervisor PIN",
+      error: "Finalizing a salary sheet requires the supervisor password",
       code: "APPROVAL_REQUIRED",
     });
   }
-  const approver = await verifySupervisorPin(client, pin);
-  if (!approver) return fail(401, { error: "Incorrect supervisor PIN" });
+  const approver = await verifySupervisorPassword(client, password);
+  if (!approver) return fail(401, { error: "Incorrect supervisor password" });
   const period = String(sheet.period);
   const closed = await assertPeriodOpen(
     client,
@@ -1718,9 +1718,9 @@ export interface PunchResult {
 
 /** Punch ONE staff member in or out for TODAY (Karachi) from the
  *  till — the manager/cashier flow (owner default 4: "at the till by
- *  cashier/manager (with PIN)"). The supervisor PIN is the gate (the
+ *  cashier/manager (with PIN)"). The supervisor password is the gate (the
  *  finalize pattern): any signed-in session may call, but only a
- *  valid owner/supervisor PIN punches, and the approver is named in
+ *  valid owner/supervisor password punches, and the approver is named in
  *  the audit log. `action` omitted = toggle (scan the employee's
  *  barcode card: first scan IN, second scan OUT). The day rules
  *  mirror the self clock route exactly: a manager-marked absent/leave
@@ -1729,16 +1729,16 @@ export interface PunchResult {
 export async function punchAttendance(
   client: PoolClient,
   session: SessionClaims,
-  input: { userId: string; action?: "in" | "out" | null; pin: string | null },
+  input: { userId: string; action?: "in" | "out" | null; password: string | null },
 ): Promise<PunchResult | ApiFailure> {
-  if (!input.pin) {
+  if (!input.password) {
     return fail(402, {
-      error: "Punching for a staff member requires the supervisor PIN",
+      error: "Punching for a staff member requires the supervisor password",
       code: "APPROVAL_REQUIRED",
     });
   }
-  const approver = await verifySupervisorPin(client, input.pin);
-  if (!approver) return fail(401, { error: "Incorrect supervisor PIN" });
+  const approver = await verifySupervisorPassword(client, input.password);
+  if (!approver) return fail(401, { error: "Incorrect supervisor password" });
   // Record-only staff (email NULL + role NULL) are is_active=false by
   // design — they have no login to switch on — but their attendance
   // is exactly what payroll needs, so they punch like anyone else
@@ -1843,17 +1843,17 @@ export async function regularizeAttendance(
     clockInAt?: string | null;
     clockOutAt?: string | null;
     reason: string;
-    pin: string | null;
+    password: string | null;
   },
 ): Promise<Record<string, unknown> | ApiFailure> {
-  if (!input.pin) {
+  if (!input.password) {
     return fail(402, {
-      error: "Correcting attendance requires the supervisor PIN",
+      error: "Correcting attendance requires the supervisor password",
       code: "APPROVAL_REQUIRED",
     });
   }
-  const approver = await verifySupervisorPin(client, input.pin);
-  if (!approver) return fail(401, { error: "Incorrect supervisor PIN" });
+  const approver = await verifySupervisorPassword(client, input.password);
+  if (!approver) return fail(401, { error: "Incorrect supervisor password" });
   const user = await client.query("SELECT id FROM users WHERE id = $1", [input.userId]);
   if (user.rowCount === 0) return fail(404, { error: "Staff member not found" });
   const before = await client.query(

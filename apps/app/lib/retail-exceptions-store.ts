@@ -12,7 +12,7 @@
 //     sale's cashier and the sale's Karachi day. Voided sales are
 //     excluded (a voided sale's discount is not money given away).
 //   * overrides — audit_log rows with action 'retail.sale.void':
-//     every void needs a supervisor PIN, so each void IS a
+//     every void needs a supervisor password, so each void IS a
 //     supervisor override. Attributed to the approver
 //     (details->>'approved_by') and the audit row's day. Amount is
 //     the voided total from the same audit details.

@@ -38,7 +38,7 @@ function rowsFor(table) {
     case "users":
       return [{ id: ID.user, tenant_id: LIVE, branch_id: ID.branch, role_id: ID.role, full_name: "Owner", email: "owner@live.local", is_active: true }];
     case "user_credentials":
-      return [{ user_id: ID.user, tenant_id: LIVE, password_hash: "hash", pin_hash: "pin", failed_login_count: 5, locked_until: "2030-01-01T00:00:00Z" }];
+      return [{ user_id: ID.user, tenant_id: LIVE, password_hash: "hash", failed_login_count: 5, locked_until: "2030-01-01T00:00:00Z" }];
     case "stock_locations":
       return [{ id: ID.location, tenant_id: LIVE, name: "Main Store", kind: "store", branch_id: ID.branch, is_active: true }];
     case "suppliers":

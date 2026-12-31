@@ -4,14 +4,12 @@
 // The offline design keeps a signed-in device working through an
 // outage from state that lives only in localStorage:
 //   * the boot identity (lib/boot-identity.ts) — who was signed in;
-//   * the PIN verifiers + local unlock (lib/local-pin.ts) — the
-//     device-local way back in after a lock;
 //   * the till's stored open session (app/till/TillApp.tsx writes
 //     `asantech.till.session.<branchId>`);
 //   * the sales outbox (lib/outbox.ts, `asantech.outbox.v1`) —
 //     sales already rung and paid for, waiting to sync.
-// This module reads that state as ONE snapshot so the shell, the
-// PIN pad and the login screen can make the same decision: a device
+// This module reads that state as ONE snapshot so the shell and
+// the login screen can make the same decision: a device
 // holding an open till session or unsynced sales has a STAKE — its
 // local session scaffolding is preserved (never wiped on a 401) and
 // the user is offered a way back into the till instead of a login
@@ -29,7 +27,6 @@ import {
   type BootIdentity,
   type KeyValueStorage,
 } from "./boot-identity.ts";
-import { LOCAL_UNLOCK_KEY, loadPinVerifiers } from "./local-pin.ts";
 
 /** TillApp's per-branch open-session mirror (app/till/TillApp.tsx,
  *  SESSION_KEY_PREFIX). */
@@ -58,14 +55,9 @@ export interface LocalSessionSnapshot {
   queuedWaiterTotalPaisa: number;
   /** Waiter ops the server hard-rejected earlier — kept, visible. */
   failedWaiterCount: number;
-  /** A device-local PIN verifier exists (offline unlock possible). */
-  hasPinVerifier: boolean;
-  /** A device-local unlock is currently in force. */
-  hasLocalUnlock: boolean;
   /** The device has work a sign-out would strand: an open till
-   *  session, unsynced sales, or a PIN verifier to unlock with.
-   *  When true, a dead server session must NOT wipe the local
-   *  scaffolding (the 401 rule in AppShell / the PIN pad). */
+   *  session or unsynced sales. When true, a dead server session
+   *  must NOT wipe the local scaffolding (the 401 rule in AppShell). */
   hasStake: boolean;
 }
 
@@ -224,13 +216,6 @@ export function readLocalSession(storage: StorageWithKeys): LocalSessionSnapshot
   const open = hasOpenTillSession(storage);
   const outbox = readOutbox(storage);
   const waiterOutbox = readWaiterOutbox(storage);
-  const hasPinVerifier = loadPinVerifiers(storage).length > 0;
-  let hasLocalUnlock = false;
-  try {
-    hasLocalUnlock = Boolean(storage.get(LOCAL_UNLOCK_KEY));
-  } catch {
-    hasLocalUnlock = false;
-  }
   return {
     identity,
     hasOpenTillSession: open,
@@ -240,15 +225,12 @@ export function readLocalSession(storage: StorageWithKeys): LocalSessionSnapshot
     queuedWaiterCount: waiterOutbox.queuedCount,
     queuedWaiterTotalPaisa: waiterOutbox.queuedTotalPaisa,
     failedWaiterCount: waiterOutbox.failedCount,
-    hasPinVerifier,
-    hasLocalUnlock,
     hasStake:
       open ||
       outbox.queuedCount > 0 ||
       outbox.failedCount > 0 ||
       waiterOutbox.queuedCount > 0 ||
-      waiterOutbox.failedCount > 0 ||
-      hasPinVerifier,
+      waiterOutbox.failedCount > 0,
   };
 }
 

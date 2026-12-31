@@ -181,7 +181,7 @@ export default function BackupManager({
   const fileRef = useRef<HTMLInputElement>(null);
 
   // Export state
-  const [exportPin, setExportPin] = useState("");
+  const [exportPassword, setExportPassword] = useState("");
   const [exportBusy, setExportBusy] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportDone, setExportDone] = useState<string | null>(null);
@@ -192,7 +192,7 @@ export default function BackupManager({
   const [checkErrors, setCheckErrors] = useState<string[]>([]);
   const [checkBusy, setCheckBusy] = useState(false);
   const [confirmName, setConfirmName] = useState("");
-  const [restorePin, setRestorePin] = useState("");
+  const [restorePassword, setRestorePassword] = useState("");
   const [restoreBusy, setRestoreBusy] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [restored, setRestored] = useState<RestoreResponse | null>(null);
@@ -205,7 +205,7 @@ export default function BackupManager({
       const res = await fetch("/api/settings/backup/export", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ pin: exportPin }),
+        body: JSON.stringify({ password: exportPassword }),
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -223,7 +223,7 @@ export default function BackupManager({
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      setExportPin("");
+      setExportPassword("");
       setExportDone(
         retailFamily
           ? `Backup downloaded (${name}). Keep the file somewhere safe — it contains your shop setup, customers, suppliers and staff list.`
@@ -277,7 +277,7 @@ export default function BackupManager({
       const form = new FormData();
       form.append("file", file);
       form.append("confirmName", confirmName);
-      form.append("pin", restorePin);
+      form.append("password", restorePassword);
       const res = await fetch("/api/settings/backup/restore", {
         method: "POST",
         body: form,
@@ -293,7 +293,7 @@ export default function BackupManager({
         throw new Error(msg);
       }
       setRestored(data as RestoreResponse);
-      setRestorePin("");
+      setRestorePassword("");
       router.refresh();
     } catch (e) {
       setRestoreError(e instanceof Error ? e.message : "Restore failed");
@@ -333,7 +333,7 @@ export default function BackupManager({
           <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
             <li>
               <strong className="text-ink2">Passwords are never exported</strong>{" "}
-              — after a restore, staff passwords and PINs are set again in
+              — after a restore, staff passwords are set again in
               Settings → Staff. They are never in the file.
             </li>
             <li>
@@ -347,22 +347,21 @@ export default function BackupManager({
           </ul>
           <div className="flex flex-wrap items-end gap-3">
             <div className="w-44">
-              <Field label="Your PIN">
+              <Field label="Your password">
                 <input
                   className={inputCls}
                   type="password"
-                  inputMode="numeric"
                   autoComplete="off"
-                  value={exportPin}
-                  onChange={(e) => setExportPin(e.target.value)}
-                  placeholder="4–6 digits"
+                  value={exportPassword}
+                  onChange={(e) => setExportPassword(e.target.value)}
+                  placeholder="Your password"
                 />
               </Field>
             </div>
             <button
               type="button"
               className={btnCls}
-              disabled={exportBusy || !/^\d{4,6}$/.test(exportPin)}
+              disabled={exportBusy || !exportPassword}
               onClick={downloadBackup}
             >
               {exportBusy ? "Preparing…" : "Download backup"}
@@ -526,15 +525,14 @@ export default function BackupManager({
                     placeholder={check.tenantName}
                   />
                 </Field>
-                <Field label="Your PIN">
+                <Field label="Your password">
                   <input
                     className={inputCls}
                     type="password"
-                    inputMode="numeric"
                     autoComplete="off"
-                    value={restorePin}
-                    onChange={(e) => setRestorePin(e.target.value)}
-                    placeholder="4–6 digits"
+                    value={restorePassword}
+                    onChange={(e) => setRestorePassword(e.target.value)}
+                    placeholder="Your password"
                   />
                 </Field>
               </div>
@@ -543,7 +541,7 @@ export default function BackupManager({
                 type="button"
                 className={btnDangerCls + " px-4 py-2.5 text-base"}
                 disabled={
-                  restoreBusy || !nameMatches || !/^\d{4,6}$/.test(restorePin)
+                  restoreBusy || !nameMatches || !restorePassword
                 }
                 onClick={runRestore}
               >

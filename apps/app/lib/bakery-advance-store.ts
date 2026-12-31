@@ -621,7 +621,7 @@ export async function deliverAdvanceOrder(
     counterNo: input.counterNo,
     rateType: "retail",
     rateTypeExplicit: true,
-    approvalPin: input.approvalPin,
+    approvalPassword: input.approvalPassword,
     loyaltyRedeemPoints: null,
     clientRef: null,
   });

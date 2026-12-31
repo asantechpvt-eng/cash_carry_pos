@@ -8,7 +8,7 @@
 //   * P&L: read from the journal for a month — its "Gross sales" line
 //     must equal Daily Sales for the same scope, by construction.
 //   * Expenses: recorded money-out, journaled the moment it is saved.
-//   * Journal: the immutable register (reverse with supervisor PIN).
+//   * Journal: the immutable register (reverse with supervisor password).
 //   * Close month: refused while blockers stand (open drawers,
 //     unposted days, unsettled riders, open stock counts) — each
 //     blocker names its own fix.
@@ -196,7 +196,7 @@ function PostDayPanel({ branchId, onError }: { branchId: string; onError: (e: st
   const [figures, setFigures] = useState<DayPostingFigures | null>(null);
   const [posted, setPosted] = useState(false);
   const [entryId, setEntryId] = useState<string | null>(null);
-  const [pin, setPin] = useState("");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -232,15 +232,15 @@ function PostDayPanel({ branchId, onError }: { branchId: string; onError: (e: st
 
   async function reverse() {
     if (!entryId) return;
-    if (!pin) { onError("Enter the supervisor PIN to reverse a posting"); return; }
+    if (!password) { onError("Enter the supervisor password to reverse a posting"); return; }
     setBusy(true);
     onError(null);
     try {
       await api(`/api/accounting/journal/${entryId}/reverse`, {
         method: "POST",
-        body: JSON.stringify({ pin }),
+        body: JSON.stringify({ password }),
       });
-      setPin("");
+      setPassword("");
       await load();
     } catch (e) {
       onError(e instanceof Error ? e.message : "Reversal failed");
@@ -291,9 +291,9 @@ function PostDayPanel({ branchId, onError }: { branchId: string; onError: (e: st
         ) : (
           <>
             <input
-              type="password" inputMode="numeric" placeholder="Supervisor PIN"
+              type="password" placeholder="Supervisor password"
               className="w-44 rounded-xl border border-line bg-inset px-3 py-2 text-sm text-ink field-inset outline-none transition duration-200 placeholder:text-faint hover:border-line2 field-focus focus:ring-2"
-              value={pin} onChange={(e) => setPin(e.target.value)}
+              value={password} onChange={(e) => setPassword(e.target.value)}
             />
             <button className={btnDangerCls} disabled={busy} onClick={() => void reverse()}>
               Reverse posting
@@ -489,14 +489,14 @@ function JournalPanel({ branchId, onError }: { branchId: string; onError: (e: st
   useEffect(() => { void load(); }, [load]);
 
   async function reverse(entry: JournalEntryRow) {
-    const pin = pins[entry.id] ?? "";
-    if (!pin) { onError("Enter the supervisor PIN to reverse an entry"); return; }
+    const password = pins[entry.id] ?? "";
+    if (!password) { onError("Enter the supervisor password to reverse an entry"); return; }
     setBusyId(entry.id);
     onError(null);
     try {
       await api(`/api/accounting/journal/${entry.id}/reverse`, {
         method: "POST",
-        body: JSON.stringify({ pin }),
+        body: JSON.stringify({ password }),
       });
       await load();
     } catch (e) {
@@ -541,7 +541,7 @@ function JournalPanel({ branchId, onError }: { branchId: string; onError: (e: st
               {!e.is_reversed && e.source !== "reversal" && (
                 <div className="mt-2 flex items-center gap-2">
                   <input
-                    type="password" inputMode="numeric" placeholder="Supervisor PIN"
+                    type="password" placeholder="Supervisor password"
                     className="w-40 rounded-lg border border-line bg-inset px-2 py-1 text-xs text-ink field-inset outline-none transition duration-200 placeholder:text-faint hover:border-line2 field-focus focus:ring-2"
                     value={pins[e.id] ?? ""}
                     onChange={(ev) => setPins((p) => ({ ...p, [e.id]: ev.target.value }))}
@@ -571,7 +571,7 @@ function PeriodsPanel({ branchId, onError }: { branchId: string; onError: (e: st
   const [blockers, setBlockers] = useState<PeriodBlockerRow[]>([]);
   const [closed, setClosed] = useState(false);
   const [periods, setPeriods] = useState<AccountingPeriodRow[]>([]);
-  const [pin, setPin] = useState("");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
 
   const effectiveBranch = scope === "branch" ? branchId : "";
@@ -592,15 +592,15 @@ function PeriodsPanel({ branchId, onError }: { branchId: string; onError: (e: st
   useEffect(() => { void load(); }, [load]);
 
   async function close() {
-    if (!pin) { onError("Enter the supervisor PIN to close the month"); return; }
+    if (!password) { onError("Enter the supervisor password to close the month"); return; }
     setBusy(true);
     onError(null);
     try {
       await api("/api/accounting/periods/close", {
         method: "POST",
-        body: JSON.stringify({ month, branchId: effectiveBranch || null, pin }),
+        body: JSON.stringify({ month, branchId: effectiveBranch || null, password }),
       });
-      setPin("");
+      setPassword("");
       await load();
     } catch (e) {
       onError(e instanceof Error ? e.message : "Close failed");
@@ -643,9 +643,9 @@ function PeriodsPanel({ branchId, onError }: { branchId: string; onError: (e: st
         {!closed && (
           <div className="mt-4 flex items-center gap-2">
             <input
-              type="password" inputMode="numeric" placeholder="Supervisor PIN"
+              type="password" placeholder="Supervisor password"
               className="w-44 rounded-xl border border-line bg-inset px-3 py-2 text-sm text-ink field-inset outline-none transition duration-200 placeholder:text-faint hover:border-line2 field-focus focus:ring-2"
-              value={pin} onChange={(e) => setPin(e.target.value)}
+              value={password} onChange={(e) => setPassword(e.target.value)}
             />
             <button className={btnCls} disabled={busy || blockers.length > 0} onClick={() => void close()}>
               Close {month}

@@ -17,7 +17,7 @@ export async function GET(req: Request) {
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "reports");
   if (featureDenied) return featureDenied;
-  const denied = await requireRole(session, ["owner", "supervisor"], { pin: true });
+  const denied = await requireRole(session, ["owner", "supervisor"]);
   if (denied) return denied;
   const parsed = parseOrdersReportQuery(new URL(req.url).searchParams);
   if ("error" in parsed) return badRequest(parsed.error);

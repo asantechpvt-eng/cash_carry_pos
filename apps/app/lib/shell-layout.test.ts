@@ -101,9 +101,10 @@ test("AppShell wires every wrapper through the shell-layout helpers", () => {
     src.includes("const retailCompact = isRetailFamilyBusinessType(me?.businessType);"),
     "compact header is retail-family only — restaurant surfaces untouched",
   );
-  // All three warning strips share the strip helper (the offline
-  // banner strip was removed on the owner's Dec 18 order).
-  assert.equal(src.split("shellStripClass(isWide)").length - 1, 3);
+  // The warning strips share the strip helper (the offline banner
+  // strip was removed on the owner's Dec 18 order, and the PIN
+  // confirm strip went with the PIN system on Dec 31, 2026).
+  assert.equal(src.split("shellStripClass(isWide)").length - 1, 2);
   assert.ok(src.includes("shellContentClass(isWide, retailCompact)"), "content wired");
   // The capped strings must live ONLY in lib/shell-layout.ts now —
   // if one reappears inline in AppShell, a route may have been

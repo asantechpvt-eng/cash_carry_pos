@@ -283,7 +283,7 @@ export default function DayCloseApp() {
 
   // Void dialog state.
   const [voidSale, setVoidSale] = useState<SaleRow | null>(null);
-  const [pin, setPin] = useState("");
+  const [password, setPassword] = useState("");
   const [voidError, setVoidError] = useState<string | null>(null);
   const [voiding, setVoiding] = useState(false);
   // Void popup (owner Dec 6): Esc closes it — never mid-void.
@@ -339,9 +339,9 @@ export default function DayCloseApp() {
     setVoiding(true);
     setVoidError(null);
     try {
-      await apiPost(`/api/retail/sales/${voidSale.id}/void`, { pin });
+      await apiPost(`/api/retail/sales/${voidSale.id}/void`, { password });
       setVoidSale(null);
-      setPin("");
+      setPassword("");
       setReloadKey((k) => k + 1);
     } catch (e) {
       setVoidError(e instanceof Error ? e.message : "Could not void this sale");
@@ -749,7 +749,7 @@ export default function DayCloseApp() {
                               className={btnDangerCls}
                               onClick={() => {
                                 setVoidSale(sale);
-                                setPin("");
+                                setPassword("");
                                 setVoidError(null);
                               }}
                             >
@@ -775,7 +775,7 @@ export default function DayCloseApp() {
       {view === "details" && data ? <DepartmentStockIssuedToday date={date} /> : null}
       </div>
 
-      {/* Void confirmation dialog — supervisor PIN required */}
+      {/* Void confirmation dialog — supervisor password required */}
       {voidSale && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 am-overlay" role="dialog" aria-modal="true" aria-label="Void sale">
           <div className="w-full max-w-md rounded-2xl border border-line bg-panel p-6 shadow-2xl">
@@ -794,17 +794,16 @@ export default function DayCloseApp() {
               stock, and the sale is removed from all totals. This cannot be undone.
             </p>
             <label className="mt-4 block text-sm font-medium text-ink2">
-              Supervisor PIN
+              Supervisor password
               <input
                 type="password"
-                inputMode="numeric"
                 autoComplete="off"
                 className={`${inputCls} mt-1.5`}
-                placeholder="Owner / supervisor PIN"
-                value={pin}
-                onChange={(e) => setPin(e.target.value)}
+                placeholder="Owner / supervisor password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && pin.length > 0 && !voiding) void submitVoid();
+                  if (e.key === "Enter" && password.length > 0 && !voiding) void submitVoid();
                 }}
               />
             </label>
@@ -822,7 +821,7 @@ export default function DayCloseApp() {
                 type="button"
                 className={btnCls}
                 onClick={() => void submitVoid()}
-                disabled={voiding || pin.length === 0}
+                disabled={voiding || password.length === 0}
               >
                 {voiding ? "Voiding…" : "Confirm Void"}
               </button>

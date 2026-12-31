@@ -18,7 +18,7 @@ import {
   type CountVarianceLine,
 } from "@/lib/retail-stock-counts-store";
 import { fetchRetailCashSettings } from "@/lib/retail-cash-settings-store";
-import { verifySupervisorPin } from "@/lib/pin";
+import { verifySupervisorPassword } from "@/lib/approver";
 import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
 
@@ -29,7 +29,7 @@ import { requirePermission } from "@/lib/retail-permissions";
 // (165, Phase 2 — count variance approval) Before anything is
 // applied, every line's variance is valued at its batch cost; when
 // the largest line value exceeds the tenant's variance threshold
-// (default Rs 1,000), finalizing needs a supervisor PIN. Without
+// (default Rs 1,000), finalizing needs a supervisor password. Without
 // one the route answers 409 { approvalRequired: true,
 // maxVariancePaisa, lines } and NOTHING is applied; with a valid
 // PIN the count finalizes and the approver is recorded on the
@@ -52,9 +52,9 @@ export async function POST(req: Request, { params }: Ctx) {
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid count id");
   const body = await readJson(req);
-  const approvalPin = body?.approvalPin ?? body?.approval_pin ?? null;
-  if (approvalPin !== null && typeof approvalPin !== "string") {
-    return badRequest("approvalPin must be a supervisor PIN");
+  const approvalPassword = body?.approvalPassword ?? body?.approval_pin ?? null;
+  if (approvalPassword !== null && typeof approvalPassword !== "string") {
+    return badRequest("approvalPassword must be a supervisor password");
   }
   // The outcome type is declared explicitly, not inferred: a
   // withTenant callback returning a success/error union infers
@@ -74,7 +74,7 @@ export async function POST(req: Request, { params }: Ctx) {
   const outcome: Outcome = await withTenant(session.tenantId, async (client) => {
     // The head checks first, so a missing / already-finalized /
     // half-counted count reports its own error instead of asking
-    // for a supervisor PIN it cannot use. finalizeCount re-checks
+    // for a supervisor password it cannot use. finalizeCount re-checks
     // the same guards under its FOR UPDATE lock; the race between
     // the two reads cannot apply anything twice.
     const head = await client.query("SELECT status FROM retail_stock_counts WHERE id = $1", [id]);
@@ -90,7 +90,7 @@ export async function POST(req: Request, { params }: Ctx) {
     const settings = await fetchRetailCashSettings(client);
     const valued = await fetchCountVarianceValue(client, id);
     if (valued.maxVariancePaisa > settings.retail_count_variance_threshold_paisa) {
-      if (!approvalPin) {
+      if (!approvalPassword) {
         return {
           approvalRequired: true,
           maxVariancePaisa: valued.maxVariancePaisa,
@@ -98,8 +98,8 @@ export async function POST(req: Request, { params }: Ctx) {
           lines: valued.lines.filter((l) => l.value_paisa > 0),
         };
       }
-      const approver = await verifySupervisorPin(client, approvalPin);
-      if (!approver) return { error: "Incorrect supervisor PIN", status: 401 };
+      const approver = await verifySupervisorPassword(client, approvalPassword);
+      if (!approver) return { error: "Incorrect supervisor password", status: 401 };
       return finalizeCount(client, session, id, { approvedBy: approver.userId });
     }
     return finalizeCount(client, session, id);
@@ -107,7 +107,7 @@ export async function POST(req: Request, { params }: Ctx) {
   if ("approvalRequired" in outcome) {
     return NextResponse.json(
       {
-        error: "A supervisor PIN is required: this count has a variance larger than the approval limit",
+        error: "A supervisor password is required: this count has a variance larger than the approval limit",
         approvalRequired: true,
         maxVariancePaisa: outcome.maxVariancePaisa,
         thresholdPaisa: outcome.thresholdPaisa,

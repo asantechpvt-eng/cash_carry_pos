@@ -135,7 +135,7 @@ export default function AlertsPanel() {
     <div className="space-y-4">
       {data.pin_required && (
         <p className="rounded-xl border border-line bg-panel px-3.5 py-2.5 text-sm text-muted">
-          PIN verification is required to see the Theft Radar staff
+          An owner sign-in is required to see the Theft Radar staff
           alerts — the other alerts are below.
         </p>
       )}

@@ -105,11 +105,6 @@ function retailRefusalText(kind: "payroll" | "scope" | "stock_value", isManager:
     : `Ye maloomat aap ke role mein available nahi hai. Main in cheezon mein madad kar sakta hoon: ${scope.roman}.`;
 }
 
-function retailPinText(lang: Lang): string {
-  return lang === "en"
-    ? "Sales and credit figures need your PIN first, exactly like the Reports screens. Verify your PIN above, then ask again — the figures will come straight away."
-    : "Sale aur khata wale figures ke liye pehle PIN verify karna lazmi hai (Reports ki tarah). Upar PIN laga kar phir poochein — figures foran mil jayen ge.";
-}
 
 // Intent matching lives in lib/ai/retail-intents.ts (pure, so
 // its unit tests load under plain node --test).
@@ -159,7 +154,6 @@ export async function buildRetailBrief(
   role: string,
 ): Promise<RoleBrief> {
   const isManager = role === "owner" || role === "supervisor";
-  const pin = session.pinVerified === true;
   const today = todayInTenantTz();
   const cards: AiCard[] = [];
   const facts: string[] = [];
@@ -260,7 +254,6 @@ export async function buildRetailBrief(
         ? `Credit outstanding: ${fmt(khataTotal)} across ${debtors.length} customer(s) — top: ${debtors.slice(0, 5).map((d) => `${d.name} ${fmt(d.outstanding_paisa)}`).join(", ")}.`
         : "Credit outstanding: no customer owes anything.",
     );
-    if (!pin) pinRequired = true;
   }
 
   if (isManager) {
@@ -562,13 +555,10 @@ export async function answerRetailQuestion(
     return { ...base, answer: lang === "en" ? help.en : help.roman, intent, refused: false, pin_required: false };
   }
 
-  // 3. Money gates: totals + khata are manager-only, PIN-first.
+  // 3. Money gates: totals + khata are manager-only.
   if (RETAIL_MONEY_INTENTS.has(intent)) {
     if (!isManager) {
       return { ...base, answer: retailRefusalText("scope", isManager, lang), intent: "refused", refused: true, pin_required: false };
-    }
-    if (!session.pinVerified) {
-      return { ...base, answer: retailPinText(lang), intent, refused: false, pin_required: true };
     }
   }
 

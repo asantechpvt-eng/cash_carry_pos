@@ -52,7 +52,7 @@ const ACCT_CASH = "12121212-1212-4121-8121-121212121212";
 type Row = Record<string, unknown>;
 
 function session(): SessionClaims {
-  return { userId: OWNER, tenantId: TENANT, pinVerified: true, role: "owner" };
+  return { userId: OWNER, tenantId: TENANT, role: "owner" };
 }
 
 const num = (v: unknown): number =>
@@ -584,7 +584,7 @@ test("parseDataResetBody: valid body, dedupes categories", () => {
     categories: ["sales", "sales", "held"],
     scope: { type: "range", from: "2026-11-01", to: "2026-11-30" },
     confirm: "RESET",
-    pin: "4709",
+    password: "4709",
   });
   assert.ok(!("error" in parsed));
   if (!("error" in parsed)) {
@@ -593,27 +593,32 @@ test("parseDataResetBody: valid body, dedupes categories", () => {
   }
 });
 
-test("parseDataResetBody: refuses missing category / scope / confirm / PIN", () => {
-  const base = { scope: { type: "all" }, confirm: "RESET", pin: "4709" };
+test("parseDataResetBody: refuses missing category / scope / confirm / password", () => {
+  const base = { scope: { type: "all" }, confirm: "RESET", password: "4709" };
   assert.ok("error" in parseDataResetBody({ ...base, categories: [] }));
   assert.ok("error" in parseDataResetBody({ ...base, categories: ["nope"] }));
-  assert.ok("error" in parseDataResetBody({ categories: ["sales"], confirm: "RESET", pin: "4709" }));
+  assert.ok("error" in parseDataResetBody({ categories: ["sales"], confirm: "RESET", password: "4709" }));
   assert.ok(
     "error" in
       parseDataResetBody({
         categories: ["sales"],
         scope: { type: "range", from: "2026-11-30", to: "2026-11-01" },
         confirm: "RESET",
-        pin: "4709",
+        password: "4709",
       }),
   );
   assert.ok(
     "error" in
-      parseDataResetBody({ categories: ["sales"], scope: { type: "all" }, confirm: "reset", pin: "4709" }),
+      parseDataResetBody({ categories: ["sales"], scope: { type: "all" }, confirm: "reset", password: "4709" }),
   );
   assert.ok(
     "error" in
-      parseDataResetBody({ categories: ["sales"], scope: { type: "all" }, confirm: "RESET", pin: "12" }),
+      parseDataResetBody({ categories: ["sales"], scope: { type: "all" }, confirm: "RESET", password: "" }),
+  );
+  // Any non-empty password parses — the route verifies it against
+  // the owner's account; there is no PIN format any more.
+  assert.ok(
+    !("error" in parseDataResetBody({ categories: ["sales"], scope: { type: "all" }, confirm: "RESET", password: "12" })),
   );
 });
 
@@ -668,7 +673,7 @@ test("reset: range-scoped sales wipe, masters + credit intact, restore brings ro
     categories: ["sales"],
     scope: { type: "range", from: "2026-11-01", to: "2026-11-30" },
     branchId: null,
-    pin: "4709",
+    password: "4709",
   });
 
   // Only the in-range sale + its children are gone; credit stays.
@@ -749,7 +754,7 @@ test("reset: GRN reset never changes stock quantities (owner Dec 21 zero-start)"
     categories: ["grns"],
     scope: { type: "all" },
     branchId: null,
-    pin: "4709",
+    password: "4709",
   });
   assert.equal(db.tables.retail_grns.length, 0);
   assert.equal(db.tables.retail_grn_items.length, 0);
@@ -781,7 +786,7 @@ test("reset: stock category zeroes batches, restore puts quantities back", async
     categories: ["stock"],
     scope: { type: "all" },
     branchId: null,
-    pin: "4709",
+    password: "4709",
   });
   assert.equal(num(db.tables.stock_batches[0].qty_on_hand), 0);
   assert.equal(db.tables.stock_batches.length, 1); // row kept, never deleted
@@ -825,7 +830,7 @@ test("reset: expense journal is reversed (not deleted); restore re-posts it", as
     categories: ["expenses"],
     scope: { type: "all" },
     branchId: null,
-    pin: "4709",
+    password: "4709",
   });
   assert.equal(db.tables.expenses.length, 0);
   // Original entry + one reversal; lines swapped, ledger nets zero.
@@ -931,7 +936,7 @@ test("parse: products tick auto-ticks dependencies; master + branch refused", ()
     categories: ["products"],
     scope: { type: "all" },
     confirm: "RESET",
-    pin: "4709",
+    password: "4709",
   });
   assert.ok(!("error" in parsed));
   if (!("error" in parsed)) {
@@ -948,7 +953,7 @@ test("parse: products tick auto-ticks dependencies; master + branch refused", ()
     scope: { type: "all" },
     branchId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
     confirm: "RESET",
-    pin: "4709",
+    password: "4709",
   });
   assert.ok("error" in refused);
 });
@@ -969,7 +974,7 @@ test("reset: sales only — products, stock, customers stay exact", async () => 
     categories: ["sales"],
     scope: { type: "all" },
     branchId: null,
-    pin: "4709",
+    password: "4709",
   });
   assert.equal(db.tables.retail_sales.length, 0);
   assert.equal(db.tables.products.length, 1);
@@ -988,7 +993,7 @@ test("reset: stock only zeroes quantities, products and sales stay", async () =>
     categories: ["stock"],
     scope: { type: "all" },
     branchId: null,
-    pin: "4709",
+    password: "4709",
   });
   assert.equal(num(db.tables.stock_batches[0].qty_on_hand), 0);
   assert.equal(db.tables.products.length, 1);
@@ -1016,7 +1021,7 @@ test("reset: fresh start (all ticks) zeroes every category, restore works", asyn
     categories: all,
     scope: { type: "all" },
     branchId: null,
-    pin: "4709",
+    password: "4709",
   });
   for (const table of [
     "products", "customers", "suppliers", "retail_sales",
@@ -1095,7 +1100,7 @@ test("reset: FULL reset clears the pending sync queue with the data (owner Dec 2
     categories: RESET_CATEGORIES.map((c) => c.key),
     scope: { type: "all" },
     branchId: null,
-    pin: "4709",
+    password: "4709",
   });
   const left = db.tables.offline_outbox;
   assert.deepEqual(
@@ -1128,7 +1133,7 @@ test("reset: range-scoped reset never touches the sync queue", async () => {
     categories: ["sales"],
     scope: { type: "range", from: "2026-11-01", to: "2026-11-30" },
     branchId: null,
-    pin: "4709",
+    password: "4709",
   });
   assert.equal(db.tables.offline_outbox.length, 1);
   assert.ok(db.tables.offline_sync_state[0].import_progress);

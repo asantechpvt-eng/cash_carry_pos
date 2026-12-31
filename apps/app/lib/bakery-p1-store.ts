@@ -1238,7 +1238,7 @@ export async function markDeliveryDelivered(
     const delivered = await deliverAdvanceOrder(client, session, row.advance_order_id as string, {
       balanceMethod: input.balanceMethod,
       counterNo: 1,
-      approvalPin: null,
+      approvalPassword: null,
     });
     if ("error" in delivered) return delivered;
     // Cash the rider brought back: the balance paid in cash, or the

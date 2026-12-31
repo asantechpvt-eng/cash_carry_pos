@@ -9,13 +9,13 @@ import {
   unauthorized,
 } from "@/lib/api";
 import { validateBackupFile } from "@/lib/backup";
+import { verifyOwnPassword } from "@/lib/approver";
 import {
   applyRestore,
   assembleBackupZip,
   currentTenantIdentity,
   decodeBackupUpload,
   MAX_RESTORE_BYTES,
-  verifyOwnPin,
   writeRestoredMedia,
   writeSafetySnapshotZip,
 } from "@/lib/backup-server";
@@ -23,7 +23,7 @@ import {
 export const dynamic = "force-dynamic";
 
 /**
- * POST /api/settings/backup/restore  (multipart: file, confirmName, pin)
+ * POST /api/settings/backup/restore  (multipart: file, confirmName, password)
  *
  * The restore is deliberately hard to trigger by accident:
  *   1. Owner role + PIN-verified session.
@@ -47,7 +47,7 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireRole(session, ["owner"], { pin: true });
+  const denied = await requireRole(session, ["owner"]);
   if (denied) return denied;
 
   let form: FormData;
@@ -66,9 +66,9 @@ export async function POST(req: Request) {
     );
   }
   const confirmName = String(form.get("confirmName") ?? "").trim();
-  const pin = String(form.get("pin") ?? "");
-  if (!/^\d{4,6}$/.test(pin)) {
-    return badRequest("Enter your PIN to confirm the restore");
+  const password = String(form.get("password") ?? "");
+  if (!password) {
+    return badRequest("Enter your password to confirm the restore");
   }
 
   const bytes = Buffer.from(await file.arrayBuffer());
@@ -84,19 +84,15 @@ export async function POST(req: Request) {
   const gate = await withTenant(session.tenantId, async (client) => {
     const identity = await currentTenantIdentity(client, session.tenantId);
     if (!identity) return { error: "tenant" as const };
-    const pinCheck = await verifyOwnPin(client, session.userId, pin);
-    if (pinCheck === "no-pin") return { error: "no-pin" as const };
-    if (pinCheck === "wrong") return { error: "wrong-pin" as const };
+    const passwordOk = await verifyOwnPassword(client, session.userId, password);
+    if (!passwordOk) return { error: "wrong-password" as const };
     if (confirmName.toLowerCase() !== identity.name.trim().toLowerCase()) {
       return { error: "name-mismatch" as const, expected: identity.name };
     }
     return { identity };
   });
   if ("error" in gate) {
-    if (gate.error === "wrong-pin") return forbidden("Incorrect PIN");
-    if (gate.error === "no-pin") {
-      return badRequest("No PIN is set on your account — set a PIN first");
-    }
+    if (gate.error === "wrong-password") return forbidden("Incorrect password");
     if (gate.error === "name-mismatch") {
       return badRequest(
         `Type the restaurant name exactly as shown (${gate.expected}) to confirm`,

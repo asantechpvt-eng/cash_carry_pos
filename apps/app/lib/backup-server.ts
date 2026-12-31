@@ -95,23 +95,6 @@ export async function currentTenantIdentity(
   ]) as Promise<{ id: string; slug: string; name: string } | null>;
 }
 
-/** Verify a PIN against the signed-in user's OWN pin hash. */
-export async function verifyOwnPin(
-  client: PoolClient,
-  userId: string,
-  pin: string,
-): Promise<"ok" | "no-pin" | "wrong"> {
-  const cred = await oneRow(
-    client,
-    `SELECT pin_hash FROM user_credentials WHERE user_id = $1`,
-    [userId],
-  );
-  if (!cred || typeof cred.pin_hash !== "string" || !cred.pin_hash) {
-    return "no-pin";
-  }
-  const ok = await bcrypt.compare(pin, cred.pin_hash as string);
-  return ok ? "ok" : "wrong";
-}
 
 // ---------------------------------------------------------------------
 // Export assembly
@@ -1431,8 +1414,8 @@ export async function applyRestore(
     );
     const newId = (ins.rows[0] as { id: string }).id;
     await client.query(
-      `INSERT INTO user_credentials (user_id, tenant_id, password_hash, pin_hash)
-       VALUES ($1, $2, NULL, NULL)`,
+      `INSERT INTO user_credentials (user_id, tenant_id, password_hash)
+       VALUES ($1, $2, NULL)`,
       [newId, tenantId],
     );
     existingIds.add(newId);

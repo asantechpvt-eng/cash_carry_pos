@@ -207,7 +207,7 @@ export async function POST(req: Request) {
             client,
             session,
             d.journal_entry_id,
-            { requirePin: false, memo: "Shift Close deposit corrected — reversal" },
+            { requirePassword: false, memo: "Shift Close deposit corrected — reversal" },
           );
           if (isFailure(reversal)) throw new MoneyJournalError(reversal);
         }

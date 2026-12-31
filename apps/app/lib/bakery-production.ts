@@ -14,13 +14,13 @@
 //     the actual yield.
 //   * Short raw stock refuses with 400 RAW_SHORT naming the exact
 //     ingredient (the POOL_SHORT precedent) — a plain message, never
-//     a raw code on screen. A supervisor PIN overrides the refusal
+//     a raw code on screen. A supervisor password overrides the refusal
 //     at START (the shortfall must be covered by a GRN before the
 //     order can complete); completion never overrides a shortfall,
 //     because it cannot deduct stock that is not there.
-//   * Over-yield (actual > planned) needs a supervisor PIN unless
+//   * Over-yield (actual > planned) needs a supervisor password unless
 //     the actor is owner/supervisor — the credit-limit override
-//     pattern (lib/pin.ts).
+//     pattern (lib/approver.ts).
 
 import { isValidQty, roundQty } from "./retail-sale.ts";
 
@@ -73,7 +73,7 @@ export function rawShortError(args: {
     error:
       `Not enough ${args.ingredientName} in the Karkhana — available ` +
       `${args.availableQty}${unit}, required ${args.requiredQty}${unit}. ` +
-      `Receive more stock first, or start with a supervisor PIN approval.`,
+      `Receive more stock first, or start with a supervisor password approval.`,
     status: 400,
     code: "RAW_SHORT",
   };
@@ -250,7 +250,7 @@ export interface ProductionCompleteInput {
   actualYieldQty: number;
   wastageQty: number;
   wastageReason: string | null;
-  approvalPin: string | null;
+  approvalPassword: string | null;
 }
 
 export type ParsedCompleteBody =
@@ -288,9 +288,9 @@ export function parseCompleteBody(
       actualYieldQty: actual as number,
       wastageQty: wastage as number,
       wastageReason: reason,
-      approvalPin:
-        typeof body.approvalPin === "string"
-          ? body.approvalPin
+      approvalPassword:
+        typeof body.approvalPassword === "string"
+          ? body.approvalPassword
           : typeof body.approval_pin === "string"
             ? body.approval_pin
             : null,

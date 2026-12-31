@@ -12,19 +12,20 @@ import {
   requireSession,
   unauthorized,
 } from "@/lib/api";
-import { isValidPinFormat } from "@/lib/pin";
 import {
   ATTENDANCE_MANAGER_ROLES,
   canManageStaffMember,
 } from "@/lib/staff-attendance";
 
-// PUT /api/staff/[userId]/pin — reset a staff member's PIN
-// (registration matrix, Oct 19 2026). The owner may reset anyone's;
-// the manager (supervisor) only floor roles' (cashier / waiter /
-// kitchen / rider) — never the owner's, an accountant's or another
-// manager's. The PIN is SET ONLY: hashed with bcrypt into
-// user_credentials and never returned or displayed anywhere.
-// Audit: staff.pin_reset.
+// PUT /api/staff/[userId]/password — reset a staff member's login
+// password (registration matrix, Oct 19 2026). The owner may reset
+// anyone's; the manager (supervisor) only floor roles' (cashier /
+// waiter / kitchen / rider) — never the owner's, an accountant's or
+// another manager's. The password is SET ONLY: hashed with bcrypt
+// into user_credentials and never returned or displayed anywhere.
+// Audit: staff.password_reset. (This is the password-based
+// replacement for the old PIN reset route — the PIN system was
+// removed on Dec 31, 2026.)
 export async function PUT(
   req: Request,
   { params }: { params: Promise<{ userId: string }> },
@@ -39,14 +40,14 @@ export async function PUT(
   const { userId } = await params;
   if (!isUuid(userId)) return badRequest("userId is invalid");
   const body = await readJson(req);
-  const pin = typeof body?.pin === "string" ? body.pin : "";
-  if (!isValidPinFormat(pin)) {
+  const password = typeof body?.password === "string" ? body.password : "";
+  if (password.length < 4) {
     return NextResponse.json(
-      { error: "PIN must be 1–6 digits", code: "PIN_INVALID" },
+      { error: "Password must be at least 4 characters", code: "PASSWORD_WEAK" },
       { status: 400 },
     );
   }
-  const pinHash = await bcrypt.hash(pin, 10);
+  const passwordHash = await bcrypt.hash(password, 10);
 
   const done = await withTenant(session.tenantId, async (client) => {
     const target = await client.query<{ role_name: string | null }>(
@@ -59,19 +60,19 @@ export async function PUT(
       return "denied" as const;
     }
     await client.query(
-      `INSERT INTO user_credentials (user_id, tenant_id, pin_hash)
+      `INSERT INTO user_credentials (user_id, tenant_id, password_hash)
        VALUES ($1, $2, $3)
-       ON CONFLICT (user_id) DO UPDATE SET pin_hash = EXCLUDED.pin_hash`,
-      [userId, session.tenantId, pinHash],
+       ON CONFLICT (user_id) DO UPDATE SET password_hash = EXCLUDED.password_hash`,
+      [userId, session.tenantId, passwordHash],
     );
-    await audit(client, session, "staff.pin_reset", "users", userId, {
+    await audit(client, session, "staff.password_reset", "users", userId, {
       target_role: target.rows[0].role_name,
     });
     return "ok" as const;
   });
   if (done === "missing") return NextResponse.json({ error: "Staff member not found" }, { status: 404 });
   if (done === "denied") {
-    return forbidden("You cannot reset this member's PIN");
+    return forbidden("You cannot reset this member's password");
   }
-  return NextResponse.json({ ok: true, pin_set: true });
+  return NextResponse.json({ ok: true, password_set: true });
 }

@@ -3112,7 +3112,7 @@ export function billAuditExportTable(
       { key: "changed_at", header: "Changed Date & Time" },
       { key: "cashier_name", header: "Cashier (made the bill)" },
       { key: "actor_name", header: "Changed By" },
-      { key: "approver_name", header: "Approved By (PIN)" },
+      { key: "approver_name", header: "Approved By" },
       { key: "customer_name", header: "Customer" },
       { key: "branch_name", header: "Branch" },
       { key: "items_count", header: "Items" },

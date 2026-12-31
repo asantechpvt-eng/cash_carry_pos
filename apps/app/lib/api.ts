@@ -80,19 +80,16 @@ export async function sessionRole(
 
 /**
  * Role gate to run right after requireSession(). Returns a 403 response
- * when the caller's role is not in `roles` (or, with { pin: true }, when
- * the session has not completed the PIN step); returns null when the
+ * when the caller's role is not in `roles`; returns null when the
  * request may proceed. Role names are compared lowercase, matching the
  * per-tenant roles rows ("owner", "supervisor", "cashier", ...).
+ * (The PIN system was removed on Dec 31, 2026 — a password login is a
+ * complete sign-in, so there is no second-step gate any more.)
  */
 export async function requireRole(
   session: SessionClaims,
   roles: readonly string[],
-  opts: { pin?: boolean } = {},
 ): Promise<NextResponse | null> {
-  if (opts.pin && !session.pinVerified) {
-    return forbidden("PIN verification is required for this area");
-  }
   const role = await sessionRole(session);
   if (!role) return forbidden();
   // Counter replaced Cashier (owner Dec 15): the two names are the

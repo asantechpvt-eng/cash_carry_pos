@@ -23,7 +23,7 @@ export const SYNC_CATEGORY_UI: { id: string; label: string; hint: string }[] = [
   { id: "sales", label: "Sales & Returns", hint: "Bills, bill lines, sale returns and voids from every counter." },
   { id: "purchases", label: "Purchases & Returns", hint: "GRNs (goods received) and purchase returns to suppliers." },
   { id: "money", label: "Expenses, Payments & Ledgers", hint: "Expenses, customer/supplier payments, Head Office, receiving, bank and both ledgers." },
-  { id: "users", label: "Users & Permissions", hint: "Users, logins/PINs, roles, permission ticks and salespersons." },
+  { id: "users", label: "Users & Permissions", hint: "Users, logins, roles, permission ticks and salespersons." },
   { id: "settings", label: "Settings & Themes", hint: "Shop settings, theme, slip/label designs, payment methods and tax. Printer stays on this PC." },
   { id: "held", label: "Held Bills & Sessions", hint: "Held bills and counter sessions (open, float and close)." },
 ];

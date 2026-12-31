@@ -24,7 +24,7 @@ import {
 export async function POST(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireRole(session, ["owner"], { pin: true });
+  const denied = await requireRole(session, ["owner"]);
   if (denied) return denied;
 
   const form = await req.formData().catch(() => null);
@@ -77,7 +77,7 @@ export async function POST(req: Request) {
 export async function DELETE() {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireRole(session, ["owner"], { pin: true });
+  const denied = await requireRole(session, ["owner"]);
   if (denied) return denied;
 
   const old = await withTenant(session.tenantId, async (client) => {

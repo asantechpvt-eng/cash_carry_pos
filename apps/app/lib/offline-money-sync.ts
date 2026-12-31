@@ -41,7 +41,6 @@ import {
 export interface MoneySyncSession {
   tenantId: string;
   userId: string;
-  pinVerified: boolean;
   role: string | null;
 }
 
@@ -97,7 +96,7 @@ export interface MoneySyncDeps {
     client: never,
     session: MoneySyncSession,
     entryId: string,
-    opts: { requirePin: boolean; memo?: string },
+    opts: { requirePassword: boolean; memo?: string },
   ) => Promise<Record<string, unknown> | MoneyFailure>;
   syncCashVarianceHit: (
     client: never,
@@ -238,7 +237,7 @@ async function resolveActor(
 }
 
 function sessionFor(ctx: Ctx, userId: string): MoneySyncSession {
-  return { tenantId: ctx.tenantId, userId, pinVerified: false, role: null };
+  return { tenantId: ctx.tenantId, userId, role: null };
 }
 
 /** The pinned sync user is only a fallback actor, but if its id is
@@ -624,7 +623,7 @@ async function receiveExpense(
         client as never,
         session,
         row.journal_entry_id as string,
-        { requirePin: false, memo: `Expense ${id} corrected offline — reversal` },
+        { requirePassword: false, memo: `Expense ${id} corrected offline — reversal` },
       );
       if (isFailure(reversal)) {
         throw new MoneySyncParkError(
@@ -1402,7 +1401,7 @@ async function receiveSessionClose(
         client as never,
         session,
         d.journal_entry_id as string,
-        { requirePin: false, memo: "Shift Close deposit corrected — reversal" },
+        { requirePassword: false, memo: "Shift Close deposit corrected — reversal" },
       );
       if (isFailure(reversal)) {
         throw new MoneySyncParkError(
@@ -1556,7 +1555,7 @@ async function receiveMoneyDelete(
       client as never,
       session,
       existing.rows[0].journal_entry_id as string,
-      { requirePin: false, memo: "Offline entry cancelled — reversal" },
+      { requirePassword: false, memo: "Offline entry cancelled — reversal" },
     );
     if (isFailure(reversal)) {
       // Already reversed on live = the cancel already landed.

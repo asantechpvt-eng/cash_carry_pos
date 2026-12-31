@@ -13,7 +13,7 @@ import { requirePayrollRole } from "@/lib/payroll-gate";
 import { isFailure } from "@/lib/till";
 import { finalizeSalarySheet } from "@/lib/payroll";
 
-// POST /api/payroll/sheets/[id]/finalize — { supervisorPin }.
+// POST /api/payroll/sheets/[id]/finalize — { supervisorPassword }.
 // PIN-gated; freezes the sheet's lines and posts ONE journal entry
 // (Dr 5300 Salary Expense / Cr 2040 Salary Payable) for the sheet's
 // net total into the Phase 9 books.
@@ -34,10 +34,10 @@ export async function POST(
   if (!isUuid(id)) return notFound("Salary sheet not found");
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
-  const pin = typeof body.supervisorPin === "string" ? body.supervisorPin : null;
+  const password = typeof body.supervisorPassword === "string" ? body.supervisorPassword : null;
 
   const result = await withTenant(session.tenantId, (client) =>
-    finalizeSalarySheet(client, session, id, pin),
+    finalizeSalarySheet(client, session, id, password),
   );
   if (isFailure(result)) {
     return NextResponse.json(result.payload, { status: result.status });

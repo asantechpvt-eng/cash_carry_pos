@@ -24,7 +24,7 @@ import {
 } from "@/lib/till";
 
 // POST /api/waiter/orders/[id]/rounds — add one kitchen round to a live
-// table order. Body: { lines: [...], approvalPin? }
+// table order. Body: { lines: [...], approvalPassword? }
 // Existing lines are NEVER rewritten (earlier rounds may be cooking);
 // the new lines are appended at the next round number, the order's
 // totals are recomputed by the engine over the whole cart, and the new

@@ -435,15 +435,15 @@ export default function OnboardingWizard({
                 <span className="text-lg leading-none">👥</span>
                 <span className="text-sm leading-relaxed text-ink2">
                   <strong>Staff accounts</strong> — cashiers, waiters and
-                  kitchen staff get their own logins and PINs. Ask
+                  kitchen staff get their own logins. Ask
                   AsanTech and we&rsquo;ll create them for you.
                 </span>
               </li>
               <li className="flex gap-3 rounded-xl bg-inset/50 px-4 py-3 ring-1 ring-inset ring-white/5">
                 <span className="text-lg leading-none">🔑</span>
                 <span className="text-sm leading-relaxed text-ink2">
-                  <strong>Set your PIN</strong> — your PIN unlocks
-                  reports, settings and other owner-only areas.{" "}
+                  <strong>Your password</strong> — your sign-in password
+                  protects reports, settings and other owner-only areas.{" "}
                   <Link href="/account" className="font-medium text-emerald-400 hover:underline">
                     Go to your account →
                   </Link>

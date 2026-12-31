@@ -1,13 +1,15 @@
 // Session handling: a single httpOnly JWT cookie (jose, HS256, AUTH_SECRET).
-// Claims: sub = user_id, tid = tenant_id, pin = PIN verified in this session,
+// Claims: sub = user_id, tid = tenant_id,
 // role = the user's per-tenant role name (lowercase), resolved at login.
-// Password login issues pin=false; the /pin step re-issues with pin=true.
+// Username + password login is the ONLY sign-in step (owner order,
+// Dec 31, 2026: the PIN system is removed — there is no second step).
 //
 // Backward compatibility: tokens issued before the role claim existed
 // carry no role — readSession() then yields role=null and the API layer
 // (lib/api.ts sessionRole) resolves the role from the DB on demand, so
 // nobody is locked out by an old cookie; the claim appears on the next
-// PIN re-issue or login.
+// login. Tokens issued before the PIN removal may still carry a legacy
+// `pin` claim; it is ignored.
 
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
@@ -30,7 +32,6 @@ function secret(): Uint8Array {
 export interface SessionClaims {
   userId: string;
   tenantId: string;
-  pinVerified: boolean;
   /** Per-tenant role name (lowercase), or null for pre-role tokens. */
   role: string | null;
   /**
@@ -49,7 +50,6 @@ export async function createSessionToken(
 ): Promise<string> {
   return new SignJWT({
     tid: claims.tenantId,
-    pin: claims.pinVerified,
     role: claims.role,
     sid: claims.sessionId ?? null,
     rem: claims.remember === true,
@@ -71,7 +71,6 @@ export async function readSession(): Promise<SessionClaims | null> {
     return {
       userId: payload.sub,
       tenantId: payload.tid,
-      pinVerified: payload.pin === true,
       role: typeof payload.role === "string" ? (payload.role === "counter" ? "cashier" : payload.role) : null,
       sessionId: typeof payload.sid === "string" ? payload.sid : null,
       remember: payload.rem === true,
@@ -83,7 +82,7 @@ export async function readSession(): Promise<SessionClaims | null> {
 
 /**
  * The user's role name (lowercase) inside their own tenant, read under
- * RLS. Used at login/PIN time to fill the session claim, and by the API
+ * RLS. Used at login time to fill the session claim, and by the API
  * layer as the on-demand fallback for pre-role tokens.
  */
 export async function resolveUserRole(

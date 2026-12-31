@@ -16,7 +16,7 @@ import {
 export async function PUT(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const roleDenied = await requireRole(session, ["owner"], { pin: true });
+  const roleDenied = await requireRole(session, ["owner"]);
   if (roleDenied) return roleDenied;
   const featureDenied = await requireFeature(session, "promotions");
   if (featureDenied) return featureDenied;

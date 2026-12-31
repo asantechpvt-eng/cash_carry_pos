@@ -17,7 +17,7 @@ import { pfetch, type PlatformTenant } from "./platform-shared";
 
 const emptyForm = {
   name: "", slug: "", planName: "", monthlyFee: "", businessType: "restaurant",
-  ownerName: "", ownerEmail: "", ownerPassword: "", ownerPin: "",
+  ownerName: "", ownerEmail: "", ownerPassword: "",
   // (154) Bakery-only: karkhana on/off (default ON) + default
   // shelf-life days for fresh items (default 7). Stored in
   // tenant_settings at provisioning; used by the karkhana module
@@ -69,7 +69,6 @@ export default function OnboardApp() {
           ownerName: form.ownerName,
           ownerEmail: form.ownerEmail,
           ownerPassword: form.ownerPassword,
-          ...(form.ownerPin ? { ownerPin: form.ownerPin } : {}),
           // (154) Bakery-only fields; the API ignores them for
           // every other business type.
           ...(form.businessType === "bakery"
@@ -178,9 +177,6 @@ export default function OnboardApp() {
             </Field>
             <Field label="Owner password" hint="At least 4 characters. Hand it to the owner securely — it is never shown again.">
               <input type="text" className={inputCls} value={form.ownerPassword} onChange={(e) => setForm({ ...form, ownerPassword: e.target.value })} required minLength={4} />
-            </Field>
-            <Field label="Owner PIN (optional)" hint="1–6 digits. With a PIN the owner can unlock Reports / Accounting / Payroll from day one; without one they set it themselves at first sign-in.">
-              <input type="text" inputMode="numeric" className={inputCls} value={form.ownerPin} onChange={(e) => setForm({ ...form, ownerPin: e.target.value.replace(/\D/g, "").slice(0, 6) })} placeholder="e.g. 1234" minLength={4} maxLength={6} />
             </Field>
             <div className="flex items-end">
               <button className={btnCls} disabled={busy}>Create tenant</button>

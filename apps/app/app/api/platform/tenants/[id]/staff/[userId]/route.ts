@@ -3,7 +3,6 @@ import bcrypt from "bcryptjs";
 import { withTenant } from "@asantech/db";
 import { isUuid, readJson } from "@/lib/api";
 import { platformAudit, readPlatformSession } from "@/lib/platform";
-import { isValidPinFormat } from "@/lib/pin";
 import { fetchStaffRow, platformTenantExists } from "@/lib/platform-staff";
 
 // POST /api/platform/tenants/[id]/staff/[userId] — one staff action:
@@ -21,12 +20,11 @@ import { fetchStaffRow, platformTenantExists } from "@/lib/platform-staff";
 //                                               password (bcrypt; the
 //                                               value is never logged or
 //                                               audited — only the fact).
-//   { action: "reset_pin", value: "<4–6 digits>" } same for the PIN.
 // Platform session ONLY; the user row is read and written inside the
 // URL tenant's RLS context, so a userId from another tenant simply
 // does not exist here (404). Every action is audited.
 
-const ACTIONS = ["deactivate", "reactivate", "reset_password", "reset_pin"] as const;
+const ACTIONS = ["deactivate", "reactivate", "reset_password"] as const;
 type StaffAction = (typeof ACTIONS)[number];
 
 function isStaffAction(value: unknown): value is StaffAction {
@@ -63,16 +61,8 @@ export async function POST(
       { status: 400 },
     );
   }
-  if (action === "reset_pin" && !isValidPinFormat(value)) {
-    return NextResponse.json(
-      { error: "New PIN must be 1–6 digits", code: "PIN_INVALID" },
-      { status: 400 },
-    );
-  }
   const newHash =
-    action === "reset_password" || action === "reset_pin"
-      ? await bcrypt.hash(value, 10)
-      : null;
+    action === "reset_password" ? await bcrypt.hash(value, 10) : null;
 
   const result = await withTenant(id, async (client) => {
     const target = await fetchStaffRow(client, userId);
@@ -107,15 +97,6 @@ export async function POST(
                password_changed_at = now(), updated_at = now()`,
         [userId, id, newHash],
       );
-    } else if (action === "reset_pin") {
-      await client.query(
-        `INSERT INTO user_credentials (user_id, tenant_id, pin_hash)
-         VALUES ($1, $2, $3)
-         ON CONFLICT (user_id) DO UPDATE
-           SET pin_hash = EXCLUDED.pin_hash,
-               pin_changed_at = now(), updated_at = now()`,
-        [userId, id, newHash],
-      );
     }
     const staff = await fetchStaffRow(client, userId);
     return { missing: false as const, lastOwner: false as const, before: target, staff };
@@ -137,7 +118,6 @@ export async function POST(
     deactivate: "platform.staff_deactivate",
     reactivate: "platform.staff_reactivate",
     reset_password: "platform.staff_password_reset",
-    reset_pin: "platform.staff_pin_reset",
   }[action];
   await platformAudit(
     id,

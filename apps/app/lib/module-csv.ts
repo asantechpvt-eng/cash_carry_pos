@@ -270,7 +270,7 @@ export const MODULE_META: Record<
   },
   staff: {
     label: "Staff",
-    blurb: "Profile columns only — never passwords or PINs. New accounts are created switched off; set their password in Staff afterwards. Your own account is never changed by an import.",
+    blurb: "Profile columns only — never passwords. New accounts are created switched off; set their password in Staff afterwards. Your own account is never changed by an import.",
     headers: ["email", "full_name", "role", "branch", "section", "phone", "is_active", "designation", "salary_type", "monthly_salary_rs", "daily_rate_rs", "join_date"],
     example: ["cook@example.com", "Muhammad Ramzan", "kitchen", "Main Branch", "", "0300 1112223", "true", "Cook", "fixed", "30000", "", "2026-01-15"],
   },

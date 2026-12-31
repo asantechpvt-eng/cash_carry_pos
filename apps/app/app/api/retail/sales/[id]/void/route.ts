@@ -14,7 +14,7 @@ import {
 } from "@/lib/api";
 import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
-import { verifySupervisorPin } from "@/lib/pin";
+import { verifySupervisorPassword } from "@/lib/approver";
 import { voidRetailSale } from "@/lib/retail-sale-void";
 import { fetchRetailSale } from "@/lib/retail-sale-store";
 import { fetchBillSnapshot } from "@/lib/retail-bill-audit-store";
@@ -31,7 +31,7 @@ import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 //
 // Same discipline as the restaurant till void
 // (app/api/till/orders/[id]/void): the PIN must belong to an ACTIVE
-// owner or supervisor of this tenant (lib/pin.ts verifySupervisorPin)
+// owner or supervisor of this tenant (lib/approver.ts verifySupervisorPassword)
 // and that approver is named in the audit row — a void without a
 // person attached can never exist here. The session role gate only
 // decides who may ASK (the counter roles); the PIN decides who
@@ -61,7 +61,7 @@ export async function POST(
   // so the refund landed unattributed/wrong. Only till seats
   // may ask (owner / supervisor / counter-cashier; requireRole
   // treats counter and cashier as the same seat), the void_bill
-  // tick still applies, and the supervisor PIN still approves.
+  // tick still applies, and the supervisor password still approves.
   const roleDenied = await requireRole(session, [...ROLES]);
   if (roleDenied) return roleDenied;
   const permDenied = await requirePermission(session, "void_bill");
@@ -71,9 +71,9 @@ export async function POST(
   if (!isUuid(id)) return notFound("Sale not found");
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
-  const pin = body.pin;
-  if (typeof pin !== "string" || pin.length === 0) {
-    return badRequest("A supervisor PIN is required to void a sale");
+  const password = body.password;
+  if (typeof password !== "string" || password.length === 0) {
+    return badRequest("A supervisor password is required to void a sale");
   }
   const reason =
     typeof body.reason === "string" ? body.reason.trim() : "";
@@ -97,9 +97,9 @@ export async function POST(
       | { error: string; status: number }
       | { sale: Awaited<ReturnType<typeof fetchRetailSale>> };
     const outcome: Outcome = await withTenant(session.tenantId, async (client) => {
-      const approver = await verifySupervisorPin(client, pin);
+      const approver = await verifySupervisorPassword(client, password);
       if (!approver) {
-        return { error: "Incorrect supervisor PIN", status: 401 };
+        return { error: "Incorrect supervisor password", status: 401 };
       }
       // (248, mix3 A) Branch lock + paying-drawer stamp: staff
       // may void only their own branch's bill (owner any), and

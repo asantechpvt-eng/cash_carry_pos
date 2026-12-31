@@ -24,7 +24,7 @@ import { parseReportFilters } from "@/lib/reports";
 export async function GET(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireRole(session, ACCOUNTING_DASHBOARD_ROLES, { pin: true });
+  const denied = await requireRole(session, ACCOUNTING_DASHBOARD_ROLES);
   if (denied) return denied;
 
   const q = new URL(req.url).searchParams;

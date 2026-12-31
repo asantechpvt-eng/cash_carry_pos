@@ -118,7 +118,7 @@ import {
 } from "@/lib/retail-tax-settings";
 import { enqueueRetailFbrInvoice } from "@/lib/retail-fbr-store";
 import { FBR_TRANSMISSION_ACTIVE } from "@/lib/retail-fbr";
-import { verifySupervisorPin } from "@/lib/pin";
+import { verifySupervisorPassword } from "@/lib/approver";
 import { currentShiftDate, shiftDateSql } from "@/lib/retail-shift-time";
 import { fetchShiftSettings } from "@/lib/retail-shift-settings-store";
 import {
@@ -2025,10 +2025,10 @@ export async function createRetailSale(
 
   // Credit sales (039): enforce the customer's credit line BEFORE any
   // stock moves. A limit of 0 means NO credit line — the sale is
-  // refused outright and a supervisor PIN can NOT override it (a
+  // refused outright and a supervisor password can NOT override it (a
   // limit must be set on the customer first; see evaluateCreditLimit
   // in lib/retail-credit.ts). Over the limit, a valid owner /
-  // supervisor approvalPin allows the sale and the approver is
+  // supervisor approvalPassword allows the sale and the approver is
   // recorded on the ledger row written below. For a PARTIAL payment
   // only the REMAINDER is new credit — the received part is cash in
   // hand, never debt.
@@ -2086,7 +2086,7 @@ export async function createRetailSale(
       };
     }
     if (verdict.decision === "over_limit") {
-      if (!input.approvalPin) {
+      if (!input.approvalPassword) {
         return {
           error: `Credit limit exceeded: outstanding Rs ${(
             outstandingForLimit / 100
@@ -2094,15 +2094,15 @@ export async function createRetailSale(
             creditLedgerAmountPaisa / 100
           ).toLocaleString("en-PK")} exceeds the credit limit of Rs ${(
             creditLimitPaisa / 100
-          ).toLocaleString("en-PK")}. A supervisor PIN approval is required.`,
+          ).toLocaleString("en-PK")}. A supervisor password approval is required.`,
           status: 409,
         };
       }
-      creditApprover = await verifySupervisorPin(client, input.approvalPin);
+      creditApprover = await verifySupervisorPassword(client, input.approvalPassword);
       if (!creditApprover) {
         return {
           error:
-            "The approval PIN was not recognised. Credit limit exceeded — the sale was not completed.",
+            "The approval password was not recognised. Credit limit exceeded — the sale was not completed.",
           status: 409,
         };
       }

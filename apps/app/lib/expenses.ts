@@ -126,7 +126,7 @@ export async function updateExpense(
     if (existing.journal_entry_id) {
       const reversal = await reverseJournalEntry(
         client, session, existing.journal_entry_id,
-        { requirePin: false, memo: `Expense ${existing.id} corrected — reversal` },
+        { requirePassword: false, memo: `Expense ${existing.id} corrected — reversal` },
       );
       if (isFailure(reversal)) return reversal;
     }
@@ -176,7 +176,7 @@ export async function voidExpense(
   if (existing.journal_entry_id) {
     const reversal = await reverseJournalEntry(
       client, session, existing.journal_entry_id,
-      { requirePin: false, memo: `Expense ${existing.id} voided — reversal` },
+      { requirePassword: false, memo: `Expense ${existing.id} voided — reversal` },
     );
     if (isFailure(reversal)) return reversal;
   }

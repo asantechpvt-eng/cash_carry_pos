@@ -22,7 +22,7 @@ export async function GET() {
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "ai");
   if (featureDenied) return featureDenied;
-  const denied = await requireRole(session, ["owner", "supervisor"], { pin: true });
+  const denied = await requireRole(session, ["owner", "supervisor"]);
   if (denied) return denied;
   const thresholds = await withTenant(session.tenantId, (client) =>
     alertThresholds(client, session.tenantId),
@@ -35,7 +35,7 @@ export async function PUT(req: Request) {
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "ai");
   if (featureDenied) return featureDenied;
-  const denied = await requireRole(session, ["owner"], { pin: true });
+  const denied = await requireRole(session, ["owner"]);
   if (denied) return denied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");

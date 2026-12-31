@@ -71,7 +71,6 @@ export interface AuthLookupRow {
   email: string | null;
   is_active: boolean;
   password_hash: string | null;
-  pin_hash: string | null;
   /** Phase 10 (M16): the tenant's platform status — login refuses a
    *  suspended/closed tenant AFTER the password check. */
   tenant_status: string;
@@ -237,9 +236,10 @@ export interface ProvisionTenantInput {
   /** bcrypt hash — the plaintext password never reaches the database layer. */
   ownerPasswordHash: string;
   /**
-   * Optional bcrypt hash of the owner's starting PIN (015). Null =
-   * no PIN at onboarding; the owner then sets one themselves via
-   * POST /api/auth/pin/set on first sign-in.
+   * Legacy onboarding field (015): the PIN system was removed on
+   * Dec 31, 2026, so callers pass null and the value is stored as
+   * NULL — the provision_tenant parameter itself is unchanged (no
+   * destructive migration).
    */
   ownerPinHash?: string | null;
   /**

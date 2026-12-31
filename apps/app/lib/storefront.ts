@@ -584,7 +584,6 @@ export async function placeStorefrontOrder(
   const claims: SessionClaims = {
     userId: till.opened_by as string,
     tenantId,
-    pinVerified: false,
     // Synthetic claims for order persistence only (audit columns) —
     // never an authenticated session, so no role.
     role: null,

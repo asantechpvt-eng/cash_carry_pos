@@ -253,18 +253,19 @@ class FakeDb {
       if (u) rows.push({ id: u.id });
       return done();
     }
-    if (s.includes("FROM users u JOIN roles r ON r.id = u.role_id")) {
-      // verifySupervisorPin: every active owner/supervisor with a PIN.
+    if (s.includes("FROM users u") && s.includes("JOIN user_credentials c")) {
+      // verifySupervisorPassword: every active owner/supervisor
+      // with an account password (PIN system removed Dec 31, 2026).
       for (const u of this.users) {
         const role = this.roles.find((r) => r.id === u.role_id);
         if (!role) continue;
-        if (u.is_active !== true || !u.pin_hash) continue;
+        if (u.is_active !== true || !u.password_hash) continue;
         if (!["owner", "supervisor"].includes((role.name as string).toLowerCase())) continue;
         rows.push({
           id: u.id,
           full_name: u.full_name,
           role_name: role.name,
-          pin_hash: u.pin_hash,
+          password_hash: u.password_hash,
         });
       }
       return done();
@@ -966,8 +967,8 @@ function seedDb(): FakeDb {
     { id: "role-karigar", name: "karigar" },
   ];
   db.users = [
-    { id: OWNER, full_name: "Owner", role_id: "role-owner", branch_id: null, is_active: true, pin_hash: pinHash },
-    { id: SUPERVISOR, full_name: "Supervisor", role_id: "role-supervisor", branch_id: null, is_active: true, pin_hash: pinHash },
+    { id: OWNER, full_name: "Owner", role_id: "role-owner", branch_id: null, is_active: true, password_hash: pinHash },
+    { id: SUPERVISOR, full_name: "Supervisor", role_id: "role-supervisor", branch_id: null, is_active: true, password_hash: pinHash },
     { id: KARIGAR, full_name: "Karigar One", role_id: "role-karigar", branch_id: null, is_active: true, pin_hash: null },
     { id: KARIGAR2, full_name: "Karigar Two", role_id: "role-karigar", branch_id: null, is_active: true, pin_hash: null },
   ];
@@ -1175,7 +1176,7 @@ test("produce 20 pcs: raw deducted FEFO-exact, finished batch qty/expiry/cost ex
     actualYieldQty: 20,
     wastageQty: 0,
     wastageReason: null,
-    approvalPin: null,
+    approvalPassword: null,
   });
   assert.ok(!("error" in completed));
   if ("error" in completed) return;
@@ -1240,7 +1241,7 @@ test("no per-product shelf life: completion uses the tenant default (5 days)", a
     actualYieldQty: 10,
     wastageQty: 0,
     wastageReason: null,
-    approvalPin: null,
+    approvalPassword: null,
   });
   assert.ok(!("error" in completed));
   if ("error" in completed) return;
@@ -1261,7 +1262,7 @@ test("no per-product shelf life and no settings row: completion uses the built-i
     actualYieldQty: 10,
     wastageQty: 0,
     wastageReason: null,
-    approvalPin: null,
+    approvalPassword: null,
   });
   assert.ok(!("error" in completed));
   if ("error" in completed) return;
@@ -1279,7 +1280,7 @@ test("wastage is written out through the adjustment ledger and leaves exactly th
     actualYieldQty: 18,
     wastageQty: 2,
     wastageReason: "Two loaves burnt",
-    approvalPin: null,
+    approvalPassword: null,
   });
   assert.ok(!("error" in completed));
   if ("error" in completed) return;
@@ -1299,7 +1300,7 @@ test("wastage is written out through the adjustment ledger and leaves exactly th
 });
 
 // ---------------------------------------------------------------------------
-// RAW_SHORT, PIN overrides, over-yield
+// RAW_SHORT, password overrides, over-yield
 // ---------------------------------------------------------------------------
 
 test("short raw stock refuses 400 RAW_SHORT naming the ingredient, and start deducts nothing", async () => {
@@ -1336,10 +1337,10 @@ test("short raw stock refuses 400 RAW_SHORT naming the ingredient, and start ded
   assert.equal(still?.status, "draft");
   assert.equal(still?.snapshotItems.length, 0);
 
-  // A supervisor PIN overrides the start (the shortfall must be
+  // A supervisor password overrides the start (the shortfall must be
   // covered by a GRN before completion).
   const started = await startProductionOrder(client, session(KARIGAR, "karigar"), order.value.id, {
-    approvalPin: "1234",
+    approvalPassword: "1234",
   });
   assert.ok(!("error" in started));
   if ("error" in started) return;
@@ -1350,7 +1351,7 @@ test("short raw stock refuses 400 RAW_SHORT naming the ingredient, and start ded
     actualYieldQty: 10,
     wastageQty: 0,
     wastageReason: null,
-    approvalPin: "1234",
+    approvalPassword: "1234",
   });
   assert.ok("error" in completed);
   assert.equal(completed.status, 400);
@@ -1380,47 +1381,47 @@ test("short maida names Maida with the exact available quantity", async () => {
   assert.match(refused.error, /required 32/);
 });
 
-test("over-yield needs a supervisor PIN for a karigar, never for owner/supervisor", async () => {
+test("over-yield needs a supervisor password for a karigar, never for owner/supervisor", async () => {
   const db = seedDb();
   const client = db as unknown as PoolClient;
   const { order } = await makeRecipeAndOrder(db);
   await startProductionOrder(client, session(KARIGAR, "karigar"), order.id);
-  // 22 > planned 20, karigar, no PIN → refused.
+  // 22 > planned 20, karigar, no password → refused.
   const refused = await completeProductionOrder(client, session(KARIGAR, "karigar"), order.id, {
     actualYieldQty: 22,
     wastageQty: 0,
     wastageReason: null,
-    approvalPin: null,
+    approvalPassword: null,
   });
   assert.ok("error" in refused);
   assert.equal(refused.status, 409);
-  assert.match(refused.error, /supervisor PIN/);
-  // Wrong PIN → refused.
+  assert.match(refused.error, /supervisor password/);
+  // Wrong password → refused.
   const wrongPin = await completeProductionOrder(client, session(KARIGAR, "karigar"), order.id, {
     actualYieldQty: 22,
     wastageQty: 0,
     wastageReason: null,
-    approvalPin: "9999",
+    approvalPassword: "9999",
   });
   assert.ok("error" in wrongPin);
   assert.equal(wrongPin.status, 409);
-  // Right PIN → completes (raw scales to 22: maida 17.6 — M-2 5 + M-1 12 = 17, short!).
+  // Right password → completes (raw scales to 22: maida 17.6 — M-2 5 + M-1 12 = 17, short!).
   // Maida on hand is 17, so 22 pcs needs 17.6 kg — completion refuses RAW_SHORT first.
   const shortPin = await completeProductionOrder(client, session(KARIGAR, "karigar"), order.id, {
     actualYieldQty: 22,
     wastageQty: 0,
     wastageReason: null,
-    approvalPin: "1234",
+    approvalPassword: "1234",
   });
   assert.ok("error" in shortPin);
   assert.equal(shortPin.code, "RAW_SHORT");
   // Owner completes the same order at 21 pcs (maida 16.8 — still
-  // short: 17 on hand covers 16.8) with no PIN at all.
+  // short: 17 on hand covers 16.8) with no password at all.
   const done = await completeProductionOrder(client, session(OWNER), order.id, {
     actualYieldQty: 21,
     wastageQty: 0,
     wastageReason: null,
-    approvalPin: null,
+    approvalPassword: null,
   });
   assert.ok(!("error" in done));
   if ("error" in done) return;
@@ -1440,7 +1441,7 @@ test("a completed order refuses start, complete and cancel — it is never edite
     actualYieldQty: 20,
     wastageQty: 0,
     wastageReason: null,
-    approvalPin: null,
+    approvalPassword: null,
   });
   assert.ok(!("error" in completed));
   for (const [fn, label] of [
@@ -1451,7 +1452,7 @@ test("a completed order refuses start, complete and cancel — it is never edite
           actualYieldQty: 20,
           wastageQty: 0,
           wastageReason: null,
-          approvalPin: null,
+          approvalPassword: null,
         }),
       "complete",
     ],
@@ -1498,7 +1499,7 @@ test("changing a recipe after start does not rewrite the started order's snapsho
     actualYieldQty: 20,
     wastageQty: 0,
     wastageReason: null,
-    approvalPin: null,
+    approvalPassword: null,
   });
   assert.ok(!("error" in completed));
   if ("error" in completed) return;
@@ -1533,7 +1534,7 @@ test("a karigar works only on their own orders; owner/supervisor work any order"
     client,
     session(KARIGAR2, "karigar"),
     order.id,
-    { actualYieldQty: 20, wastageQty: 0, wastageReason: null, approvalPin: null },
+    { actualYieldQty: 20, wastageQty: 0, wastageReason: null, approvalPassword: null },
   );
   assert.ok("error" in refusedComplete);
   assert.equal(refusedComplete.status, 403);
@@ -1574,7 +1575,7 @@ test("raw materials never appear in the counter catalog and cannot be sold", asy
     counterNo: 1,
     rateType: "retail",
     rateTypeExplicit: true,
-    approvalPin: null,
+    approvalPassword: null,
     loyaltyRedeemPoints: null,
     clientRef: null,
   });
@@ -1597,7 +1598,7 @@ test("karkhana to shop transfer moves the finished batch through the existing fl
     actualYieldQty: 20,
     wastageQty: 0,
     wastageReason: null,
-    approvalPin: null,
+    approvalPassword: null,
   });
   assert.ok(!("error" in completed));
   if ("error" in completed) return;

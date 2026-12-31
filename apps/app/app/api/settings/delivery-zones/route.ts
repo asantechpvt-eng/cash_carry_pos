@@ -40,7 +40,7 @@ export async function POST(req: Request) {
   if (!session) return unauthorized();
   const suiteDenied = await requireRestaurantTenant(session);
   if (suiteDenied) return suiteDenied;
-  const denied = await requireRole(session, ["owner"], { pin: true });
+  const denied = await requireRole(session, ["owner"]);
   if (denied) return denied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");

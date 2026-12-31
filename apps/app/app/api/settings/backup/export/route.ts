@@ -9,14 +9,15 @@ import {
   requireSession,
   unauthorized,
 } from "@/lib/api";
-import { assembleBackupZip, verifyOwnPin } from "@/lib/backup-server";
+import { assembleBackupZip } from "@/lib/backup-server";
+import { verifyOwnPassword } from "@/lib/approver";
 
 export const dynamic = "force-dynamic";
 
 /**
- * POST /api/settings/backup/export  { pin }
- * Owner-only, PIN-verified session, and the PIN is re-checked against
- * the owner's own PIN hash in the body — downloading the restaurant's
+ * POST /api/settings/backup/export  { password }
+ * Owner-only, and the password is re-checked against the owner's own
+ * password hash in the body — downloading the restaurant's
  * entire dataset is a deliberate, confirmed act. The export is
  * assembled under RLS for the session tenant only, and the download
  * is audit-logged.
@@ -28,20 +29,19 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireRole(session, ["owner"], { pin: true });
+  const denied = await requireRole(session, ["owner"]);
   if (denied) return denied;
 
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
-  const pin = typeof body.pin === "string" ? body.pin : "";
-  if (!/^\d{4,6}$/.test(pin)) {
-    return badRequest("Enter your PIN to download the backup");
+  const password = typeof body.password === "string" ? body.password : "";
+  if (!password) {
+    return badRequest("Enter your password to download the backup");
   }
 
   const out = await withTenant(session.tenantId, async (client) => {
-    const check = await verifyOwnPin(client, session.userId, pin);
-    if (check === "no-pin") return { denied: "no-pin" as const };
-    if (check === "wrong") return { denied: "wrong" as const };
+    const ok = await verifyOwnPassword(client, session.userId, password);
+    if (!ok) return { denied: "wrong" as const };
     const assembled = await assembleBackupZip(client, session.tenantId);
     await audit(client, session, "backup.exported", "tenant", session.tenantId, {
       sections: assembled.summary,
@@ -60,9 +60,7 @@ export async function POST(req: Request) {
     };
   });
   if ("denied" in out) {
-    return out.denied === "no-pin"
-      ? badRequest("No PIN is set on your account — set a PIN first")
-      : forbidden("Incorrect PIN");
+    return forbidden("Incorrect password");
   }
   return new NextResponse(new Uint8Array(out.zip), {
     status: 200,

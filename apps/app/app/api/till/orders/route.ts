@@ -109,7 +109,7 @@ export async function GET(req: Request) {
 // billing engine (see lib/till.ts). Body:
 //   { branchId, tillSessionId, type, tableId?, status?: "open"|"held",
 //     lines: [...], discountRuleId? | discount?, discountReasonId?,
-//     approvalPin?, expectedTotalPaisa?,
+//     approvalPassword?, expectedTotalPaisa?,
 //     deliveryAddress? (type "delivery"; defaults to the customer's
 //     address), deliveryFeePaisa? (defaults to the tenant setting),
 //     deliveryZoneId? (schema 028: an active delivery_zones row — the

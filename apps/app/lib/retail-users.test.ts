@@ -21,7 +21,6 @@ test("create: a clean counter body parses with trimmed/lowercased fields", () =>
     phone: " 0300 1234567 ",
     role: "counter",
     password: "secret123",
-    pin: "1234",
     branchId: "11111111-1111-1111-1111-111111111111",
   });
   assert.deepEqual(parsed, {
@@ -30,19 +29,17 @@ test("create: a clean counter body parses with trimmed/lowercased fields", () =>
     phone: "0300 1234567",
     role: "counter",
     password: "secret123",
-    pin: "1234",
     branchId: "11111111-1111-1111-1111-111111111111",
     recordOnly: false,
   });
 });
 
-test("create: empty pin/phone/branch become null", () => {
+test("create: empty phone/branch become null", () => {
   const parsed = parseRetailUserCreate({
     name: "Sara",
     email: "sara@example.com",
     role: "salesman",
     password: "secret123",
-    pin: "",
   });
   assert.deepEqual(parsed, {
     name: "Sara",
@@ -50,7 +47,6 @@ test("create: empty pin/phone/branch become null", () => {
     phone: null,
     role: "salesman",
     password: "secret123",
-    pin: null,
     branchId: null,
     recordOnly: false,
   });
@@ -64,7 +60,6 @@ test("create: record-only needs just a name — no email, role or password", () 
     phone: "0300",
     role: null,
     password: "",
-    pin: null,
     branchId: null,
     recordOnly: true,
   });

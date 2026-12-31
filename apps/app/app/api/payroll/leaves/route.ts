@@ -26,7 +26,7 @@ export async function GET(req: Request) {
   // Role gate: owner + supervisor (LEAVE_DECIDE_ROLES, Oct 25 2026) —
   // deciding a leave is HR, not money, and these rows carry no salary
   // figure at all. PIN-verified, as before.
-  const roleDenied = await requireRole(session, LEAVE_DECIDE_ROLES, { pin: true });
+  const roleDenied = await requireRole(session, LEAVE_DECIDE_ROLES);
   if (roleDenied) return roleDenied;
   const featureDenied = await requireFeature(session, "payroll");
   if (featureDenied) return featureDenied;

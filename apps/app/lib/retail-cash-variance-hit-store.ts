@@ -233,7 +233,7 @@ async function removeExtra(
   if (extra.journal_entry_id) {
     const reversal = await reverseJournalEntry(
       client, session, extra.journal_entry_id,
-      { requirePin: false, memo: "Cash Extra corrected — reversal" },
+      { requirePassword: false, memo: "Cash Extra corrected — reversal" },
     );
     if (isFailure(reversal)) {
       throw new CashVarianceHitError(reversal.status, reversal.payload);
@@ -413,7 +413,7 @@ async function syncCashVarianceHitOnce(
       if (existing.extra.journal_entry_id) {
         const reversal = await reverseJournalEntry(
           client, session, existing.extra.journal_entry_id,
-          { requirePin: false, memo: "Cash Extra corrected — reversal" },
+          { requirePassword: false, memo: "Cash Extra corrected — reversal" },
         );
         if (isFailure(reversal)) {
           throw new CashVarianceHitError(reversal.status, reversal.payload);

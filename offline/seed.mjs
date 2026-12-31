@@ -17,7 +17,7 @@ import { join } from "node:path";
 import bcrypt from "bcryptjs";
 import pg from "pg";
 import { repairBranchMapping } from "./branch-repair.mjs";
-import { healLocalLogins, rewriteLoginFilePins } from "./local-login-repair.mjs";
+import { healLocalLogins } from "./local-login-repair.mjs";
 import { correctDec30CashExtra } from "./cash-extra-correction.mjs";
 import { normalizeUserName } from "./user-name.mjs";
 
@@ -190,17 +190,16 @@ export async function seedShop(adminUrl, offlineDir) {
           [tenantId],
         );
         const password = genPassword();
-        const pin = String(randomInt(1000, 10000));
         const user = await client.query(
           `INSERT INTO users (tenant_id, branch_id, role_id, full_name, email)
            VALUES ($1, $2, $3, 'Counter 2', 'counter2@offline.local') RETURNING id`,
           [tenantId, branch.rows[0]?.id ?? null, role.rows[0].id],
         );
         await client.query(
-          "INSERT INTO user_credentials (user_id, tenant_id, password_hash, pin_hash) VALUES ($1, $2, $3, $4)",
-          [user.rows[0].id, tenantId, await bcrypt.hash(password, 10), await bcrypt.hash(pin, 10)],
+          "INSERT INTO user_credentials (user_id, tenant_id, password_hash) VALUES ($1, $2, $3)",
+          [user.rows[0].id, tenantId, await bcrypt.hash(password, 10)],
         );
-        extraLoginLine = `Counter 2: counter2@offline.local / ${password} / PIN ${pin}`;
+        extraLoginLine = `Counter 2: counter2@offline.local / ${password}`;
       }
       // Local login self-heal (owner Dec 16): an install broken
       // by the old import deactivation reactivates Waqas +
@@ -209,32 +208,22 @@ export async function seedShop(adminUrl, offlineDir) {
         const loginText = existsSync(join(offlineDir, "login.txt"))
           ? readFileSync(join(offlineDir, "login.txt"), "utf8")
           : null;
-        // Simplified PINs (owner's direct order, Dec 31, 2026):
-        // Owner 0 / Counter 1 → 1 / Counter 2 → 2, applied ONCE
-        // per install. The marker file is the memory: while it
-        // is absent heal applies the digits; afterwards login.txt
-        // is rewritten to the same digits and the marker is
-        // written, so no later start ever reverts a PIN the
-        // owner changed himself.
+        // PIN system removed (owner's final order, Dec 31,
+        // 2026): the old v1.1.197 one-time simplified-PIN apply
+        // (pin-simple-197) must never set PINs again. The marker
+        // file is kept only as history: if it already exists,
+        // nothing happens; if it does not, ONLY the marker is
+        // written — credentials and login.txt are never touched
+        // by this step.
         const simplifiedPinMarker = join(offlineDir, "pin-simple-197.done");
-        const applySimplifiedPins = !existsSync(simplifiedPinMarker);
-        const healed = await healLocalLogins(client, tenantId, loginText, {
-          applySimplifiedPins,
-        });
-        if (applySimplifiedPins) {
-          if (loginText) {
-            writeFileSync(
-              join(offlineDir, "login.txt"),
-              rewriteLoginFilePins(loginText),
-              { mode: 0o600 },
-            );
-          }
+        if (!existsSync(simplifiedPinMarker)) {
           writeFileSync(
             simplifiedPinMarker,
-            JSON.stringify({ at: new Date().toISOString() }),
+            JSON.stringify({ at: new Date().toISOString(), note: "pin system removed; marker only, no PINs applied" }),
             { mode: 0o600 },
           );
         }
+        const healed = await healLocalLogins(client, tenantId, loginText);
         // Login-name-changed notice (owner Dec 28, 2026): when
         // heal retired this PC's owner login in favour of the
         // live same-name account, persist WHICH name works now
@@ -299,9 +288,6 @@ export async function seedShop(adminUrl, offlineDir) {
     const ownerPassword = genPassword();
     const counterPassword = genPassword();
     const counter2Password = genPassword();
-    const ownerPin = String(randomInt(1000, 10000));
-    const counterPin = String(randomInt(1000, 10000));
-    const counter2Pin = String(randomInt(1000, 10000));
     await client.query("BEGIN");
     const tenant = await client.query(
       `INSERT INTO tenants (name, slug, status, business_type)
@@ -327,10 +313,10 @@ export async function seedShop(adminUrl, offlineDir) {
     void location;
 
     const roleIds = {};
-    for (const [roleName, fullName, email, password, pin] of [
-      ["owner", "Waqas", "owner@offline.local", ownerPassword, ownerPin],
-      ["counter", "Counter 1", "counter@offline.local", counterPassword, counterPin],
-      ["counter", "Counter 2", "counter2@offline.local", counter2Password, counter2Pin],
+    for (const [roleName, fullName, email, password] of [
+      ["owner", "Waqas", "owner@offline.local", ownerPassword],
+      ["counter", "Counter 1", "counter@offline.local", counterPassword],
+      ["counter", "Counter 2", "counter2@offline.local", counter2Password],
     ]) {
       if (!roleIds[roleName]) {
         const role = await client.query(
@@ -346,8 +332,8 @@ export async function seedShop(adminUrl, offlineDir) {
         [tenantId, branchId, role.rows[0].id, fullName, email],
       );
       await client.query(
-        "INSERT INTO user_credentials (user_id, tenant_id, password_hash, pin_hash) VALUES ($1, $2, $3, $4)",
-        [user.rows[0].id, tenantId, await bcrypt.hash(password, 10), await bcrypt.hash(pin, 10)],
+        "INSERT INTO user_credentials (user_id, tenant_id, password_hash) VALUES ($1, $2, $3)",
+        [user.rows[0].id, tenantId, await bcrypt.hash(password, 10)],
       );
     }
 
@@ -363,9 +349,9 @@ export async function seedShop(adminUrl, offlineDir) {
       loginFile,
       [
         "Alkareem Cash and Carry offline login (this PC only — do not share)",
-        `Waqas (Owner): owner@offline.local / ${ownerPassword} / PIN ${ownerPin}`,
-        `Counter 1: counter@offline.local / ${counterPassword} / PIN ${counterPin}`,
-        `Counter 2: counter2@offline.local / ${counter2Password} / PIN ${counter2Pin}`,
+        `Waqas (Owner): owner@offline.local / ${ownerPassword}`,
+        `Counter 1: counter@offline.local / ${counterPassword}`,
+        `Counter 2: counter2@offline.local / ${counter2Password}`,
         "",
       ].join("\n"),
       { mode: 0o600 },

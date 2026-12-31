@@ -17,7 +17,7 @@ import { deliverAdvanceOrder } from "@/lib/bakery-advance-store";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
 // POST /api/bakery/advance-orders/[id]/deliver — deliver the order:
-//   { balanceMethod: cash|card|credit, counterNo?, approvalPin? }
+//   { balanceMethod: cash|card|credit, counterNo?, approvalPassword? }
 // Creates ONE normal retail sale (FEFO, fail-closed on short stock)
 // in the same transaction, applies the advance against its total,
 // and settles the balance (cash/card paid now, or 'credit' to leave

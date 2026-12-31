@@ -137,8 +137,8 @@ export function canSetStaffActive(
  * posture exactly and never widens it:
  *  - the member themself → yes (self-scoped carve-out, like My Leave
  *    and My Attendance — own data, no PIN);
- *  - the OWNER → yes, but only with a PIN-verified session (the same
- *    gate every other payroll-money read uses);
+ *  - the OWNER → yes (a password session is fully authenticated —
+ *    the PIN step was removed on Dec 31, 2026);
  *  - the MANAGER (supervisor) → NO. The manager runs attendance, not
  *    pay — that line is deliberate and stays;
  *  - every other role → NO.
@@ -147,10 +147,9 @@ export function canViewAdvances(
   role: string | null | undefined,
   viewerUserId: string,
   targetUserId: string,
-  pinVerified: boolean,
 ): boolean {
   if (viewerUserId === targetUserId) return true;
-  return role === "owner" && pinVerified;
+  return role === "owner";
 }
 
 export type AttendanceReadScope =

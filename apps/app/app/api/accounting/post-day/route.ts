@@ -28,7 +28,7 @@ export async function GET(req: Request) {
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "accounting");
   if (featureDenied) return featureDenied;
-  const denied = await requireRole(session, ACCOUNTING_BOOKS_ROLES, { pin: true });
+  const denied = await requireRole(session, ACCOUNTING_BOOKS_ROLES);
   if (denied) return denied;
   const q = new URL(req.url).searchParams;
   const branchId = q.get("branchId");
@@ -55,7 +55,7 @@ export async function POST(req: Request) {
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "accounting");
   if (featureDenied) return featureDenied;
-  const denied = await requireRole(session, ACCOUNTING_BOOKS_ROLES, { pin: true });
+  const denied = await requireRole(session, ACCOUNTING_BOOKS_ROLES);
   if (denied) return denied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");

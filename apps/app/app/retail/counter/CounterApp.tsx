@@ -1314,7 +1314,7 @@ export default function CounterApp() {
   // clears work in progress — and the sign-in PIN unlocks it.
   const lastActivityRef = useRef(Date.now());
   const [locked, setLocked] = useState(false);
-  const [unlockPin, setUnlockPin] = useState("");
+  const [unlockPassword, setUnlockPin] = useState("");
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [unlockBusy, setUnlockBusy] = useState(false);
 
@@ -1552,7 +1552,7 @@ export default function CounterApp() {
     // (stock moved since the catalog loaded).
     message?: string;
     pending: {
-      approvalPin?: string;
+      approvalPassword?: string;
       overrides?: {
         method?: CounterTender;
         paymentStatus?: CheckoutPaymentStatus;
@@ -1821,7 +1821,7 @@ export default function CounterApp() {
   const canSwitchBranchRef = useRef(false);
   canSwitchBranchRef.current = canSwitchBranch;
   canViewMarginRef.current = canViewMargin;
-  const [creditPin, setCreditPin] = useState("");
+  const [creditPassword, setCreditPin] = useState("");
   const [creditApprovalNeeded, setCreditApprovalNeeded] = useState(false);
   // (Owner Dec 17, 2026) Checkout popup counter par nahi aaye,
   // all paths. Over-limit credit asks ONLY a small supervisor
@@ -2557,20 +2557,20 @@ export default function CounterApp() {
 
   async function unlockTill(e: FormEvent) {
     e.preventDefault();
-    if (!/^\d{1,6}$/.test(unlockPin)) {
-      setUnlockError("Enter your PIN to unlock the till.");
+    if (!unlockPassword) {
+      setUnlockError("Enter your password to unlock the till.");
       return;
     }
     setUnlockBusy(true);
     setUnlockError(null);
     try {
-      const res = await fetch("/api/auth/pin", {
+      const res = await fetch("/api/auth/verify-password", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ pin: unlockPin }),
+        body: JSON.stringify({ password: unlockPassword }),
       });
       if (!res.ok) {
-        setUnlockError("That PIN did not unlock the till. Try again.");
+        setUnlockError("That password did not unlock the till. Try again.");
         return;
       }
       setUnlockPin("");
@@ -2853,7 +2853,7 @@ export default function CounterApp() {
   const [cardsRetrieveOpen, setCardsRetrieveOpen] = useState(false);
   const [cardsRecentBillsOpen, setCardsRecentBillsOpen] = useState(false);
   const [cardsVoidTarget, setCardsVoidTarget] = useState<RetailSaleSummaryRow | null>(null);
-  const [cardsVoidPin, setCardsVoidPin] = useState("");
+  const [cardsVoidPassword, setCardsVoidPin] = useState("");
   const [cardsVoidReason, setCardsVoidReason] = useState("");
   const [cardsVoidError, setCardsVoidError] = useState<string | null>(null);
   const [cardsVoidBusy, setCardsVoidBusy] = useState(false);
@@ -3546,7 +3546,7 @@ export default function CounterApp() {
   // PIN; stock returned server-side, so refresh the catalog).
   const submitCardsVoid = async () => {
     if (!canDo("void_bill")) return;
-    if (!cardsVoidTarget || cardsVoidPin.trim() === "" || cardsVoidReason.trim() === "")
+    if (!cardsVoidTarget || cardsVoidPassword.trim() === "" || cardsVoidReason.trim() === "")
       return;
     setCardsVoidBusy(true);
     setCardsVoidError(null);
@@ -3554,11 +3554,11 @@ export default function CounterApp() {
       const res = await fetch(`/api/retail/sales/${cardsVoidTarget.id}/void`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ pin: cardsVoidPin, reason: cardsVoidReason.trim() }),
+        body: JSON.stringify({ password: cardsVoidPassword, reason: cardsVoidReason.trim() }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setCardsVoidError(data?.error ?? "Voiding failed. Check the PIN and try again.");
+        setCardsVoidError(data?.error ?? "Voiding failed. Check the password and try again.");
         return;
       }
       const ref = saleSlipRef(cardsVoidTarget);
@@ -6709,7 +6709,7 @@ export default function CounterApp() {
   // would have; the server re-validates everything either way.
   const billBody = (
     payment: Record<string, unknown>,
-    approvalPin?: string,
+    approvalPassword?: string,
     clientRef?: string,
     overrides?: {
       method?: CounterTender;
@@ -6801,7 +6801,7 @@ export default function CounterApp() {
     // the server applies an explicit rateType verbatim, exactly
     // as the preview priced the lines.
     rateType: rateMode as RateType,
-    ...(approvalPin ? { approvalPin } : {}),
+    ...(approvalPassword ? { approvalPassword } : {}),
     ...(redeemPaisa > 0 ? { loyaltyRedeemPoints: Math.min(redeemPointsNum, redeemableMax) } : {}),
     // (190, Candela completion T7) The applied gift-coupon code —
     // only the code rides; the server re-evaluates it against
@@ -7111,9 +7111,9 @@ export default function CounterApp() {
       );
       return false;
     }
-    if (body.approvalPin) {
+    if (body.approvalPassword) {
       setErrorMsg(
-        "PIN-approved credit sales cannot be saved offline. Reconnect to complete this sale.",
+        "Password-approved credit sales cannot be saved offline. Reconnect to complete this sale.",
       );
       return false;
     }
@@ -7504,7 +7504,7 @@ export default function CounterApp() {
     | "needs-negative-stock-confirm"
     | "failed";
   const completeCheckoutSale = async (
-    approvalPin?: string,
+    approvalPassword?: string,
     overrides?: {
       method?: CounterTender;
       paymentStatus?: CheckoutPaymentStatus;
@@ -7764,7 +7764,7 @@ export default function CounterApp() {
             available: s.available,
             required: s.required,
           })),
-          pending: { approvalPin, overrides, fromRail: opts?.fromRail },
+          pending: { approvalPassword, overrides, fromRail: opts?.fromRail },
         });
         return "needs-negative-stock-confirm";
       }
@@ -7802,7 +7802,7 @@ export default function CounterApp() {
             ? { givenPaisa: effReceivedPaisa }
             : {}),
       },
-      approvalPin,
+      approvalPassword,
       clientRef,
       inSplitMode
         ? { method: effMethod, paymentStatus: "paid" as const }
@@ -7863,7 +7863,7 @@ export default function CounterApp() {
               typeof data.error === "string"
                 ? data.error
                 : "Stock is short for this bill.",
-            pending: { approvalPin, overrides, fromRail: opts?.fromRail },
+            pending: { approvalPassword, overrides, fromRail: opts?.fromRail },
           });
           return "needs-negative-stock-confirm";
         }
@@ -9030,19 +9030,18 @@ export default function CounterApp() {
             <p className="mt-1 text-xs text-muted">
               The till locked after {cashSettings.retail_idle_lock_minutes} minute
               {cashSettings.retail_idle_lock_minutes === 1 ? "" : "s"} without use.
-              Your bill is still here — enter your PIN to continue.
+              Your bill is still here — enter your password to continue.
             </p>
             <label className="mt-4 block text-xs text-muted">
-              Your PIN
+              Your password
               <input
                 className={inputCls}
                 type="password"
-                inputMode="numeric"
-                autoComplete="off"
+                autoComplete="current-password"
                 autoFocus
-                value={unlockPin}
-                onChange={(e) => setUnlockPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                placeholder="PIN"
+                value={unlockPassword}
+                onChange={(e) => setUnlockPin(e.target.value)}
+                placeholder="Password"
               />
             </label>
             {unlockError && (
@@ -11693,7 +11692,7 @@ export default function CounterApp() {
       )}
 
       {/* Void bill (Cards, from Recent Bills): reason +
-          supervisor PIN — the same form Classic's Return panel
+          supervisor password — the same form Classic's Return panel
           runs, same POST. */}
       {!isClassic && cardsVoidTarget && canDo("void_bill") && (
         <div
@@ -11721,7 +11720,7 @@ export default function CounterApp() {
               {cardsVoidTarget.customer_name
                 ? ` · ${cardsVoidTarget.customer_name}`
                 : ""}{" "}
-              — stock returns, the bill is reversed. A supervisor PIN
+              — stock returns, the bill is reversed. A supervisor password
               and a reason are required.
             </p>
             <label className="mt-3 block text-xs font-semibold text-muted">
@@ -11737,16 +11736,13 @@ export default function CounterApp() {
               />
             </label>
             <label className="mt-2 block text-xs font-semibold text-muted">
-              Supervisor PIN
+              Supervisor password
               <input
                 className={`${inputCls} tnum`}
                 type="password"
-                inputMode="numeric"
                 autoComplete="off"
-                value={cardsVoidPin}
-                onChange={(e) =>
-                  setCardsVoidPin(e.target.value.replace(/\D/g, "").slice(0, 6))
-                }
+                value={cardsVoidPassword}
+                onChange={(e) => setCardsVoidPin(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
@@ -11756,8 +11752,8 @@ export default function CounterApp() {
                     setCardsVoidTarget(null);
                   }
                 }}
-                aria-label="Supervisor PIN"
-                placeholder="PIN"
+                aria-label="Supervisor password"
+                placeholder="Password"
               />
             </label>
             {cardsVoidError && (
@@ -11778,7 +11774,7 @@ export default function CounterApp() {
                 className="rounded-[5px] bg-[#414b58] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#4d5969] disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={
                   cardsVoidBusy ||
-                  cardsVoidPin.trim() === "" ||
+                  cardsVoidPassword.trim() === "" ||
                   cardsVoidReason.trim() === ""
                 }
                 onClick={() => void submitCardsVoid()}
@@ -12048,7 +12044,7 @@ export default function CounterApp() {
                   const pending = negativeStockConfirm.pending;
                   setNegativeStockConfirm(null);
                   negativeStockConfirmedRef.current = true;
-                  void completeCheckoutSale(pending.approvalPin, pending.overrides, { fromRail: pending.fromRail });
+                  void completeCheckoutSale(pending.approvalPassword, pending.overrides, { fromRail: pending.fromRail });
                 }}
               >
                 Sell anyway
@@ -12118,35 +12114,34 @@ export default function CounterApp() {
         </div>
       )}
 
-      {/* Supervisor PIN only (owner Dec 17, 2026): over-limit
-          credit asks the PIN in this small popup — the checkout
+      {/* Supervisor password only (owner Dec 17, 2026): over-limit
+          credit asks the password in this small popup — the checkout
           popup never opens on the counter, on any path. */}
       {creditApprovalNeeded && (
         <div
           className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 am-overlay"
           role="dialog"
           aria-modal="true"
-          aria-label="Supervisor PIN"
+          aria-label="Supervisor password"
         >
           <div className="w-[min(360px,94vw)] rounded-2xl border border-line bg-panel p-5 shadow-2xl">
-            <h2 className="text-base font-black text-ink">Supervisor PIN</h2>
+            <h2 className="text-base font-black text-ink">Supervisor password</h2>
             <p className="mt-1 text-sm text-muted">
               This bill is over the customer credit limit. Enter the
-              supervisor PIN to complete it.
+              supervisor password to complete it.
             </p>
             {modalError && (
               <p className="mt-2 text-sm font-semibold text-red-600">{modalError}</p>
             )}
             <input
               type="password"
-              inputMode="numeric"
               autoFocus
-              value={creditPin}
+              value={creditPassword}
               onChange={(e) => setCreditPin(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && creditPin.trim()) {
+                if (e.key === "Enter" && creditPassword.trim()) {
                   const pending = pendingCreditApprovalRef.current;
-                  void completeCheckoutSale(creditPin.trim(), pending?.overrides, {
+                  void completeCheckoutSale(creditPassword.trim(), pending?.overrides, {
                     fromRail: pending?.fromRail,
                   }).then((result) => {
                     if (result === "completed" || result === "queued-offline") {
@@ -12161,7 +12156,7 @@ export default function CounterApp() {
                   setCreditPin("");
                 }
               }}
-              placeholder="Supervisor PIN"
+              placeholder="Supervisor password"
               className="mt-3 w-full rounded-xl border border-line bg-inset px-3 py-2.5 text-base font-bold text-ink outline-none focus:border-[#9c4a44]"
             />
             <div className="mt-3 flex gap-2">
@@ -12177,11 +12172,11 @@ export default function CounterApp() {
               </button>
               <button
                 type="button"
-                disabled={busy || !creditPin.trim()}
+                disabled={busy || !creditPassword.trim()}
                 className="flex-1 rounded-xl bg-[#9c4a44] px-3 py-2.5 text-sm font-bold text-white disabled:opacity-50"
                 onClick={() => {
                   const pending = pendingCreditApprovalRef.current;
-                  void completeCheckoutSale(creditPin.trim(), pending?.overrides, {
+                  void completeCheckoutSale(creditPassword.trim(), pending?.overrides, {
                     fromRail: pending?.fromRail,
                   }).then((result) => {
                     if (result === "completed" || result === "queued-offline") {

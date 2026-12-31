@@ -9,7 +9,7 @@ export async function ownerGate(): Promise<
 > {
   const session = await requireSession();
   if (!session) return { response: unauthorized() };
-  const denied = await requireRole(session, ["owner"], { pin: true });
+  const denied = await requireRole(session, ["owner"]);
   if (denied) return { response: denied };
   return { session };
 }

@@ -94,7 +94,6 @@ export async function POST(req: Request) {
   const token = await createSessionToken({
     userId: user.user_id,
     tenantId: user.tenant_id,
-    pinVerified: false,
     role,
     sessionId,
     remember,
@@ -103,6 +102,5 @@ export async function POST(req: Request) {
   return NextResponse.json({
     ok: true,
     tenantId: user.tenant_id,
-    pinRequired: Boolean(user.pin_hash),
   });
 }

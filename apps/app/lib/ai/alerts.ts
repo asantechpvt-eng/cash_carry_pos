@@ -429,13 +429,14 @@ async function subscriptionAlerts(
 // ---------------------------------------------------------------------
 
 export type AlertAudience =
-  | { kind: "manager"; isOwner: boolean; pinVerified: boolean }
+  | { kind: "manager"; isOwner: boolean }
   | { kind: "role"; role: string; userId: string };
 
 export interface AlertsResult {
   alerts: SmartAlert[];
-  /** True when staff-flag (Theft Radar) alerts were withheld because
-   *  the manager session has not completed the PIN step. */
+  /** Kept for response-shape compatibility: staff-flag (Theft Radar)
+   *  alerts used to be withheld until a PIN step; since the PIN system
+   *  was removed (Dec 31, 2026) this is always false. */
   pin_required: boolean;
 }
 
@@ -448,7 +449,7 @@ export async function computeSmartAlerts(
   // restaurant tables (ingredients, KOT tickets, riders) that a
   // shop does not have. Retail gets low stock + expiring soon from
   // the same rows the Stock screen uses — the same two rules for
-  // every staff role (no money figures, so no PIN gate).
+  // every staff role.
   const businessType = await fetchBusinessType(client, tenantId);
   if (isRetailTenant(businessType)) {
     const alerts = await retailSmartAlerts(client, tenantId);
@@ -506,16 +507,12 @@ export async function computeSmartAlerts(
     alerts.push(...(await subscriptionAlerts(client, tenantId)));
   }
 
-  // Theft Radar flags are PIN-gated data (same gate as the radar
-  // itself): without a verified PIN the manager still gets every
-  // operational alert above, just not the staff money flags.
-  let pinRequired = false;
+  // Theft Radar flags are manager data (same role gate as the radar
+  // itself); a password session is fully authenticated, so the
+  // manager gets them with the rest of the set.
+  const pinRequired = false;
   if (await featureEnabledWithClient(client, tenantId, "reports")) {
-    if (audience.pinVerified) {
-      alerts.push(...(await radarAlertsFull(client, tenantId)));
-    } else {
-      pinRequired = true;
-    }
+    alerts.push(...(await radarAlertsFull(client, tenantId)));
   }
 
   const order: Record<AlertSeverity, number> = {

@@ -28,7 +28,7 @@ export const RECORD_SYNC_ENTITIES = [
 export interface RecordSyncDeps {
   journalPurchaseReturn: (
     client: never,
-    session: { tenantId: string; userId: string; pinVerified: boolean; role: string | null },
+    session: { tenantId: string; userId: string; role: string | null },
     args: {
       returnId: string; returnNo: string; supplierName: string;
       amountPaisa: number; entryDate: string; branchId: string | null;
@@ -37,7 +37,7 @@ export interface RecordSyncDeps {
   journalPurchaseReturnReversal: RecordSyncDeps["journalPurchaseReturn"];
   audit: (
     client: never,
-    session: { tenantId: string; userId: string; pinVerified: boolean; role: string | null },
+    session: { tenantId: string; userId: string; role: string | null },
     action: string,
     entityType: string,
     entityId: string | null,
@@ -83,7 +83,7 @@ interface Ctx {
   deps: RecordSyncDeps;
 }
 const sessionFor = (ctx: Ctx, userId: string) => ({
-  tenantId: ctx.tenantId, userId, pinVerified: false, role: null,
+  tenantId: ctx.tenantId, userId, role: null,
 });
 
 async function actor(

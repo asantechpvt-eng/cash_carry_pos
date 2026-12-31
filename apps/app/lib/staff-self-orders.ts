@@ -189,7 +189,7 @@ export async function createSelfOrder(
       discountRuleId: body.discountRuleId,
       discount: body.discount,
       discountReasonId: body.discountReasonId,
-      approvalPin: body.approvalPin,
+      approvalPassword: body.approvalPassword,
     },
     type,
   );

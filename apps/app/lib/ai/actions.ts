@@ -12,9 +12,9 @@
 //   * MUTATING actions are recognised so the user gets step-by-step
 //     GUIDANCE for the real screens (lib/ai/guidance.ts) — they
 //     are never executed by Asan, there is no Confirm card and no
-//     proposal token any more. pinRequired survives only as a
-//     record of the underlying screen's own gate (the guidance
-//     mentions it where relevant).
+//     proposal token any more. pinRequired survives only as
+//     inert metadata (always false since the PIN system was
+//     removed on Dec 31, 2026).
 //   * Roles are enforced server-side per action, identical to the
 //     gates on the screens these actions mirror — a role that
 //     cannot open the screen does not get its guidance either.
@@ -31,8 +31,9 @@ export interface ActionDef {
   label: string;
   /** Roles allowed to use the action (server-enforced). */
   roles: readonly string[];
-  /** Mutating actions additionally demand the PIN step when true
-   *  (mirrors the PIN gate of the underlying screen). */
+  /** Historical metadata: the PIN step no longer exists (PIN
+   *  system removed Dec 31, 2026), so this is always false. Kept
+   *  in the shape because brief consumers still read it. */
   pinRequired: boolean;
   /** True = changes data; requires proposal + explicit Confirm. */
   mutating: boolean;
@@ -124,7 +125,7 @@ export const ACTION_REGISTRY: readonly ActionDef[] = [
     id: "settings.storefront_toggle",
     label: "Online ordering on/off",
     roles: ["owner"],
-    pinRequired: true, // Settings writes are owner + PIN, like the screen
+    pinRequired: false, // Settings writes are owner-only, like the screen (PIN system removed Dec 31, 2026)
     mutating: true,
     feature: "online_store",
     enabled: true,

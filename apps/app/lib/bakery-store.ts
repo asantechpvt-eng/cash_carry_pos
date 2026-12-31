@@ -31,7 +31,7 @@
 // profit estimate (which reads the catalog cost) becomes exact.
 import type { PoolClient } from "pg";
 import { audit, type SessionClaims } from "@/lib/api";
-import { verifySupervisorPin } from "@/lib/pin";
+import { verifySupervisorPassword } from "@/lib/approver";
 import { fetchKarkhanaLocation, type KarkhanaLocation } from "@/lib/bakery-locations";
 import { allocateFefo } from "@/lib/retail-sale";
 import {
@@ -1058,7 +1058,7 @@ export async function updateProductionOrder(
  * Start (draft → in_progress): snapshot the CURRENT recipe lines
  * onto the order, then check raw stock at the karkhana location
  * covers planned_qty x BOM. Short → 400 RAW_SHORT naming the
- * ingredient, unless a supervisor PIN overrides (the shortfall must
+ * ingredient, unless a supervisor password overrides (the shortfall must
  * be covered by a GRN before the order can complete). No deduction
  * yet — stock moves only at completion.
  */
@@ -1066,7 +1066,7 @@ export async function startProductionOrder(
   client: PoolClient,
   session: SessionClaims,
   orderId: string,
-  opts?: { approvalPin?: string | null },
+  opts?: { approvalPassword?: string | null },
 ): Promise<BakeryOutcome<ProductionOrderRow>> {
   const order = await lockOrder(client, orderId);
   if (!order) return { error: "Production order not found", status: 404, missing: true };
@@ -1138,7 +1138,7 @@ export async function startProductionOrder(
     // A department order draws from the department's own stock
     // (the ledger balance); a department-less order draws from the
     // karkhana godown, as before. Either way a shortfall refuses
-    // the start unless a supervisor PIN overrides it.
+    // the start unless a supervisor password overrides it.
     let available: number;
     let shortError: { error: string; status: number; code: string } | null = null;
     if (departmentId !== null) {
@@ -1153,7 +1153,7 @@ export async function startProductionOrder(
           error:
             `Not enough ${(line?.ingredient_name as string) ?? "ingredient"} in the ${departmentName ?? "department"} department — available ` +
             `${available}${unitText}, required ${req.requiredQty}${unitText}. ` +
-            `Issue more stock to the department first, or start with a supervisor PIN approval.`,
+            `Issue more stock to the department first, or start with a supervisor password approval.`,
           status: 400,
           code: "SECTION_STOCK_SHORT",
         };
@@ -1178,11 +1178,11 @@ export async function startProductionOrder(
       }
     }
     if (shortError) {
-      if (!opts?.approvalPin) return shortError;
-      const approver = await verifySupervisorPin(client, opts.approvalPin);
+      if (!opts?.approvalPassword) return shortError;
+      const approver = await verifySupervisorPassword(client, opts.approvalPassword);
       if (!approver) {
         return {
-          error: "The approval PIN was not recognised. The short-stock production order was not started.",
+          error: "The approval password was not recognised. The short-stock production order was not started.",
           status: 409,
         };
       }
@@ -1261,16 +1261,16 @@ export async function completeProductionOrder(
     if (role === "owner" || role === "supervisor") {
       approverId = session.userId;
     } else {
-      if (!input.approvalPin) {
+      if (!input.approvalPassword) {
         return {
-          error: `Actual yield ${input.actualYieldQty} is more than the planned ${plannedQty} — a supervisor PIN approval is required for over-yield`,
+          error: `Actual yield ${input.actualYieldQty} is more than the planned ${plannedQty} — a supervisor password approval is required for over-yield`,
           status: 409,
         };
       }
-      const approver = await verifySupervisorPin(client, input.approvalPin);
+      const approver = await verifySupervisorPassword(client, input.approvalPassword);
       if (!approver) {
         return {
-          error: "The approval PIN was not recognised. The over-yield production order was not completed.",
+          error: "The approval password was not recognised. The over-yield production order was not completed.",
           status: 409,
         };
       }

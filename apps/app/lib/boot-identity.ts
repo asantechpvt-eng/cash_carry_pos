@@ -10,9 +10,9 @@
 // credential and grants nothing: the httpOnly session cookie remains
 // the only authority for every API call, and the moment the network
 // returns the shell revalidates against /api/me and obeys the server
-// (PIN unverified → /pin). A dead session clears this cache ONLY
-// when the device holds no local work; with an open till session,
-// unsynced sales or a PIN verifier on the device, the cache is
+// (signed out → /login). A dead session clears this cache ONLY
+// when the device holds no local work; with an open till session or
+// unsynced sales on the device, the cache is
 // PRESERVED so the offline till and the way back in survive — see
 // lib/local-session.ts and AppShell's 401 handling.
 //
@@ -34,7 +34,6 @@ export interface BootIdentity {
   /** The RAW features payload from /api/me — AppShell re-coerces it
    *  with coerceFeatureSet exactly as it does for a live response. */
   features: unknown;
-  pinVerified: boolean;
   /** The /api/me subscription badge (owner-only; null otherwise). */
   subscription: unknown;
   /** The RAW businessType from /api/me ("retail" | "restaurant" |
@@ -107,7 +106,6 @@ export function saveBootIdentity(
     user: identity.user ?? null,
     role: identity.role ?? null,
     features: identity.features ?? null,
-    pinVerified: identity.pinVerified === true,
     subscription: identity.subscription ?? null,
     businessType: identity.businessType ?? null,
   };
@@ -128,7 +126,6 @@ export function saveMeAsBootIdentity(
   d: {
     tenant?: { id?: string; name: string; slug: string } | null;
     user?: { id?: string; full_name: string; email: string } | null;
-    pinVerified?: boolean;
     role?: unknown;
     features?: unknown;
     subscription?: unknown;
@@ -144,7 +141,6 @@ export function saveMeAsBootIdentity(
       : null,
     role: typeof d.role === "string" ? d.role : null,
     features: d.features ?? null,
-    pinVerified: Boolean(d.pinVerified),
     subscription: d.subscription ?? null,
     businessType: d.businessType ?? null,
   });
@@ -173,7 +169,6 @@ export function parseBootIdentity(raw: string | null): BootIdentity | null {
       user,
       role: typeof parsed.role === "string" ? parsed.role : null,
       features: parsed.features ?? null,
-      pinVerified: parsed.pinVerified === true,
       subscription: parsed.subscription ?? null,
       businessType: parsed.businessType ?? null,
     };

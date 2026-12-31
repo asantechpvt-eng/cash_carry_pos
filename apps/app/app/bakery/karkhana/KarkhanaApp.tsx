@@ -260,9 +260,9 @@ export default function KarkhanaApp() {
     actualYieldQty: "",
     wastageQty: "0",
     wastageReason: "",
-    approvalPin: "",
+    approvalPassword: "",
   });
-  const [startPin, setStartPin] = useState("");
+  const [startPassword, setStartPassword] = useState("");
   const [busy, setBusy] = useState(false);
 
   // Details (hidden unless opened): output, wastage, raw materials, report.
@@ -428,7 +428,7 @@ export default function KarkhanaApp() {
           : next;
       });
       setCompletingId(null);
-      setStartPin("");
+      setStartPassword("");
       setNotice(
         action === "start"
           ? `Order ${data.order.orderNo} started — raw stock is still untouched until completion`
@@ -509,7 +509,7 @@ export default function KarkhanaApp() {
       actualYieldQty: String(order.plannedQty),
       wastageQty: "0",
       wastageReason: "",
-      approvalPin: "",
+      approvalPassword: "",
     });
     setError(null);
     setNotice(null);
@@ -521,7 +521,7 @@ export default function KarkhanaApp() {
       wastageQty: Number(completeForm.wastageQty) || 0,
       wastageReason: completeForm.wastageReason.trim() || null,
     };
-    if (completeForm.approvalPin.trim()) body.approvalPin = completeForm.approvalPin.trim();
+    if (completeForm.approvalPassword.trim()) body.approvalPassword = completeForm.approvalPassword.trim();
     await act(order, "complete", body);
   }
 
@@ -792,8 +792,8 @@ export default function KarkhanaApp() {
                           className={`${btnCls} max-lg:w-full`}
                           disabled={busy}
                           onClick={() => {
-                            const pin = startPin.trim();
-                            act(o, "start", pin ? { approvalPin: pin } : {});
+                            const pw = startPassword.trim();
+                            act(o, "start", pw ? { approvalPassword: pw } : {});
                           }}
                         >
                           Start
@@ -843,18 +843,17 @@ export default function KarkhanaApp() {
 
                     {o.status === "draft" && editingId !== o.id && (
                       <div className="mt-3 flex flex-wrap items-center gap-2">
-                        <label className="text-sm text-muted" htmlFor={`pin-${o.id}`}>
-                          Supervisor PIN (only if raw stock is short):
+                        <label className="text-sm text-muted" htmlFor={`sup-password-${o.id}`}>
+                          Supervisor password (only if raw stock is short):
                         </label>
                         <input
-                          id={`pin-${o.id}`}
+                          id={`sup-password-${o.id}`}
                           className={inputCls}
                           type="password"
-                          inputMode="numeric"
                           autoComplete="off"
-                          placeholder="PIN"
-                          value={startPin}
-                          onChange={(e) => setStartPin(e.target.value)}
+                          placeholder="Password"
+                          value={startPassword}
+                          onChange={(e) => setStartPassword(e.target.value)}
                           style={{ maxWidth: 140 }}
                         />
                       </div>
@@ -971,15 +970,15 @@ export default function KarkhanaApp() {
                             }
                           />
                         </Field>
-                        <Field label="Supervisor PIN (only if you made more than planned)">
+                        <Field label="Supervisor password (only if you made more than planned)">
                           <input
                             className={inputCls}
                             type="password"
                             inputMode="numeric"
                             autoComplete="off"
-                            value={completeForm.approvalPin}
+                            value={completeForm.approvalPassword}
                             onChange={(e) =>
-                              setCompleteForm({ ...completeForm, approvalPin: e.target.value })
+                              setCompleteForm({ ...completeForm, approvalPassword: e.target.value })
                             }
                           />
                         </Field>

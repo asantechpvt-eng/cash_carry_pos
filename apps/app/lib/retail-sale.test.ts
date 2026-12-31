@@ -384,7 +384,7 @@ test("totals: a credit sale hands over nothing — given and change are 0", () =
   assert.equal(t.change_paisa, 0);
 });
 
-test("body parsing: credit requires a customer; approval PIN and explicit rate are carried", () => {
+test("body parsing: credit requires a customer; approval password and explicit rate are carried", () => {
   const noCustomer = parseRetailSaleBody(
     okBody({ payment: { method: "credit" } }),
   );
@@ -394,13 +394,13 @@ test("body parsing: credit requires a customer; approval PIN and explicit rate a
     okBody({
       payment: { method: "credit" },
       customerId: "33333333-3333-4333-8333-333333333333",
-      approvalPin: "1234",
+      approvalPassword: "1234",
     }),
   );
   assert.ok(!("error" in parsed));
   if ("error" in parsed) return;
   assert.equal(parsed.paymentMethod, "credit");
-  assert.equal(parsed.approvalPin, "1234");
+  assert.equal(parsed.approvalPassword, "1234");
   assert.equal(parsed.rateTypeExplicit, false);
   const explicit = parseRetailSaleBody(okBody({ rateType: "retail" }));
   assert.ok(!("error" in explicit));

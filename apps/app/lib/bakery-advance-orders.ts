@@ -414,12 +414,12 @@ export interface AdvanceDeliverInput {
    *  a ledger payment after delivery, never relabelled as card. */
   balanceMethod: BalanceMethod;
   counterNo: number;
-  approvalPin: string | null;
+  approvalPassword: string | null;
 }
 
 /**
  * Parse a deliver body: { balanceMethod: cash|card|credit,
- * counterNo?, approvalPin? }. The approval PIN is only used when
+ * counterNo?, approvalPassword? }. The approval password is only used when
  * the delivery sale needs an over-limit credit approval (the sale
  * store verifies it); a customer with no credit limit at all still
  * needs a limit set first — a PIN cannot invent one (039 rule).
@@ -442,14 +442,14 @@ export function parseAdvanceDeliverBody(
     }
     counterNo = body.counterNo;
   }
-  let approvalPin: string | null = null;
-  if (body.approvalPin !== undefined && body.approvalPin !== null) {
-    if (typeof body.approvalPin !== "string" || body.approvalPin.length > 12) {
-      return { error: "approvalPin must be a PIN string" };
+  let approvalPassword: string | null = null;
+  if (body.approvalPassword !== undefined && body.approvalPassword !== null) {
+    if (typeof body.approvalPassword !== "string" || body.approvalPassword.length > 200) {
+      return { error: "approvalPassword must be a password string" };
     }
-    approvalPin = body.approvalPin;
+    approvalPassword = body.approvalPassword;
   }
-  return { balanceMethod: body.balanceMethod, counterNo, approvalPin };
+  return { balanceMethod: body.balanceMethod, counterNo, approvalPassword };
 }
 
 // ---------------------------------------------------------------------------

@@ -41,7 +41,6 @@ export async function POST(req: Request) {
       ? {
           kind: "manager",
           isOwner: role === "owner",
-          pinVerified: session.pinVerified === true,
         }
       : { kind: "role", role, userId: session.userId };
 

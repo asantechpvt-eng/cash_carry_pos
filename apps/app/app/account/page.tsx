@@ -1,13 +1,13 @@
 "use client";
 
-// /account — "Account & PIN". Reachable by EVERY signed-in role from
+// /account — "Account". Reachable by EVERY signed-in role from
 // the AppShell user chip (it deliberately does NOT live under
-// /settings, which cashiers and other staff never see). This is where
-// a user whose account has no PIN — e.g. a platform-onboarded owner —
-// creates one, and where anyone changes an existing PIN. The actual
-// write goes through POST /api/auth/pin/set, which demands proof of
-// ownership (account password for a first PIN; current PIN or
-// password for a change) — see that route for the rules.
+// /settings, which cashiers and other staff never see). This is
+// where anyone changes their own account password. The actual
+// write goes through POST /api/auth/password, which demands the
+// current password as proof of ownership — see that route for
+// the rules. (The PIN system was removed on Dec 31, 2026; this
+// page used to set/change the PIN.)
 //
 // The page also carries the staff member's own leave card (staff
 // pack, 031): requests go through the self-scoped
@@ -57,25 +57,7 @@ interface Me {
   tenant: { name: string; slug: string } | null;
   user: { full_name: string; email: string } | null;
   role: string | null;
-  pinSet: boolean;
-  /** False when this identity came from the device boot cache and
-   *  /api/me has not answered yet — whether a PIN exists is then
-   *  unknown, and the PIN card must not claim "no PIN yet". */
-  pinSetKnown: boolean;
   businessType: string | null;
-}
-
-const pinFieldProps = {
-  type: "password",
-  inputMode: "numeric",
-  autoComplete: "one-time-code",
-  minLength: 4,
-  maxLength: 6,
-  pattern: "\\d{1,6}",
-} as const;
-
-function digitsOnly(v: string) {
-  return v.replace(/\D/g, "").slice(0, 6);
 }
 
 export default function AccountPage() {
@@ -84,10 +66,9 @@ export default function AccountPage() {
   const [sessionEnded, setSessionEnded] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
-  const [pin, setPin] = useState("");
-  const [confirmPin, setConfirmPin] = useState("");
-  const [currentPin, setCurrentPin] = useState("");
-  const [password, setPassword] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -95,15 +76,15 @@ export default function AccountPage() {
   useEffect(() => {
     let cancelled = false;
     // Boot-cache identity first (owner Dec 18, 2026: a counter
-    // opening Account & PIN got a dead "Could not load your
-    // account" from one bare fetch): the card renders who this
-    // device last signed in as while /api/me revalidates, exactly
-    // like the shell boots. The cache grants nothing — PIN writes
-    // still prove ownership on the server.
+    // opening Account got a dead "Could not load your account"
+    // from one bare fetch): the card renders who this device
+    // last signed in as while /api/me revalidates, exactly
+    // like the shell boots. The cache grants nothing — password
+    // writes still prove ownership on the server.
     const cached = loadBootIdentity(deviceStorage);
     if (cached && (cached.user || cached.tenant)) {
       setMe((m) =>
-        m?.pinSetKnown
+        m
           ? m
           : {
               tenant: cached.tenant
@@ -116,8 +97,6 @@ export default function AccountPage() {
                   }
                 : null,
               role: cached.role,
-              pinSet: false,
-              pinSetKnown: false,
               businessType:
                 typeof cached.businessType === "string"
                   ? cached.businessType
@@ -147,8 +126,6 @@ export default function AccountPage() {
           tenant: d.tenant ?? null,
           user: d.user ?? null,
           role: typeof d.role === "string" ? d.role : null,
-          pinSet: Boolean(d.pinSet),
-          pinSetKnown: true,
           businessType: typeof d.businessType === "string" ? d.businessType : null,
         });
       })
@@ -168,46 +145,34 @@ export default function AccountPage() {
     e.preventDefault();
     setError(null);
     setNotice(null);
-    if (pin !== confirmPin) {
-      setError("The two PINs do not match");
+    if (newPassword.length < 4) {
+      setError("New password must be at least 4 characters");
       return;
     }
-    if ((!me?.pinSetKnown || me?.pinSet) && !currentPin && !password) {
-      setError("Enter your current PIN or your account password");
+    if (newPassword !== confirmPassword) {
+      setError("The two new passwords do not match");
       return;
     }
-    if (me?.pinSetKnown && !me.pinSet && !password) {
-      setError("Enter your account password");
+    if (!currentPassword) {
+      setError("Enter your current password");
       return;
     }
     setBusy(true);
     try {
-      await api("/api/auth/pin/set", {
+      await api("/api/auth/password", {
         method: "POST",
-        body: JSON.stringify({
-          pin,
-          ...(me?.pinSetKnown && !me.pinSet
-            ? { password }
-            : {
-                ...(currentPin ? { currentPin } : {}),
-                ...(password ? { password } : {}),
-              }),
-        }),
+        body: JSON.stringify({ currentPassword, newPassword }),
       });
-      setNotice("PIN saved — this session is unlocked with your new PIN.");
-      setMe((m) => (m ? { ...m, pinSet: true, pinSetKnown: true } : m));
-      setPin("");
-      setConfirmPin("");
-      setCurrentPin("");
-      setPassword("");
+      setNotice("Password changed — use your new password from the next sign-in.");
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save your PIN");
+      setError(err instanceof Error ? err.message : "Could not change your password");
     } finally {
       setBusy(false);
     }
   }
-
-  const hasPin = me?.pinSet ?? false;
 
   return (
     <main className="mx-auto w-full max-w-[900px] p-6">
@@ -222,7 +187,7 @@ export default function AccountPage() {
         ) : (
           <SidebarBackButton />
         )}
-        <h1 className="text-xl font-semibold">Account &amp; PIN</h1>
+        <h1 className="text-xl font-semibold">Account</h1>
       </header>
 
       <div className="mt-5 space-y-5">
@@ -232,7 +197,7 @@ export default function AccountPage() {
               <p>
                 Your sign-in session has ended — this account may have
                 signed in on another system. Sign in again to manage
-                your PIN.
+                your account.
               </p>
               <Link
                 href="/login"
@@ -286,77 +251,51 @@ export default function AccountPage() {
                   {me.tenant?.name ?? "—"}
                 </dd>
               </div>
-              <div>
-                <dt className="text-faint">PIN</dt>
-                <dd className="mt-0.5 font-medium text-ink">
-                  {!me.pinSetKnown ? "—" : hasPin ? "Set" : "Not set yet"}
-                </dd>
-              </div>
             </dl>
           )}
         </Card>
 
-        <Card title={!me?.pinSetKnown ? "Set or change your PIN" : hasPin ? "Change your PIN" : "Set your PIN"}>
+        <Card title="Change your password">
           <p className="text-sm text-muted">
-            {!me?.pinSetKnown
-              ? "Your PIN unlocks this session and proves money actions are yours. Choose a PIN (1–6 digits) and prove this account is yours with your current PIN or your account password."
-              : hasPin
-                ? "Your PIN unlocks this session and proves money actions are yours. To change it, prove this account is yours with your current PIN or your account password."
-                : "You have no PIN yet. Without one, PIN-protected areas stay locked. Choose a PIN (1–6 digits) and prove this account is yours with your account password."}
+            Your password signs you in and proves money actions are
+            yours. To change it, enter your current password and
+            choose a new one (at least 4 characters).
           </p>
           <form onSubmit={onSubmit} className="mt-4 space-y-4">
+            <Field label="Current password">
+              <input
+                type="password"
+                autoComplete="current-password"
+                required
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                className={inputCls}
+              />
+            </Field>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label={!me?.pinSetKnown || hasPin ? "New PIN" : "PIN"}>
+              <Field label="New password">
                 <input
-                  {...pinFieldProps}
+                  type="password"
+                  autoComplete="new-password"
                   required
-                  value={pin}
-                  onChange={(e) => setPin(digitsOnly(e.target.value))}
+                  minLength={4}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
                   className={inputCls}
                 />
               </Field>
-              <Field label="Confirm PIN">
+              <Field label="Confirm new password">
                 <input
-                  {...pinFieldProps}
+                  type="password"
+                  autoComplete="new-password"
                   required
-                  value={confirmPin}
-                  onChange={(e) => setConfirmPin(digitsOnly(e.target.value))}
+                  minLength={4}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
                   className={inputCls}
                 />
               </Field>
             </div>
-            {!me?.pinSetKnown || hasPin ? (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label="Current PIN (or use your password →)">
-                  <input
-                    {...pinFieldProps}
-                    value={currentPin}
-                    onChange={(e) => setCurrentPin(digitsOnly(e.target.value))}
-                    className={inputCls}
-                  />
-                </Field>
-                <Field label="Account password (or use your PIN ←)">
-                  <input
-                    type="password"
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className={inputCls}
-                  />
-                </Field>
-              </div>
-            ) : (
-              <Field label="Account password">
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className={inputCls}
-                />
-              </Field>
-            )}
             <ErrorBox error={error} />
             {notice && (
               <p className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 text-sm text-emerald-300">
@@ -365,10 +304,10 @@ export default function AccountPage() {
             )}
             <button
               type="submit"
-              disabled={busy || pin.length < 1 || confirmPin.length < 1}
+              disabled={busy || !currentPassword || newPassword.length < 4 || confirmPassword.length < 4}
               className={btnCls}
             >
-              {busy ? "Saving…" : !me?.pinSetKnown ? "Save PIN" : hasPin ? "Change PIN" : "Set PIN"}
+              {busy ? "Saving…" : "Change password"}
             </button>
           </form>
         </Card>

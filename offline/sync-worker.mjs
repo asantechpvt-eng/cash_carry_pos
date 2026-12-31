@@ -432,8 +432,8 @@ export async function runSync({ adminUrl, dataDir, log = console.log, mode = "se
   const reporter = makeRunReporter(dataDir, log, mode);
   reporter.start();
   // login.txt (owner Dec 28, 2026): the end-of-import heal
-  // judges password/PIN against this file separately and
-  // protects its owner entry; a login-name change is persisted
+  // judges the password against this file and protects its
+  // owner entry; a login-name change is persisted
   // next to it so the login screen can announce the new name.
   const loginFileText = (() => {
     try { return readFileSync(join(dataDir, "login.txt"), "utf8"); } catch { return null; }

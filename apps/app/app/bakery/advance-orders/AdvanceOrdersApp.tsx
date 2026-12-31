@@ -134,7 +134,7 @@ export default function AdvanceOrdersApp() {
   const [collectAmount, setCollectAmount] = useState("");
   const [collectMethod, setCollectMethod] = useState("cash");
   const [balanceMethod, setBalanceMethod] = useState("cash");
-  const [approvalPin, setApprovalPin] = useState("");
+  const [approvalPassword, setApprovalPin] = useState("");
   const [acting, setActing] = useState(false);
 
   const load = useCallback(async () => {
@@ -266,7 +266,7 @@ export default function AdvanceOrdersApp() {
         balance_paid_paisa: number;
       }>(`/api/bakery/advance-orders/${order.id}/deliver`, {
         balanceMethod,
-        approvalPin: approvalPin.trim() || null,
+        approvalPassword: approvalPassword.trim() || null,
       });
       setNotice(
         `${data.order.orderNo} delivered — one sale created, advance applied once, balance due ${rs(data.balance_due_paisa)}${data.balance_paid_paisa > 0 ? ` (paid ${rs(data.balance_paid_paisa)})` : " (left on credit)"}.`,
@@ -616,8 +616,8 @@ export default function AdvanceOrdersApp() {
                   <input
                     type="password"
                     className={inputCls}
-                    placeholder="Supervisor PIN (only if over the credit limit)"
-                    value={approvalPin}
+                    placeholder="Supervisor password (only if over the credit limit)"
+                    value={approvalPassword}
                     onChange={(e) => setApprovalPin(e.target.value)}
                   />
                   <button className={btnCls} disabled={acting} onClick={() => void deliver(selected)}>

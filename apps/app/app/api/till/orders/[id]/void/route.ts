@@ -11,7 +11,7 @@ import {
   unauthorized,
   requireRestaurantTenant,
 } from "@/lib/api";
-import { verifySupervisorPin } from "@/lib/pin";
+import { verifySupervisorPassword } from "@/lib/approver";
 import { reverseStockForRefund } from "@/lib/inventory";
 import {
   reverseCouponForOrder,
@@ -46,9 +46,9 @@ export async function POST(
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
 
-  const pin = body.approvalPin;
-  if (typeof pin !== "string" || pin.length === 0) {
-    return badRequest("A supervisor PIN is required to void or refund an order");
+  const password = body.approvalPassword;
+  if (typeof password !== "string" || password.length === 0) {
+    return badRequest("A supervisor password is required to void or refund an order");
   }
   const kindRaw = body.kind ?? null;
   if (kindRaw !== null && kindRaw !== "void" && kindRaw !== "refund") {
@@ -109,8 +109,8 @@ export async function POST(
       });
     }
 
-    const approver = await verifySupervisorPin(client, pin);
-    if (!approver) return fail(401, { error: "Incorrect supervisor PIN" });
+    const approver = await verifySupervisorPassword(client, password);
+    if (!approver) return fail(401, { error: "Incorrect supervisor password" });
 
     const voidRes = await client.query<{ id: string }>(
       `INSERT INTO order_voids

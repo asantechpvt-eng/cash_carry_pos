@@ -15,14 +15,16 @@
 //     is renamed back when the canonical email is free;
 //   * a missing credential row is restored from login.txt, and a
 //     broken (was-inactive) account whose password no longer
-//     matches login.txt is reset to the login.txt password/PIN —
+//     matches login.txt is reset to the login.txt password —
 //     existing broken installs self-heal on update/start.
 //   * a healthy active account's PASSWORD is never touched: a
-//     password the owner changed in the app stays changed. The
-//     OWNER's PIN is the one exception (Dec 31, 2026): login.txt
-//     is this PC's own file, so the owner's PIN reconciles from
-//     it on every start — a PIN the owner writes there himself
-//     always takes effect.
+//     password the owner changed in the app stays changed.
+//
+// The PIN system was removed on Dec 31, 2026 (owner's final
+// order): sign-in is username + password only. login.txt lines
+// are "Label: identifier / password". Old files that still carry
+// a trailing PIN segment have that segment IGNORED by the parser
+// (it is never read into a credential, never written back).
 
 import bcrypt from "bcryptjs";
 import { normalizeUserName } from "./user-name.mjs";
@@ -33,53 +35,59 @@ export const LOCAL_LOGINS = [
   { email: "counter2@offline.local", name: "Counter 2", role: "counter", label: "Counter 2" },
 ];
 
-/** Parse login.txt lines: "Waqas (Owner): email / password / PIN 1234".
+/** Parse login.txt lines: "Waqas (Owner): email / password".
  *  The identifier may be an email OR a plain username (no @) — the
  *  recovery flow writes the owner's own chosen username here, and
  *  this file is the authority for THIS computer's owner login
  *  (owner Dec 28, 2026: heal must honour the login.txt owner entry,
  *  not only the three fixed seed emails). */
 /** Parse ONE login.txt line. The canonical format is tried
- *  first; a tolerant fallback follows (owner Dec 31, 2026: the
- *  owner hand-wrote his own PIN into login.txt in a slightly
- *  different format — no "PIN" word, different spacing — and
- *  the strict regex silently ignored the whole line, so heal
- *  never applied it). The fallback accepts "/" or "|"
- *  separators, an optional PIN keyword, flexible spacing, and
- *  a password containing spaces; the PIN is the trailing 4–6
- *  digit group of the last segment. */
+ *  first; a tolerant fallback follows (flexible spacing, "/" or
+ *  "|" separators, a password containing spaces). A legacy
+ *  trailing PIN segment ("/ PIN 1234" or a bare trailing digit
+ *  group after a second separator) is dropped, never used: the
+ *  PIN system was removed on Dec 31, 2026. */
 export function parseLoginFileLine(line) {
   const m = String(line ?? "").match(
-    /^\s*([^:\n]+):\s*(\S+)\s*\/\s*(\S+)\s*\/\s*PIN\s*(\d{1,6})\s*$/i,
+    /^\s*([^:\n]+):\s*(\S+)\s*\/\s*(.+?)\s*$/,
   );
   if (m) {
+    let password = m[3];
+    // Legacy 3-segment line: identifier / password / PIN nnnn —
+    // drop the PIN segment.
+    const legacy = password.match(/^(.+?)\s*\/\s*PIN\s*\d{1,6}$/i);
+    if (legacy) password = legacy[1];
+    else {
+      // Hand-written legacy line: identifier / password / 4321
+      // (bare trailing digit group, no PIN keyword).
+      const bare = password.match(/^(.+?)\s*\/\s*\d{1,6}$/);
+      if (bare) password = bare[1];
+    }
     return {
       label: m[1].trim(),
       identifier: m[2].toLowerCase(),
-      password: m[3],
-      pin: m[4],
+      password,
     };
   }
   const head = String(line ?? "").match(/^\s*([^:\n]{1,60}):\s*(.+)$/);
   if (!head) return null;
-  const parts = head[2]
+  let parts = head[2]
     .split(/\s*[/|]\s*/)
-    .map((s) => s.trim())
+    .map((x) => x.trim())
     .filter(Boolean);
-  if (parts.length < 3) return null;
-  const pinMatch = parts[parts.length - 1].match(
-    /^(?:pin\s*:?\s*)?(\d{1,6})$/i,
-  );
-  if (!pinMatch) return null;
+  if (parts.length < 2) return null;
+  // Legacy trailing PIN segment in a hand-written line.
+  if (parts.length >= 3 && /^(?:pin\s*:?\s*)?\d{1,6}$/i.test(parts[parts.length - 1])) {
+    parts = parts.slice(0, -1);
+  }
   const identifier = parts[0];
   if (!/^\S+$/.test(identifier)) return null;
-  const password = parts.slice(1, -1).join(" / ");
+  const password = parts.slice(1).join(" / ");
   if (!password) return null;
   return {
     label: head[1].trim(),
     identifier: identifier.toLowerCase(),
     password,
-    pin: pinMatch[1],
   };
 }
 
@@ -95,7 +103,7 @@ export function parseLoginFileEntries(text) {
 export function parseLoginFile(text) {
   const out = new Map();
   for (const e of parseLoginFileEntries(text)) {
-    out.set(e.identifier, { password: e.password, pin: e.pin });
+    out.set(e.identifier, { password: e.password });
   }
   return out;
 }
@@ -108,16 +116,12 @@ export function parseLoginFileOwner(text) {
   );
 }
 
-/** Decide, FIELD BY FIELD, what a credential copy onto the live
- *  same-name account must carry (owner Dec 28, 2026: the old code
- *  made ONE decision from the password alone — when the file
- *  password already matched, the PIN was never copied and the
- *  owner got stuck at the PIN step). Password and PIN are checked
- *  independently: each field is copied only when the target does
- *  not already match login.txt. Without login.txt (import-time
- *  heal) or on a first merge, both fields copy as before. Returns
- *  the final { password_hash, pin_hash } for the target row, or
- *  null when nothing needs copying. */
+/** Decide what a credential copy onto the live same-name
+ *  account must carry. The password is copied only when the
+ *  target does not already match login.txt (or when there is no
+ *  login.txt / this is a first merge). Returns the final
+ *  { password_hash } for the target row, or null when nothing
+ *  needs copying. */
 export async function resolveCopiedCredential({
   sourceCred,
   targetCred,
@@ -129,41 +133,26 @@ export async function resolveCopiedCredential({
     if (
       targetCred
       && targetCred.password_hash === sourceCred.password_hash
-      && targetCred.pin_hash === sourceCred.pin_hash
     ) return null;
-    return {
-      password_hash: sourceCred.password_hash,
-      pin_hash: sourceCred.pin_hash,
-    };
+    return { password_hash: sourceCred.password_hash };
   }
   const passwordMatches = targetCred?.password_hash
     ? await bcrypt
       .compare(fileCred.password, targetCred.password_hash)
       .catch(() => false)
     : false;
-  const pinMatches = targetCred?.pin_hash
-    ? await bcrypt
-      .compare(fileCred.pin, targetCred.pin_hash)
-      .catch(() => false)
-    : false;
-  if (passwordMatches && pinMatches) return null;
-  return {
-    password_hash: passwordMatches
-      ? targetCred.password_hash
-      : sourceCred.password_hash,
-    pin_hash: pinMatches ? targetCred.pin_hash : sourceCred.pin_hash,
-  };
+  if (passwordMatches) return null;
+  return { password_hash: sourceCred.password_hash };
 }
 
 async function copyCredentialTo(client, tenantId, targetUserId, cred) {
   await client.query(
-    `INSERT INTO user_credentials (user_id, tenant_id, password_hash, pin_hash)
-     VALUES ($1, $2, $3, $4)
+    `INSERT INTO user_credentials (user_id, tenant_id, password_hash)
+     VALUES ($1, $2, $3)
      ON CONFLICT (user_id) DO UPDATE
        SET password_hash = EXCLUDED.password_hash,
-           pin_hash = EXCLUDED.pin_hash,
            failed_login_count = 0, locked_until = NULL`,
-    [targetUserId, tenantId, cred.password_hash, cred.pin_hash],
+    [targetUserId, tenantId, cred.password_hash],
   ).catch(() => {});
 }
 
@@ -195,7 +184,7 @@ async function ensureRole(client, tenantId, roleName) {
  *  users holding seats 1/2, so the local Counter 1 was silently
  *  assigned seat 3. One name = one active account: the local
  *  duplicate login retires (deactivated, seat freed, local
- *  password/PIN keep working on the live account, username
+ *  password keeps working on the live account, username
  *  counter1) — lekin uska hisaab MOVE/MERGE nahi hota. Offline
  *  session, punched sales, invoice numbers aur drawer history
  *  jahan thay wahin alag rehte hain; live Counter N ka hisaab
@@ -216,18 +205,16 @@ async function mergeDuplicateCounter(client, tenantId, login, user, fromFile) {
   if (!dup.rowCount) return false;
   const live = dup.rows[0];
   const localCred = await client.query(
-    "SELECT password_hash, pin_hash FROM user_credentials WHERE user_id = $1",
+    "SELECT password_hash FROM user_credentials WHERE user_id = $1",
     [user.id],
   ).catch(() => ({ rowCount: 0, rows: [] }));
   const firstMerge = user.is_active === true;
   if (localCred.rowCount) {
-    // Local password/PIN are the shop's counter login; they keep
+    // Local password is the shop's counter login; it keeps
     // working on the merged live account. Re-copy after an
-    // import overwrote the live credential — password and PIN
-    // decided separately (owner Dec 28: PIN must not ride on the
-    // password's match).
+    // import overwrote the live credential.
     const liveCred = await client.query(
-      "SELECT password_hash, pin_hash FROM user_credentials WHERE user_id = $1",
+      "SELECT password_hash FROM user_credentials WHERE user_id = $1",
       [live.id],
     ).catch(() => ({ rowCount: 0, rows: [] }));
     const resolved = await resolveCopiedCredential({
@@ -253,120 +240,7 @@ async function mergeDuplicateCounter(client, tenantId, login, user, fromFile) {
   return true;
 }
 
-/** Simplified local PINs (owner's direct order, Dec 31, 2026,
- *  given with his han for this PIN change): Owner "0",
- *  Counter 1 "1", Counter 2 "2" — one digit opens the pad.
- *  Applied ONCE per install by the seed/upgrade path (it passes
- *  applySimplifiedPins only while its marker file is absent and
- *  rewrites login.txt + writes the marker afterwards), so a PIN
- *  the owner later resets from the pad is never reverted by a
- *  later start. The file-owner authority account gets "0" too —
- *  that is the login the owner actually uses on this PC. */
-export const SIMPLIFIED_LOCAL_PINS = new Map([
-  ["owner@offline.local", "0"],
-  ["counter@offline.local", "1"],
-  ["counter2@offline.local", "2"],
-]);
-
-/** The account a local login ACTUALLY lands on: the seed row
- *  while it is active; when import retired it in favour of a
- *  live same-name account, that active replacement instead
- *  (owner Dec 31, 2026 diagnosis: PINs set on retired seed rows
- *  never reach the pad, which asks the ACTIVE account). */
-async function resolveLocalLoginTarget(client, tenantId, login) {
-  const seed = await client
-    .query(
-      `SELECT id, email, is_active, full_name, role_id FROM users
-        WHERE tenant_id = $1 AND lower(email) = $2 LIMIT 1`,
-      [tenantId, login.email],
-    )
-    .catch(() => ({ rows: [] }));
-  const row = seed.rows[0];
-  if (!row) return null;
-  if (row.is_active) return row;
-  const roleId = await ensureRole(client, tenantId, login.role);
-  const actives = await client
-    .query(
-      `SELECT id, email, is_active, full_name, role_id FROM users
-        WHERE tenant_id = $1 AND is_active = true`,
-      [tenantId],
-    )
-    .catch(() => ({ rows: [] }));
-  const matches = actives.rows.filter(
-    (u) =>
-      u.role_id === roleId &&
-      normalizeUserName(u.full_name) === normalizeUserName(row.full_name),
-  );
-  return matches.length === 1 ? matches[0] : null;
-}
-
-async function applySimplifiedLocalPins(client, tenantId, loginFileText, healed) {
-  const targets = new Map(); // userId -> { email, pin }
-  for (const login of LOCAL_LOGINS) {
-    const pin = SIMPLIFIED_LOCAL_PINS.get(login.email);
-    const target = await resolveLocalLoginTarget(client, tenantId, login);
-    if (target) targets.set(target.id, { email: target.email, pin });
-  }
-  const entry = parseLoginFileOwner(loginFileText);
-  if (entry && !SIMPLIFIED_LOCAL_PINS.has(entry.identifier)) {
-    const localPart = entry.identifier.split("@")[0];
-    const found = await client
-      .query(
-        `SELECT id, email FROM users
-          WHERE tenant_id = $1
-            AND (lower(email) = $2 OR lower(split_part(email, '@', 1)) = $3)
-          ORDER BY is_active DESC LIMIT 1`,
-        [tenantId, entry.identifier, localPart],
-      )
-      .catch(() => ({ rows: [] }));
-    if (found.rows[0]) {
-      targets.set(found.rows[0].id, { email: found.rows[0].email, pin: "0" });
-    }
-  }
-  for (const [userId, target] of targets) {
-    const cred = await client
-      .query(
-        "SELECT password_hash, pin_hash FROM user_credentials WHERE user_id = $1",
-        [userId],
-      )
-      .catch(() => ({ rows: [] }));
-    if (!cred.rows[0]) continue;
-    const matches = cred.rows[0].pin_hash
-      ? await bcrypt.compare(target.pin, cred.rows[0].pin_hash).catch(() => false)
-      : false;
-    if (matches) continue;
-    await client
-      .query(
-        `UPDATE user_credentials
-            SET pin_hash = $2, failed_login_count = 0, locked_until = NULL
-          WHERE user_id = $1`,
-        [userId, await bcrypt.hash(target.pin, 10)],
-      )
-      .catch(() => {});
-    healed.push(`simplified-pin:${target.email}`);
-  }
-}
-
-/** Rewrite login.txt with the simplified PINs (same mapping as
- *  applySimplifiedLocalPins) so the file — this PC's PIN
- *  authority — agrees with the database after the one-time
- *  apply. Every parseable line keeps its label, identifier and
- *  password; only the PIN segment changes. */
-export function rewriteLoginFilePins(text) {
-  return String(text ?? "")
-    .split("\n")
-    .map((line) => {
-      const entry = parseLoginFileLine(line);
-      if (!entry) return line;
-      let pin = SIMPLIFIED_LOCAL_PINS.get(entry.identifier) ?? null;
-      if (!pin && /owner/i.test(entry.label)) pin = "0";
-      if (!pin || pin === entry.pin) return line;
-      return `${entry.label}: ${entry.identifier} / ${entry.password} / PIN ${pin}`;
-    })
-    .join("\n");
-}
-
-export async function healLocalLogins(client, tenantId, loginFileText = null, opts = {}) {
+export async function healLocalLogins(client, tenantId, loginFileText = null) {
   const fromFile = parseLoginFile(loginFileText);
   const healed = [];
   for (const login of LOCAL_LOGINS) {
@@ -401,16 +275,16 @@ export async function healLocalLogins(client, tenantId, loginFileText = null, op
       // retire ho gaya lekin uska password live Counter 2 par
       // copy nahi hua tha (seat match na ho to merge wala rasta
       // nahi chalta) — plain counter2 do active rows ki wajah
-      // se ambiguous bhi tha. Local password/PIN live same-name
+      // se ambiguous bhi tha. Local password live same-name
       // account par copy karo taake counter2 login chale; hisaab
       // dono ka alag, history nahi chherni.
       const localCred = await client.query(
-        "SELECT password_hash, pin_hash FROM user_credentials WHERE user_id = $1",
+        "SELECT password_hash FROM user_credentials WHERE user_id = $1",
         [user.id],
       ).catch(() => ({ rowCount: 0, rows: [] }));
       if (localCred.rowCount) {
         const liveCred = await client.query(
-          "SELECT password_hash, pin_hash FROM user_credentials WHERE user_id = $1",
+          "SELECT password_hash FROM user_credentials WHERE user_id = $1",
           [sameNameLive.id],
         ).catch(() => ({ rowCount: 0, rows: [] }));
         const resolved = await resolveCopiedCredential({
@@ -454,83 +328,48 @@ export async function healLocalLogins(client, tenantId, loginFileText = null, op
       );
     }
     const cred = await client.query(
-      "SELECT password_hash, pin_hash FROM user_credentials WHERE user_id = $1",
+      "SELECT password_hash FROM user_credentials WHERE user_id = $1",
       [user.id],
     ).catch(() => ({ rowCount: 0, rows: [] }));
     const fileCred = fromFile.get(login.email);
     if (!cred.rowCount && fileCred) {
       await client.query(
-        "INSERT INTO user_credentials (user_id, tenant_id, password_hash, pin_hash) VALUES ($1, $2, $3, $4)",
+        "INSERT INTO user_credentials (user_id, tenant_id, password_hash) VALUES ($1, $2, $3)",
         [
           user.id,
           tenantId,
           await bcrypt.hash(fileCred.password, 10),
-          await bcrypt.hash(fileCred.pin, 10),
         ],
       ).catch(() => {});
       healed.push(`${login.email}:credential-restored`);
-    } else if (cred.rowCount && fileCred && (wasBroken || login.role === "owner")) {
-      // Password and PIN restored INDEPENDENTLY (owner Dec 28,
-      // 2026): the old code restored both only when the password
-      // differed, so a healed password left a stale PIN behind
-      // and the owner stuck at the PIN step. A field that already
-      // matches login.txt keeps its existing hash untouched.
-      //
-      // Dec 31, 2026: this branch used to run only for a BROKEN
-      // account — a healthy active OWNER whose PIN had drifted
-      // from login.txt was never healed, even when the owner
-      // hand-wrote his PIN into the file himself. login.txt is
-      // this computer's own file and the PIN is this device's
-      // unlock, so for the OWNER the PIN now reconciles from
-      // the file on every start, healthy or not. The PASSWORD
-      // keeps its healthy-account protection (a password the
-      // owner changed in the app stays changed); counters keep
-      // the broken-only rule for both fields.
+    } else if (cred.rowCount && fileCred && wasBroken) {
+      // Password restored only for a BROKEN account (owner
+      // Dec 28, 2026): a healthy active account's password is
+      // never touched — a password the owner changed in the app
+      // stays changed. A field that already matches login.txt
+      // keeps its existing hash untouched.
       const passwordMatches = cred.rows[0].password_hash
         ? await bcrypt
           .compare(fileCred.password, cred.rows[0].password_hash)
           .catch(() => false)
         : false;
-      const pinMatches = cred.rows[0].pin_hash
-        ? await bcrypt
-          .compare(fileCred.pin, cred.rows[0].pin_hash)
-          .catch(() => false)
-        : false;
-      const restorePassword = wasBroken && !passwordMatches;
-      const restorePin = !pinMatches;
-      if (restorePassword || restorePin) {
+      if (!passwordMatches) {
         await client.query(
           `UPDATE user_credentials
-              SET password_hash = $2, pin_hash = $3,
+              SET password_hash = $2,
                   failed_login_count = 0, locked_until = NULL
             WHERE user_id = $1`,
           [
             user.id,
-            restorePassword
-              ? await bcrypt.hash(fileCred.password, 10)
-              : cred.rows[0].password_hash,
-            restorePin
-              ? await bcrypt.hash(fileCred.pin, 10)
-              : cred.rows[0].pin_hash,
+            await bcrypt.hash(fileCred.password, 10),
           ],
         ).catch(() => {});
-        healed.push(
-          restorePin && !restorePassword
-            ? `${login.email}:pin-restored-from-login-file`
-            : `${login.email}:password-restored-from-login-file`,
-        );
+        healed.push(`${login.email}:password-restored-from-login-file`);
       }
     }
     if (wasBroken) healed.push(`${login.email}:reactivated`);
   }
   await healAuthorityOwner(client, tenantId, loginFileText, healed);
-  // One-time simplified PINs run LAST, after every file-based
-  // reconcile, so the owner's ordered digits win on the update
-  // start; the caller's marker then keeps later starts (and any
-  // PIN the owner resets himself) untouched.
-  if (opts.applySimplifiedPins) {
-    await applySimplifiedLocalPins(client, tenantId, loginFileText, healed);
-  }
   return healed;
 }
 
@@ -540,7 +379,7 @@ export async function healLocalLogins(client, tenantId, loginFileText = null, op
  *  not one of the three seed emails (the login-screen recovery
  *  flow writes the owner's own chosen username there). Heal
  *  keeps that account active with the owner role and the file's
- *  password/PIN (each field checked separately), and retires a
+ *  password, and retires a
  *  same-name imported duplicate on THIS computer instead of
  *  letting the import retire the owner's own login. The
  *  duplicate's hisaab is never touched — only its local login
@@ -566,12 +405,11 @@ async function healAuthorityOwner(client, tenantId, loginFileText, healed) {
     if (user.is_active) return;
     // Seed owner retire ho chuka ho to is PC par owner login
     // asal mein LIVE same-name account (waqas) par land karta
-    // hai — pad USI account ka PIN mangta hai. Purana code yahan
-    // seed identifier dekh kar skip kar deta tha, is liye file
-    // ka PIN active owner tak kabhi pohanchta hi nahi tha aur
-    // owner PIN pad par atak gaya (owner Dec 31, 2026,
-    // diagnosed). Ab file ke password/PIN usi ACTIVE owner par
-    // reconcile hote hain jis par login asal mein khulta hai.
+    // hai. Purana code yahan seed identifier dekh kar skip kar
+    // deta tha, is liye file ka password active owner tak kabhi
+    // pohanchta hi nahi tha (owner Dec 31, 2026, diagnosed). Ab
+    // file ka password usi ACTIVE owner par reconcile hota hai
+    // jis par login asal mein khulta hai.
     const ownerRoleId = await ensureRole(client, tenantId, "owner");
     const actives = await client.query(
       `SELECT id, email, is_active, full_name, role_id FROM users
@@ -595,17 +433,16 @@ async function healAuthorityOwner(client, tenantId, loginFileText, healed) {
     ).catch(() => {});
   }
   const cred = await client.query(
-    "SELECT password_hash, pin_hash FROM user_credentials WHERE user_id = $1",
+    "SELECT password_hash FROM user_credentials WHERE user_id = $1",
     [user.id],
   ).catch(() => ({ rowCount: 0, rows: [] }));
   if (!cred.rowCount) {
     await client.query(
-      "INSERT INTO user_credentials (user_id, tenant_id, password_hash, pin_hash) VALUES ($1, $2, $3, $4)",
+      "INSERT INTO user_credentials (user_id, tenant_id, password_hash) VALUES ($1, $2, $3)",
       [
         user.id,
         tenantId,
         await bcrypt.hash(entry.password, 10),
-        await bcrypt.hash(entry.pin, 10),
       ],
     ).catch(() => {});
     healed.push(`owner-authority:credential-restored`);
@@ -613,19 +450,15 @@ async function healAuthorityOwner(client, tenantId, loginFileText, healed) {
     const passwordMatches = cred.rows[0].password_hash
       ? await bcrypt.compare(entry.password, cred.rows[0].password_hash).catch(() => false)
       : false;
-    const pinMatches = cred.rows[0].pin_hash
-      ? await bcrypt.compare(entry.pin, cred.rows[0].pin_hash).catch(() => false)
-      : false;
-    if (!passwordMatches || !pinMatches) {
+    if (!passwordMatches) {
       await client.query(
         `UPDATE user_credentials
-            SET password_hash = $2, pin_hash = $3,
+            SET password_hash = $2,
                 failed_login_count = 0, locked_until = NULL
           WHERE user_id = $1`,
         [
           user.id,
-          passwordMatches ? cred.rows[0].password_hash : await bcrypt.hash(entry.password, 10),
-          pinMatches ? cred.rows[0].pin_hash : await bcrypt.hash(entry.pin, 10),
+          await bcrypt.hash(entry.password, 10),
         ],
       ).catch(() => {});
       healed.push(`owner-authority:credential-restored`);

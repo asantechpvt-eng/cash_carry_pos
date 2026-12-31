@@ -88,19 +88,17 @@ test("read scope: another member's attendance — owner/manager 'any', staff DEN
 
 test("advances: the member themself may always view their OWN advances", () => {
   for (const r of ["owner", "supervisor", ...STAFF]) {
-    assert.equal(canViewAdvances(r, ME, ME, false), true, r);
+    assert.equal(canViewAdvances(r, ME, ME), true, r);
   }
 });
 
-test("advances: another member's advances — owner ONLY, and only PIN-verified", () => {
-  assert.equal(canViewAdvances("owner", ME, OTHER, true), true);
-  assert.equal(canViewAdvances("owner", ME, OTHER, false), false); // no PIN, no money data
+test("advances: another member's advances — owner ONLY (PIN system removed Dec 31, 2026)", () => {
+  assert.equal(canViewAdvances("owner", ME, OTHER), true);
 });
 
 test("advances: the MANAGER never sees another member's advances (attendance only)", () => {
-  assert.equal(canViewAdvances("supervisor", ME, OTHER, true), false);
-  assert.equal(canViewAdvances("supervisor", ME, OTHER, false), false);
-  for (const r of STAFF) assert.equal(canViewAdvances(r, ME, OTHER, true), false, r);
+  assert.equal(canViewAdvances("supervisor", ME, OTHER), false);
+  for (const r of STAFF) assert.equal(canViewAdvances(r, ME, OTHER), false, r);
 });
 
 // --- staff REGISTRATION matrix (the hard matrix) ----------------------------
@@ -184,19 +182,19 @@ test("registration: a section_staff member registers nobody (he is not a registr
   }
 });
 
-test("PIN reset / manage: manager may manage a SECTION STAFF member like any floor role", () => {
+test("Password reset / manage: manager may manage a SECTION STAFF member like any floor role", () => {
   assert.equal(canManageStaffMember("supervisor", "section_staff"), true);
   assert.equal(canManageStaffMember("owner", "section_staff"), true);
   assert.equal(canManageStaffMember("section_staff", "cashier"), false);
 });
 
-test("PIN reset / manage: manager may manage a PURCHASER like any floor role", () => {
+test("Password reset / manage: manager may manage a PURCHASER like any floor role", () => {
   assert.equal(canManageStaffMember("supervisor", "purchaser"), true);
   assert.equal(canManageStaffMember("owner", "purchaser"), true);
   assert.equal(canManageStaffMember("purchaser", "cashier"), false);
 });
 
-test("PIN reset / manage: manager → reset OWNER or ACCOUNTANT PIN is refused; floor roles OK", () => {
+test("Password reset / manage: manager → reset OWNER or ACCOUNTANT password is refused; floor roles OK", () => {
   assert.equal(canManageStaffMember("supervisor", "owner"), false);
   assert.equal(canManageStaffMember("supervisor", "accountant"), false);
   assert.equal(canManageStaffMember("supervisor", "supervisor"), false);

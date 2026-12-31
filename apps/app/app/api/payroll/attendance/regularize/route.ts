@@ -18,8 +18,8 @@ import { regularizeAttendance } from "@/lib/payroll";
 const STATUSES = ["present", "absent", "leave", "half"] as const;
 
 // POST /api/payroll/attendance/regularize — fix one staff-day with a
-// reason + supervisor PIN (191, research M12). Owner-only + PIN
-// session (the attendance-admin gate) AND the supervisor PIN in the
+// reason + supervisor password (191, research M12). Owner-only + PIN
+// session (the attendance-admin gate) AND the supervisor password in the
 // body names the approver. Only the provided fields change; the row
 // is stamped source='correction' so the device feed never overwrites
 // it, and the audit log keeps before/after + reason.
@@ -54,7 +54,7 @@ export async function POST(req: Request) {
   }
   const reason = reqString(body.reason, 500);
   if (!reason) return badRequest("A reason is required for an attendance correction");
-  const pin = typeof body.pin === "string" ? body.pin : null;
+  const password = typeof body.password === "string" ? body.password : null;
 
   const result = await withTenant(session.tenantId, (client) =>
     regularizeAttendance(client, session, {
@@ -64,7 +64,7 @@ export async function POST(req: Request) {
       clockInAt: body.clockInAt === undefined ? undefined : clockInAt,
       clockOutAt: body.clockOutAt === undefined ? undefined : clockOutAt,
       reason,
-      pin,
+      password,
     }),
   );
   if (isFailure(result)) {

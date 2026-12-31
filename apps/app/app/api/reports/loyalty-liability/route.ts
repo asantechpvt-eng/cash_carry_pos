@@ -10,7 +10,7 @@ export async function GET() {
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "reports");
   if (featureDenied) return featureDenied;
-  const denied = await requireRole(session, ["owner", "supervisor"], { pin: true });
+  const denied = await requireRole(session, ["owner", "supervisor"]);
   if (denied) return denied;
   const liability = await withTenant(session.tenantId, (client) =>
     loyaltyLiability(client),

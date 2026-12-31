@@ -15,8 +15,8 @@ import {
 // Offline owner recovery (owner Dec 28, 2026) — the login screen's
 // "Locked out? Recover owner access" on the OFFLINE DESKTOP build
 // only. It exists so the owner can never be locked out of his own
-// shop (Dec 28: an import changed his login name silently and the
-// PIN heal lagged the password heal). It is NOT a signup:
+// shop (Dec 28: an import changed his login name silently). It is
+// NOT a signup:
 //   * the route answers only inside the offline desktop server
 //     (OFFLINE_POS=1) and only to a loopback request — counter
 //     PCs reach the main computer over the LAN and get a 404;
@@ -24,10 +24,10 @@ import {
 //     NO active owner at all (checked again inside the insert
 //     transaction);
 //   * with an active owner present, the owner first proves
-//     himself — either with the password/PIN written in this
+//     himself — either with the password written in this
 //     PC's own login.txt, or with a live owner sign-in on the
 //     shop's own sync server — and then types his OWN new
-//     password/PIN. Nothing here invents a credential.
+//     password. Nothing here invents a credential.
 //   * verification attempts are rate limited (5 fails → 15 min).
 // On the live web none of this exists: the route 404s.
 
@@ -219,9 +219,8 @@ async function createOwner(
       { status: 400, headers: NO_STORE },
     );
   }
-  const { fullName, username, password, pin } = parsed.input;
+  const { fullName, username, password } = parsed.input;
   const passwordHash = await bcrypt.hash(password, 10);
-  const pinHash = await bcrypt.hash(pin, 10);
   const result = await withTenant(tenantId, async (client) => {
     // Atomic zero-owner re-check inside the transaction: two
     // windows racing can never both create an owner.
@@ -276,17 +275,16 @@ async function createOwner(
       userId = created.rows[0].id;
     }
     await client.query(
-      `INSERT INTO user_credentials (user_id, tenant_id, password_hash, pin_hash)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO user_credentials (user_id, tenant_id, password_hash)
+       VALUES ($1, $2, $3)
        ON CONFLICT (user_id) DO UPDATE
          SET password_hash = EXCLUDED.password_hash,
-             pin_hash = EXCLUDED.pin_hash,
              failed_login_count = 0, locked_until = NULL`,
-      [userId, tenantId, passwordHash, pinHash],
+      [userId, tenantId, passwordHash],
     );
     await audit(
       client,
-      { tenantId, userId, pinVerified: true, role: "owner" },
+      { tenantId, userId, role: "owner" },
       "owner.recovery.create",
       "user",
       userId,
@@ -302,7 +300,6 @@ async function createOwner(
     rewriteLoginFileOwner(text, {
       identifier: username,
       password,
-      pin,
       label: `${fullName} (Owner)`,
     }),
   );
@@ -315,13 +312,12 @@ async function createOwner(
 async function verifyByFile(
   tenantId: string,
   filePassword: string,
-  filePin: string,
 ): Promise<OwnerRow | null> {
   const text = readLoginFile();
   if (!text) return null;
   const entry = parseLoginFileOwnerEntry(text);
   if (!entry) return null;
-  if (entry.password !== filePassword || entry.pin !== filePin) return null;
+  if (entry.password !== filePassword) return null;
   const owners = await activeOwners(tenantId);
   if (!owners.length) return null;
   const byIdentifier = owners.find(
@@ -409,7 +405,7 @@ async function resetOwner(
   }
   let target: OwnerRow | null = null;
   if (input.method === "file") {
-    target = await verifyByFile(tenantId, input.filePassword, input.filePin)
+    target = await verifyByFile(tenantId, input.filePassword)
       .catch(() => null);
   } else {
     const live = await verifyByLive(input.liveUsername, input.livePassword);
@@ -432,20 +428,18 @@ async function resetOwner(
   }
   clearVerifyFailures(lockKey);
   const passwordHash = await bcrypt.hash(input.newPassword, 10);
-  const pinHash = await bcrypt.hash(input.newPin, 10);
   const done = await withTenant(tenantId, async (client) => {
     await client.query(
-      `INSERT INTO user_credentials (user_id, tenant_id, password_hash, pin_hash)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO user_credentials (user_id, tenant_id, password_hash)
+       VALUES ($1, $2, $3)
        ON CONFLICT (user_id) DO UPDATE
          SET password_hash = EXCLUDED.password_hash,
-             pin_hash = EXCLUDED.pin_hash,
              failed_login_count = 0, locked_until = NULL`,
-      [target.id, tenantId, passwordHash, pinHash],
+      [target.id, tenantId, passwordHash],
     );
     await audit(
       client,
-      { tenantId, userId: target.id, pinVerified: true, role: "owner" },
+      { tenantId, userId: target.id, role: "owner" },
       "owner.recovery.reset",
       "user",
       target.id,
@@ -463,7 +457,6 @@ async function resetOwner(
       rewriteLoginFileOwner(text, {
         identifier,
         password: input.newPassword,
-        pin: input.newPin,
         label: `${target.full_name} (Owner)`,
       }),
     );

@@ -291,7 +291,7 @@ export interface ParsedDataReset {
   scope: ResetScope;
   /** Branch scope; null = all branches. Master ticks need null. */
   branchId: string | null;
-  pin: string;
+  password: string;
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -376,11 +376,11 @@ export function parseDataResetBody(
   if (body.confirm !== "RESET") {
     return { error: 'Type RESET to confirm the data reset' };
   }
-  const pin = body.pin;
-  if (typeof pin !== "string" || !/^\d{4,6}$/.test(pin)) {
-    return { error: "Enter your PIN to confirm the data reset" };
+  const password = body.password;
+  if (typeof password !== "string" || password.length === 0) {
+    return { error: "Enter your password to confirm the data reset" };
   }
-  return { categories, scope, branchId, pin };
+  return { categories, scope, branchId, password };
 }
 
 /** Human line for audit details / UI notices. */

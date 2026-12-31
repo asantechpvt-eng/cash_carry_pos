@@ -1411,8 +1411,8 @@ async function planStaff(
         );
         userId = s(ins[0].id);
         await client.query(
-          `INSERT INTO user_credentials (user_id, tenant_id, password_hash, pin_hash)
-           VALUES ($1, $2, NULL, NULL)`,
+          `INSERT INTO user_credentials (user_id, tenant_id, password_hash)
+           VALUES ($1, $2, NULL)`,
           [userId, tenantId],
         );
       }

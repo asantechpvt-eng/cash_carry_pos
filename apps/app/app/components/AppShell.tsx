@@ -53,14 +53,6 @@ import {
   PAYROLL_ROLES,
 } from "@/lib/finance-roles";
 import {
-  attemptServerPinUpgrade,
-  clearLocalUnlock,
-  deviceStorage as pinStorage,
-  getLocalUnlock,
-  hasPendingPin,
-  sessionDeviceStorage as sessionPinStorage,
-} from "@/lib/local-pin";
-import {
   BrandLockup,
   BrandMark,
   IconAccounting,
@@ -365,7 +357,7 @@ const RETAIL_GROUP_ICONS: Record<string, Icon> = {
   feedback: IconFeedback,
 };
 
-const BARE_PREFIXES = ["/login", "/pin", "/platform", "/store"];
+const BARE_PREFIXES = ["/login", "/platform", "/store"];
 
 // The identity fetch's bounded wait (see refreshMe): long enough for
 // a slow-but-alive server, short enough that a blackholed connection
@@ -385,7 +377,6 @@ interface Me {
     section_id?: string | null;
     section_name?: string | null;
   } | null;
-  pinVerified: boolean;
   role: string | null;
   features: FeatureSet | null;
   // Business type (035): the FIRST nav gate — ahead of roles and
@@ -1064,7 +1055,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }
     if (!hasLocalTillStake(deviceSessionStorage)) {
       clearBootIdentity(bootStorage);
-      clearLocalUnlock(pinStorage);
     }
     // Deliberate sign-out: counter auto sign-in (lib/counter-
     // auto-signin.ts) must not sign this device straight back in
@@ -1520,13 +1510,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // when the browser is online but the server did not answer after
   // retries. The device is never blamed for the server's silence.
   const [offlineKind, setOfflineKind] = useState<OfflineKind | null>(null);
-  // A device-local (offline) PIN unlock is waiting for its one online
-  // confirmation: the server still shows pinVerified=false while a
-  // local-unlock flag exists on this device.
-  const [pinConfirm, setPinConfirm] = useState(false);
   // The server has told us the sign-in session is over (401) while
   // this device still holds local work (an open till session,
-  // unsynced sales, a PIN verifier). The local scaffolding is
+  // unsynced sales). The local scaffolding is
   // PRESERVED in that case (see refreshMe) — this flag drives the
   // "session ended" strip instead of a silent wipe + login wall.
   const [sessionExpired, setSessionExpired] = useState(false);
@@ -1555,7 +1541,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const applyLiveMe = useCallback((d: {
     tenant?: { id?: string; name: string; slug: string } | null;
     user?: { id?: string; full_name: string; email: string } | null;
-    pinVerified?: boolean;
     role?: unknown;
     features?: unknown;
     subscription?: SubscriptionBadge | null;
@@ -1564,7 +1549,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     setMe({
       tenant: d.tenant ?? null,
       user: d.user ?? null,
-      pinVerified: Boolean(d.pinVerified),
       role: typeof d.role === "string" ? d.role : null,
       features: coerceFeatureSet(d.features),
       businessType: resolveBusinessTypeOrNull(d.businessType),
@@ -1588,19 +1572,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     // The mapping lives in lib/boot-identity (saveMeAsBootIdentity)
     // so the login page's sign-in save can never drift from it.
     saveMeAsBootIdentity(bootStorage, d);
-    if (d.pinVerified) {
-      // The server itself confirms the unlock — any device-local
-      // unlock state is fully superseded.
-      clearLocalUnlock(pinStorage);
-      setPinConfirm(false);
-    } else if (getLocalUnlock(pinStorage)) {
-      // A local (offline) unlock happened on this device but the
-      // server has not confirmed it (the in-memory PIN hand-off was
-      // lost, e.g. the browser restarted). Nothing is forced — the
-      // server's own page gates bounce gated navigations to /pin —
-      // but the strip makes the one remaining step visible.
-      setPinConfirm(true);
-    }
   }, []);
 
   // Render the shell from the device's last-known identity, if one
@@ -1616,7 +1587,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     if (meReadyRef.current) return true;
     const cached = loadBootIdentity(bootStorage);
     if (!cached) return false;
-    const unlock = getLocalUnlock(pinStorage);
     setMe({
       tenant: cached.tenant
         ? { name: cached.tenant.name, slug: cached.tenant.slug }
@@ -1624,13 +1594,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       user: cached.user
         ? { full_name: cached.user.full_name, email: cached.user.email }
         : null,
-      pinVerified:
-        cached.pinVerified ||
-        Boolean(
-          unlock &&
-            cached.user?.id &&
-            unlock.userId === cached.user.id,
-        ),
       role: cached.role,
       features: coerceFeatureSet(cached.features),
       businessType: resolveBusinessTypeOrNull(cached.businessType),
@@ -1706,7 +1669,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         // caches belong to the dead session — clear them and let
         // the login page take over.
         clearBootIdentity(bootStorage);
-        clearLocalUnlock(pinStorage);
         if (meReadyRef.current) {
           window.location.assign("/login");
           return;
@@ -1820,8 +1782,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }, [bare, pathname, refreshMe]);
 
   // Connectivity: when the link drops, say so; when it returns,
-  // first let a locally-unlocked PIN be confirmed by the server
-  // (lib/local-pin keeps it in the browser session only), then
   // revalidate the identity — the server's word replaces the
   // cache's.
   //
@@ -1830,10 +1790,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // worker while offline, the event can be delayed or never
   // delivered even though navigator.onLine already reads true
   // (proven on the local rig — the offline strip stayed up while
-  // onLine was true, and a manual event dispatch upgraded the PIN
-  // instantly). So the same routine also runs on focus / tab
+  // onLine was true). So the same routine also runs on focus / tab
   // visibility, and a slow watchdog retries it while the shell
-  // believes it is offline or a PIN confirmation is outstanding.
+  // believes it is offline.
   // The routine only ever acts when the browser reports online.
   useEffect(() => {
     if (bare) return;
@@ -1852,7 +1811,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       }
       void (async () => {
         try {
-          await attemptServerPinUpgrade(pinStorage, sessionPinStorage);
           await refreshMe();
         } finally {
           inFlight = false;
@@ -1881,17 +1839,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       onOffline();
     } else {
-      // Already online at mount: an offline unlock earlier in this
-      // page session may be waiting for its server confirmation.
       handleOnline();
     }
     const watchdog = window.setInterval(() => {
       if (typeof navigator === "undefined" || navigator.onLine === false) return;
-      if (
-        offlineRef.current ||
-        probeFailuresRef.current > 0 ||
-        hasPendingPin(sessionPinStorage)
-      )
+      if (offlineRef.current || probeFailuresRef.current > 0)
         handleOnline();
     }, 15000);
     return () => {
@@ -2268,7 +2220,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (
       pathname === "/login" ||
-      pathname === "/pin" ||
       pathname.startsWith("/store") ||
       pathname === "/retail/counter/display"
     ) {
@@ -2969,12 +2920,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             )}
             <Link
               href="/account"
-              title="Account & PIN"
-              aria-label="Account & PIN"
+              title="Account"
+              aria-label="Account"
               className="shell-navlink flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted transition hover:bg-raised hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-ring-strong)]"
             >
               <IconLock className="h-5 w-5 shrink-0" />
-              <span className="shell-navlabel">Account &amp; PIN</span>
+              <span className="shell-navlabel">Account</span>
             </Link>
             <div className="shell-identity flex items-center gap-3 rounded-xl border border-line/60 bg-raised/70 px-3 py-2.5 shadow-sm">
               {navLoading ? (
@@ -3237,22 +3188,18 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       counter page's own status strip (with outbox
                       counts) is untouched. */}
                   <span
-                    className={`hidden items-center gap-1.5 rounded-full font-semibold min-[420px]:inline-flex ${
+                    className={`hidden items-center gap-1.5 rounded-full font-semibold min-[420px]:inline-flex bg-[var(--brand-chip-bg)] text-[var(--color-accent)] ${
                       isRetailCounter
                         ? "px-2.5 py-1 text-[11px]"
                         : "px-3 py-1.5 text-xs"
-                    } ${
-                      me?.pinVerified
-                        ? "bg-[var(--brand-chip-bg)] text-[var(--color-accent)]"
-                        : "bg-amber-500/12 text-amber-300"
                     }`}
                   >
                     <IconLock className="h-3.5 w-3.5" />
-                    {me?.pinVerified ? "Session unlocked" : "PIN required"}
+                    Signed in
                   </span>
                   <Link
                     href="/account"
-                    title="Account & PIN"
+                    title="Account"
                     className="hidden min-h-10 items-center gap-2.5 sm:flex"
                   >
                     <span
@@ -3368,30 +3315,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 className="shrink-0 rounded-lg bg-amber-400/15 px-3 py-1.5 text-[13px] font-semibold text-amber-100 transition hover:bg-amber-400/25"
               >
                 Sign in
-              </Link>
-            </div>
-          </div>
-        )}
-
-        {/* PIN-confirm strip: this device was unlocked while offline
-            (device-local verifier); the server still needs the PIN
-            once, online, to confirm the session. */}
-        {pinConfirm && !offline && (
-          <div
-            role="status"
-            className="border-b border-amber-500/25 bg-amber-500/[0.08] text-amber-200"
-          >
-            <div className={shellStripClass(isWide)}>
-              <IconLock className="h-4 w-4 shrink-0 text-amber-300" />
-              <p className="min-w-0 flex-1 text-[13px] leading-snug">
-                This device was unlocked while offline. Enter your PIN
-                once to confirm the session with the server.
-              </p>
-              <Link
-                href="/pin"
-                className="shrink-0 rounded-lg bg-amber-400/15 px-3 py-1.5 text-[13px] font-semibold text-amber-100 transition hover:bg-amber-400/25"
-              >
-                Enter PIN
               </Link>
             </div>
           </div>

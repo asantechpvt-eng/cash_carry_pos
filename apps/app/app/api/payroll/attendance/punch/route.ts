@@ -15,7 +15,7 @@ import { punchAttendance } from "@/lib/payroll";
 // for today from the till (191, owner default: "at the till by
 // cashier/manager (with PIN)"). Like the self clock route this is a
 // deliberate whitelist: any signed-in session may call, but the
-// supervisor PIN in the body is the gate and the approver is named
+// supervisor password in the body is the gate and the approver is named
 // in the audit log. Body: { userId | staffCode, action?: "in"|"out",
 // pin }. staffCode is the barcode-card path: scanning the employee's
 // printed card sends its staff code and toggles (first scan IN,
@@ -40,7 +40,7 @@ export async function POST(req: Request) {
   if (action !== null && action !== "in" && action !== "out") {
     return badRequest("action must be \"in\" or \"out\"");
   }
-  const pin = typeof body.pin === "string" ? body.pin : null;
+  const password = typeof body.password === "string" ? body.password : null;
 
   const result = await withTenant(session.tenantId, async (client) => {
     let userId = body.userId as string;
@@ -60,7 +60,7 @@ export async function POST(req: Request) {
     return punchAttendance(client, session, {
       userId,
       action: action as "in" | "out" | null,
-      pin,
+      password,
     });
   });
   if (isFailure(result)) {

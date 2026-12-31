@@ -38,14 +38,16 @@ test("nextMonth rolls the year", () => {
   assert.equal(nextMonth("2026-12"), "2027-01");
 });
 
-test("parseMonthCloseBody validates month + PIN shape", () => {
-  assert.deepEqual(parseMonthCloseBody({ month: "2026-10", pin: "4709" }), {
+test("parseMonthCloseBody validates month + password", () => {
+  assert.deepEqual(parseMonthCloseBody({ month: "2026-10", password: "secret1" }), {
     month: "2026-10",
-    pin: "4709",
+    password: "secret1",
   });
-  assert.ok("error" in parseMonthCloseBody({ month: "2026-13", pin: "4709" }));
+  assert.ok("error" in parseMonthCloseBody({ month: "2026-13", password: "secret1" }));
   assert.ok("error" in parseMonthCloseBody({ month: "2026-10" }));
-  assert.ok("error" in parseMonthCloseBody({ month: "2026-10", pin: "12" }));
-  assert.ok("error" in parseMonthCloseBody({ month: "2026-10", pin: "abcd" }));
-  assert.ok("error" in parseMonthCloseBody({ pin: "4709" }));
+  assert.ok("error" in parseMonthCloseBody({ month: "2026-10", password: "" }));
+  // Any non-empty password parses — no PIN format any more; the
+  // route verifies it against the owner's account.
+  assert.ok(!("error" in parseMonthCloseBody({ month: "2026-10", password: "12" })));
+  assert.ok("error" in parseMonthCloseBody({ password: "secret1" }));
 });

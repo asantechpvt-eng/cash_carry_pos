@@ -36,7 +36,7 @@ export async function POST(req: Request) {
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "accounting");
   if (featureDenied) return featureDenied;
-  const denied = await requireRole(session, ACCOUNTING_DASHBOARD_ROLES, { pin: true });
+  const denied = await requireRole(session, ACCOUNTING_DASHBOARD_ROLES);
   if (denied) return denied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");

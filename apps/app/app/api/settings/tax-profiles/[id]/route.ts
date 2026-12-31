@@ -22,7 +22,7 @@ const COLS = "id, name, rate_percent, prices_include_tax, is_default, is_active,
 export async function PUT(req: Request, { params }: Ctx) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireRole(session, ["owner"], { pin: true });
+  const denied = await requireRole(session, ["owner"]);
   if (denied) return denied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid tax profile id");
@@ -63,7 +63,7 @@ export async function PUT(req: Request, { params }: Ctx) {
 export async function DELETE(_req: Request, { params }: Ctx) {
   const session = await requireSession();
   if (!session) return unauthorized();
-  const denied = await requireRole(session, ["owner"], { pin: true });
+  const denied = await requireRole(session, ["owner"]);
   if (denied) return denied;
   const { id } = await params;
   if (!isUuid(id)) return badRequest("Invalid tax profile id");

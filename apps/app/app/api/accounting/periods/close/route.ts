@@ -17,13 +17,13 @@ import {
   findClosedPeriod,
   plReport,
 } from "@/lib/accounting";
-import { verifySupervisorPin } from "@/lib/pin";
+import { verifySupervisorPassword } from "@/lib/approver";
 import { pgErrorResponse } from "@/lib/pg-errors";
 
 // POST /api/accounting/periods/close — { month, branchId?, pin }
 // Month close, WITH blockers: while any blocker exists the close is
 // refused (409, blockers listed) — the discipline whose absence rotted
-// the competitor's books. Closing needs the supervisor PIN, freezes
+// the competitor's books. Closing needs the supervisor password, freezes
 // the P&L snapshot into accounting_periods, and from then on any
 // posting dated inside the month is refused PERIOD_CLOSED.
 export async function POST(req: Request) {
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
   if (!session) return unauthorized();
   const featureDenied = await requireFeature(session, "accounting");
   if (featureDenied) return featureDenied;
-  const denied = await requireRole(session, ACCOUNTING_BOOKS_ROLES, { pin: true });
+  const denied = await requireRole(session, ACCOUNTING_BOOKS_ROLES);
   if (denied) return denied;
   const body = await readJson(req);
   if (!body) return badRequest("Invalid JSON body");
@@ -42,19 +42,19 @@ export async function POST(req: Request) {
   const branchId =
     body.branchId === undefined || body.branchId === null ? null : body.branchId;
   if (branchId !== null && !isUuid(branchId)) return badRequest("branchId is invalid");
-  const pin = typeof body.pin === "string" ? body.pin : null;
-  if (!pin) {
+  const password = typeof body.password === "string" ? body.password : null;
+  if (!password) {
     return NextResponse.json(
-      { error: "Closing a month requires the supervisor PIN", code: "APPROVAL_REQUIRED" },
+      { error: "Closing a month requires the supervisor password", code: "APPROVAL_REQUIRED" },
       { status: 402 },
     );
   }
 
   try {
     const result = await withTenant(session.tenantId, async (client) => {
-      const approver = await verifySupervisorPin(client, pin);
+      const approver = await verifySupervisorPassword(client, password);
       if (!approver) {
-        return { status: 401, payload: { error: "Incorrect supervisor PIN" } } as const;
+        return { status: 401, payload: { error: "Incorrect supervisor password" } } as const;
       }
       const existing = await findClosedPeriod(client, branchId, month);
       if (existing && (existing.branch_id ?? null) === branchId) {

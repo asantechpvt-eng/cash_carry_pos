@@ -522,7 +522,7 @@ export async function reverseAccountTransaction(
     });
   }
   const reversal = await reverseJournalEntry(client, session, entryId, {
-    requirePin: false,
+    requirePassword: false,
     memo: `Reversal — ${original.memo ?? original.source}`,
   });
   if (isFailure(reversal)) return reversal;

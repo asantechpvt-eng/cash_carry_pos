@@ -82,7 +82,7 @@ export async function GET(req: Request) {
 }
 
 // POST /api/delivery/settlements — settle one rider's day.
-// Body: { branchId, riderUserId, tradingDay?, supervisorPin }
+// Body: { branchId, riderUserId, tradingDay?, supervisorPassword }
 // PIN-gated like a refund; the snapshot written is immutable.
 export async function POST(req: Request) {
   const session = await requireSession();
@@ -100,8 +100,8 @@ export async function POST(req: Request) {
       return badRequest("tradingDay must be YYYY-MM-DD");
     }
   }
-  if (typeof body.supervisorPin !== "string" || body.supervisorPin.length === 0) {
-    return badRequest("supervisorPin is required");
+  if (typeof body.supervisorPassword !== "string" || body.supervisorPassword.length === 0) {
+    return badRequest("supervisorPassword is required");
   }
 
   const result = await withTenant(session.tenantId, async (client) => {
@@ -111,7 +111,7 @@ export async function POST(req: Request) {
       branchId: body.branchId as string,
       riderUserId: body.riderUserId as string,
       tradingDay,
-      pin: body.supervisorPin as string,
+      password: body.supervisorPassword as string,
     });
   });
   if (isFailure(result)) {

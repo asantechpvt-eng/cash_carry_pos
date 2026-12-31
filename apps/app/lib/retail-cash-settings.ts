@@ -8,7 +8,7 @@
 //   retail_block_close_with_held_bills    boolean DEFAULT false         (255)
 // Defaults preserve pre-Phase-2 behaviour: the drawer never kicks
 // unless the owner switches it on (most shops have no drawer), the
-// till never auto-locks, and a stock count needs a supervisor PIN
+// till never auto-locks, and a stock count needs a supervisor password
 // only when its largest line variance is worth more than Rs 1,000.
 // (235) The opening float comes from the last close by default —
 // the next session opens only with the cash kept from the close.

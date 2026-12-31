@@ -324,7 +324,7 @@ export interface PutOnCreditArgs {
  *  retail is a customer with a credit line (limit > 0 — the same
  *  `creditAllowed` the customer panel shows, and the server's own
  *  no-credit-line rule: a limit of 0 refuses the sale outright and
- *  a supervisor PIN can NOT override it). An OVER-LIMIT bill is
+ *  a supervisor password can NOT override it). An OVER-LIMIT bill is
  *  deliberately NOT a reason here: Pay attempts the sale and the
  *  server's 409 opens the supervisor-PIN box in the checkout
  *  modal — the existing PIN-gated over-limit flow, never bypassed.

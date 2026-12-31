@@ -40,13 +40,6 @@ import {
   retailThemeStorageKey,
   RETAIL_THEME_LAST_KEY,
 } from "@/lib/theme";
-import {
-  capturePinVerifier,
-  clearLocalUnlock,
-  deviceStorage as pinStorage,
-  dropPendingPin,
-  sessionDeviceStorage as sessionPinStorage,
-} from "@/lib/local-pin";
 
 export default function LoginClient({
   initialBranding,
@@ -230,36 +223,11 @@ export default function LoginClient({
       setRecoveryChecking(false);
     }
   }
-  // Premium one-flow PIN step (owner order, 6 Dec 2026: "yaha pr
-  // pin likhny ka option ay login k bd") — for the branded tenant,
-  // a PIN-required sign-in swaps THIS card to the PIN entry in
-  // place (same panel, same card, same animation language) instead
-  // of navigating away, so login → PIN reads as one premium
-  // screen. The /pin page keeps the full flow (set-PIN, offline
-  // local unlock) and carries the same branded design for direct
-  // visits; this in-place step is the online verify only, and any
-  // case it cannot finish (no PIN set, network down) falls back
-  // to /pin. Unbranded tenants keep the old /pin redirect.
-  const [pinStep, setPinStep] = useState(false);
   // Tenant slug learned from the sign-in's own /api/me — lets the
-  // page switch to the branded layout for the in-place PIN step
-  // even when neither the hostname nor a boot identity named the
-  // tenant before sign-in (fresh device on a non-tenant host).
+  // page switch to the branded layout even when neither the
+  // hostname nor a boot identity named the tenant before sign-in
+  // (fresh device on a non-tenant host).
   const [meSlugState, setMeSlugState] = useState<string | null>(null);
-  const [pin, setPin] = useState("");
-  const [pinError, setPinError] = useState<string | null>(null);
-  const [pinBusy, setPinBusy] = useState(false);
-  // Forgot-PIN escape on the in-place pad (owner Dec 31, 2026):
-  // reset the PIN right here by proving the account password
-  // (/api/auth/pin/set accepts the password as proof), or sign
-  // out — a forgotten PIN must never be a lockout.
-  const [pinResetOpen, setPinResetOpen] = useState(false);
-  const [pinResetPin, setPinResetPin] = useState("");
-  const [pinResetPassword, setPinResetPassword] = useState("");
-  const [pinMeIds, setPinMeIds] = useState<{
-    userId: string;
-    tenantId: string;
-  } | null>(null);
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem("asantech.login.email");
@@ -472,7 +440,6 @@ export default function LoginClient({
       // A failed read is harmless: the shell saves the identity
       // on its own /api/me right after the navigation.
       let meSlug: string | null = null;
-      let meIds: { userId: string; tenantId: string } | null = null;
       try {
         const meRes = await fetch("/api/me", {
           signal: AbortSignal.timeout(4000),
@@ -508,24 +475,13 @@ export default function LoginClient({
             if (typeof meData.tenant?.slug === "string") {
               meSlug = meData.tenant.slug;
             }
-            if (meData.user?.id && meData.tenant?.id) {
-              meIds = { userId: meData.user.id, tenantId: meData.tenant.id };
-            }
           }
         }
       } catch {
         /* the shell's own /api/me still saves it */
       }
-      // Branded tenant + PIN required: stay on this premium screen
-      // and swap the card to the PIN entry (see pinStep above).
-      const pinBranding = hostBranding ?? getTenantBranding(meSlug);
       if (meSlug) setMeSlugState(meSlug);
-      if (data.pinRequired && pinBranding) {
-        if (meIds) setPinMeIds(meIds);
-        setPinStep(true);
-        return true;
-      }
-      router.push(data.pinRequired ? "/pin" : "/");
+      router.push("/");
       router.refresh();
       return true;
     } catch {
@@ -536,128 +492,6 @@ export default function LoginClient({
     } finally {
       setBusy(false);
     }
-  }
-
-  // In-place PIN verify (branded one-flow step). Mirrors /pin's
-  // online verify exactly: server verdict, then the device-local
-  // verifier is captured for the PIN just proven (best-effort, so
-  // this device can unlock offline later). "No PIN is set" and any
-  // network failure fall back to the /pin page, which owns the
-  // set-PIN flow and the offline local unlock.
-  async function onPinSubmit(e: FormEvent) {
-    e.preventDefault();
-    setPinBusy(true);
-    setPinError(null);
-    try {
-      const res = await fetch("/api/auth/pin", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ pin }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        if (
-          typeof data.error === "string" &&
-          data.error.includes("No PIN is set")
-        ) {
-          router.push("/pin");
-          return;
-        }
-        setPinError(data.error ?? "PIN verification failed");
-        return;
-      }
-      clearLocalUnlock(pinStorage);
-      dropPendingPin(sessionPinStorage);
-      try {
-        let who = pinMeIds;
-        if (!who) {
-          const r = await fetch("/api/me");
-          if (r.ok) {
-            const d = await r.json();
-            if (d?.user?.id && d?.tenant?.id) {
-              who = { userId: d.user.id, tenantId: d.tenant.id };
-            }
-          }
-        }
-        if (who) await capturePinVerifier(pinStorage, who, pin);
-      } catch {
-        /* best effort — see above */
-      }
-      router.push("/");
-      router.refresh();
-    } catch {
-      // The request never reached the server — the /pin page owns
-      // the offline local unlock; hand over to it.
-      router.push("/pin");
-    } finally {
-      setPinBusy(false);
-    }
-  }
-
-  // Forgot-PIN reset on the in-place pad: the account password
-  // proves ownership, the owner types his own new PIN, and the
-  // route re-issues the session already PIN-verified.
-  async function onPinReset(e: FormEvent) {
-    e.preventDefault();
-    setPinBusy(true);
-    setPinError(null);
-    try {
-      const res = await fetch("/api/auth/pin/set", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ pin: pinResetPin, password: pinResetPassword }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setPinError(data.error ?? "Could not reset your PIN");
-        return;
-      }
-      clearLocalUnlock(pinStorage);
-      dropPendingPin(sessionPinStorage);
-      try {
-        let who = pinMeIds;
-        if (!who) {
-          const r = await fetch("/api/me");
-          if (r.ok) {
-            const d = await r.json();
-            if (d?.user?.id && d?.tenant?.id) {
-              who = { userId: d.user.id, tenantId: d.tenant.id };
-            }
-          }
-        }
-        if (who) await capturePinVerifier(pinStorage, who, pinResetPin);
-      } catch {
-        /* best effort — same as the verify path */
-      }
-      router.push("/");
-      router.refresh();
-    } catch {
-      setPinError(
-        "Could not reach the server. Resetting a PIN needs the server (your password proves the account) — try again when the connection is back.",
-      );
-    } finally {
-      setPinBusy(false);
-    }
-  }
-
-  // Sign out from the in-place pad: releases the account's
-  // single active login, so the password sign-in works again
-  // here or anywhere else.
-  async function onPinSignOut() {
-    if (pinBusy) return;
-    setPinBusy(true);
-    try {
-      await fetch("/api/auth/logout", { method: "POST" });
-    } catch {
-      /* the cookie may already be gone — the way out stands */
-    }
-    try {
-      clearLocalUnlock(pinStorage);
-      dropPendingPin(sessionPinStorage);
-    } catch {
-      /* best effort */
-    }
-    window.location.assign("/login");
   }
 
   const identity = local?.identity ?? null;
@@ -786,135 +620,7 @@ export default function LoginClient({
   const offerResume = Boolean(identity) && (offline || sessionAlive !== false);
   const sessionEnded = Boolean(identity) && !offline && sessionAlive === false;
 
-  // The in-place PIN card (branded one-flow step): same card
-  // chrome as the login form, PIN entry in place of email/
-  // password. Keyed remount replays the card entrance animation
-  // so the swap reads as one continuous premium screen.
-  const pinColumn = (
-    <>
-      <form
-        onSubmit={pinResetOpen ? onPinReset : onPinSubmit}
-        className="panel-sheen rounded-3xl border border-line bg-panel p-7 text-center shadow-2xl"
-      >
-        <h1 className="alk-serif text-center text-[28px] font-bold leading-tight tracking-tight text-[#0b6e35]">
-          {pinResetOpen ? "Reset your PIN" : "Enter your PIN"}
-        </h1>
-        <p className="mt-1 text-center text-sm text-muted">
-          {pinResetOpen
-            ? "Prove this account is yours with your password, then choose your new PIN."
-            : "Your till PIN unlocks this session."}
-        </p>
-        {pinResetOpen ? (
-          <>
-            <label className="mt-6 block text-left text-sm font-medium text-ink2">
-              New PIN
-              <input
-                type="password"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                required
-                minLength={1}
-                maxLength={6}
-                pattern="\d{1,6}"
-                autoFocus
-                value={pinResetPin}
-                onChange={(e) =>
-                  setPinResetPin(e.target.value.replace(/\D/g, "").slice(0, 6))
-                }
-                className="mt-1.5 w-full rounded-xl border border-line bg-inset px-3.5 py-3 text-center text-2xl tracking-[0.5em] text-ink field-inset outline-none transition duration-200 hover:border-line2 field-focus focus:ring-2"
-              />
-            </label>
-            <label className="mt-4 block text-left text-sm font-medium text-ink2">
-              Account password
-              <input
-                type="password"
-                autoComplete="current-password"
-                required
-                value={pinResetPassword}
-                onChange={(e) => setPinResetPassword(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-line bg-inset px-3.5 py-2.5 text-ink field-inset outline-none transition duration-200 hover:border-line2 field-focus focus:ring-2"
-              />
-            </label>
-          </>
-        ) : (
-          <label className="mt-6 block text-left text-sm font-medium text-ink2">
-            PIN
-            <input
-              type="password"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              required
-              minLength={1}
-              maxLength={6}
-              pattern="\d{1,6}"
-              autoFocus
-              value={pin}
-              onChange={(e) =>
-                setPin(e.target.value.replace(/\D/g, "").slice(0, 6))
-              }
-              className="mt-1.5 w-full rounded-xl border border-line bg-inset px-3.5 py-3 text-center text-2xl tracking-[0.5em] text-ink field-inset outline-none transition duration-200 hover:border-line2 field-focus focus:ring-2"
-            />
-          </label>
-        )}
-        {pinError && (
-          <p className="mt-4 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-sm text-red-300">
-            {pinError}
-          </p>
-        )}
-        <button
-          type="submit"
-          disabled={
-            pinBusy ||
-            (pinResetOpen
-              ? pinResetPin.length < 1 || !pinResetPassword
-              : pin.length < 1)
-          }
-          className="alk-login-btn mt-6 w-full rounded-xl bg-grad-primary py-3 text-base font-semibold text-white shadow-glow ring-1 ring-inset ring-white/15 disabled:opacity-50"
-        >
-          {pinBusy
-            ? pinResetOpen
-              ? "Resetting…"
-              : "Checking…"
-            : pinResetOpen
-              ? "Reset PIN & unlock"
-              : "Unlock"}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setPinResetOpen(!pinResetOpen);
-            setPinError(null);
-          }}
-          className="mt-4 w-full text-sm font-medium text-[#0b6e35] transition hover:underline"
-        >
-          {pinResetOpen
-            ? "Back to PIN entry"
-            : "Forgot your PIN? Reset it with your password"}
-        </button>
-        <button
-          type="button"
-          onClick={() => void onPinSignOut()}
-          disabled={pinBusy}
-          className="mt-2 w-full text-sm font-medium text-muted transition hover:text-ink hover:underline disabled:opacity-50"
-        >
-          Sign out of this account
-        </button>
-      </form>
-      <p className="mt-5 text-center text-xs text-faint">
-        Powered by asanaipos.com
-      </p>
-    </>
-  );
-
-  // The sign-in column (resume card + offline notice + form +
-  // credit) is shared by both layouts below: the branded premium
-  // split screen and the original centred card. The form's
-  // premium touches (serif Welcome Back, Remember me, password
-  // eye, Login button) apply only when `branding` resolves — an
-  // unbranded tenant's form is byte-for-byte the old one.
-  const loginColumn = pinStep ? (
-    pinColumn
-  ) : (
+  const loginColumn = (
     <>
       {identity && (offerResume || sessionEnded) && (
         <section className="panel-sheen mb-4 rounded-3xl border border-line bg-panel p-5 shadow-2xl">
@@ -1191,10 +897,7 @@ export default function LoginClient({
             className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-[#9c4a44]/10 blur-3xl"
             aria-hidden="true"
           />
-          <div
-            key={pinStep ? "pin" : "login"}
-            className="alk-anim-card relative w-full max-w-md"
-          >
+          <div className="alk-anim-card relative w-full max-w-md">
             {loginColumn}
           </div>
         </section>
@@ -1250,10 +953,10 @@ export function recoveryReasonMessage(reason: string | null): string {
 /** Owner recovery popup (owner Dec 28, 2026) — one popup on the
  *  login screen, offline desktop build only. Create mode (no
  *  active owner on this computer) takes name + plain username +
- *  password + PIN, all typed by the owner. Verify mode first
- *  proves the owner — this PC's login-file password/PIN, or a
+ *  password, all typed by the owner. Verify mode first
+ *  proves the owner — this PC's login-file password, or a
  *  live owner sign-in on the shop's sync server — then takes
- *  the owner's own NEW password/PIN. The server re-checks every
+ *  the owner's own NEW password. The server re-checks every
  *  gate; this form is only the door.
  *
  *  Dec 31, 2026: the popup also opens while the availability
@@ -1281,14 +984,11 @@ function OwnerRecoveryDialog({
   const [fullName, setFullName] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [pin, setPin] = useState("");
   const [method, setMethod] = useState<"file" | "live">("file");
   const [filePassword, setFilePassword] = useState("");
-  const [filePin, setFilePin] = useState("");
   const [liveUsername, setLiveUsername] = useState("");
   const [livePassword, setLivePassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
-  const [newPin, setNewPin] = useState("");
 
   const inputCls =
     "mt-1.5 w-full rounded-xl border border-line bg-inset px-3.5 py-2.5 text-base text-ink field-inset placeholder:text-faint outline-none transition duration-200 hover:border-line2 field-focus focus:ring-2";
@@ -1302,16 +1002,14 @@ function OwnerRecoveryDialog({
     try {
       const body =
         mode === "create"
-          ? { action: "create", fullName, username, password, pin }
+          ? { action: "create", fullName, username, password }
           : {
               action: "reset",
               method,
               filePassword,
-              filePin,
               liveUsername,
               livePassword,
               newPassword,
-              newPin,
             };
       const r = await fetch("/api/offline-owner-recovery", {
         method: "POST",
@@ -1330,7 +1028,7 @@ function OwnerRecoveryDialog({
       setDone(
         mode === "create"
           ? "Your owner account is ready. Sign in with your new username and password."
-          : "Your password and PIN are updated. Sign in with them now.",
+          : "Your password is updated. Sign in with it now.",
       );
       if (data.username) {
         window.setTimeout(() => onDone(data.username ?? ""), 1200);
@@ -1360,7 +1058,7 @@ function OwnerRecoveryDialog({
           {mode === "create"
             ? "No owner account is active on this computer. Create yours here — it works only on this main computer."
             : mode === "verify"
-              ? "Prove this shop is yours, then set your own new password and PIN."
+              ? "Prove this shop is yours, then set your own new password."
               : "Checking this computer…"}
         </p>
 
@@ -1431,17 +1129,6 @@ function OwnerRecoveryDialog({
                 required
               />
             </label>
-            <label className={labelCls}>
-              PIN (1–6 digits)
-              <input
-                inputMode="numeric"
-                className={inputCls}
-                value={pin}
-                onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                autoComplete="off"
-                required
-              />
-            </label>
           </div>
         ) : (
           <div className="mt-4 space-y-3.5">
@@ -1478,17 +1165,6 @@ function OwnerRecoveryDialog({
                     className={inputCls}
                     value={filePassword}
                     onChange={(e) => setFilePassword(e.target.value)}
-                    autoComplete="off"
-                    required
-                  />
-                </label>
-                <label className={labelCls}>
-                  PIN written in your login file
-                  <input
-                    inputMode="numeric"
-                    className={inputCls}
-                    value={filePin}
-                    onChange={(e) => setFilePin(e.target.value.replace(/\D/g, "").slice(0, 6))}
                     autoComplete="off"
                     required
                   />
@@ -1530,17 +1206,6 @@ function OwnerRecoveryDialog({
                 required
               />
             </label>
-            <label className={labelCls}>
-              New PIN (1–6 digits)
-              <input
-                inputMode="numeric"
-                className={inputCls}
-                value={newPin}
-                onChange={(e) => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                autoComplete="off"
-                required
-              />
-            </label>
           </div>
         )}
 
@@ -1569,7 +1234,7 @@ function OwnerRecoveryDialog({
                 ? "Working…"
                 : mode === "create"
                   ? "Create owner account"
-                  : "Set new password & PIN"}
+                  : "Set new password"}
             </button>
           )}
         </div>

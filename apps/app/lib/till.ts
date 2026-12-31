@@ -47,7 +47,7 @@ import {
   scopeOverridesForOrder,
 } from "@/lib/dine-in-charges";
 import { allocateTokenNo } from "@/lib/token";
-import { verifySupervisorPin } from "@/lib/pin";
+import { verifySupervisorPassword } from "@/lib/approver";
 import { featureEnabledInContext } from "@/lib/features";
 import { pickWaiterName } from "@/lib/waiter-logic";
 import { resolveBaseVariantName } from "@/lib/variant-snapshot";
@@ -1130,8 +1130,8 @@ export async function prepareOrder(
     discountApprovedBy = opts.discountPreApprovedBy;
     bill = computeBill({ ...engineInput, discountApprovalGranted: true });
   } else if (bill.discount.status === "approval_required") {
-    const pin = body.approvalPin;
-    if (typeof pin !== "string" || pin.length === 0) {
+    const password = body.approvalPassword;
+    if (typeof password !== "string" || password.length === 0) {
       return fail(402, {
         error: `Discount "${bill.discount.name}" requires supervisor approval`,
         code: "APPROVAL_REQUIRED",
@@ -1139,8 +1139,8 @@ export async function prepareOrder(
         discountPreviewPaisa: bill.discount.amountPaisa,
       });
     }
-    const approver = await verifySupervisorPin(client, pin);
-    if (!approver) return fail(401, { error: "Incorrect supervisor PIN" });
+    const approver = await verifySupervisorPassword(client, password);
+    if (!approver) return fail(401, { error: "Incorrect supervisor password" });
     discountApprovedBy = approver.userId;
     bill = computeBill({ ...engineInput, discountApprovalGranted: true });
   }
@@ -1756,8 +1756,8 @@ export async function prepareAppendRound(
   }
   if (bill.discount.status === "approval_required") {
     // The rule needs approval and none is on record for this order.
-    const pin = body.approvalPin;
-    if (typeof pin !== "string" || pin.length === 0) {
+    const password = body.approvalPassword;
+    if (typeof password !== "string" || password.length === 0) {
       return fail(402, {
         error: `Discount "${bill.discount.name}" requires supervisor approval`,
         code: "APPROVAL_REQUIRED",
@@ -1765,8 +1765,8 @@ export async function prepareAppendRound(
         discountPreviewPaisa: bill.discount.amountPaisa,
       });
     }
-    const approver = await verifySupervisorPin(client, pin);
-    if (!approver) return fail(401, { error: "Incorrect supervisor PIN" });
+    const approver = await verifySupervisorPassword(client, password);
+    if (!approver) return fail(401, { error: "Incorrect supervisor password" });
     const approved = computeBill({
       lines: engineLines,
       discount: selection,
