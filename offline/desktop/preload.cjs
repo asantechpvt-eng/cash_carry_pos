@@ -23,6 +23,16 @@ contextBridge.exposeInMainWorld("offlineSavedLogin", {
     ipcRenderer.invoke("offline:saved-login-save", username, password),
   clear: () => ipcRenderer.invoke("offline:saved-login-clear"),
 });
+// Tab bar (owner Dec 31, 2026): only the desktop tab bar page
+// uses offlineTabs. The main process answers these sends only
+// when they come from the tab bar view itself, never from a
+// POS page inside a tab.
+contextBridge.exposeInMainWorld("offlineTabs", {
+  newTab: () => ipcRenderer.send("tabs:new-tab"),
+  switchTab: (id) => ipcRenderer.send("tabs:switch-tab", id),
+  closeTab: (id) => ipcRenderer.send("tabs:close-tab", id),
+  onState: (cb) => ipcRenderer.on("tabs:state", (_event, state) => cb(state)),
+});
 contextBridge.exposeInMainWorld("offlineApp", {
   version: () => ipcRenderer.invoke("offline:app-version"),
   checkForUpdates: () => ipcRenderer.invoke("offline:check-updates"),

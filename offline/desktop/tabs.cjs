@@ -1,0 +1,156 @@
+// Desktop window tabs (owner Dec 31, 2026, Candela style): one
+// main window, a tab bar on top, and every tab signed in on its
+// own. Pure state machine here (unit-tested); main.cjs owns the
+// Electron views.
+//
+// Rules:
+// 1. Every tab gets its OWN Electron session partition,
+//    persist:tab-<id>, so a login/logout in one tab never touches
+//    another tab. Partitions are unique per tab id and stable:
+//    the same tab id always maps to the same partition name.
+// 2. The first tab is the computer's own tab: on the main/server
+//    computer it is labelled "Server", on a counter "Counter".
+//    It is the BrowserWindow itself; extra tabs are views.
+// 3. Closing the Server tab is guarded: unconfirmed it only asks
+//    (closing it disconnects every counter). Any other tab —
+//    including the Counter tab — closes with no warning.
+// 4. Switching tabs only changes which tab is active; no tab is
+//    ever reloaded by a switch (callers keep every view alive).
+// 5. A non-primary tab shows the name of the user signed in
+//    inside it when known, otherwise "Tab N". The primary tab's
+//    label never changes (it names the computer's role).
+
+const PRIMARY_TAB_ID = 1;
+
+/** Electron session partition for a tab id: persist:tab-<id>. */
+function partitionFor(tabId) {
+  const id = Number(tabId);
+  if (!Number.isInteger(id) || id <= 0) return null;
+  return `persist:tab-${id}`;
+}
+
+/** Role label of the primary (first) tab. */
+function primaryLabel(role) {
+  return role === "main" ? "Server" : "Counter";
+}
+
+/** Fresh tab state for one window. Role: "main" | "counter". */
+function createTabs({ role } = {}) {
+  const cleanRole = role === "main" ? "main" : "counter";
+  return {
+    role: cleanRole,
+    tabs: [{ id: PRIMARY_TAB_ID, primary: true, userName: null }],
+    activeId: PRIMARY_TAB_ID,
+    nextId: PRIMARY_TAB_ID + 1,
+  };
+}
+
+/** Display label for one tab of `state`. */
+function tabLabel(state, tab) {
+  if (!tab) return "";
+  if (tab.primary) return primaryLabel(state.role);
+  const name = typeof tab.userName === "string" ? tab.userName.trim() : "";
+  return name || `Tab ${tab.id}`;
+}
+
+/** Snapshot the tab bar renders: [{ id, label, primary, active }]. */
+function tabBarModel(state) {
+  return state.tabs.map((tab) => ({
+    id: tab.id,
+    label: tabLabel(state, tab),
+    primary: tab.primary === true,
+    active: tab.id === state.activeId,
+  }));
+}
+
+function findTab(state, tabId) {
+  const id = Number(tabId);
+  return state.tabs.find((tab) => tab.id === id) || null;
+}
+
+/** "+" button: append a tab and make it active. The caller loads
+ *  the start page into the new tab's own partition. */
+function addTab(state) {
+  const tab = { id: state.nextId, primary: false, userName: null };
+  state.nextId += 1;
+  state.tabs.push(tab);
+  state.activeId = tab.id;
+  return tab;
+}
+
+/** Switch the active tab. Unknown id changes nothing (and the
+ *  caller must not reload anything on a switch). */
+function switchTab(state, tabId) {
+  const tab = findTab(state, tabId);
+  if (!tab) return false;
+  state.activeId = tab.id;
+  return true;
+}
+
+/** Record who is signed in inside a tab (null when signed out).
+ *  Only non-primary tabs take the user's name as their label;
+ *  the primary tab always keeps its role label. */
+function setTabUserName(state, tabId, userName) {
+  const tab = findTab(state, tabId);
+  if (!tab || tab.primary) return false;
+  const name = typeof userName === "string" ? userName.trim() : "";
+  tab.userName = name || null;
+  return true;
+}
+
+/** Close request decision. Pure: never mutates on "confirm".
+ *  Returns one of:
+ *    { action: "none" }                       unknown tab id
+ *    { action: "confirm", reason: "server" }  Server tab, not yet
+ *                                             confirmed — caller
+ *                                             must warn first
+ *    { action: "close-window", tabId }        primary tab: it IS
+ *                                             the window, so the
+ *                                             caller closes the
+ *                                             window (existing
+ *                                             window-close flow)
+ *    { action: "close", tabId, activeId }     extra tab removed;
+ *                                             activeId is the tab
+ *                                             to show now (the
+ *                                             neighbour that was
+ *                                             active before, or
+ *                                             the previous tab) */
+function requestCloseTab(state, tabId, { confirmed = false } = {}) {
+  const tab = findTab(state, tabId);
+  if (!tab) return { action: "none" };
+  if (tab.primary) {
+    if (state.role === "main" && !confirmed) {
+      return { action: "confirm", reason: "server" };
+    }
+    return { action: "close-window", tabId: tab.id };
+  }
+  const index = state.tabs.indexOf(tab);
+  state.tabs.splice(index, 1);
+  if (state.activeId === tab.id) {
+    const neighbour = state.tabs[index - 1] || state.tabs[index] || state.tabs[0];
+    state.activeId = neighbour ? neighbour.id : PRIMARY_TAB_ID;
+  }
+  return { action: "close", tabId: tab.id, activeId: state.activeId };
+}
+
+/** True when closing this tab needs the disconnect warning:
+ *  only the Server tab of the main computer. */
+function closeNeedsWarning(state, tabId) {
+  const tab = findTab(state, tabId);
+  return !!tab && tab.primary === true && state.role === "main";
+}
+
+module.exports = {
+  PRIMARY_TAB_ID,
+  partitionFor,
+  primaryLabel,
+  createTabs,
+  tabLabel,
+  tabBarModel,
+  findTab,
+  addTab,
+  switchTab,
+  setTabUserName,
+  requestCloseTab,
+  closeNeedsWarning,
+};
