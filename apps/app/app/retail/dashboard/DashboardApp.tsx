@@ -247,6 +247,8 @@ interface DashboardResponse {
       business_date: string;
       origin?: "live" | "offline";
       status: "open" | "closed";
+      /** (Owner Dec 31, 2026) Shift Auto Close tag. */
+      auto_closed?: boolean;
       opened_by_name: string | null;
       opened_by_username?: string | null;
       counted_by_name: string | null;
@@ -1663,6 +1665,9 @@ export default function DashboardApp({ mode = "overview" }: { mode?: "overview" 
                           <td className={td}>{userIdentityLabel(x.opened_by_name, x.opened_by_username) || "—"}</td>
                           <td className={td}>
                             <Pill tone={x.status === "open" ? "green" : "neutral"}>{x.status === "open" ? "ON" : "Closed"}</Pill>
+                            {x.auto_closed ? (
+                              <span className="ml-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-bold text-amber-600">Auto closed</span>
+                            ) : null}
                           </td>
                           <td className={tdN}>{formatPaisa(x.opening_float_paisa)}</td>
                           <td className={tdN}>{x.bills}</td>

@@ -59,6 +59,17 @@ export interface PendingDayFigures {
    *  − owner cash out − cash expenses − cash supplier payments
    *  − safe drops − bank deposits. */
   cash_expected_paisa: number;
+  /** (Owner Dec 31, 2026) The figure the pending list SHOWS:
+   *  never below Rs 0. The raw day figure can go negative when
+   *  the day's recorded cash outflows (supplier payments,
+   *  expenses) exceed its cash inflows in the day-level books —
+   *  a drawer can never hold minus cash, so the screen shows
+   *  Rs 0 and says why in cash_expected_note. The raw figure
+   *  stays in cash_expected_paisa for the books. */
+  cash_expected_display_paisa?: number;
+  /** Plain-English reason shown under the day figure when the
+   *  raw figure had to be floored at Rs 0 (else null). */
+  cash_expected_note?: string | null;
   /** (Owner Dec 26, 2026) Selling buckets of this day that have
    *  no counted close yet — the day stays pending until EVERY
    *  one of them is settled. */

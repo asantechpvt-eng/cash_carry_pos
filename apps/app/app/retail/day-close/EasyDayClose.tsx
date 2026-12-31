@@ -17,7 +17,7 @@
 // plain words (Short / Extra / matches).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { tillLabel } from "@/lib/retail-device-counter";
+import { readDeviceCounterNo, tillLabel } from "@/lib/retail-device-counter";
 import { apiGet, apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { formatPaisa, rupeesToPaisa } from "@/lib/money";
@@ -184,6 +184,8 @@ export interface EasyCount {
   opened_by_name?: string | null;
   opened_at?: string | null;
   closed_at?: string | null;
+  /** (Owner Dec 31, 2026) Shift Auto Close tag. */
+  auto_closed?: boolean;
 }
 
 export interface EasyBlock {
@@ -1787,11 +1789,11 @@ export function PreviousShiftCloseStep({
   return (
     <div>
       <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-base font-bold text-ink">
-        Close the previous shift first — {tillLabel(counterNo)}&apos;s shift of{" "}
-        {shiftDateLabel(pending.business_date)} is still open.{" "}
+        A previous shift is still open — {tillLabel(counterNo)}&apos;s shift of{" "}
+        {shiftDateLabel(pending.business_date)} was never closed.{" "}
         {currentSessionOpen
-          ? "Close it here — today's session stays open and is not affected."
-          : "The new shift can open only after this closing is saved."}
+          ? "Close it here whenever you are ready — today's session stays open and is not affected."
+          : "It does not stop today's work: the new session below can open now, and this shift can be closed here at any time. Its cash stays in its own account."}
         {pendingCount > 1
           ? ` ${pendingCount} previous shifts are waiting — oldest first.`
           : ""}
@@ -1927,6 +1929,9 @@ export interface CashSessionState {
    *  float is free (setting OFF or no previous close). */
   opening_float_locked_paisa?: number | null;
   opening_float_from_last_close?: boolean;
+  /** (Owner Dec 31, 2026) This session was closed by Shift
+   *  Auto Close — the card tags it "Auto closed". */
+  auto_closed?: boolean;
 }
 
 export function SessionCard({
@@ -1969,12 +1974,18 @@ export function SessionCard({
   const [floatRs, setFloatRs] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  // (Owner Dec 25, 2026) Previous shifts still open: their
-  // closing comes first (see PreviousShiftCloseStep) — the open
-  // form below stays hidden until every one is closed by hand.
+  // (Owner Dec 31, 2026 — easy-method order, superseding the
+  // Dec 25 close-first rule) Previous shifts still open are
+  // offered for closing in PreviousShiftCloseStep, but they no
+  // longer hide or block the open form below: the new session
+  // opens right away and each shift keeps its own hisaab.
   const [pendingCloses, setPendingCloses] = useState<PendingPreviousCloseInfo[]>([]);
   const [blindClose, setBlindClose] = useState(false);
   const [canClearStuck, setCanClearStuck] = useState(false);
+  // (Owner Dec 31, 2026) This system's counter number vs the
+  // signed-in till: a different counter seat's login never
+  // opens a session on this machine (hisaab mix guard).
+  const [deviceMismatch, setDeviceMismatch] = useState<string | null>(null);
   const [justClosed, setJustClosed] = useState<{
     countedPaisa: number;
     nextFloatPaisa: number | null;
@@ -1984,7 +1995,7 @@ export function SessionCard({
 
   const load = useCallback(async () => {
     try {
-      const query = new URLSearchParams({ counter: String(counterNo) });
+      const query = new URLSearchParams({ counter: String(counterNo), device: String(readDeviceCounterNo()) });
       if (date) query.set("date", date);
       if (branchId !== "all") query.set("branch", branchId);
       if (manageCounter) query.set("manage", "1");
@@ -1996,7 +2007,9 @@ export function SessionCard({
         pending_previous_close?: PendingPreviousCloseInfo[];
         blind_close_enabled?: boolean;
         can_clear_stuck?: boolean;
+        device_counter_mismatch?: string | null;
       }>(`/api/retail/day-close/session?${query.toString()}`);
+      setDeviceMismatch(res.device_counter_mismatch ?? null);
       if (typeof res.counter_no === "number") setServerCounterNo(res.counter_no);
       setPendingCloses(res.pending_previous_close ?? []);
       setBlindClose(res.blind_close_enabled === true);
@@ -2024,6 +2037,7 @@ export function SessionCard({
         action: "open",
         ...(date ? { businessDate: date } : {}),
         counterNo: shownCounterNo,
+        deviceCounterNo: readDeviceCounterNo(),
         manageCounter,
         ...(branchId !== "all" ? { branchId } : {}),
         floatPaisa,
@@ -2046,6 +2060,7 @@ export function SessionCard({
         action: "reopen",
         ...(date ? { businessDate: date } : {}),
         counterNo: shownCounterNo,
+        deviceCounterNo: readDeviceCounterNo(),
         manageCounter,
         ...(branchId !== "all" ? { branchId } : {}),
         ...(floatPaisa !== undefined ? { floatPaisa } : {}),
@@ -2069,6 +2084,11 @@ export function SessionCard({
   }
   return (
     <Card title={`Session — ${tillLabel(shownCounterNo)}`}>
+      {deviceMismatch && (
+        <p className="mb-3 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-base font-bold text-red-600">
+          {deviceMismatch}
+        </p>
+      )}
       {session.state === "open" && (
         <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-base font-bold text-emerald-600">
           Session ON ✓ · Opening float {formatPaisa(session.float_paisa)}
@@ -2092,7 +2112,7 @@ export function SessionCard({
           }}
         />
       )}
-      {pendingCloses.length === 0 && justClosed && session.state !== "open" && (
+      {justClosed && session.state !== "open" && (
         <p className="mb-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-base font-bold text-emerald-600">
           Previous shift closed ✓ · Counted {formatPaisa(justClosed.countedPaisa)}
           {justClosed.nextFloatPaisa !== null
@@ -2100,11 +2120,11 @@ export function SessionCard({
             : ""}
         </p>
       )}
-      {session.state === "closed" && pendingCloses.length === 0 && (
+      {session.state === "closed" && (
         <div>
           {!compact && (
           <p className="rounded-xl border border-line bg-raised px-4 py-3 text-base font-bold text-ink">
-            Session closed · Counted{" "}
+            Session closed{session.auto_closed ? " · Auto closed" : ""} · Counted{" "}
             {session.counted_cash_paisa !== null
               ? formatPaisa(session.counted_cash_paisa)
               : "—"}
@@ -2187,7 +2207,7 @@ export function SessionCard({
           ) : null}
         </div>
       )}
-      {session.state === "not_open" && pendingCloses.length === 0 && (
+      {session.state === "not_open" && (
         <div>
           <p className="text-base text-ink">
             <strong>Open today&apos;s session</strong> — write the opening float

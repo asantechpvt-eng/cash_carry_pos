@@ -110,7 +110,7 @@ async function findExisting(
   );
   const e = exp.rows[0];
   const m = extra.rows[0];
-  return {
+  const found: { expense: ExistingExpense | null; extra: ExistingExtra | null } = {
     expense: e
       ? { ...e, amount_paisa: num(e.amount_paisa) } as ExistingExpense
       : null,
@@ -118,6 +118,44 @@ async function findExisting(
       ? { ...m, amount_paisa: num(m.amount_paisa) } as ExistingExtra
       : null,
   };
+  // (Owner Dec 31, 2026 — idempotent close, the jad of the
+  // "Record already exists" stuck close) A hit already linked
+  // to THIS count row itself is the record of an earlier close
+  // of the same shift: it must be FOUND and updated, never
+  // re-INSERTed against the unique source index (that insert
+  // aborted the whole close and left the shift open). The
+  // bucket join above can miss it when the linked row's bucket
+  // spelling differs; the direct source lookup cannot.
+  const directExp = await client.query(
+    `SELECT e.id, e.branch_id, e.category_id, e.account_id, e.amount_paisa,
+            e.expense_date::text AS expense_date, e.note, e.status,
+            e.paid_from, e.journal_entry_id, e.source_cash_count_id
+       FROM expenses e
+      WHERE e.source_cash_count_id = $1 AND e.status = 'active'
+      ORDER BY e.created_at DESC LIMIT 1`,
+    [count.id],
+  );
+  if (directExp.rows[0]) {
+    found.expense = {
+      ...directExp.rows[0],
+      amount_paisa: num(directExp.rows[0].amount_paisa),
+    } as ExistingExpense;
+  }
+  const directExtra = await client.query(
+    `SELECT m.id, m.branch_id, m.profit_date::text AS profit_date,
+            m.amount_paisa, m.journal_entry_id, m.source_cash_count_id
+       FROM retail_manual_profits m
+      WHERE m.source_cash_count_id = $1
+      ORDER BY m.created_at DESC LIMIT 1`,
+    [count.id],
+  );
+  if (directExtra.rows[0]) {
+    found.extra = {
+      ...directExtra.rows[0],
+      amount_paisa: num(directExtra.rows[0].amount_paisa),
+    } as ExistingExtra;
+  }
+  return found;
 }
 
 /** Branch the hit belongs to: the count's own, else the counter
@@ -232,7 +270,26 @@ async function journalCashExtra(
  * when the hit cannot be recorded (closed month/period) so the
  * caller's transaction rolls the whole close back loudly.
  */
+/** Public entry: idempotent by construction (owner Dec 31,
+ *  2026). If a unique-source insert still races an existing
+ *  linked record (23505), the whole sync is retried ONCE — the
+ *  retry finds that record through the direct source lookup
+ *  and updates it in place. A close must never abort on
+ *  "Record already exists" again. */
 export async function syncCashVarianceHit(
+  client: PoolClient,
+  session: SessionClaims,
+  count: CashCountForHit,
+): Promise<void> {
+  try {
+    await syncCashVarianceHitOnce(client, session, count);
+  } catch (e) {
+    if ((e as { code?: string } | null)?.code !== "23505") throw e;
+    await syncCashVarianceHitOnce(client, session, count);
+  }
+}
+
+async function syncCashVarianceHitOnce(
   client: PoolClient,
   session: SessionClaims,
   count: CashCountForHit,

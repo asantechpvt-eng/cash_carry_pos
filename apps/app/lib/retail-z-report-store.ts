@@ -63,6 +63,8 @@ export interface ZReportCounter {
   bank_deposits_paisa: number;
   cash_retained_paisa: number | null;
   counted_by_name: string | null;
+  /** (Owner Dec 31, 2026) Shift Auto Close tag. */
+  auto_closed?: boolean;
 }
 
 export interface ZReport {
@@ -325,6 +327,7 @@ export async function fetchZReport(
         bank_deposits_paisa: sessionRow.bank_deposits_paisa,
         cash_retained_paisa: counted === null ? null : (nextFloat ?? computeCashRetainedPaisa(counted, closeDeposit)),
         counted_by_name: (countRow.counted_by_name as string | null) ?? null,
+        auto_closed: countRow.auto_closed === true,
       });
       continue;
     }
@@ -355,6 +358,7 @@ export async function fetchZReport(
       bank_deposits_paisa: deposits,
       cash_retained_paisa: counted === null ? null : (nextFloat ?? computeCashRetainedPaisa(counted, closeDeposit)),
       counted_by_name: countRow ? ((countRow.counted_by_name as string | null) ?? null) : null,
+      auto_closed: countRow ? countRow.auto_closed === true : false,
     });
   }
   counters.sort((a, b) => a.counter_no - b.counter_no);

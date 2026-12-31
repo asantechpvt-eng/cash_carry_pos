@@ -88,6 +88,20 @@ class FakeDb {
       });
       return this.q(rows.map((r) => ({ ...r })));
     }
+    // --- direct-hit lookup by the count row itself (Dec 31,
+    // idempotent close): a hit already linked to THIS count is
+    // found and updated, never re-inserted against the unique
+    // source index.
+    if (s.includes("FROM expenses e") && s.includes("e.source_cash_count_id = $1")) {
+      const rows = this.expenses.filter(
+        (e) => e.source_cash_count_id === p[0] && e.status === "active",
+      );
+      return this.q(rows.map((r) => ({ ...r })));
+    }
+    if (s.includes("FROM retail_manual_profits m") && s.includes("m.source_cash_count_id = $1")) {
+      const rows = this.extras.filter((m) => m.source_cash_count_id === p[0]);
+      return this.q(rows.map((r) => ({ ...r })));
+    }
     // --- guards ---
     if (s.includes("FROM retail_closed_months")) {
       return this.q(this.closedMonths.has(p[0] as string) ? [{ id: "closed-1" }] : []);

@@ -199,3 +199,31 @@ test("session open route blocks name/seat mismatch server-side", () => {
   assert.ok(card.includes("shownCounterNo"));
   assert.ok(card.includes("Session — ${tillLabel(shownCounterNo)}"));
 });
+
+// (Owner Dec 31, 2026) Machine/login mismatch: a session must
+// always land in the right counter bucket — a different
+// counter's login on this machine refuses plainly, never mixes.
+import { deviceCounterMismatch } from "./retail-device-counter.ts";
+
+test("device/login mismatch: Counter 2 login on the Counter 1 system is refused with both numbers named", () => {
+  const msg = deviceCounterMismatch({ deviceCounterNo: 1, identityCounterNo: 2, role: "cashier" });
+  assert.ok(msg && msg.includes("Counter 1") && msg.includes("Counter 2"));
+});
+
+test("device/login match: same seat opens normally", () => {
+  assert.equal(deviceCounterMismatch({ deviceCounterNo: 2, identityCounterNo: 2, role: "counter" }), null);
+});
+
+test("device/login mismatch: owner and supervisor tills are never machine seats", () => {
+  assert.equal(deviceCounterMismatch({ deviceCounterNo: 1, identityCounterNo: 99, role: "owner" }), null);
+  assert.equal(deviceCounterMismatch({ deviceCounterNo: 1, identityCounterNo: 89, role: "supervisor" }), null);
+});
+
+test("device/login mismatch: an explicit manage action is never blocked", () => {
+  assert.equal(deviceCounterMismatch({ deviceCounterNo: 1, identityCounterNo: 2, role: "cashier", manageCounter: true }), null);
+});
+
+test("device/login mismatch: no device number reported, no block (older client)", () => {
+  assert.equal(deviceCounterMismatch({ deviceCounterNo: null, identityCounterNo: 2, role: "cashier" }), null);
+  assert.equal(deviceCounterMismatch({ deviceCounterNo: 1, identityCounterNo: null, role: "cashier" }), null);
+});
