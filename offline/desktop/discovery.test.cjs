@@ -29,7 +29,7 @@ test("main reply round-trips host, port and owner-ready", () => {
 test("main reply carries the shop license summary for counters (owner Dec 31)", () => {
   const buf = encodeMainReply({
     host: "192.168.1.10", port: 3100, ownerReady: true,
-    version: "1.1.207", updatePort: 3102,
+    version: "1.1.208", updatePort: 3102,
     license: { status: "active", plan: "month", daysLeft: 24, expiresAt: 1799000000000, key: "AK1.secret" },
   });
   const found = decodeMainReply(buf, "192.168.1.10");
