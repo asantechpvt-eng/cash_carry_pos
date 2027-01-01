@@ -107,5 +107,5 @@ test("packaging: tab-bar-layout.cjs ships in the desktop build files", () => {
   const pkg = JSON.parse(readText(join(__dirname, "package.json")));
   assert.ok(pkg.build.files.includes("tab-bar-layout.cjs"),
     "build.files must carry tab-bar-layout.cjs (the 1.1.203 main-ready lesson)");
-  assert.equal(pkg.version, "1.1.208");
+  assert.equal(pkg.version, "1.2.0");
 });
