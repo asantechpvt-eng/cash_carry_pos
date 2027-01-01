@@ -784,7 +784,7 @@ function CounterBehaviourCard() {
   const [busy, setBusy] = useState(false);
   const [cashierPriceEdit, setCashierPriceEdit] = useState(true);
   const [negativeStockMode, setNegativeStockMode] = useState<NegativeStockMode>("block");
-  const [negativeStockPopup, setNegativeStockPopup] = useState(true);
+  const [negativeStockPopup, setNegativeStockPopup] = useState(false);
   const [autoHoldOnNew, setAutoHoldOnNew] = useState(false);
   const [defaultSalespersonId, setDefaultSalespersonId] = useState<string>("");
   const [itemWiseSalesperson, setItemWiseSalesperson] = useState(false);

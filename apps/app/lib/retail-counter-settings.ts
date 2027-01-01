@@ -8,7 +8,7 @@
 //   retail_item_wise_salesperson_enabled boolean NOT NULL DEFAULT false (188, Candela D3/I3)
 //   retail_separate_line_per_scan      boolean NOT NULL DEFAULT false (190, Candela D13)
 //   retail_cashier_backdate_enabled    boolean NOT NULL DEFAULT true  (190, Candela O3)
-//   retail_negative_stock_popup_enabled boolean NOT NULL DEFAULT true (269, owner Jan 1 2027)
+//   retail_negative_stock_popup_enabled boolean NOT NULL DEFAULT false (269, owner Jan 1 2027)
 //   (253/254 F8 scope column is dormant since owner Dec 20 press
 //    cycle: F8 once = selected item, F8 again = all items.)
 // Defaults preserve pre-T4/T5/T7 behaviour exactly: cashiers may
@@ -70,10 +70,11 @@ export function resolveRetailCounterSettings(
     retail_separate_line_per_scan: row?.retail_separate_line_per_scan === true,
     retail_cashier_backdate_enabled: row?.retail_cashier_backdate_enabled !== false,
     // (269, owner Jan 1 2027) The out-of-stock Yes/No popup is the
-    // owner's own switch; absent column (pre-269 row) keeps the
-    // popup ON — today's behaviour.
+    // owner's own switch, OFF by default: an absent column (pre-269
+    // row) or an unset value means NO popup — short-stock items add
+    // directly. Only an explicit true turns the popup ON.
     retail_negative_stock_popup_enabled:
-      row?.retail_negative_stock_popup_enabled !== false,
+      row?.retail_negative_stock_popup_enabled === true,
   };
 }
 

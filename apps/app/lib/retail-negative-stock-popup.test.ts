@@ -2,6 +2,10 @@
 // (lib/retail-negative-stock-popup.ts, owner Dec 9 2026 ~08:38
 // Nimbus-style Yes/No popup).
 // Run: node --test lib/retail-negative-stock-popup.test.ts
+// (Owner Jan 1 2027 flipped the popup default to OFF: an absent
+// popupEnabled now means NO popup. The original ask-path tests
+// below therefore pass popupEnabled: true explicitly — they pin
+// the popup-ON decision and its figures, unchanged.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -15,6 +19,7 @@ test("0 stock, toggle ON (allow): ask Yes/No", () => {
     stockQty: 0,
     alreadyInBillBaseQty: 0,
     addBaseQty: 1,
+    popupEnabled: true,
   });
   assert.equal(d.action, "ask");
   assert.equal(d.required, 1);
@@ -28,6 +33,7 @@ test("0 stock, warn mode: ask Yes/No at punch time", () => {
     stockQty: 0,
     alreadyInBillBaseQty: 0,
     addBaseQty: 1,
+    popupEnabled: true,
   });
   assert.equal(d.action, "ask");
 });
@@ -72,6 +78,7 @@ test("qty exceeds stock (stock 2, add 5): ask with exact figures", () => {
     stockQty: 2,
     alreadyInBillBaseQty: 0,
     addBaseQty: 5,
+    popupEnabled: true,
   });
   assert.equal(d.action, "ask");
   assert.equal(d.required, 5);
@@ -87,6 +94,7 @@ test("re-scan growth past stock asks again", () => {
     stockQty: 2,
     alreadyInBillBaseQty: 2,
     addBaseQty: 1,
+    popupEnabled: true,
   });
   assert.equal(d.action, "ask");
   assert.equal(d.required, 3);
@@ -99,6 +107,7 @@ test("already-negative stock: any add asks", () => {
     stockQty: -5,
     alreadyInBillBaseQty: 0,
     addBaseQty: 1,
+    popupEnabled: true,
   });
   assert.equal(d.action, "ask");
   assert.equal(d.available, -5);
@@ -111,6 +120,7 @@ test("pack unit base qty: carton of 12 against stock 10 asks", () => {
     stockQty: 10,
     alreadyInBillBaseQty: 0,
     addBaseQty: 12,
+    popupEnabled: true,
   });
   assert.equal(d.action, "ask");
   assert.equal(d.shortfall, 2);
@@ -123,6 +133,7 @@ test("fractional (scale) qty milli-exact: 0.5 kg against 0.4 asks, against 0.5 a
       stockQty: 0.4,
       alreadyInBillBaseQty: 0,
       addBaseQty: 0.5,
+      popupEnabled: true,
     }).action,
     "ask",
   );
@@ -208,17 +219,27 @@ test("popup OFF: block mode still refuses — block is not a popup", () => {
   assert.equal(d.action, "refuse");
 });
 
-test("popup ON or absent: today's behaviour is unchanged (short add asks)", () => {
-  for (const popupEnabled of [true, undefined] as const) {
-    const d = negativeStockAddDecision({
-      mode: "warn",
-      stockQty: 1,
-      alreadyInBillBaseQty: 0,
-      addBaseQty: 3,
-      popupEnabled,
-    });
-    assert.equal(d.action, "ask", String(popupEnabled));
-  }
+test("popup ON (explicit true): a short add asks, exactly as before", () => {
+  const d = negativeStockAddDecision({
+    mode: "warn",
+    stockQty: 1,
+    alreadyInBillBaseQty: 0,
+    addBaseQty: 3,
+    popupEnabled: true,
+  });
+  assert.equal(d.action, "ask");
+});
+
+test("popup absent: the owner's default is OFF (Jan 1 2027) — a short add lands directly", () => {
+  const d = negativeStockAddDecision({
+    mode: "warn",
+    stockQty: 1,
+    alreadyInBillBaseQty: 0,
+    addBaseQty: 3,
+    popupEnabled: undefined,
+  });
+  assert.equal(d.action, "add");
+  assert.equal(d.shortfall, 2);
 });
 
 test("popup OFF with enough stock: plain add, no shortfall", () => {
