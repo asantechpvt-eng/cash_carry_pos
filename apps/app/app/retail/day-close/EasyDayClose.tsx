@@ -588,8 +588,20 @@ export function DayCloseSteps({
   manageAll = false,
   heldBillsPending,
   onOpenHeldBills,
+  freshForm = false,
 }: {
   date: string;
+  /** (Owner Jan 1, 2027) Standalone day-close PAGE mode: the
+   *  card always opens on the fresh counted-cash form — a
+   *  previous close's result is never presented as the card's
+   *  current state (the till popup keeps its result panel +
+   *  "Count again"; the page goes straight to "Write the
+   *  counted cash here", with only a slim confirmation line
+   *  for a close that just landed in this card). A submit from
+   *  the fresh form names the loaded close's branch, so it
+   *  updates that same counted row — the Count-again
+   *  correction, without the detour. */
+  freshForm?: boolean;
   /** Apni till identity — is se alag counter select ho to
    *  explicit management close (server manage flag). */
   ownCounterNo?: number | null;
@@ -675,7 +687,16 @@ export function DayCloseSteps({
       ) ?? null,
     [easy.counts, counterNo, branchId],
   );
-  const showClosed = (closedNow ?? existingClose) && !again;
+  const showClosed = !freshForm && (closedNow ?? existingClose) && !again;
+  // (Owner Jan 1, 2027) Page mode: the slim confirmation line
+  // belongs to the counter it closed — switching the counter
+  // selector clears it, so no stale result follows the picker.
+  useEffect(() => {
+    if (freshForm) {
+      setClosedNow(null);
+      setClosedBranchId(null);
+    }
+  }, [freshForm, counterNo]);
   // (Owner Dec 31, 2026) The panel always opens on the CURRENT
   // session's fresh state: when the loaded data holds no close
   // for this bucket — a new session has opened since the last
@@ -718,7 +739,14 @@ export function DayCloseSteps({
         return;
       }
       const closeBranchId =
-        branchId !== "all" ? branchId : closedBranchId;
+        branchId !== "all"
+          ? branchId
+          : (closedBranchId ??
+            // Page mode (freshForm): no in-card close has landed
+            // yet, so name the LOADED close's branch — the submit
+            // then updates that same counted row instead of
+            // resolving to whichever session is open.
+            (freshForm ? (existingClose?.branch_id ?? null) : null));
       const body = {
         businessDate: date,
         counterNo,
@@ -755,6 +783,26 @@ export function DayCloseSteps({
 
   return (
     <Card title="Close the Shift">
+      {freshForm && closedNow ? (
+        <p
+          className={`mb-3 rounded-xl border px-3 py-2 text-sm font-semibold ${
+            closedNow.expected_cash_paisa !== null &&
+            closedNow.counted_cash_paisa < closedNow.expected_cash_paisa
+              ? "border-red-500/30 bg-red-500/10 text-red-500"
+              : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600"
+          }`}
+        >
+          Shift closed ✓ — {tillLabel(closedNow.counter_no)} · Counted{" "}
+          {formatPaisa(closedNow.counted_cash_paisa)}
+          {closedNow.expected_cash_paisa !== null
+            ? closedNow.counted_cash_paisa === closedNow.expected_cash_paisa
+              ? " · Cash matches ✓"
+              : closedNow.counted_cash_paisa < closedNow.expected_cash_paisa
+                ? ` · Cash SHORT by ${formatPaisa(closedNow.expected_cash_paisa - closedNow.counted_cash_paisa)}`
+                : ` · Cash EXTRA by ${formatPaisa(closedNow.counted_cash_paisa - closedNow.expected_cash_paisa)}`
+            : ""}
+        </p>
+      ) : null}
       {showClosed && closed ? (
         <div>
           <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-base font-bold text-emerald-600">

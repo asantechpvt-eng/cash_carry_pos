@@ -486,6 +486,7 @@ export default function DayCloseApp() {
                   easy={data.easy}
                   ownCounterNo={counter.trim() === "" ? (data.till_counter_no ?? null) : Number(counter) || null}
                   onClosed={() => setReloadKey((k) => k + 1)}
+                  freshForm
                 />
               </>
             ) : (

@@ -69,3 +69,33 @@ test("header subtitle states the 3 steps plainly", () => {
     /3 easy steps: 1\) Count the cash in the drawer\. 2\) Write it in the box\. 3\) Press Shift Close\./,
   );
 });
+
+// Owner Jan 1, 2027: the standalone page kept presenting the
+// PREVIOUS close's result + "Count again" as the card's state,
+// while the till popup lands on the fresh counted-cash form.
+// Pin the page mode: DayCloseApp passes freshForm, and in
+// EasyDayClose the result panel can never render in that mode —
+// the card opens on "Write the counted cash here", and a submit
+// names the loaded close's branch so it updates the same row.
+const stepsSrc = readFileSync(
+  new URL("../app/retail/day-close/EasyDayClose.tsx", import.meta.url),
+  "utf8",
+);
+
+test("standalone page passes freshForm to the close steps", () => {
+  const stepsBlock = src.slice(src.indexOf("<DayCloseSteps"));
+  assert.match(stepsBlock.slice(0, 1200), /freshForm/);
+});
+
+test("freshForm mode never renders the old close result as state", () => {
+  assert.match(
+    stepsSrc,
+    /const showClosed = !freshForm && \(closedNow \?\? existingClose\) && !again;/,
+  );
+  // The fresh form's submit names the loaded close's branch.
+  assert.match(stepsSrc, /freshForm \? \(existingClose\?\.branch_id \?\? null\) : null/);
+  // The slim confirmation line is page-mode only and reads the
+  // close that just landed in this card (closedNow), never the
+  // loaded previous close.
+  assert.match(stepsSrc, /\{freshForm && closedNow \? \(/);
+});
