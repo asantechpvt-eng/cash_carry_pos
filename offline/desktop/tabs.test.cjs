@@ -18,6 +18,7 @@ const {
   setTabUserName,
   requestCloseTab,
   closeNeedsWarning,
+  quitReleasePlan,
 } = require("./tabs.cjs");
 
 const main = readFileSync(join(__dirname, "main.cjs"), "utf8");
@@ -155,7 +156,7 @@ test("counter tab and extra tabs close with no warning", () => {
 });
 
 test("main.cjs wiring: tab bar view, per-tab partitions, no reload on switch", () => {
-  assert.match(main, /const \{ createTabs, addTab, switchTab, setTabUserName, requestCloseTab, partitionFor \} = require\("\.\/tabs\.cjs"\);/);
+  assert.match(main, /const \{ createTabs, addTab, switchTab, setTabUserName, requestCloseTab, partitionFor, quitReleasePlan \} = require\("\.\/tabs\.cjs"\);/);
   assert.match(main, /WebContentsView/);
   // Primary tab (the window itself) runs on the first partition.
   assert.match(main, /partition: partitionFor\(PRIMARY_TAB_ID\)/);
@@ -197,4 +198,40 @@ test("preload exposes the tab bar bridge; package ships tabs.cjs", () => {
   assert.match(preload, /ipcRenderer\.send\("tabs:close-tab", id\)/);
   assert.match(preload, /ipcRenderer\.on\("tabs:state"/);
   assert.ok(pkg.build.files.includes("tabs.cjs"));
+});
+
+// ── Item 5 (owner Jan 1 2027): quit keeps ONLY the Server
+// tab's login, and only on the main computer. ──
+test("quit release plan: main keeps the Server tab, releases the rest", () => {
+  const state = createTabs({ role: "main" });
+  addTab(state);
+  addTab(state);
+  const plan = quitReleasePlan(state);
+  assert.deepEqual(plan.keep, [PRIMARY_TAB_ID]);
+  assert.deepEqual(plan.release, [2, 3]);
+});
+
+test("quit release plan: a counter releases every tab, keeps none", () => {
+  const state = createTabs({ role: "counter" });
+  addTab(state);
+  const plan = quitReleasePlan(state);
+  assert.deepEqual(plan.keep, []);
+  assert.deepEqual(plan.release, [PRIMARY_TAB_ID, 2]);
+});
+
+test("quit release plan: main with only the Server tab keeps it, releases nothing", () => {
+  const plan = quitReleasePlan(createTabs({ role: "main" }));
+  assert.deepEqual(plan.keep, [PRIMARY_TAB_ID]);
+  assert.deepEqual(plan.release, []);
+});
+
+// ── Item 5, point 2: closing/logging out of an EXTRA tab can
+// never close the window — only the primary tab is the window. ──
+test("closing an extra tab never returns the close-window action", () => {
+  const state = createTabs({ role: "main" });
+  const extra = addTab(state);
+  const decision = requestCloseTab(state, extra.id, { confirmed: true });
+  assert.equal(decision.action, "close");
+  assert.equal(state.tabs.length, 1);
+  assert.equal(state.tabs[0].id, PRIMARY_TAB_ID);
 });

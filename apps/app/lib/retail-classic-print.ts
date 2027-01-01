@@ -42,7 +42,6 @@ export function classicPrintRoute(input: {
 
 export type ClassicKeyAction =
   | "open-checkout"
-  | "print-current"
   | "print-last"
   | "focus-entry"
   | "clear-bill"
@@ -375,12 +374,14 @@ export function resolveClassicKey(input: {
     if (parity && (input.key === "t" || input.key === "T")) {
       return "open-retrieve";
     }
-    // Alt+P (Nov 30): Print Last — the exact F10 action (current
-    // bill, else last receipt). F10 stays wired as its twin.
-    // Classic only; Alt+P inserts no text, so it works from the
-    // entry field too.
+    // Alt+P (Nov 30): Print Last — the exact F10 action.
+    // (Jan 1 2027, owner) Print Last is ALWAYS the last
+    // COMPLETED bill: with items still in the cart it reprints
+    // the last completed bill, never the in-progress cart; with
+    // no completed bill yet it does nothing. F10 stays wired as
+    // its twin. Classic only; Alt+P inserts no text, so it works
+    // from the entry field too.
     if (parity && (input.key === "p" || input.key === "P")) {
-      if (input.hasBill) return "print-current";
       if (input.hasLastReceipt || input.hasRecentSale) return "print-last";
       return null;
     }
@@ -477,10 +478,12 @@ export function resolveClassicKey(input: {
       // is set, which the counter never does.)
       return parity ? "focus-customer" : "open-checkout";
     case "F10": {
-      // Print (Nov 30): the old F4 print moved here when F4
-      // became the customer cycle. Classic only.
+      // Print Last (Nov 30: the old F4 print moved here when F4
+      // became the customer cycle). (Jan 1 2027, owner) ALWAYS
+      // the last completed bill — an in-progress cart is never
+      // printed by Print Last, and with no completed bill yet
+      // the key does nothing. Classic only.
       if (!parity) return null;
-      if (input.hasBill) return "print-current";
       if (input.hasLastReceipt || input.hasRecentSale) return "print-last";
       return null;
     }

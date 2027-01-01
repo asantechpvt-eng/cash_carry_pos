@@ -218,14 +218,20 @@ test("header-fields addendums 4-6: F4 cycle, Print Last on F10, G hold", () => {
   );
   // Print Last moved off F4 to F10 — button label + title agree.
   // (Nov 30 ~17:35: Alt+P added as the owner's key; F10 stays as
-  // its twin — the title names both.)
+  // its twin — the title names both. Jan 1 2027: the title now
+  // says what Print Last does — the last COMPLETED bill only,
+  // never the cart in progress.)
   assert.ok(
-    classic.includes('title="Print the current bill, or reprint the last receipt (Alt+P / F10)"'),
-    "the Print Last button names Alt+P / F10",
+    classic.includes('title="Reprint the last completed bill (F10 / Alt+P)"'),
+    "the Print Last button names F10 / Alt+P and the last completed bill",
   );
   assert.ok(
     !classic.includes('title="Print the current bill, or reprint the last receipt (F4)"'),
     "no stale F4 print title remains",
+  );
+  assert.ok(
+    !classic.includes("Print the current bill"),
+    "no print-the-current-bill wording remains anywhere",
   );
   // G holds via the same handler as the Hold button; the typing
   // guard lives in the resolver + handler.

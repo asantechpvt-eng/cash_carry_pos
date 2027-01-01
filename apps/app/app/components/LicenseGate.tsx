@@ -35,6 +35,13 @@ function bridge(): LicenseBridge | null {
   return b?.licenseStatus ? b : null;
 }
 
+/** (Owner Jan 1 2027) Settings → License "Renew license" button
+ *  opens THIS SAME renewal popup: the Settings card dispatches
+ *  this window event and the gate (mounted on every screen)
+ *  opens the dialog — one renewal door, never a second copy of
+ *  the key box. */
+export const OPEN_LICENSE_RENEWAL_EVENT = "cc:open-license-renewal";
+
 export default function LicenseGate() {
   const [status, setStatus] = useState<LicenseStatus | null>(null);
   const [key, setKey] = useState("");
@@ -61,6 +68,15 @@ export default function LicenseGate() {
       window.removeEventListener("focus", refresh);
     };
   }, [refresh]);
+
+  // Settings → License opens this same popup on demand (owner
+  // Jan 1 2027) — even while the license is healthy and neither
+  // the lock screen nor the last-5-days banner is showing.
+  useEffect(() => {
+    const open = () => setRenewOpen(true);
+    window.addEventListener(OPEN_LICENSE_RENEWAL_EVENT, open);
+    return () => window.removeEventListener(OPEN_LICENSE_RENEWAL_EVENT, open);
+  }, []);
 
   if (!status) return null;
   const locked = status.locked;
@@ -152,10 +168,14 @@ export default function LicenseGate() {
           <p className="text-sm leading-relaxed text-[#5c4633]">
             {status.status === "clock"
               ? "This computer's date looks wrong. Please set the correct date and time, then reopen the POS. "
-              : expiryText
+              : locked && expiryText
                 ? `Your ${status.plan === "trial" ? "15-day trial" : "license"} ended on ${expiryText}. `
-                : ""}
-            Enter a renewal license key to continue.{" "}
+                : !locked && expiryText
+                  ? `Your ${status.plan === "trial" ? "15-day trial" : "license"} is active until ${expiryText}. `
+                  : ""}
+            {locked
+              ? "Enter a renewal license key to continue. "
+              : "Enter a renewal license key to extend it. "}
             <strong>Your shop data is safe — nothing is deleted.</strong>
           </p>
           <label className="block">

@@ -2255,7 +2255,14 @@ export async function createRetailSale(
           status: 400,
         };
       }
-      if (negativeStockMode === "warn" && input.negativeStockConfirmed !== true) {
+      if (
+        negativeStockMode === "warn" &&
+        // (269, owner Jan 1 2027) Popup OFF in Settings = the
+        // owner's standing Yes: no 409 confirm demand — the sale
+        // proceeds and the shortfall is recorded as usual.
+        counterSettings.retail_negative_stock_popup_enabled &&
+        input.negativeStockConfirmed !== true
+      ) {
         return {
           error: `Only ${carrier.available} in stock for "${productName}" — the bill needs ${required}. Confirm to sell anyway.`,
           status: 409,

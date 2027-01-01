@@ -45,6 +45,12 @@ export function negativeStockAddDecision(input: {
   alreadyInBillBaseQty: number;
   /** Base qty this add brings (qty × unit factor). */
   addBaseQty: number;
+  /** (269, owner Jan 1 2027) The owner's Settings switch for the
+   *  Yes/No popup. Absent = ON (today's behaviour). OFF turns an
+   *  "ask" into a straight "add" — the item lands directly and
+   *  the stock goes negative, no popup anywhere. Block mode is
+   *  not a popup and still refuses either way. */
+  popupEnabled?: boolean;
 }): NegativeStockAddDecision {
   const requiredMilli =
     Math.round(input.alreadyInBillBaseQty * 1000) +
@@ -61,10 +67,15 @@ export function negativeStockAddDecision(input: {
   if (input.addBaseQty <= 0 || shortfallMilli <= 0) {
     return { action: "add", ...base };
   }
-  return {
-    action: input.mode === "block" ? "refuse" : "ask",
-    ...base,
-  };
+  if (input.mode === "block") {
+    return { action: "refuse", ...base };
+  }
+  // Popup OFF (owner's Settings choice): the add lands directly,
+  // exactly as a Yes answer would — without the question.
+  if (input.popupEnabled === false) {
+    return { action: "add", ...base };
+  }
+  return { action: "ask", ...base };
 }
 
 /**

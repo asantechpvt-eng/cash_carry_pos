@@ -8,6 +8,7 @@
 //   retail_item_wise_salesperson_enabled boolean NOT NULL DEFAULT false (188, Candela D3/I3)
 //   retail_separate_line_per_scan      boolean NOT NULL DEFAULT false (190, Candela D13)
 //   retail_cashier_backdate_enabled    boolean NOT NULL DEFAULT true  (190, Candela O3)
+//   retail_negative_stock_popup_enabled boolean NOT NULL DEFAULT true (269, owner Jan 1 2027)
 //   (253/254 F8 scope column is dormant since owner Dec 20 press
 //    cycle: F8 once = selected item, F8 again = all items.)
 // Defaults preserve pre-T4/T5/T7 behaviour exactly: cashiers may
@@ -34,6 +35,7 @@ export interface RetailCounterSettings {
   retail_item_wise_salesperson_enabled: boolean;
   retail_separate_line_per_scan: boolean;
   retail_cashier_backdate_enabled: boolean;
+  retail_negative_stock_popup_enabled: boolean;
 }
 
 export interface RetailCounterSettingsRow {
@@ -44,6 +46,7 @@ export interface RetailCounterSettingsRow {
   retail_item_wise_salesperson_enabled?: boolean | null;
   retail_separate_line_per_scan?: boolean | null;
   retail_cashier_backdate_enabled?: boolean | null;
+  retail_negative_stock_popup_enabled?: boolean | null;
 }
 
 const UUID_RE =
@@ -66,6 +69,11 @@ export function resolveRetailCounterSettings(
     retail_item_wise_salesperson_enabled: row?.retail_item_wise_salesperson_enabled === true,
     retail_separate_line_per_scan: row?.retail_separate_line_per_scan === true,
     retail_cashier_backdate_enabled: row?.retail_cashier_backdate_enabled !== false,
+    // (269, owner Jan 1 2027) The out-of-stock Yes/No popup is the
+    // owner's own switch; absent column (pre-269 row) keeps the
+    // popup ON — today's behaviour.
+    retail_negative_stock_popup_enabled:
+      row?.retail_negative_stock_popup_enabled !== false,
   };
 }
 
@@ -150,6 +158,7 @@ export function parseRetailCounterPatch(
     ["retail_item_wise_salesperson_enabled", "retailItemWiseSalespersonEnabled", "retail_item_wise_salesperson_enabled"],
     ["retail_separate_line_per_scan", "retailSeparateLinePerScan", "retail_separate_line_per_scan"],
     ["retail_cashier_backdate_enabled", "retailCashierBackdateEnabled", "retail_cashier_backdate_enabled"],
+    ["retail_negative_stock_popup_enabled", "retailNegativeStockPopupEnabled", "retail_negative_stock_popup_enabled"],
   ];
   for (const [snake, camel, key] of boolFields) {
     const { present, value } = pick(body, snake, camel);

@@ -48,6 +48,10 @@ import {
   punchApprovalsCover,
 } from "@/lib/retail-negative-stock-popup";
 import {
+  isExactCodeLookup,
+  productNotFoundMessage,
+} from "@/lib/retail-product-not-found";
+import {
   MAX_COUNTER_NO,
   parseDeviceCounterNo,
   readDeviceCounterNo,
@@ -306,7 +310,6 @@ import {
   openCounterPopupLabels,
   recentBillsF9Blocked,
   resolveClassicKey,
-  retailBillToReceiptData,
   retailReceiptToReceiptData,
   shouldPayOnCashPaidEnd,
 } from "@/lib/retail-classic-print";
@@ -1564,6 +1567,11 @@ export default function CounterApp() {
     };
   } | null>(null);
   const negativeStockConfirmedRef = useRef(false);
+  // (Owner Jan 1 2027) Product-not-found popup: a submitted code
+  // (scan / typed Item ID) that exists nowhere in Products used
+  // to fail silently — now the popup names the code and says the
+  // item was not added. Holds the submitted code while open.
+  const [productNotFoundCode, setProductNotFoundCode] = useState<string | null>(null);
   // (Owner Dec 15, 2026) Cash-short block popup: cash kam par bill
   // End nahi hoga — "Payment short" popup WITH SOUND, short amount
   // saaf, KOI button nahi; Esc / click outside band, cashier cash
@@ -2857,7 +2865,7 @@ export default function CounterApp() {
   const [cardsVoidReason, setCardsVoidReason] = useState("");
   const [cardsVoidError, setCardsVoidError] = useState<string | null>(null);
   const [cardsVoidBusy, setCardsVoidBusy] = useState(false);
-  const printCurrentOrLastRef = useRef<() => void>(() => {});
+  const printLastRef = useRef<() => void>(() => {});
   const printStateRef = useRef({
     hasBill: false,
     hasLastReceipt: false,
@@ -3212,7 +3220,7 @@ export default function CounterApp() {
         }
         return;
       }
-      printCurrentOrLastRef.current();
+      printLastRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -3316,6 +3324,9 @@ export default function CounterApp() {
   useEscapeClose(cardsVoidTarget !== null, () => setCardsVoidTarget(null));
   useEscapeClose(negativeStockConfirm !== null, () =>
     setNegativeStockConfirm(null),
+  );
+  useEscapeClose(productNotFoundCode !== null, () =>
+    setProductNotFoundCode(null),
   );
   useEscapeClose(cashShortPopup !== null, closeCashShortPopup);
   // Price/cost + discount popup (owner Dec 16): focus OK par,
@@ -3870,6 +3881,8 @@ export default function CounterApp() {
         }
         const decision = negativeStockAddDecision({
           mode: counterSettingsRef.current.retail_negative_stock_mode,
+          popupEnabled:
+            counterSettingsRef.current.retail_negative_stock_popup_enabled,
           stockQty: product.stock_qty,
           alreadyInBillBaseQty: alreadyInBill,
           addBaseQty: qty * factor,
@@ -3893,6 +3906,23 @@ export default function CounterApp() {
             required: decision.required,
           });
           return;
+        }
+        // (269, owner Jan 1 2027) Popup OFF in Settings: a short
+        // add lands directly, exactly as a Yes would — record the
+        // same punch approval a Yes records, so the completion
+        // confirm stays silent for it too (one decision, not two).
+        if (
+          decision.action === "add" &&
+          decision.shortfall > 0 &&
+          counterSettingsRef.current.retail_negative_stock_popup_enabled ===
+            false
+        ) {
+          const prev =
+            punchApprovedNegativeRef.current.get(product.id) ?? 0;
+          punchApprovedNegativeRef.current.set(
+            product.id,
+            Math.max(prev, decision.required),
+          );
         }
       }
       // (Entry row, Nov 27) A custom price typed in the Classic
@@ -4440,8 +4470,12 @@ export default function CounterApp() {
     }
     // No exact barcode in the cache — resolve it server-side; a
     // name search stays in place when that finds nothing either.
+    // (Owner Jan 1 2027) A CODE that exists nowhere is no longer
+    // silent: the not-found popup names it. Names never popup —
+    // the dropdown already answers a name search.
     void addByCodeRemote(code, 1).then((added) => {
       if (added) setSearch("");
+      else if (isExactCodeLookup(code)) setProductNotFoundCode(code);
     });
   };
 
@@ -7723,8 +7757,19 @@ export default function CounterApp() {
     // from the locked batches and demands the same confirmation
     // flag). Block mode keeps today's server refusal; allow mode
     // never asks.
+    // (269, owner Jan 1 2027) Popup OFF in Settings = the owner's
+    // standing Yes: the completion confirm never appears — the
+    // confirmed flag rides the body exactly as "Sell anyway"
+    // would set it, and the server honours the same switch.
     if (
       counterSettings.retail_negative_stock_mode === "warn" &&
+      counterSettings.retail_negative_stock_popup_enabled === false
+    ) {
+      negativeStockConfirmedRef.current = true;
+    }
+    if (
+      counterSettings.retail_negative_stock_mode === "warn" &&
+      counterSettings.retail_negative_stock_popup_enabled !== false &&
       !negativeStockConfirmedRef.current
     ) {
       const requiredByProduct = new Map<string, number>();
@@ -8775,131 +8820,14 @@ export default function CounterApp() {
     setNotice("No bill to print yet — complete a sale first.");
   };
 
-  /** F10 with a bill in progress (Nov 2026; was F4 until Nov 30):
-   *  print the CURRENT bill
-   *  as an unpaid bill ("BILL — NOT A PAID RECEIPT"), built from the
-   *  live lines and preview totals. Direct print first; the browser
-   *  fallback prints the bill HTML through a hidden iframe — never
-   *  the armed slip, which is the last COMPLETED receipt and would
-   *  be the wrong document. */
-  const printCurrentBill = async () => {
-    if (lines.length === 0) return;
-    const data = retailBillToReceiptData({
-      // (193) The slip's own shop-name setting wins and prints
-      // small, like the completed receipt.
-      shopName: receiptSettings?.shopName ?? shopName ?? "AsanTech Retail POS",
-      shopNameSmall: receiptSettings?.shopName != null,
-      branchName:
-        branches.find((b) => b.id === branchId)?.name ?? null,
-      branchAddress:
-        branches.find((b) => b.id === branchId)?.address ?? null,
-      branchPhone: branches.find((b) => b.id === branchId)?.phone ?? null,
-      cashierName,
-      customerName: selectedCustomer?.name ?? (walkInName.trim() || null),
-      lines: [
-        ...lines.map((l, i) => ({
-          name: l.name,
-          unitName: l.unitName,
-          qty: l.qty,
-          unitPricePaisa: l.unitPricePaisa,
-          // (194, owner Dec 3) The in-progress bill prints the
-          // DISC. column too: total line discount (manual +
-          // scheme) and a fully-net TOTAL, like the completed
-          // slip.
-          // (owner Dec 6 ~17:18) Sign-aware for a return line:
-          // its manual Dis% rides lineMoney negative (magnitude
-          // is the discount) and its Default-Discount saving
-          // ADDS back to the negative total — DISC 10, TOTAL
-          // −440 on the printed bill, the grid's own figures.
-          discountPaisa:
-            Math.abs(lineMoney[i]?.discountPaisa ?? 0) +
-            (lineSchemeDiscountsPaisa[i] ?? 0),
-          lineTotalPaisa:
-            (lineMoney[i]?.totalPaisa ??
-              computeLineTotalPaisa(l.unitPricePaisa, l.qty)) +
-            (l.qty < 0
-              ? (lineSchemeDiscountsPaisa[i] ?? 0)
-              : -(lineSchemeDiscountsPaisa[i] ?? 0)),
-          // (188) The line's own SP Code on the in-progress bill.
-          salespersonCode: l.salespersonId
-            ? (salespersons.find((s) => s.id === l.salespersonId)?.code ??
-              salespersons.find((s) => s.id === l.salespersonId)?.name ??
-              null)
-            : null,
-        })),
-        // (Dec 9) Free units ride the in-progress bill at Rs 0
-        // with their scheme named, like the completed slip.
-        ...(schemeEval?.freeLines ?? []).map((f) => ({
-          name: `${lines.find((l) => l.productId === f.productId)?.name ?? "Item"} (Free — ${f.schemeName})`,
-          unitName: null,
-          qty: f.qty,
-          unitPricePaisa: 0,
-          discountPaisa: 0,
-          lineTotalPaisa: 0,
-          salespersonCode: null,
-        })),
-        // (189) Return lines ride the in-progress bill as
-        // negative lines, like the completed receipt.
-        ...returnLines.map((l) => ({
-          name: `${l.name} (Return)`,
-          unitName: l.unitName,
-          qty: -l.qty,
-          unitPricePaisa: l.unitPricePaisa,
-          lineTotalPaisa: -(
-            returnEstimate?.lines.find((r) => r.saleItemId === l.saleItemId)
-              ?.amountPaisa ?? 0
-          ),
-          salespersonCode: null,
-        })),
-      ],
-      subtotalPaisa: subtotal,
-      discountPaisa: totalDiscountPaisa + schemeDiscountPaisa + customerDiscountPaisa + couponDiscountPaisa + redeemPaisa,
-      // (Dec 9) YOU HAVE SAVED includes free-unit value.
-      savedPaisa: totalDiscountPaisa + schemeDiscountPaisa + customerDiscountPaisa + couponDiscountPaisa + redeemPaisa + schemeFreeValuePaisa,
-      // (194, owner Dec 3 ~21:51) The slip never names a
-      // scheme/Default Discount — the saving shows only in
-      // the DISC. column + ITEM LEVEL DISCOUNT total.
-      discountName: null,
-      taxPaisa: gst.enabled ? taxPreview.tax_paisa : 0,
-      taxRatePercent: gst.enabled ? gst.ratePercent : 0,
-      // (189) The bill's TOTAL is the net payable.
-      totalPaisa: netPayable,
-      returnsPaisa: returnTotalEstimate,
-      creditReversedPaisa: creditReversedEstimate,
-      cashRefundPaisa: cashRefundEstimate,
-      createdAt: new Date().toISOString(),
-      // (173, Candela C5) The in-progress bill prints honest: the
-      // adjustment, salesperson and notes the cashier typed.
-      adjustmentPaisa: receiptAdjustmentPaisa,
-      adjustmentNote: receiptAdjustmentNote.trim() || undefined,
-      salespersonName:
-        salespersons.find((s) => s.id === salespersonId)?.name ??
-        (salesperson.trim() ? salesperson.trim() : undefined),
-      note: checkoutNote.trim() || undefined,
-      additionalNote: additionalNote.trim() || undefined,
-    });
-    const sentTo = await tryDirectPrint(data, true);
-    if (sentTo) {
-      setNotice(`Bill sent to ${sentTo}.`);
-      return;
-    }
-    setNotice(
-      "Printer not connected — bill not printed. Connect the printer and try again.",
-    );
-  };
-
-  /** F4 (Nov 2026): the bill in progress prints; otherwise the last
-   *  receipt reprints — the same action as the Print Last button.
-   *  Plain function (not a callback) so the keyboard ref always
-   *  sees the current bill and receipt, like printLast. */
-  const printCurrentOrLast = () => {
-    if (lines.length > 0) {
-      void printCurrentBill();
-      return;
-    }
-    void printLast();
-  };
-  printCurrentOrLastRef.current = printCurrentOrLast;
+  /** Print Last (owner Jan 1 2027 — the Dec 30 usool, restored):
+   *  ALWAYS the last COMPLETED bill, cart full or empty. The old
+   *  dual action (F10/Print Last printing the in-progress cart as
+   *  an unpaid bill) is gone — an unfinished, unsaved cart is
+   *  never printed by Print Last. Plain function (not a callback)
+   *  so the keyboard ref always sees the current receipt, like
+   *  printLast itself. */
+  printLastRef.current = printLast;
 
   /** Classic rail tender chips (batch (a)): the enabled checkout
    *  tenders, rendered as chips in ClassicCounterView — Udhaar
@@ -9523,6 +9451,7 @@ export default function CounterApp() {
           onSearchChange={setSearch}
           onEntrySubmit={onEntrySubmit}
           onEntrySubmitRemote={onEntrySubmitRemote}
+          onProductNotFound={(code) => setProductNotFoundCode(code)}
           onEntryLookupRemote={lookupByCodeRemote}
           onSearchProducts={searchCounterProducts}
           products={products}
@@ -9653,7 +9582,7 @@ export default function CounterApp() {
           onReprintSale={reprintSale}
           onA4Sale={openA4ForSale}
           onA4Last={openA4ForLast}
-          onPrintLast={printCurrentOrLast}
+          onPrintLast={printLast}
           canPrintLast={lastReceipt !== null || recentSales.length > 0}
           invoicePrinter={invoicePrinter}
           labelPrinter={labelPrinter}
@@ -11871,6 +11800,75 @@ export default function CounterApp() {
           No/Esc/× adds nothing. Yes is the first button so the
           popup opens with it focused: Enter = Yes, arrows move
           to No, Esc = No. */}
+      {/* (Owner Jan 1 2027) Product-not-found popup: a submitted
+          code that exists nowhere in Products. Information only —
+          no quick-add (owner has not approved one). OK / Esc /
+          click outside closes it and the cursor returns to the
+          search box, scanner-ready. */}
+      {productNotFoundCode !== null && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4 am-overlay"
+          role="alertdialog"
+          aria-modal="true"
+          aria-label="Product not found"
+          onClick={() => setProductNotFoundCode(null)}
+        >
+          <div
+            className="w-[min(420px,94vw)] overflow-hidden rounded-2xl border border-line bg-panel shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 bg-gradient-to-r from-[#b08d57] to-[#9c554d] px-5 py-4 text-white">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/20">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-6 w-6"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 3 2.5 20h19L12 3z" />
+                  <path d="M12 10v4" />
+                  <path d="M12 17.5h.01" />
+                </svg>
+              </span>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-base font-extrabold leading-tight">
+                  Product not found
+                </h2>
+                <p className="truncate text-xs font-semibold text-white/85">
+                  Code {productNotFoundCode}
+                </p>
+              </div>
+              <DialogCloseButton
+                onClose={() => setProductNotFoundCode(null)}
+                label="Close product not found"
+              />
+            </div>
+            <div className="px-5 py-4">
+              <p className="text-sm text-ink2">
+                {productNotFoundMessage(productNotFoundCode)}
+              </p>
+              <div className="mt-4 flex gap-2">
+                <button
+                  type="button"
+                  autoFocus
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#9c4a44] px-4 py-3 text-sm font-extrabold text-white shadow-sm ring-1 ring-[#bfa06f]/60 transition hover:bg-[#8a4038] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#9c4a44]/40"
+                  onClick={() => {
+                    setProductNotFoundCode(null);
+                    requestAnimationFrame(() => searchRef.current?.focus());
+                  }}
+                >
+                  OK
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {pendingNegativeAdd && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4 am-overlay"

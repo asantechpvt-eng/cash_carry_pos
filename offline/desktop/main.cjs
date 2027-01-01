@@ -46,7 +46,7 @@ const { ARROW_VALUE, BUSY_SLOTS, WATCHDOG_INTERVAL_MS, cursorSchemePlan, regAddA
 const { REASSERT_INTERVAL_MS, cursorReassertPoint } = require("./cursor-guard.cjs");
 const { tasklistShowsPos, runCapture, delay } = require("./process-run.cjs");
 const { pickMainReady } = require("./main-ready.cjs");
-const { createTabs, addTab, switchTab, setTabUserName, requestCloseTab, partitionFor } = require("./tabs.cjs");
+const { createTabs, addTab, switchTab, setTabUserName, requestCloseTab, partitionFor, quitReleasePlan } = require("./tabs.cjs");
 const { PRIMARY_TAB_ID, tabBarModel } = require("./tabs.cjs");
 const { computeTabLayout, tabBarHtml, tabHandleHtml } = require("./tab-bar-layout.cjs");
 const {
@@ -1195,7 +1195,27 @@ function showActiveTab(host) {
     try { view.setVisible(id === host.state.activeId); } catch { /* view gone */ }
   }
   layoutTabHost(host);
+  raiseTabChrome(host);
   pushTabState(host);
+}
+
+// The tab chrome (full bar + collapsed handle) belongs to the
+// whole app, never to one tab's page (owner Jan 1 2027, item
+// 5): it must stay on top of EVERY tab view, whichever tab is
+// active. Child views paint in add order — a tab view added
+// after the chrome would cover the collapsed handle, and with
+// it the only road back to the Server tab. Re-adding the two
+// chrome views lifts them back to the top; their pages and
+// state are untouched by the move.
+function raiseTabChrome(host) {
+  if (!host || host.win.isDestroyed()) return;
+  for (const chrome of [host.bar, host.handle]) {
+    if (!chrome) continue;
+    try {
+      host.win.contentView.removeChildView(chrome);
+      host.win.contentView.addChildView(chrome);
+    } catch { /* chrome gone */ }
+  }
 }
 
 function layoutTabHost(host) {
@@ -1351,18 +1371,29 @@ async function releaseTabSession(tabId) {
   } catch { /* best-effort: the presence window ages any leftover out */ }
 }
 
-/** Release every tab session this window ever held (app quit). */
+/** Release every tab session this window ever held (app quit)
+ *  — except the one the quit plan keeps (owner Jan 1 2027, item
+ *  5): on the main computer the Server tab's sign-in is
+ *  REMEMBERED on this machine, so the software opens with the
+ *  Server tab already signed in. Its session is never released
+ *  here and its partition cookies stay on disk; an explicit
+ *  Logout inside that tab still ends it at once. Every other
+ *  tab — and every tab on a counter — releases as before, so no
+ *  account is stranded as "connected" behind a closed app. */
 async function releaseAllTabSessions() {
   const ids = new Set([PRIMARY_TAB_ID]);
+  const keep = new Set();
   try {
     const state = tabHost?.state;
     if (state) {
       for (const t of state.tabs ?? []) ids.add(t.id);
       for (let id = PRIMARY_TAB_ID + 1; id < (state.nextId ?? PRIMARY_TAB_ID + 1); id++) ids.add(id);
+      for (const id of quitReleasePlan(state).keep) keep.add(id);
     }
   } catch { /* primary only */ }
+  const release = [...ids].filter((id) => !keep.has(id));
   await Promise.race([
-    Promise.all([...ids].map((id) => releaseTabSession(id))),
+    Promise.all(release.map((id) => releaseTabSession(id))),
     new Promise((resolve) => setTimeout(resolve, 2500)),
   ]);
 }
@@ -4438,6 +4469,9 @@ if (!app.requestSingleInstanceLock()) {
     // na reh jaye. Release ke liye app server zinda chahiye,
     // is liye stopAll is ke BAAD chalta hai; quit ek dafa
     // rok kar release mukammal karke dobara bulaya jata hai.
+    // (Jan 1 2027, item 5: MAIN par Server tab is se bahir
+    // hai — us ki sign-in is machine par yaad rehti hai,
+    // dekho releaseAllTabSessions / quitReleasePlan.)
     if (!sessionReleaseDone) {
       sessionReleaseDone = true;
       event.preventDefault();

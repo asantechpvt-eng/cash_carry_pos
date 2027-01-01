@@ -111,8 +111,8 @@ const KEY_BASE = {
   hasRecentSale: true,
 };
 
-test("F10 with a bill in progress prints the current bill (Nov 30: print moved off F4)", () => {
-  assert.equal(resolveClassicKey({ ...KEY_BASE, key: "F10" }), "print-current");
+test("F10 with a bill in progress still prints the LAST COMPLETED bill (owner Jan 1 2027: Print Last never prints the unfinished cart — the Dec 30 usool)", () => {
+  assert.equal(resolveClassicKey({ ...KEY_BASE, key: "F10" }), "print-last");
 });
 
 test("F10 with no bill reprints the last receipt", () => {
@@ -137,6 +137,18 @@ test("F10 with nothing to print does nothing; F10 is Classic-only", () => {
       ...KEY_BASE,
       key: "F10",
       hasBill: false,
+      hasLastReceipt: false,
+      hasRecentSale: false,
+    }),
+    null,
+  );
+  // A cart in progress is NOT something to print: bill full,
+  // nothing completed yet -> Print Last does nothing at all.
+  assert.equal(
+    resolveClassicKey({
+      ...KEY_BASE,
+      key: "F10",
+      hasBill: true,
       hasLastReceipt: false,
       hasRecentSale: false,
     }),
@@ -466,14 +478,15 @@ test("Alt+L opens the Product List in Classic — and nothing else moved (Dec 1,
 });
 
 test("Alt+P is Print Last — the exact F10 action, F10 kept as twin (Nov 30)", () => {
-  // With a bill in progress -> print the current bill.
+  // With a bill in progress -> STILL the last completed bill
+  // (owner Jan 1 2027: the unfinished cart never prints).
   assert.equal(
     resolveClassicKey({ ...KEY_BASE, key: "p", alt: true }),
-    "print-current",
+    "print-last",
   );
   assert.equal(
     resolveClassicKey({ ...KEY_BASE, key: "P", alt: true }),
-    "print-current",
+    "print-last",
   );
   // No bill -> reprint the last receipt (same as F10).
   assert.equal(
@@ -535,10 +548,10 @@ test("Alt+P is Print Last — the exact F10 action, F10 kept as twin (Nov 30)", 
       alt: true,
       typingInField: true,
     }),
-    "print-current",
+    "print-last",
   );
   // F10 still resolves identically (the twin).
-  assert.equal(resolveClassicKey({ ...KEY_BASE, key: "F10" }), "print-current");
+  assert.equal(resolveClassicKey({ ...KEY_BASE, key: "F10" }), "print-last");
   assert.equal(
     resolveClassicKey({ ...KEY_BASE, key: "F10", hasBill: false }),
     "print-last",
@@ -1358,7 +1371,7 @@ test("parity: every Classic key resolves identically in Cards", () => {
     ["F6", "toggle-cost"],
     ["F7", "toggle-rate"],
     ["F8", "toggle-profit"],
-    ["F10", "print-current"],
+    ["F10", "print-last"],
     ["F12", "toggle-print"],
     ["End", "open-checkout"],
     ["Home", "delete-row-prompt"],
@@ -1393,7 +1406,7 @@ test("parity: Alt combos resolve identically in Cards", () => {
   );
   assert.equal(
     resolveClassicKey({ ...CARDS_BASE, key: "p", alt: true }),
-    "print-current",
+    "print-last",
   );
   assert.equal(
     resolveClassicKey({ ...CARDS_BASE, key: "m", alt: true }),
@@ -1638,8 +1651,7 @@ test("popup guard: direct shortcuts stand down behind any popup", () => {
     "cycle-payment-mode", // F1 / Alt+M
     "toggle-rate", // F7
     "toggle-print", // F12
-    "print-current", // Alt+P / F10
-    "print-last",
+    "print-last", // Alt+P / F10
     "focus-customer", // F4
     "focus-entry", // F2
     "toggle-cost", // F6

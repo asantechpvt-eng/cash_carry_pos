@@ -150,6 +150,30 @@ function closeNeedsWarning(state, tabId) {
   return !!tab && tab.primary === true && state.role === "main";
 }
 
+/** Which tab sessions the app releases when it QUITS, and which
+ *  it keeps (owner Jan 1 2027, item 5). Quitting must never
+ *  strand an account as "connected", so every tab's sign-in is
+ *  released — EXCEPT the Server tab on the main computer: the
+ *  Server ID's login is remembered on that machine (its session
+ *  is the long 30-day one — see the login route), so the Server
+ *  tab is found signed in when the software opens again. An
+ *  explicit Logout inside the Server tab still ends it at once
+ *  (the logout route clears that tab's own cookie) — quitting
+ *  the app and logging out are different acts, and only the
+ *  window's X (or Exit) ever closes the software. A counter
+ *  keeps the plain rule: every tab releases at quit.
+ *  Returns { release: number[], keep: number[] } of tab ids. */
+function quitReleasePlan(state) {
+  const ids = (state?.tabs ?? []).map((tab) => tab.id);
+  if (state?.role === "main") {
+    return {
+      release: ids.filter((id) => id !== PRIMARY_TAB_ID),
+      keep: ids.filter((id) => id === PRIMARY_TAB_ID),
+    };
+  }
+  return { release: ids, keep: [] };
+}
+
 module.exports = {
   PRIMARY_TAB_ID,
   partitionFor,
@@ -163,4 +187,5 @@ module.exports = {
   setTabUserName,
   requestCloseTab,
   closeNeedsWarning,
+  quitReleasePlan,
 };

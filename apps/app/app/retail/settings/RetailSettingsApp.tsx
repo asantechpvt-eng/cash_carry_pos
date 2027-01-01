@@ -23,6 +23,7 @@ import { api, apiDelete, apiGet, apiPatch, apiPost, apiPostLong } from "@/lib/cl
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import HoursEditor from "../../components/HoursEditor";
+import { OPEN_LICENSE_RENEWAL_EVENT } from "../../components/LicenseGate";
 import ColorSchemeCard from "./ColorSchemeCard";
 import { SettingsCard, SettingsOpenContext } from "./SettingsCard";
 import { canChangeBranch } from "@/lib/retail-permissions-core";
@@ -783,6 +784,7 @@ function CounterBehaviourCard() {
   const [busy, setBusy] = useState(false);
   const [cashierPriceEdit, setCashierPriceEdit] = useState(true);
   const [negativeStockMode, setNegativeStockMode] = useState<NegativeStockMode>("block");
+  const [negativeStockPopup, setNegativeStockPopup] = useState(true);
   const [autoHoldOnNew, setAutoHoldOnNew] = useState(false);
   const [defaultSalespersonId, setDefaultSalespersonId] = useState<string>("");
   const [itemWiseSalesperson, setItemWiseSalesperson] = useState(false);
@@ -796,6 +798,7 @@ function CounterBehaviourCard() {
   const apply = useCallback((s: RetailCounterSettings) => {
     setCashierPriceEdit(s.retail_cashier_price_edit_enabled);
     setNegativeStockMode(s.retail_negative_stock_mode);
+    setNegativeStockPopup(s.retail_negative_stock_popup_enabled);
     setAutoHoldOnNew(s.retail_auto_hold_on_new_enabled);
     setDefaultSalespersonId(s.retail_default_salesperson_id ?? "");
     setItemWiseSalesperson(s.retail_item_wise_salesperson_enabled);
@@ -833,6 +836,7 @@ function CounterBehaviourCard() {
         body: JSON.stringify({
           retailCashierPriceEditEnabled: cashierPriceEdit,
           retailNegativeStockMode: negativeStockMode,
+          retailNegativeStockPopupEnabled: negativeStockPopup,
           retailAutoHoldOnNewEnabled: autoHoldOnNew,
           retailDefaultSalespersonId: defaultSalespersonId === "" ? null : defaultSalespersonId,
           retailItemWiseSalespersonEnabled: itemWiseSalesperson,
@@ -891,6 +895,13 @@ function CounterBehaviourCard() {
               <span>
                 Cashier can back-date sales
                 <span className="block text-xs text-muted">When on, a cashier may pick an earlier sale date at checkout (for example, a bill punched the next morning). When off, only the owner and supervisor can back-date — the cashier&apos;s date is locked to today and the server refuses an earlier date.</span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-sm text-ink2">
+              <input type="checkbox" className="mt-0.5" checked={negativeStockPopup} onChange={(e) => setNegativeStockPopup(e.target.checked)} aria-label="Out-of-stock popup" />
+              <span>
+                Out-of-stock popup
+                <span className="block text-xs text-muted">When on, punching an item whose stock is short first asks Yes/No (the &quot;When stock is short&quot; mode below decides the rest). When off, the item is added straight away with no popup and the stock goes negative until the next goods arrive. Block mode still refuses the item either way.</span>
               </span>
             </label>
           </div>
@@ -3283,6 +3294,86 @@ function OfflineSyncCard() {
 }
 
 
+/** License (owner Jan 1 2027, item 1) — Settings' always-there
+ *  renewal door for the MAIN computer: the current license state
+ *  and this machine's code, with a Renew license button that
+ *  opens the LicenseGate renewal popup (the same machine code,
+ *  key box and Activate — never a second copy). Desktop app
+ *  only and MAIN only: on live web there is no license bridge,
+ *  and a counter uses the main computer's license, so neither
+ *  ever shows this card. The last-5-days bottom banner in
+ *  LicenseGate stays exactly as it was. */
+interface LicenseCardStatus {
+  status: string;
+  plan: string | null;
+  expiresAt: number | null;
+  daysLeft: number | null;
+  machineCode?: string;
+}
+interface LicenseCardBridge {
+  licenseStatus: () => Promise<LicenseCardStatus>;
+  syncStatus?: () => Promise<{ role?: string } | null>;
+}
+function LicenseCard() {
+  const [status, setStatus] = useState<LicenseCardStatus | null>(null);
+  const [isMain, setIsMain] = useState(false);
+  const load = useCallback(async () => {
+    const b = (window as unknown as { offlineApp?: LicenseCardBridge }).offlineApp;
+    if (!b?.licenseStatus) return;
+    try {
+      const s = await b.licenseStatus();
+      let main = true;
+      if (b.syncStatus) {
+        try {
+          const info = await b.syncStatus();
+          if (info?.role === "counter") main = false;
+        } catch { /* role unreadable: keep the card */ }
+      }
+      setStatus(s);
+      setIsMain(main);
+    } catch { /* card stays quiet */ }
+  }, []);
+  useEffect(() => {
+    void load();
+    const onFocus = () => void load();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [load]);
+  if (!status || !isMain) return null;
+  const expiryText = status.expiresAt
+    ? new Date(status.expiresAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+    : null;
+  return (
+    <SettingsCard id="license" title="License" summary="This main computer's license and renewal">
+      <div className="space-y-3 text-sm">
+        <div>
+          <span className="font-semibold">Status: </span>
+          {status.status === "clock"
+            ? "Please check this computer's date and time."
+            : `${status.plan === "trial" ? "Trial" : "Licensed"}${expiryText ? ` — ${status.status === "expired" ? "ended" : "active until"} ${expiryText}` : ""}${typeof status.daysLeft === "number" && status.status !== "expired" ? ` (${status.daysLeft} day${status.daysLeft === 1 ? "" : "s"} left)` : ""}`}
+        </div>
+        {status.machineCode ? (
+          <div>
+            <span className="font-semibold">Machine code: </span>
+            <span className="font-mono">{status.machineCode}</span>
+          </div>
+        ) : null}
+        <p>
+          Renew or extend this main computer&apos;s license here at any time.
+          Counters use this computer&apos;s license — no key is entered on a counter.
+        </p>
+        <button
+          type="button"
+          className="rounded-md border border-amber-400 px-3 py-1.5 font-bold text-amber-700 hover:bg-amber-50"
+          onClick={() => window.dispatchEvent(new Event(OPEN_LICENSE_RENEWAL_EVENT))}
+        >
+          Renew license
+        </button>
+      </div>
+    </SettingsCard>
+  );
+}
+
 /** Branch change (owner FINAL Dec 16, 2026): branch change sirf
  *  Settings se, owner by default (Change branch tick grants a
  *  role). Header/till branch is display only, one place. */
@@ -3782,6 +3873,10 @@ export default function RetailSettingsApp() {
 
       <div id="settings-offline-sync" className="scroll-mt-24">
       <OfflineSyncCard />
+      </div>
+
+      <div id="settings-license" className="scroll-mt-24">
+      <LicenseCard />
       </div>
 
       <div id="settings-data-reset" className="scroll-mt-24">

@@ -155,15 +155,24 @@ export async function POST(req: Request) {
     );
   }
 
+  // (Owner Jan 1 2027, item 5) The Server account is a machine
+  // account, not a person: its sign-in is always the long
+  // (30-day) remembered one, whatever the form sent, so the
+  // Server tab on the main computer is found already signed in
+  // when the software opens — the tab remembers its login on
+  // that machine alone. Every other account keeps the form's
+  // own remember choice exactly as before.
+  const effectiveRemember = remember || isServerAccount;
+
   const token = await createSessionToken({
     userId: user.user_id,
     tenantId: user.tenant_id,
     role,
     sessionId,
-    remember,
+    remember: effectiveRemember,
     serverAccount: isServerAccount,
   });
-  await setSessionCookie(token, remember);
+  await setSessionCookie(token, effectiveRemember);
   return NextResponse.json({
     ok: true,
     tenantId: user.tenant_id,

@@ -181,3 +181,54 @@ test("punchApprovalsCover: approved shortfall does not double-ask", () => {
   // No shortfalls: trivially covered.
   assert.equal(punchApprovalsCover(approvals, []), true);
 });
+
+test("popup OFF (owner Jan 1 2027): a short add lands directly in warn and allow, shortfall still measured", () => {
+  for (const mode of ["warn", "allow"] as const) {
+    const d = negativeStockAddDecision({
+      mode,
+      stockQty: 0,
+      alreadyInBillBaseQty: 0,
+      addBaseQty: 2,
+      popupEnabled: false,
+    });
+    assert.equal(d.action, "add", mode);
+    assert.equal(d.shortfall, 2, mode);
+    assert.equal(d.required, 2, mode);
+  }
+});
+
+test("popup OFF: block mode still refuses — block is not a popup", () => {
+  const d = negativeStockAddDecision({
+    mode: "block",
+    stockQty: 0,
+    alreadyInBillBaseQty: 0,
+    addBaseQty: 1,
+    popupEnabled: false,
+  });
+  assert.equal(d.action, "refuse");
+});
+
+test("popup ON or absent: today's behaviour is unchanged (short add asks)", () => {
+  for (const popupEnabled of [true, undefined] as const) {
+    const d = negativeStockAddDecision({
+      mode: "warn",
+      stockQty: 1,
+      alreadyInBillBaseQty: 0,
+      addBaseQty: 3,
+      popupEnabled,
+    });
+    assert.equal(d.action, "ask", String(popupEnabled));
+  }
+});
+
+test("popup OFF with enough stock: plain add, no shortfall", () => {
+  const d = negativeStockAddDecision({
+    mode: "warn",
+    stockQty: 10,
+    alreadyInBillBaseQty: 0,
+    addBaseQty: 3,
+    popupEnabled: false,
+  });
+  assert.equal(d.action, "add");
+  assert.equal(d.shortfall, 0);
+});

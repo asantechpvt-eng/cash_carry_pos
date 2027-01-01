@@ -126,6 +126,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { tillLabel } from "@/lib/retail-device-counter";
 import { filterRetailProductSearch } from "@/lib/retail-product-search";
+import { isExactCodeLookup } from "@/lib/retail-product-not-found";
 import { nextInvoiceLabel } from "@/lib/retail-next-invoice";
 import type { F8ProfitMode } from "@/lib/retail-f8-profit-cycle";
 import { useRouter } from "next/navigation";
@@ -277,6 +278,12 @@ interface ClassicCounterViewProps {
     qty: number,
     priceOverridePaisa?: number | null,
   ) => Promise<boolean>;
+  /** (Owner Jan 1 2027) A submitted CODE that exists nowhere in
+   *  Products: the parent shows the Product-not-found popup
+   *  instead of the inline no-match line, so an unregistered
+   *  product is never a silent fail. Only exact code lookups
+   *  (digits) are reported — name misses keep the inline line. */
+  onProductNotFound?: (code: string) => void;
   /** (Dec 8 ~19:45, owner Wholesale F7 flow) Lookup-only remote
    *  resolve for a code the counter has never fetched: returns
    *  the product/unit (and the parsed weight for a scale
@@ -1036,6 +1043,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     onSearchChange,
     onEntrySubmit,
     onEntrySubmitRemote,
+    onProductNotFound,
     onEntryLookupRemote,
     onSearchProducts,
     products,
@@ -1838,6 +1846,10 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
       void onEntryLookupRemote(code).then((hit) => {
         if (hit) {
           pickEntry(hit.product, hit.unit, code, hit.qty);
+        } else if (isExactCodeLookup(code) && onProductNotFound) {
+          // (Owner Jan 1 2027) An unregistered CODE gets the
+          // Product-not-found popup, not the inline line.
+          onProductNotFound(code);
         } else {
           setEntryError(
             `No items match "${code}" — check the spelling or try a code.`,
@@ -1863,6 +1875,12 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
         // (Dec 3 ~18:22) Scale add: cursor on the search bar,
         // ready for the next scan — never the entry QTY.
         entryRef.current?.focus();
+        return;
+      }
+      if (isExactCodeLookup(code) && onProductNotFound) {
+        // (Owner Jan 1 2027) An unregistered CODE gets the
+        // Product-not-found popup, not the inline line.
+        onProductNotFound(code);
         return;
       }
       setEntryError(
@@ -5612,7 +5630,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           <button type="button" className={barBtn} onClick={openPrinterPanel} aria-pressed={openPanel === "printer"} title="Show the configured printers and their status">
             Ready Printer
           </button>
-          <button type="button" className={barBtn} disabled={!canPrintLast} onClick={onPrintLast} title="Print the current bill, or reprint the last receipt (F10 / Alt+P)">
+          <button type="button" className={barBtn} disabled={!canPrintLast} onClick={onPrintLast} title="Reprint the last completed bill (F10 / Alt+P)">
             Print Last{" "}
             {/* F10 hint hides below 1700px: the strip must
                 stay one line at laptop widths. Title keeps
