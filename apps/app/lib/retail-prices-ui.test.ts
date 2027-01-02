@@ -264,7 +264,8 @@ test("updates chunk at the API's 200 cap", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Inline row edit — one product, saved on Enter / Save.
+// Inline row edit — one product. Enter walks Retail → Wholesale →
+// Default Discount and saves only on the last field (or Save).
 // ---------------------------------------------------------------------------
 
 const ROW = {
@@ -354,6 +355,26 @@ test("page pins: one-click Update, no review step, every new control present", (
     "a row save posts exactly one product's update",
   );
   assert.ok(src.includes("chunkUpdates(updates)"), "bulk applies in API-sized chunks");
+});
+
+test("row Enter flow pins: Enter walks the fields, saves only on the last field", () => {
+  const src = read("../app/retail/prices/PricesApp.tsx");
+  assert.ok(
+    src.includes("wholesaleRef.current?.focus()"),
+    "Retail Enter moves focus to the Wholesale field",
+  );
+  assert.ok(
+    src.includes("discountRef.current?.focus()"),
+    "Wholesale Enter moves focus to the Default Discount field",
+  );
+  // Exactly one Enter handler in the file may save: the discount
+  // field's. The Save button calls save() through onClick, which is
+  // a different source shape and does not match this count.
+  assert.equal(
+    src.split("void save();").length - 1,
+    1,
+    "only the last field's Enter saves the row",
+  );
 });
 
 test("server pins: the Rs 0 filter and the discount write use the standing paths", () => {

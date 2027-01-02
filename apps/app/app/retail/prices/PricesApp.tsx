@@ -4,9 +4,11 @@
 // (owner Jan 2, 2027, page made easy + fast) One click does the
 // work: the top form's Update button applies the chosen prices to
 // every selected product at once, and each product row also edits
-// its own retail / wholesale / Default Discount inline — Enter or
-// the row's Save button writes that product straight away. There
-// is no review step: the rows themselves show the new values.
+// its own retail / wholesale / Default Discount inline — Enter
+// walks the row's fields (Retail → Wholesale → Default Discount)
+// and Enter on the last field, or the row's Save button, writes
+// that product straight away. There is no review step: the rows
+// themselves show the new values.
 //
 // Three ways to work out the prices, chosen in the form:
 //   Set price      — type the new retail and/or wholesale price.
@@ -20,7 +22,7 @@
 // on this screen states plainly that prices apply to all branches
 // immediately — there is no per-branch price to promise instead.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
@@ -629,13 +631,16 @@ export default function PricesApp() {
   );
 }
 
-/** One product row with its prices editable in place. Typing a new
- *  retail / wholesale / Default Discount and pressing Enter (or
- *  the row's Save button) writes THIS product at once through the
- *  bulk endpoint — no other product is touched. The discount field
- *  opens with the standing discount; clearing it keeps that
- *  discount (this screen never clears one). A retail price under
- *  the cost marks the row in red — a warning only. */
+/** One product row with its prices editable in place. Enter walks
+ *  the row's fields — Retail → Wholesale → Default Discount — and
+ *  only Enter on the Default Discount field (or the row's Save
+ *  button) writes THIS product at once through the bulk endpoint;
+ *  no other product is touched. (Jan 2, 2027, owner: Enter must
+ *  move to the next field, save only at the end — Enter on Retail
+ *  was saving the half-typed row.) The discount field opens with
+ *  the standing discount; clearing it keeps that discount (this
+ *  screen never clears one). A retail price under the cost marks
+ *  the row in red — a warning only. */
 function ProductRowEditor({
   p,
   checked,
@@ -657,6 +662,10 @@ function ProductRowEditor({
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [rowError, setRowError] = useState<string | null>(null);
+  // Enter-flow targets: Retail Enter lands on Wholesale, Wholesale
+  // Enter lands on the Default Discount amount.
+  const wholesaleRef = useRef<HTMLInputElement>(null);
+  const discountRef = useRef<HTMLInputElement>(null);
 
   // Fresh server values (after any save / reload) re-open the
   // editor with what is actually stored.
@@ -739,8 +748,10 @@ function ProductRowEditor({
           onChange={(e) => setRetailRaw(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
+              // Enter walks to the next field — never saves here.
               e.preventDefault();
-              void save();
+              wholesaleRef.current?.focus();
+              wholesaleRef.current?.select();
             }
           }}
           className={`${cellInputCls} ${belowCost ? "border-red-400/60" : ""}`}
@@ -763,13 +774,16 @@ function ProductRowEditor({
       </td>
       <td className={tdNumCls}>
         <input
+          ref={wholesaleRef}
           inputMode="decimal"
           value={wholesaleRaw}
           onChange={(e) => setWholesaleRaw(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
+              // Enter walks to the next field — never saves here.
               e.preventDefault();
-              void save();
+              discountRef.current?.focus();
+              discountRef.current?.select();
             }
           }}
           className={`${cellInputCls}`}
@@ -788,11 +802,13 @@ function ProductRowEditor({
             <option value="percent">%</option>
           </select>
           <input
+            ref={discountRef}
             inputMode="decimal"
             value={discountRaw}
             onChange={(e) => setDiscountRaw(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
+                // The last field: Enter saves the row.
                 e.preventDefault();
                 void save();
               }
