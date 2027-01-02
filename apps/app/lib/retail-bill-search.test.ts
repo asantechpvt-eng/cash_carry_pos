@@ -62,13 +62,13 @@ test("saleSearchClauses: hex transaction ID matches the bill ref prefix only", (
   assert.deepEqual(values, ["AAAAAAAA"]);
 });
 
-test("saleSearchClauses: numeric transaction ID also matches the counter number", () => {
+test("saleSearchClauses: numeric transaction ID matches the counter number exactly, never the UUID prefix", () => {
   const { values, push } = pushRecorder();
   const clauses = saleSearchClauses(push, "retail_sales", { txn: "569930" });
   assert.equal(clauses.length, 1);
-  assert.match(clauses[0], /replace\(retail_sales\.id::text, '-', ''\) ILIKE \$1 \|\| '%'/);
-  assert.match(clauses[0], /OR retail_sales\.counter_no = \$2/);
-  assert.deepEqual(values, ["569930", 569930]);
+  assert.doesNotMatch(clauses[0], /id::text/);
+  assert.match(clauses[0], /retail_sales\.counter_no = \$1/);
+  assert.deepEqual(values, [569930]);
 });
 
 test("saleSearchClauses: a typed slip number finds the bill by invoice_no / printed_invoice_no (Dec 30)", () => {
@@ -78,9 +78,44 @@ test("saleSearchClauses: a typed slip number finds the bill by invoice_no / prin
   const { values, push } = pushRecorder();
   const clauses = saleSearchClauses(push, "s", { txn: "105" });
   assert.equal(clauses.length, 1);
-  assert.match(clauses[0], /OR s\.invoice_no = \$2/);
-  assert.match(clauses[0], /OR s\.printed_invoice_no = \$2/);
-  assert.deepEqual(values, ["105", 105]);
+  assert.match(clauses[0], /OR s\.invoice_no = \$1/);
+  assert.match(clauses[0], /OR s\.printed_invoice_no = \$1/);
+  assert.deepEqual(values, [105]);
+});
+
+test("saleSearchClauses: searching 35 finds bill 35 only — no UUID-prefix strays (owner, Jan 2 2027)", () => {
+  // Owner's report: Transaction ID 35 also surfaced bills 101
+  // and 165 because their internal UUIDs start with "35". A
+  // typed number is a slip number: exact counter / invoice /
+  // printed-invoice matches only, no id-prefix term at all.
+  const { values, push } = pushRecorder();
+  const clauses = saleSearchClauses(push, "s", { txn: "35" });
+  assert.equal(clauses.length, 1);
+  assert.doesNotMatch(clauses[0], /id::text/);
+  assert.doesNotMatch(clauses[0], /ILIKE/);
+  assert.match(clauses[0], /s\.counter_no = \$1 OR s\.invoice_no = \$1 OR s\.printed_invoice_no = \$1/);
+  assert.deepEqual(values, [35]);
+});
+
+test("saleSearchClauses: searching 165 finds bill 165 only (owner, Jan 2 2027)", () => {
+  const { values, push } = pushRecorder();
+  const clauses = saleSearchClauses(push, "s", { txn: "165" });
+  assert.equal(clauses.length, 1);
+  assert.doesNotMatch(clauses[0], /id::text/);
+  assert.match(clauses[0], /s\.counter_no = \$1 OR s\.invoice_no = \$1 OR s\.printed_invoice_no = \$1/);
+  assert.deepEqual(values, [165]);
+});
+
+test("saleSearchClauses: an 8-character transaction reference still finds its bill by id prefix", () => {
+  // The short ref printed on the slip (first 8 of the bill id)
+  // is alphanumeric/hex, not a bare number: the id-prefix match
+  // keeps working exactly as before.
+  const { values, push } = pushRecorder();
+  const clauses = saleSearchClauses(push, "s", { txn: "50A87A94" });
+  assert.equal(clauses.length, 1);
+  assert.match(clauses[0], /replace\(s\.id::text, '-', ''\) ILIKE \$1 \|\| '%'/);
+  assert.doesNotMatch(clauses[0], /counter_no/);
+  assert.deepEqual(values, ["50A87A94"]);
 });
 
 test("saleSearchClauses: item ID and item name filters are EXISTS contains-matches", () => {

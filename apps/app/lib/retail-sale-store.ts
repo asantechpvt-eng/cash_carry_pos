@@ -3244,18 +3244,26 @@ export function saleSearchClauses(
   const clauses: string[] = [];
   const txn = sanitizeBillRefInput(args.txn ?? "");
   if (txn) {
-    const refPh = push(txn);
     const asCounter = /^\d+$/.test(txn) ? Number(txn) : null;
     if (asCounter !== null && Number.isInteger(asCounter) && asCounter >= 1) {
       const counterPh = push(asCounter);
-      // (249) A typed number is also the invoice number on the
-      // customer's slip: match the live invoice_no AND the
-      // printed offline reference, so a renumbered bill is still
-      // found by the number the customer is holding.
+      // (249) A typed number is the invoice number on the
+      // customer's slip: match the counter number, the live
+      // invoice_no AND the printed offline reference, so a
+      // renumbered bill is still found by the number the
+      // customer is holding. EXACT matches only — a number is
+      // NEVER matched against the internal UUID prefix: bills
+      // whose UUID happens to start with the typed digits
+      // (e.g. "35" also surfacing bills 101 and 165) are not
+      // the bill the cashier is looking for (owner, Jan 2 2027).
       clauses.push(
-        `(replace(${saleRef}.id::text, '-', '') ILIKE ${refPh} || '%' OR ${saleRef}.counter_no = ${counterPh} OR ${saleRef}.invoice_no = ${counterPh} OR ${saleRef}.printed_invoice_no = ${counterPh})`,
+        `(${saleRef}.counter_no = ${counterPh} OR ${saleRef}.invoice_no = ${counterPh} OR ${saleRef}.printed_invoice_no = ${counterPh})`,
       );
     } else {
+      // An alphanumeric input is a transaction reference (the
+      // short ref printed on the slip): prefix-match it against
+      // the internal bill id, as before.
+      const refPh = push(txn);
       clauses.push(
         `replace(${saleRef}.id::text, '-', '') ILIKE ${refPh} || '%'`,
       );
