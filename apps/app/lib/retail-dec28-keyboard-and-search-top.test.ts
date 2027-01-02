@@ -162,6 +162,29 @@ test("GRN popup: edit runs through the catalog's own draft machinery and PUT", (
   assert.match(receive, /aria-label="Retail price"/);
 });
 
+test("GRN popup: Default Discount field — same field as the Products form, rides the same draft", () => {
+  // (owner Jan 2, 2027) The popup must carry the product's
+  // standing Default Discount exactly like Products add/edit:
+  // an Rs / % type select + a value input bound to the SAME
+  // draft keys the catalog form binds, so productToDraft
+  // pre-fills it, validateProductDraft checks it and
+  // buildProductPayload saves it — no second storage.
+  const popupBody = receive.slice(receive.indexOf("function ProductDefinitionPopup"));
+  const popupOwn = popupBody.slice(0, popupBody.indexOf("const COLS_STORAGE_KEY"));
+  assert.match(popupOwn, /Default Discount/);
+  assert.match(popupOwn, /aria-label="Default Discount type"/);
+  assert.match(popupOwn, /aria-label="Default Discount"/);
+  assert.match(popupOwn, /value=\{draft\.defaultDiscountType\}/);
+  assert.match(popupOwn, /value=\{draft\.defaultDiscountValue\}/);
+  assert.match(popupOwn, /<option value="flat">Rs<\/option>/);
+  assert.match(popupOwn, /<option value="percent">%<\/option>/);
+  assert.match(popupOwn, /fieldErrors\.defaultDiscountValue/);
+  // The catalog machinery carries the field end to end.
+  const catalog = readFileSync(new URL("./retail-catalog.ts", import.meta.url), "utf8");
+  assert.match(catalog, /defaultDiscountType:\s*\n?\s*p\.default_discount\?\.type === "percent_off"/);
+  assert.match(catalog, /defaultDiscount: \(\(\) => \{/);
+});
+
 test("rate edit → save payload carries the NEW rate and preserves everything else", () => {
   const row = {
     id: "p1",

@@ -486,6 +486,38 @@ function ProductDefinitionPopup({
                 </label>
               </div>
               <div className="flex flex-wrap items-center gap-4">
+                {/* (owner Jan 2, 2027) Default Discount — the SAME
+                    field the Products add/edit form carries (type
+                    Rs / % + value, backed by the product's discount
+                    scheme; blank = none). The draft machinery
+                    (productToDraft / validateProductDraft /
+                    buildProductPayload) already carries it, so a
+                    save here sets the product's standing discount
+                    exactly like a save from Products, and the till
+                    applies it the same way. */}
+                <label className="block text-xs font-medium text-ink2">
+                  Default Discount
+                  <span className={`flex gap-2 ${fieldCls}`}>
+                    <select
+                      className={selectCls}
+                      value={draft.defaultDiscountType}
+                      onChange={(e) => set("defaultDiscountType", e.target.value as "flat" | "percent")}
+                      aria-label="Default Discount type"
+                    >
+                      <option value="flat">Rs</option>
+                      <option value="percent">%</option>
+                    </select>
+                    <input
+                      className={`${inputCls} w-28`}
+                      value={draft.defaultDiscountValue}
+                      onChange={(e) => set("defaultDiscountValue", e.target.value)}
+                      inputMode="decimal"
+                      placeholder={draft.defaultDiscountType === "percent" ? "e.g. 10" : "e.g. 5.00"}
+                      aria-label="Default Discount"
+                    />
+                  </span>
+                  {errText(fieldErrors.defaultDiscountValue)}
+                </label>
                 <label className="block text-xs font-medium text-ink2">
                   Low-stock alert (blank = shop default)
                   <input className={`${inputCls} ${fieldCls} w-36`} value={draft.lowStockAlert} onChange={(e) => set("lowStockAlert", e.target.value)} inputMode="numeric" aria-label="Low-stock alert" />
