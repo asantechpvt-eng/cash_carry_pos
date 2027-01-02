@@ -154,6 +154,10 @@ import {
   type ServerHeldReceipt,
 } from "@/lib/retail-held-receipts";
 import {
+  buildResumedHeldLines,
+  heldResumeMissingIds,
+} from "@/lib/retail-held-resume";
+import {
   COUNTER_TENDER_LABELS,
   canPutOnCredit,
   canUseTender,
@@ -1439,7 +1443,11 @@ export default function CounterApp() {
     >(),
   );
   const fetchCounterSlice = useCallback(
-    (param: "barcode" | "q", value: string, opts?: { rates?: boolean }) => {
+    (
+      param: "barcode" | "q" | "ids",
+      value: string,
+      opts?: { rates?: boolean },
+    ) => {
       // (speed Dec 18) A rates slice carries last_sale_rates
       // (manual-return default rate); it must never join a
       // plain in-flight slice for the same code, which lacks
@@ -6583,6 +6591,32 @@ export default function CounterApp() {
     ) {
       return;
     }
+    // (Jan 2 2027, owner bug) Refresh the held lines' products
+    // from the server BEFORE the claim: this till's catalog cache
+    // is only the 240-product browse shelf plus what this session
+    // searched or scanned, so a held line's product can be
+    // missing from it while the product is alive and selling —
+    // leaving the till to change its rate in Products remounts
+    // the counter and resets the cache to those 240. Fetching the
+    // missing products by id makes the restore below reprice
+    // against the live catalog (a rate changed while the bill was
+    // held is honoured, as the reprice always intended); a
+    // product the server no longer returns is kept at its held
+    // price instead of dropping the line — a held bill is never
+    // lost on resume. Read-only: a failed fetch just falls
+    // through to the held prices.
+    const liveById = new Map(productById);
+    const missingIds = heldResumeMissingIds(bill.lines, liveById);
+    if (missingIds.length > 0) {
+      try {
+        const slice = fetchCounterSlice("ids", missingIds.join(","));
+        const { list } = await slice.promise;
+        slice.release(false);
+        for (const p of list) liveById.set(p.id, p);
+      } catch {
+        // The held prices below carry the bill — never lose it.
+      }
+    }
     // (181) Claim FIRST — before restoring a single line. The claim
     // already deleted the server row, so nothing below re-deletes it.
     if (bill.serverId) {
@@ -6610,25 +6644,22 @@ export default function CounterApp() {
       }
     }
     // Reprice every held line against the live catalog: a price
-    // changed while the bill was held is honoured, and a line whose
-    // product has since been removed or deactivated is dropped with
-    // a plain note instead of silently selling a dead product. A
-    // held Price override survives (repriceLine keeps it).
-    let dropped = 0;
-    const repriced = bill.lines.flatMap((l) => {
-      const product = productById.get(l.productId);
-      if (!product) {
-        dropped += 1;
-        return [];
-      }
-      return [
-        repriceLine({
-          ...l,
-          discountPercent: l.discountPercent ?? 0,
-          priceOverridePaisa: l.priceOverridePaisa ?? null,
-        }),
-      ];
-    });
+    // changed while the bill was held is honoured. A held Price
+    // override survives (the builder keeps it, like repriceLine).
+    // A line whose product the server no longer returns (removed
+    // or deactivated) is kept at its held price — NEVER dropped:
+    // the claim above already deleted the server hold, so a
+    // dropped line would lose the bill for good (the Jan 2 2027
+    // owner bug, where the 240-product browse cache made live
+    // products look removed). The sale transaction re-reads the
+    // product server-side at completion and refuses plainly there
+    // if it truly cannot be sold.
+    const { lines: repriced, keptAtHeldPrice } = buildResumedHeldLines(
+      bill.lines,
+      liveById,
+      (product, unit, l) =>
+        priceForMode(product, unit, l.qty, l.rateMode ?? effectiveRate),
+    );
     setLines(repriced);
     // (189) The held bill's return lines resume with it (the
     // normalize step already dropped any partial group).
@@ -6736,9 +6767,9 @@ export default function CounterApp() {
     serverHeldRef.current = serverHeldRef.current.filter(
       (k) => (k.receipt.bill as { id?: unknown }).id !== bill.id,
     );
-    if (dropped > 0) {
+    if (keptAtHeldPrice > 0) {
       setNotice(
-        `Held bill resumed — ${dropped} line${dropped === 1 ? "" : "s"} dropped because the product is no longer available. Prices were refreshed from the catalog.`,
+        `Held bill resumed — ${keptAtHeldPrice} line${keptAtHeldPrice === 1 ? "" : "s"} kept at the held price because the product is no longer in the catalog. Nothing was dropped.`,
       );
     } else {
       // The held-bill banner must disappear at once when the bill

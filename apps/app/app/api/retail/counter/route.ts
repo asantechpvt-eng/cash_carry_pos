@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { withTenant } from "@asantech/db";
 import {
   badRequest,
+  isUuid,
   requireFeature,
   requireSession,
   sessionRole,
@@ -164,12 +165,33 @@ export async function GET(req: Request) {
       return badRequest("limit must be a whole number between 1 and 500");
     }
   }
+  // (Jan 2 2027, held-bill resume) `ids` = exact products by id
+  // (comma-separated uuids, at most 200 — a held bill's line cap).
+  // The resume fetches the held lines' products this till's
+  // 240-product browse cache never loaded, so a live product is
+  // never mistaken for a removed one and dropped from the bill.
+  const idsRaw = params.get("ids");
+  let idsParam: string[] | undefined;
+  if (idsRaw !== null) {
+    const ids = [
+      ...new Set(
+        idsRaw
+          .split(",")
+          .map((s) => s.trim())
+          .filter((s) => isUuid(s)),
+      ),
+    ];
+    if (ids.length === 0 || ids.length > 200) {
+      return badRequest("ids must carry 1 to 200 product ids");
+    }
+    idsParam = ids;
+  }
 
   const profitTick = myPermissions.includes("profit_view");
   // A lean slice (search / exact code / picker): identity and
   // settings were loaded once with the browse load and are retained
   // client-side, so slice responses never carry tillCounterNo.
-  const isLeanSlice = pickerMode || !!(qParam || barcodeParam);
+  const isLeanSlice = pickerMode || !!(qParam || barcodeParam || idsParam);
   const data = await withTenant(session.tenantId, async (client) => {
     const user = await client.query<{ branch_id: string | null }>(
       "SELECT branch_id FROM users WHERE id = $1",
@@ -324,6 +346,7 @@ export async function GET(req: Request) {
       barcode: barcodeParam || undefined,
       limit: limitParam,
       tenantId: session.tenantId,
+      ids: idsParam,
     });
     if (departmentTill) {
       products = products.filter(
@@ -369,7 +392,9 @@ export async function GET(req: Request) {
       // (the client merges slice overrides into its map; the
       // full/browse load still carries the whole set).
       const sliceIds =
-        qParam || barcodeParam ? products.map((p) => p.id as string) : null;
+        qParam || barcodeParam || idsParam
+          ? products.map((p) => p.id as string)
+          : null;
       const rows = sliceIds
         ? sliceIds.length === 0
           ? { rows: [] as Record<string, unknown>[] }
@@ -408,7 +433,12 @@ export async function GET(req: Request) {
     // (speed-46810) Slice loads read only the schemes that can
     // affect the slice (SQL-scoped); full-catalog loads keep the
     // whole active set exactly as before.
-    const isSlice = !!(qParam || barcodeParam || limitParam !== undefined);
+    const isSlice = !!(
+      qParam ||
+      barcodeParam ||
+      limitParam !== undefined ||
+      idsParam !== undefined
+    );
     const activeSchemes = !wave2.retail_schemes_enabled
       ? []
       : isSlice
@@ -445,7 +475,7 @@ export async function GET(req: Request) {
     // without rates ships last_sale_rates: {} and the return falls
     // back to today's net price only for a product fetched that
     // way, exactly as a never-sold product already did.
-    const wantLastRates = !(qParam || barcodeParam) || ratesParam;
+    const wantLastRates = !(qParam || barcodeParam || idsParam) || ratesParam;
     const lastRateByKey = new Map<string, number>();
     if (wantLastRates && products.length > 0) {
       const lastRates = await client.query(
@@ -513,7 +543,7 @@ export async function GET(req: Request) {
     // are retained client-side). Running ~15 extra sequential
     // settings/ledger queries on every keystroke search and every
     // scan was pure latency. Full/browse loads below are unchanged.
-    if (qParam || barcodeParam) {
+    if (qParam || barcodeParam || idsParam) {
       return {
         products: gatedProducts,
         canViewMargin,

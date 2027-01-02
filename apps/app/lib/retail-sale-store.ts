@@ -237,7 +237,17 @@ export async function fetchNextRetailInvoiceNo(
 export async function fetchCounterCatalog(
   client: PoolClient,
   scope?: BranchStockScope | null,
-  opts?: { q?: string; barcode?: string; limit?: number; tenantId?: string },
+  opts?: {
+    q?: string;
+    barcode?: string;
+    limit?: number;
+    tenantId?: string;
+    /** (Jan 2 2027, held-bill resume) Exact products by id — the
+     *  resume fetches a held bill's lines whose products this
+     *  till's 240-product browse cache never loaded, so a live
+     *  product is never mistaken for a removed one. */
+    ids?: string[];
+  },
 ) {
   const COLS = `id, sku, barcode, name, brand, category, cost_paisa,
             retail_price_paisa, wholesale_price_paisa, base_unit,
@@ -253,7 +263,7 @@ export async function fetchCounterCatalog(
   // pg rows are untyped here, exactly as the single-query shape
   // before — callers read id/category/department_id off them.
   let productRows: any[];
-  if (opts?.q && !opts?.barcode) {
+  if (opts?.q && !opts?.barcode && !(opts?.ids && opts.ids.length > 0)) {
     // (Audit fix Dec 15, counter search 18-24s vs products?q
     // 778ms) Exact-first WITHOUT the old ORDER BY CASE: that
     // sort key carried two IN-subqueries, so the planner could
@@ -378,7 +388,14 @@ export async function fetchCounterCatalog(
     const values: unknown[] = [];
     let where = BASE_WHERE;
     let limitSql = ``;
-    if (opts?.barcode) {
+    if (opts?.ids && opts.ids.length > 0) {
+      // (Jan 2 2027, held-bill resume) By-id slice: exactly the
+      // requested products (active + sellable, like every counter
+      // read) — no name ordering or limit, the caller asked for
+      // these rows and no others.
+      values.push(opts.ids);
+      where += ` AND id = ANY($${values.length})`;
+    } else if (opts?.barcode) {
       // (228, owner Dec 10 barcode test) Nested carton/pack barcode
       // bhi fresh scan par resolve ho — product_units missing tha,
       // is liye carton pehli scan mein fail hota tha.
@@ -424,7 +441,10 @@ export async function fetchCounterCatalog(
   // A slice with no matches needs no secondary reads at all.
   if (ids.length === 0) return [];
   const scoped =
-    opts?.q !== undefined || opts?.barcode !== undefined || opts?.limit !== undefined;
+    opts?.q !== undefined ||
+    opts?.barcode !== undefined ||
+    opts?.limit !== undefined ||
+    opts?.ids !== undefined;
   const units = await client.query(
     scoped
       ? `SELECT id, product_id, unit_name, factor_to_base, barcode,
