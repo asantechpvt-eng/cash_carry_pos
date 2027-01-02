@@ -25,6 +25,12 @@
 -- the new parameter has a default so any missed 6-argument call
 -- keeps the old behaviour instead of erroring.
 -- ============================================================================
+-- Wrapped in one transaction (like 264): the DROP and the
+-- CREATE land atomically, so a live search call never sees a
+-- missing function mid-apply.
+-- ============================================================================
+
+BEGIN;
 
 DROP FUNCTION IF EXISTS retail_product_search_ids(uuid, text, text, text, text, text[]);
 
@@ -207,3 +213,5 @@ GRANT EXECUTE ON FUNCTION retail_product_search_ids(uuid, text, text, text, text
 INSERT INTO _meta.schema_version (version, description)
 VALUES (270, 'Scan letter-prefix fallback (owner Jan 2, 2027): retail_product_search_ids() gains p_code_exact_alt — a letter-prefixed box barcode (FN368463427505) resolves exact-full-code first, and only a complete full-code miss falls back to the digits tail (368463427505), so the numeric product is found on till, purchase and search alike while a real alphanumeric barcode is never broken. Digits-only and text searches unchanged.')
 ON CONFLICT (version) DO NOTHING;
+
+COMMIT;
