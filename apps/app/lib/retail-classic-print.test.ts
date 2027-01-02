@@ -558,7 +558,7 @@ test("Alt+P is Print Last — the exact F10 action, F10 kept as twin (Nov 30)", 
   );
 });
 
-test("+ toggles focus search <-> entry QTY and never increments (Dec 3 ~18:22, supersedes Nov 30 quantity+1)", () => {
+test("+ toggles focus search <-> entry QTY and never increments (Dec 3 ~18:22, supersedes Nov 30 quantity+1; Jan 2 2027: entry field toggles even with text)", () => {
   // Main-keyboard +/= key and numpad + all report "+" or "=".
   assert.equal(resolveClassicKey({ ...KEY_BASE, key: "+" }), "plus-focus");
   assert.equal(resolveClassicKey({ ...KEY_BASE, key: "=" }), "plus-focus");
@@ -573,7 +573,8 @@ test("+ toggles focus search <-> entry QTY and never increments (Dec 3 ~18:22, s
     resolveClassicKey({ ...KEY_BASE, key: "+", hasBill: false }),
     "plus-focus",
   );
-  // Typing in a non-working text field: + and = type normally.
+  // Typing in a non-working text field (customer search, popup
+  // inputs, walk-in name): + and = type normally.
   assert.equal(
     resolveClassicKey({ ...KEY_BASE, key: "+", typingInField: true }),
     null,
@@ -594,7 +595,7 @@ test("+ toggles focus search <-> entry QTY and never increments (Dec 3 ~18:22, s
     "plus-focus",
   );
   // From an EMPTY search/barcode field (the resting state after
-  // an add) + toggles to the entry QTY; with text in it, + types.
+  // an add) + toggles to the entry QTY.
   assert.equal(
     resolveClassicKey({
       ...KEY_BASE,
@@ -615,6 +616,11 @@ test("+ toggles focus search <-> entry QTY and never increments (Dec 3 ~18:22, s
     }),
     "plus-focus",
   );
+  // (Jan 2, 2027, owner) From the entry (barcode / name) field
+  // WITH text in it, + ALSO toggles to the entry QTY — the
+  // cashier types a code or a name, presses +, and lands on
+  // the quantity; + never types in the entry field. (Before
+  // this, typing safety made + type into the text instead.)
   assert.equal(
     resolveClassicKey({
       ...KEY_BASE,
@@ -623,11 +629,21 @@ test("+ toggles focus search <-> entry QTY and never increments (Dec 3 ~18:22, s
       barcodeFieldFocused: true,
       barcodeEmpty: false,
     }),
-    null,
+    "plus-focus",
+  );
+  assert.equal(
+    resolveClassicKey({
+      ...KEY_BASE,
+      key: "=",
+      typingInField: true,
+      barcodeFieldFocused: true,
+      barcodeEmpty: false,
+    }),
+    "plus-focus",
   );
   // From any other counter WORKING field (Price / grid / rail)
-  // + lands on the entry QTY — but the search field WITH text
-  // keeps typing even though it is a working field.
+  // + lands on the entry QTY — the entry field with text is a
+  // working field too and toggles the same way.
   assert.equal(
     resolveClassicKey({
       ...KEY_BASE,
@@ -646,7 +662,7 @@ test("+ toggles focus search <-> entry QTY and never increments (Dec 3 ~18:22, s
       barcodeFieldFocused: true,
       barcodeEmpty: false,
     }),
-    null,
+    "plus-focus",
   );
   // Ctrl/Alt combos are never hijacked.
   assert.equal(
@@ -1440,14 +1456,27 @@ test("parity: typing guards still hold in Cards", () => {
     }),
     null,
   );
+  // (Jan 2, 2027, owner) But "+" in the Cards search box WITH
+  // text toggles (focuses the search bar / quantity flow) —
+  // it never types there, exactly like Classic's entry field.
+  assert.equal(
+    resolveClassicKey({
+      ...CARDS_BASE,
+      key: "+",
+      typingInField: true,
+      barcodeFieldFocused: true,
+      barcodeEmpty: false,
+    }),
+    "plus-focus",
+  );
   // End never hijacks typing outside the barcode field.
   assert.equal(
     resolveClassicKey({ ...CARDS_BASE, key: "End", typingInField: true }),
     null,
   );
   // (Dec 2, shortcut audit) End pays from the counter's working
-  // fields in Cards too; the empty-barcode rules (G / + / /)
-  // hold identically.
+  // fields in Cards too; the barcode-field rules (G / / empty
+  // only, + always) hold identically.
   assert.equal(
     resolveClassicKey({
       ...CARDS_BASE,

@@ -250,8 +250,11 @@ export function shouldPayOnCashPaidEnd(input: {
  *  field (or the grid QTY cell). Cards has no entry QTY field,
  *  so Plus there focuses the search bar. Typing safety stands:
  *  "+" / "=" still type in text fields that are not counter
- *  working fields, and in the search/barcode field while it
- *  carries text.
+ *  working fields. (Jan 2, 2027, owner — supersedes the Dec 3
+ *  entry-field typing clause) In the entry (barcode / name)
+ *  field Plus toggles EVEN WITH text in it: the cashier types
+ *  a code or a name, presses +, and lands on the quantity —
+ *  "+" never types in the entry field.
  *  (Nov 30, owner order) Page Up deletes the LAST line of the
  *  bill — Classic only, never while typing in a field (Page Up
  *  in an input keeps its caret behaviour), and ClassicCounterView
@@ -497,19 +500,25 @@ export function resolveClassicKey(input: {
       // field). No bill is needed — the toggle works on an
       // empty bill too. Typing safety stands, like the other
       // keys: "+" / "=" type normally in non-working text
-      // fields (customer search, popup inputs, walk-in name)
-      // and in the search/barcode field while it carries text;
-      // from an EMPTY search field, a qty field, or any other
-      // counter working field (Price / grid / rail) it toggles.
+      // fields (customer search, popup inputs, walk-in name);
+      // from the entry (barcode / name) field — empty OR with
+      // text (Jan 2, 2027, owner: code/naam likhne ke baad +
+      // quantity par jaye, + type na ho) — a qty field, or any
+      // other counter working field (Price / grid / rail) it
+      // toggles.
       if (!parity) return null;
       if (input.typingInField) {
         if (input.qtyFieldFocused) return "plus-focus";
-        if (input.barcodeFieldFocused && input.barcodeEmpty) {
-          return "plus-focus";
-        }
-        if (input.counterFieldFocused && !input.barcodeFieldFocused) {
-          return "plus-focus";
-        }
+        // (Jan 2, 2027, owner) The entry field (barcode / name —
+        // one field in both views) toggles EVEN WITH text in it:
+        // the cashier types a code or a name, presses +, and
+        // lands on the entry QTY — "+" never types there. This
+        // supersedes the Dec 3 typing-safety clause for the entry
+        // field only; text fields that are not counter working
+        // fields (customer search, popup inputs) still type "+",
+        // and "-" / "/" keep their empty-field rules untouched.
+        if (input.barcodeFieldFocused) return "plus-focus";
+        if (input.counterFieldFocused) return "plus-focus";
         return null;
       }
       return "plus-focus";
