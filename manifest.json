@@ -1,0 +1,31 @@
+{
+  "version": "1.4.0",
+  "platform": "linux",
+  "run": 218,
+  "commit": "c7b2f764a6c792cbc338fb0a1e0ba7eaaaed1e27",
+  "files": [
+    {
+      "file": "CashCarry-Offline-POS-1.4.0.AppImage",
+      "size": 190858436,
+      "sha256": "a960dcc8d1bef4b476cdf3da7da7dba2284d8565a5d60b6c3bd6e1e58cc568b6",
+      "chunks": [
+        "CashCarry-Offline-POS-1.4.0.AppImage.chunk-000",
+        "CashCarry-Offline-POS-1.4.0.AppImage.chunk-001",
+        "CashCarry-Offline-POS-1.4.0.AppImage.chunk-002",
+        "CashCarry-Offline-POS-1.4.0.AppImage.chunk-003",
+        "CashCarry-Offline-POS-1.4.0.AppImage.chunk-004"
+      ]
+    },
+    {
+      "file": "CashCarry-Offline-POS-1.4.0.deb",
+      "size": 185894360,
+      "sha256": "d4a013c739cfa7916d84850a8850950fa473a6aae9e2371c430fe9366fa5cdb7",
+      "chunks": [
+        "CashCarry-Offline-POS-1.4.0.deb.chunk-000",
+        "CashCarry-Offline-POS-1.4.0.deb.chunk-001",
+        "CashCarry-Offline-POS-1.4.0.deb.chunk-002",
+        "CashCarry-Offline-POS-1.4.0.deb.chunk-003"
+      ]
+    }
+  ]
+}
