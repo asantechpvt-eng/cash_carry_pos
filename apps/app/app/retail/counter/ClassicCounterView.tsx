@@ -127,6 +127,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEve
 import { tillLabel } from "@/lib/retail-device-counter";
 import { filterRetailProductSearch } from "@/lib/retail-product-search";
 import { isExactCodeLookup } from "@/lib/retail-product-not-found";
+import { cashPaidEntryBlocked } from "@/lib/retail-cash-paid-guard";
 import { nextInvoiceLabel } from "@/lib/retail-next-invoice";
 import type { F8ProfitMode } from "@/lib/retail-f8-profit-cycle";
 import { useRouter } from "next/navigation";
@@ -284,6 +285,11 @@ interface ClassicCounterViewProps {
    *  product is never a silent fail. Only exact code lookups
    *  (digits) are reported — name misses keep the inline line. */
   onProductNotFound?: (code: string) => void;
+  /** (Owner Jan 2 2027) Cash Paid was reached with an empty
+   *  bill (click into the field, Slash cycle, Minus cycle):
+   *  the parent shows the plain-English "bill is empty — add
+   *  items first" popup; the keystroke never lands. */
+  onCashPaidEmptyCart?: () => void;
   /** (Dec 8 ~19:45, owner Wholesale F7 flow) Lookup-only remote
    *  resolve for a code the counter has never fetched: returns
    *  the product/unit (and the parsed weight for a scale
@@ -1044,6 +1050,7 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     onEntrySubmit,
     onEntrySubmitRemote,
     onProductNotFound,
+    onCashPaidEmptyCart,
     onEntryLookupRemote,
     onSearchProducts,
     products,
@@ -2474,6 +2481,15 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
       active === discPercentRef.current || active === discRupeesRef.current
         ? cashPaidRef.current
         : discRupeesRef.current;
+    // (Owner Jan 2 2027) Empty bill: the cycle never lands on
+    // Cash Paid — the popup explains (bill is empty, add
+    // items first) and focus stays on the Rs field.
+    if (target === cashPaidRef.current && cashPaidEntryBlocked(lines.length)) {
+      onCashPaidEmptyCart?.();
+      discRupeesRef.current?.focus();
+      discRupeesRef.current?.select();
+      return;
+    }
     target?.focus();
     target?.select();
     // The guards read the current popup states at press time.
@@ -2499,6 +2515,15 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
       active === entryRef.current
         ? cashPaidRef.current
         : entryRef.current;
+    // (Owner Jan 2 2027) Empty bill: the cycle never lands on
+    // Cash Paid — the popup explains (bill is empty, add
+    // items first) and focus stays on the entry field.
+    if (target === cashPaidRef.current && cashPaidEntryBlocked(lines.length)) {
+      onCashPaidEmptyCart?.();
+      entryRef.current?.focus();
+      entryRef.current?.select();
+      return;
+    }
     target?.focus();
     target?.select();
     // The guards read the current popup states at press time.
@@ -5234,7 +5259,27 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
                   inputMode="decimal"
                   placeholder="0"
                   value={receivedRupees}
-                  onChange={(e) => onReceivedRupeesChange(e.target.value)}
+                  onFocus={() => {
+                    // (Owner Jan 2 2027) Empty bill: Cash Paid
+                    // takes no typing — the popup explains and
+                    // focus returns to the entry field. This
+                    // focus guard is the catch-all for every
+                    // arrival route (click, Tab, rail Enter).
+                    if (cashPaidEntryBlocked(lines.length)) {
+                      onCashPaidEmptyCart?.();
+                      entryRef.current?.focus();
+                    }
+                  }}
+                  onChange={(e) => {
+                    // Focus can already sit in the field when
+                    // the last line leaves the bill — the
+                    // keystroke still never lands.
+                    if (cashPaidEntryBlocked(lines.length)) {
+                      onCashPaidEmptyCart?.();
+                      return;
+                    }
+                    onReceivedRupeesChange(e.target.value);
+                  }}
                   onKeyDown={(e) => {
                     // (Dec 22, 2026, owner) End in the Cash Paid
                     // field completes the sale (pay + print)

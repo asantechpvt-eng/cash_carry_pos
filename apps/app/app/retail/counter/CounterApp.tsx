@@ -55,6 +55,11 @@ import {
   productNotFoundMessage,
 } from "@/lib/retail-product-not-found";
 import {
+  CASH_PAID_EMPTY_CART_MESSAGE,
+  CASH_PAID_EMPTY_CART_TITLE,
+  cashPaidEntryBlocked,
+} from "@/lib/retail-cash-paid-guard";
+import {
   MAX_COUNTER_NO,
   parseDeviceCounterNo,
   readDeviceCounterNo,
@@ -1583,6 +1588,13 @@ export default function CounterApp() {
   // to fail silently — now the popup names the code and says the
   // item was not added. Holds the submitted code while open.
   const [productNotFoundCode, setProductNotFoundCode] = useState<string | null>(null);
+  // (Owner Jan 2 2027) Cash Paid on an empty bill: the field
+  // must not accept typing while the cart is empty — every
+  // route into it (click, Classic Slash / Minus cycle, Tab /
+  // rail navigation) checks lib/retail-cash-paid-guard and
+  // lands here instead: a plain-English popup says the bill
+  // is empty and to add items first. Nothing is typed.
+  const [cashPaidEmptyOpen, setCashPaidEmptyOpen] = useState(false);
   // (Owner Dec 15, 2026) Cash-short block popup: cash kam par bill
   // End nahi hoga — "Payment short" popup WITH SOUND, short amount
   // saaf, KOI button nahi; Esc / click outside band, cashier cash
@@ -3339,6 +3351,7 @@ export default function CounterApp() {
   useEscapeClose(productNotFoundCode !== null, () =>
     setProductNotFoundCode(null),
   );
+  useEscapeClose(cashPaidEmptyOpen, () => setCashPaidEmptyOpen(false));
   useEscapeClose(cashShortPopup !== null, closeCashShortPopup);
   // Price/cost + discount popup (owner Dec 16): focus OK par,
   // Enter aur Esc dono band karein — Esc shared stack se,
@@ -9532,6 +9545,7 @@ export default function CounterApp() {
           onEntrySubmit={onEntrySubmit}
           onEntrySubmitRemote={onEntrySubmitRemote}
           onProductNotFound={(code) => setProductNotFoundCode(code)}
+          onCashPaidEmptyCart={() => setCashPaidEmptyOpen(true)}
           onEntryLookupRemote={lookupByCodeRemote}
           onSearchProducts={searchCounterProducts}
           products={products}
@@ -10975,7 +10989,30 @@ export default function CounterApp() {
                       inputMode="decimal"
                       placeholder="0"
                       value={receivedRupees}
-                      onChange={(e) => setReceivedRupees(e.target.value)}
+                      onFocus={(e) => {
+                        // (Owner Jan 2 2027) Empty cart: Cash
+                        // Paid takes no typing — the popup
+                        // explains, and focus returns to the
+                        // search box, ready for items. This
+                        // focus guard is the catch-all for
+                        // every arrival route (click, Tab,
+                        // rail navigation).
+                        if (cashPaidEntryBlocked(linesRef.current.length)) {
+                          setCashPaidEmptyOpen(true);
+                          e.currentTarget.blur();
+                          searchRef.current?.focus();
+                        }
+                      }}
+                      onChange={(e) => {
+                        // Focus can already sit in the field
+                        // when the last line leaves the bill —
+                        // the keystroke still never lands.
+                        if (cashPaidEntryBlocked(linesRef.current.length)) {
+                          setCashPaidEmptyOpen(true);
+                          return;
+                        }
+                        setReceivedRupees(e.target.value);
+                      }}
                       onKeyDown={(e) => {
                         if (shouldPayOnCashPaidEnd(e)) {
                           e.preventDefault();
@@ -11938,6 +11975,75 @@ export default function CounterApp() {
                   className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#9c4a44] px-4 py-3 text-sm font-extrabold text-white shadow-sm ring-1 ring-[#bfa06f]/60 transition hover:bg-[#8a4038] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#9c4a44]/40"
                   onClick={() => {
                     setProductNotFoundCode(null);
+                    requestAnimationFrame(() => searchRef.current?.focus());
+                  }}
+                >
+                  OK
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* (Owner Jan 2 2027) Cash Paid on an empty bill popup:
+          the cashier tried to type Cash Paid with no items on
+          the bill (click, Classic Slash / Minus cycle, Tab) —
+          information only, plain English: add items first.
+          OK / Esc / click outside closes it. */}
+      {cashPaidEmptyOpen && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4 am-overlay"
+          role="alertdialog"
+          aria-modal="true"
+          aria-label="Cash Paid — the bill is empty"
+          onClick={() => setCashPaidEmptyOpen(false)}
+        >
+          <div
+            className="w-[min(420px,94vw)] overflow-hidden rounded-2xl border border-line bg-panel shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 bg-gradient-to-r from-[#b08d57] to-[#9c554d] px-5 py-4 text-white">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/20">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-6 w-6"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 3 2.5 20h19L12 3z" />
+                  <path d="M12 10v4" />
+                  <path d="M12 17.5h.01" />
+                </svg>
+              </span>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-base font-extrabold leading-tight">
+                  {CASH_PAID_EMPTY_CART_TITLE}
+                </h2>
+                <p className="truncate text-xs font-semibold text-white/85">
+                  No items on this bill yet
+                </p>
+              </div>
+              <DialogCloseButton
+                onClose={() => setCashPaidEmptyOpen(false)}
+                label="Close Cash Paid notice"
+              />
+            </div>
+            <div className="px-5 py-4">
+              <p className="text-sm text-ink2">
+                {CASH_PAID_EMPTY_CART_MESSAGE}
+              </p>
+              <div className="mt-4 flex gap-2">
+                <button
+                  type="button"
+                  autoFocus
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#9c4a44] px-4 py-3 text-sm font-extrabold text-white shadow-sm ring-1 ring-[#bfa06f]/60 transition hover:bg-[#8a4038] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#9c4a44]/40"
+                  onClick={() => {
+                    setCashPaidEmptyOpen(false);
                     requestAnimationFrame(() => searchRef.current?.focus());
                   }}
                 >
