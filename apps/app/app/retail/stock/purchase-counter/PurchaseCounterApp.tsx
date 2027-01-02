@@ -26,6 +26,10 @@ import { apiGet, apiPost } from "@/lib/client";
 import { formatPaisa, paisaToRupeesInput, rupeesToPaisa } from "@/lib/money";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { fetchProductsByCodes } from "../../components/usePagedProducts";
+import {
+  codeLookupCandidates,
+  isExactRetailProductCode,
+} from "@/lib/retail-product-search";
 import { supplierSuggestions } from "@/lib/retail-supplier-search";
 import {
   arrowsTargetGrid,
@@ -298,8 +302,17 @@ export default function PurchaseCounterApp() {
     // rule), resolved server-side; otherwise the dropdown's first
     // addable match, exactly as before.
     try {
-      const exact = await fetchProductsByCodes<ProductRow>([code]);
-      const hit = exact.find((p) => p.barcode === code) ?? exact[0];
+      // (owner Jan 2, 2027) The shared scan candidates: full code
+      // first, digits tail for a letter-prefixed box barcode
+      // (FN368463427505 -> 368463427505).
+      const candidates = codeLookupCandidates(code);
+      const exact = await fetchProductsByCodes<ProductRow>(candidates);
+      const hit =
+        candidates
+          .map((c) => exact.find((p) => isExactRetailProductCode(p, c)))
+          .find((p) => p !== undefined) ??
+        exact.find((p) => p.barcode === code) ??
+        exact[0];
       if (hit) {
         addAndRefocus(hit);
         return;

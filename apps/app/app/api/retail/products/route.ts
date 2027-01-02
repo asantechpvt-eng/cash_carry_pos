@@ -176,12 +176,15 @@ export async function GET(req: Request) {
           session.tenantId,
           patterns.numeric ? null : patterns.contains,
           patterns.numeric ? null : patterns.codePrefix,
-          patterns.numeric ? patterns.codeExact : null,
+          patterns.numeric || patterns.prefixedCode
+            ? patterns.codeExact
+            : null,
           patterns.nameWords,
+          patterns.codeExactAlt,
         );
-        const base = values.length - 5;
+        const base = values.length - 6;
         conds.push(
-          `id = ANY(ARRAY(SELECT retail_product_search_ids($${base + 1}, 'catalog', $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5})))`,
+          `id = ANY(ARRAY(SELECT retail_product_search_ids($${base + 1}, 'catalog', $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6})))`,
         );
       }
       if (departmentId !== null) {

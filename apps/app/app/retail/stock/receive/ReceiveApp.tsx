@@ -49,10 +49,12 @@ import {
 } from "../../components/usePagedProducts";
 import { GRN_WIZARD_BOTTOM_CLEARANCE_CLASS } from "@/lib/retail-grn-wizard-layout";
 import {
+  codeLookupCandidates,
   filterRetailProductSearch,
   isExactRetailProductCode,
   isNumericProductQuery,
   retailProductDisplayName,
+  scanCodeDigits,
 } from "@/lib/retail-product-search";
 import { supplierSuggestions } from "@/lib/retail-supplier-search";
 import { formatPaisa, paisaToRupeesInput, rupeesToPaisa } from "@/lib/money";
@@ -1409,9 +1411,19 @@ export default function ReceiveApp() {
                   // (results still loading / no match), Enter
                   // just opens/refreshes the results as before.
                   const q = search.trim();
-                  const exact = isNumericProductQuery(q)
-                    ? visibleProducts.find((p) => isExactRetailProductCode(p, q))
-                    : undefined;
+                  // (owner Jan 2, 2027) A letter-prefixed scan
+                  // resolves on its digits tail too — the shared
+                  // candidates, in order (full code first).
+                  const exact =
+                    isNumericProductQuery(q) || scanCodeDigits(q) !== null
+                      ? codeLookupCandidates(q)
+                          .map((c) =>
+                            visibleProducts.find((p) =>
+                              isExactRetailProductCode(p, c),
+                            ),
+                          )
+                          .find((p) => p !== undefined)
+                      : undefined;
                   const pick = exact ?? (pickerOpen ? visibleProducts[Math.min(pickerHighlight, visibleProducts.length - 1)] : undefined);
                   const alreadyAdded = pick ? lines.some((l) => l.product.id === pick.id) : false;
                   if (pick && !alreadyAdded) {

@@ -16,7 +16,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { formatPaisa, formatPaisaDigits, paisaToRupeesInput, rupeesToPaisa } from "@/lib/money";
 import { lineDisplayCode, nestedDisplayName } from "@/lib/retail-barcodes";
-import { filterRetailProductSearch } from "@/lib/retail-product-search";
+import {
+  codeLookupCandidates,
+  filterRetailProductSearch,
+} from "@/lib/retail-product-search";
 import { toggleRetailSidebar } from "@/lib/retail-shell-nav";
 import { useRetailRefresh } from "@/lib/retail-refresh";
 import {
@@ -4250,16 +4253,23 @@ export default function CounterApp() {
       // catalog walks (see codeIndex): any barcode (own, pack-unit
       // or alternate) beats a typed SKU, so a code that is both an
       // alternate barcode and an SKU still scans as a barcode.
-      const hit = codeIndex.byBarcode.get(code);
-      if (hit) {
-        addLine(hit.product, hit.unit, qty, false, priceOverridePaisa);
-        return true;
-      }
-      // Item ID typed (the SKU) — the Classic entry's Item ID field.
-      const bySku = codeIndex.bySku.get(code);
-      if (bySku) {
-        addLine(bySku, null, qty, false, priceOverridePaisa);
-        return true;
+      // (Owner Jan 2, 2027) The shared scan candidates run in
+      // order: the full code first, then the digits-only fallback
+      // for a letter-prefixed box barcode (FN368463427505 ->
+      // 368463427505) — per candidate the barcode-beats-SKU order
+      // is unchanged, so a full-code hit always wins.
+      for (const candidate of codeLookupCandidates(code)) {
+        const hit = codeIndex.byBarcode.get(candidate);
+        if (hit) {
+          addLine(hit.product, hit.unit, qty, false, priceOverridePaisa);
+          return true;
+        }
+        // Item ID typed (the SKU) — the Classic entry's Item ID field.
+        const bySku = codeIndex.bySku.get(candidate);
+        if (bySku) {
+          addLine(bySku, null, qty, false, priceOverridePaisa);
+          return true;
+        }
       }
       return false;
     },
@@ -4290,42 +4300,59 @@ export default function CounterApp() {
       if (pending) return pending;
       const promise = (async (): Promise<boolean> => {
         const scaleParsed = parseScaleBarcode(code, scaleBarcode);
-        const lookup = scaleParsed ? scaleParsed.itemCode : code;
-        const slice = fetchCounterSlice("barcode", lookup);
-        try {
-          const { list } = await slice.promise;
-          if (list.length === 0) return false;
-          const product = list[0];
-          if (scaleParsed) {
+        if (scaleParsed) {
+          const slice = fetchCounterSlice("barcode", scaleParsed.itemCode);
+          try {
+            const { list } = await slice.promise;
+            if (list.length === 0) return false;
+            const product = list[0];
             addLine(product, null, scaleParsed.weightKg, true);
             setNotice(
               `Scale barcode: ${product.name} — ${formatBillQty(scaleParsed.weightKg)} kg added.`,
             );
             return true;
+          } catch {
+            return false;
+          } finally {
+            slice.release(false);
           }
-          if (product.barcode === code) {
-            addLine(product, null, qty, false, priceOverridePaisa);
-            return true;
-          }
-          const unit = product.units.find((u) => u.barcode === code) ?? null;
-          if (unit) {
-            addLine(product, unit, qty, false, priceOverridePaisa);
-            return true;
-          }
-          if ((product.altBarcodes ?? []).includes(code)) {
-            addLine(product, null, qty, false, priceOverridePaisa);
-            return true;
-          }
-          if (product.sku === code) {
-            addLine(product, null, qty, false, priceOverridePaisa);
-            return true;
-          }
-          return false;
-        } catch {
-          return false;
-        } finally {
-          slice.release(false);
         }
+        // (Owner Jan 2, 2027) The shared scan candidates, in
+        // order: full code first, digits-only fallback for a
+        // letter-prefixed box barcode. Each candidate is verified
+        // against the product's own fields exactly as the single
+        // code was before.
+        for (const candidate of codeLookupCandidates(code)) {
+          const slice = fetchCounterSlice("barcode", candidate);
+          try {
+            const { list } = await slice.promise;
+            if (list.length === 0) continue;
+            const product = list[0];
+            if (product.barcode === candidate) {
+              addLine(product, null, qty, false, priceOverridePaisa);
+              return true;
+            }
+            const unit =
+              product.units.find((u) => u.barcode === candidate) ?? null;
+            if (unit) {
+              addLine(product, unit, qty, false, priceOverridePaisa);
+              return true;
+            }
+            if ((product.altBarcodes ?? []).includes(candidate)) {
+              addLine(product, null, qty, false, priceOverridePaisa);
+              return true;
+            }
+            if (product.sku === candidate) {
+              addLine(product, null, qty, false, priceOverridePaisa);
+              return true;
+            }
+          } catch {
+            return false;
+          } finally {
+            slice.release(false);
+          }
+        }
+        return false;
       })();
       addByCodeInFlightRef.current.set(pendingKey, promise);
       void promise.finally(() => {
@@ -4435,28 +4462,45 @@ export default function CounterApp() {
       const code = codeRaw.trim();
       if (!code) return null;
       const scaleParsed = parseScaleBarcode(code, scaleBarcode);
-      const lookup = scaleParsed ? scaleParsed.itemCode : code;
-      const slice = fetchCounterSlice("barcode", lookup);
-      try {
-        const { list } = await slice.promise;
-        if (list.length === 0) return null;
-        const product = list[0];
-        if (scaleParsed) {
-          return { product, unit: null, qty: scaleParsed.weightKg };
+      if (scaleParsed) {
+        const slice = fetchCounterSlice("barcode", scaleParsed.itemCode);
+        try {
+          const { list } = await slice.promise;
+          if (list.length === 0) return null;
+          return {
+            product: list[0],
+            unit: null,
+            qty: scaleParsed.weightKg,
+          };
+        } catch {
+          return null;
+        } finally {
+          slice.release(false);
         }
-        if (product.barcode === code) return { product, unit: null };
-        const unit = product.units.find((u) => u.barcode === code) ?? null;
-        if (unit) return { product, unit };
-        if ((product.altBarcodes ?? []).includes(code)) {
-          return { product, unit: null };
-        }
-        if (product.sku === code) return { product, unit: null };
-        return null;
-      } catch {
-        return null;
-      } finally {
-        slice.release(false);
       }
+      // (Owner Jan 2, 2027) The shared scan candidates, in order
+      // — same rule as addByCodeRemote, lookup-only.
+      for (const candidate of codeLookupCandidates(code)) {
+        const slice = fetchCounterSlice("barcode", candidate);
+        try {
+          const { list } = await slice.promise;
+          if (list.length === 0) continue;
+          const product = list[0];
+          if (product.barcode === candidate) return { product, unit: null };
+          const unit =
+            product.units.find((u) => u.barcode === candidate) ?? null;
+          if (unit) return { product, unit };
+          if ((product.altBarcodes ?? []).includes(candidate)) {
+            return { product, unit: null };
+          }
+          if (product.sku === candidate) return { product, unit: null };
+        } catch {
+          return null;
+        } finally {
+          slice.release(false);
+        }
+      }
+      return null;
     },
     [scaleBarcode, fetchCounterSlice],
   );
@@ -4636,15 +4680,20 @@ export default function CounterApp() {
     }
     const code = search.trim();
     if (!code) return;
-    const hit = codeIndex.byBarcode.get(code);
-    if (hit) {
-      startCardsWholesalePick(hit.product, hit.unit);
-      return;
-    }
-    const bySku = codeIndex.bySku.get(code);
-    if (bySku) {
-      startCardsWholesalePick(bySku, null);
-      return;
+    // (Owner Jan 2, 2027) The shared scan candidates, in order —
+    // full code first, digits fallback for a letter-prefixed box
+    // barcode; per candidate barcode beats SKU, as in addByCode.
+    for (const candidate of codeLookupCandidates(code)) {
+      const hit = codeIndex.byBarcode.get(candidate);
+      if (hit) {
+        startCardsWholesalePick(hit.product, hit.unit);
+        return;
+      }
+      const bySku = codeIndex.bySku.get(candidate);
+      if (bySku) {
+        startCardsWholesalePick(bySku, null);
+        return;
+      }
     }
     const first = visibleProducts[0];
     if (first && code.length >= 2) {

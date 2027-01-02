@@ -73,8 +73,9 @@ test("scale barcodes still add at the parsed weight — the passed qty is ignore
   );
   assert.ok(
     counterApp.includes(
-      "if (scaleParsed) {\n            addLine(product, null, scaleParsed.weightKg, true);",
-    ),
+      "if (scaleParsed) {\n          const slice = fetchCounterSlice(\"barcode\", scaleParsed.itemCode);",
+    ) &&
+      counterApp.includes("addLine(product, null, scaleParsed.weightKg, true);"),
     "addByCodeRemote does the same on the remote path",
   );
 });

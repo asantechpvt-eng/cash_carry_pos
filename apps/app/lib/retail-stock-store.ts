@@ -1573,17 +1573,22 @@ export async function fetchStockPage(client: PoolClient, args: StockPageArgs) {
         args.tenantId,
         patterns.numeric ? null : patterns.contains,
         patterns.numeric ? null : patterns.codePrefix,
-        patterns.numeric ? patterns.codeExact : null,
+        patterns.numeric || patterns.prefixedCode
+          ? patterns.codeExact
+          : null,
         patterns.nameWords,
+        patterns.codeExactAlt,
       );
-      const b = params.length - 5;
-      listConds.push(`product_id = ANY(ARRAY(SELECT retail_product_search_ids($${b + 1}, 'picker', $${b + 2}, $${b + 3}, $${b + 4}, $${b + 5})))`);
-    } else if (patterns.numeric) {
+      const b = params.length - 6;
+      listConds.push(`product_id = ANY(ARRAY(SELECT retail_product_search_ids($${b + 1}, 'picker', $${b + 2}, $${b + 3}, $${b + 4}, $${b + 5}, $${b + 6})))`);
+    } else if (patterns.numeric || patterns.prefixedCode) {
       params.push(patterns.codePrefix);
       const p = `$${params.length}`;
       params.push(patterns.codeExact);
       const e = `$${params.length}`;
-      listConds.push(`((sku = ${e} OR barcode = ${e}) OR ((sku ILIKE ${p} ESCAPE '\\' OR barcode ILIKE ${p} ESCAPE '\\') AND NOT EXISTS (SELECT 1 FROM products ex WHERE ex.sku = ${e} OR ex.barcode = ${e})))`);
+      params.push(patterns.codeExactAlt);
+      const a = `$${params.length}`;
+      listConds.push(`((sku = ${e} OR barcode = ${e}) OR (${a} IS NOT NULL AND (sku = ${a} OR barcode = ${a}) AND NOT EXISTS (SELECT 1 FROM products ex WHERE ex.sku = ${e} OR ex.barcode = ${e})) OR ((sku ILIKE ${p} ESCAPE '\\' OR barcode ILIKE ${p} ESCAPE '\\') AND NOT EXISTS (SELECT 1 FROM products ex WHERE ex.sku = ${e} OR ex.barcode = ${e})))`);
     } else {
       params.push(patterns.contains);
       const containsParam = `$${params.length}`;
@@ -1694,17 +1699,22 @@ export async function fetchStockMatchingIds(
         args.tenantId,
         patterns.numeric ? null : patterns.contains,
         patterns.numeric ? null : patterns.codePrefix,
-        patterns.numeric ? patterns.codeExact : null,
+        patterns.numeric || patterns.prefixedCode
+          ? patterns.codeExact
+          : null,
         patterns.nameWords,
+        patterns.codeExactAlt,
       );
-      const b = params.length - 5;
-      conds.push(`product_id = ANY(ARRAY(SELECT retail_product_search_ids($${b + 1}, 'picker', $${b + 2}, $${b + 3}, $${b + 4}, $${b + 5})))`);
-    } else if (patterns.numeric) {
+      const b = params.length - 6;
+      conds.push(`product_id = ANY(ARRAY(SELECT retail_product_search_ids($${b + 1}, 'picker', $${b + 2}, $${b + 3}, $${b + 4}, $${b + 5}, $${b + 6})))`);
+    } else if (patterns.numeric || patterns.prefixedCode) {
       params.push(patterns.codePrefix);
       const p = `$${params.length}`;
       params.push(patterns.codeExact);
       const e = `$${params.length}`;
-      conds.push(`((sku = ${e} OR barcode = ${e}) OR ((sku ILIKE ${p} ESCAPE '\\' OR barcode ILIKE ${p} ESCAPE '\\') AND NOT EXISTS (SELECT 1 FROM products ex WHERE ex.sku = ${e} OR ex.barcode = ${e})))`);
+      params.push(patterns.codeExactAlt);
+      const a = `$${params.length}`;
+      conds.push(`((sku = ${e} OR barcode = ${e}) OR (${a} IS NOT NULL AND (sku = ${a} OR barcode = ${a}) AND NOT EXISTS (SELECT 1 FROM products ex WHERE ex.sku = ${e} OR ex.barcode = ${e})) OR ((sku ILIKE ${p} ESCAPE '\\' OR barcode ILIKE ${p} ESCAPE '\\') AND NOT EXISTS (SELECT 1 FROM products ex WHERE ex.sku = ${e} OR ex.barcode = ${e})))`);
     } else {
       params.push(patterns.contains);
       const containsParam = `$${params.length}`;

@@ -374,13 +374,22 @@ test("products API: a text search must not 500 (no unused bind parameter)", () =
   // the 08P01 failure shape cannot recur. Pin that shape:
   // codeExact may only appear as the numeric-mode argument of
   // that single push.
+  // (Jan 2, 2027, migration 270) A letter-prefixed scan code is
+  // a code mode too: codeExact passes in numeric OR prefixed
+  // mode, and codeExactAlt (the digits tail) rides as the sixth
+  // argument — still one push, every bind referenced by the
+  // function call in both modes.
   const route = read("../app/api/retail/products/route.ts");
   assert.ok(
-    /patterns\.numeric \? patterns\.codeExact : null/.test(route),
-    "codeExact reaches the search only as the numeric-mode argument",
+    /patterns\.numeric \|\| patterns\.prefixedCode\s*\?\s*patterns\.codeExact\s*:\s*null/.test(route),
+    "codeExact reaches the search only as the code-mode argument",
   );
-  const pushes = route.match(/patterns\.codeExact/g) ?? [];
+  const pushes = route.match(/patterns\.codeExact(?!Alt)/g) ?? [];
   assert.equal(pushes.length, 1, "codeExact is referenced in exactly one place — the search argument push");
+  assert.ok(
+    route.includes("patterns.codeExactAlt"),
+    "the digits-tail fallback rides as the alt argument",
+  );
   assert.ok(
     route.includes("retail_product_search_ids("),
     "the search runs through retail_product_search_ids (migration 264)",

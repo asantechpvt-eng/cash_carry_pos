@@ -119,29 +119,35 @@ test("text code search is prefix-only too", () => {
 test("SQL patterns: numeric has no contains arm and escapes LIKE chars", () => {
   assert.deepEqual(retailProductSearchPatterns("112"), {
     numeric: true,
+    prefixedCode: false,
     contains: null,
     // No wildcard for numeric queries: ILIKE with this pattern is
     // an exact match, so SQL paths return exact-code rows only.
     codePrefix: "112",
     codeExact: "112",
+    codeExactAlt: null,
     // A barcode query never carries name words — the exact-only
     // barcode rule cannot be loosened by the name-suggestion arm.
     nameWords: [],
   });
   assert.deepEqual(retailProductSearchPatterns(" tea_900% "), {
     numeric: false,
+    prefixedCode: false,
     contains: "%tea\\_900\\%%",
     codePrefix: "tea\\_900\\%%",
     codeExact: "tea_900%",
+    codeExactAlt: null,
     nameWords: [],
   });
   // Multi-word name query: one %word% pattern per word, escaped;
   // the digits-only exact arm stays off for text queries.
   assert.deepEqual(retailProductSearchPatterns("Sultan  Ghee"), {
     numeric: false,
+    prefixedCode: false,
     contains: "%Sultan  Ghee%",
     codePrefix: "Sultan  Ghee%",
     codeExact: "Sultan  Ghee",
+    codeExactAlt: null,
     nameWords: ["%sultan%", "%ghee%"],
   });
   assert.deepEqual(retailProductSearchPatterns("100000 ghee").nameWords, [

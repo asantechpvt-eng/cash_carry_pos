@@ -301,10 +301,13 @@ export async function GET(req: Request) {
           session.tenantId,
           patterns.numeric ? null : patterns.contains,
           patterns.numeric ? null : patterns.codePrefix,
-          patterns.numeric ? patterns.codeExact : null,
+          patterns.numeric || patterns.prefixedCode
+            ? patterns.codeExact
+            : null,
           patterns.nameWords,
+          patterns.codeExactAlt,
         );
-        pickerWhere += ` AND id = ANY(ARRAY(SELECT retail_product_search_ids($1, 'picker', $2, $3, $4, $5)))`;
+        pickerWhere += ` AND id = ANY(ARRAY(SELECT retail_product_search_ids($1, 'picker', $2, $3, $4, $5, $6)))`;
       }
       if (departmentTill) {
         pickerValues.push(departmentTill.id);

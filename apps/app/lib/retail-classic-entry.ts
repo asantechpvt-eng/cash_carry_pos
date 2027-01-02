@@ -8,7 +8,10 @@
 // own lookup (≥2 chars, top 8) — it never opens a catalog; the
 // bill grid still starts empty and fills only from scan / entry /
 // a name pick.
-import { filterRetailProductSearch } from "./retail-product-search.ts";
+import {
+  codeLookupCandidates,
+  filterRetailProductSearch,
+} from "./retail-product-search.ts";
 
 export interface EntryProductLike {
   barcode?: string | null;
@@ -20,28 +23,45 @@ export interface EntryProductLike {
   altBarcodes?: readonly string[];
 }
 
-/** Exact-code match: product barcode, then a pack-unit barcode,
- *  then an alternate barcode, then the SKU as the Item ID. Barcode
- *  matches win globally — the same order as CounterApp's addByCode. */
+/** Exact-code match with the code that actually resolved:
+ *  product barcode, then a pack-unit barcode, then an alternate
+ *  barcode, then the SKU as the Item ID. Barcode matches win
+ *  globally — the same order as CounterApp's addByCode.
+ *  (Owner Jan 2, 2027) The shared scan candidates run in order —
+ *  the full typed code first, then its digits-only fallback for
+ *  a letter-prefixed box barcode (FN368463427505 ->
+ *  368463427505). The matched candidate rides along so the
+ *  caller adds by the code that resolved: a pack-unit digits hit
+ *  adds the PACK, exactly as a typed pack barcode does. */
+export function findExactEntryMatch<T extends EntryProductLike>(
+  products: readonly T[],
+  codeRaw: string,
+): { product: T; code: string } | null {
+  for (const code of codeLookupCandidates(codeRaw)) {
+    for (const p of products) {
+      if (p.barcode === code) return { product: p, code };
+    }
+    for (const p of products) {
+      if ((p.units ?? []).some((u) => u.barcode === code)) {
+        return { product: p, code };
+      }
+    }
+    for (const p of products) {
+      if ((p.altBarcodes ?? []).includes(code)) return { product: p, code };
+    }
+    for (const p of products) {
+      if (p.sku === code) return { product: p, code };
+    }
+  }
+  return null;
+}
+
+/** Exact-code match: see findExactEntryMatch. */
 export function findExactEntryProduct<T extends EntryProductLike>(
   products: readonly T[],
   codeRaw: string,
 ): T | null {
-  const code = codeRaw.trim();
-  if (!code) return null;
-  for (const p of products) {
-    if (p.barcode === code) return p;
-  }
-  for (const p of products) {
-    if ((p.units ?? []).some((u) => u.barcode === code)) return p;
-  }
-  for (const p of products) {
-    if ((p.altBarcodes ?? []).includes(code)) return p;
-  }
-  for (const p of products) {
-    if (p.sku === code) return p;
-  }
-  return null;
+  return findExactEntryMatch(products, codeRaw)?.product ?? null;
 }
 
 /** Entry lookup: ≥2 chars. Digits match SKU/barcode/alternate/unit

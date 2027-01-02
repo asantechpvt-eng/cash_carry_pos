@@ -43,7 +43,10 @@ import {
   journalPurchaseReturnReversal,
 } from "@/lib/retail-money-movement-store";
 import { todayInKarachi } from "@/lib/customers";
-import { retailProductSearchPatterns } from "@/lib/retail-product-search";
+import {
+  retailProductSearchPatterns,
+  scanCodeDigits,
+} from "@/lib/retail-product-search";
 import { assertRetailMonthOpen } from "@/lib/retail-month-close-store";
 
 function num(value: unknown): number {
@@ -1008,21 +1011,29 @@ export async function lookupReturnProducts(
     rows = res.rows;
   } else if (code) {
     // Exact code first — primary, SKU, alternate, unit barcode.
-    const res = await client.query(
-      `SELECT p.id, p.name, p.sku, p.barcode, p.base_unit, p.cost_paisa,
-              u.unit_name AS scan_unit, u.factor_to_base AS scan_factor
-         FROM products p
-         LEFT JOIN product_units u ON u.product_id = p.id AND u.barcode = $1
-        WHERE p.is_active = true AND (
-          p.barcode = $1 OR p.sku = $1
-          OR p.id IN (SELECT product_id FROM product_barcodes WHERE barcode = $1)
-          OR u.id IS NOT NULL
-        )
-        ORDER BY (u.id IS NOT NULL) DESC
-        LIMIT 1`,
-      [code],
-    );
-    rows = res.rows;
+    const byCode = (value: string) =>
+      client.query(
+        `SELECT p.id, p.name, p.sku, p.barcode, p.base_unit, p.cost_paisa,
+                u.unit_name AS scan_unit, u.factor_to_base AS scan_factor
+           FROM products p
+           LEFT JOIN product_units u ON u.product_id = p.id AND u.barcode = $1
+          WHERE p.is_active = true AND (
+            p.barcode = $1 OR p.sku = $1
+            OR p.id IN (SELECT product_id FROM product_barcodes WHERE barcode = $1)
+            OR u.id IS NOT NULL
+          )
+          ORDER BY (u.id IS NOT NULL) DESC
+          LIMIT 1`,
+        [value],
+      );
+    rows = (await byCode(code)).rows;
+    // (Owner Jan 2, 2027) Letter-prefixed scan code: the same
+    // exact lookup on the digits tail before the code is declared
+    // unknown — the shared scan rule (codeLookupCandidates).
+    if (rows.length === 0) {
+      const digits = scanCodeDigits(code);
+      if (digits) rows = (await byCode(digits)).rows;
+    }
     if (rows.length === 0) return { error: "Product not found — check the barcode and try again.", notFound: true };
   } else if (q) {
     // (speed Dec 26, migration 264) Same match set via
@@ -1036,14 +1047,17 @@ export async function lookupReturnProducts(
     const res = await client.query(
       `SELECT id, name, sku, barcode, base_unit, cost_paisa FROM products
         WHERE is_active = true
-          AND id = ANY(ARRAY(SELECT retail_product_search_ids($1, 'counter', $2, $3, $4, $5)))
+          AND id = ANY(ARRAY(SELECT retail_product_search_ids($1, 'counter', $2, $3, $4, $5, $6)))
         ORDER BY name LIMIT 20`,
       [
         session.tenantId,
         patterns.numeric ? null : patterns.contains,
         patterns.numeric ? null : patterns.codePrefix,
-        patterns.numeric ? patterns.codeExact : null,
+        patterns.numeric || patterns.prefixedCode
+          ? patterns.codeExact
+          : null,
         patterns.nameWords,
+        patterns.codeExactAlt,
       ],
     );
     rows = res.rows;

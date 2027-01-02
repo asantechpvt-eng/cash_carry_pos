@@ -19,6 +19,17 @@ test("names and short fragments never earn the popup", () => {
   assert.equal(isExactCodeLookup("   "), false);
 });
 
+test("a letter-prefixed scan code earns the popup on its digits tail (Jan 2 2027)", () => {
+  // The popup is only reached after the digits-fallback lookup
+  // has ALSO missed — a real FN product resolves first.
+  assert.equal(isExactCodeLookup("FN368463427505"), true);
+  assert.equal(isExactCodeLookup("fn368463427505"), true);
+  // Digits tail under 4 is a fragment, not a code.
+  assert.equal(isExactCodeLookup("FN123"), false);
+  // Letters after the digits are not a scan prefix.
+  assert.equal(isExactCodeLookup("368463427505FN"), false);
+});
+
 test("the message names the code and says the item was not added", () => {
   assert.equal(
     productNotFoundMessage("8901234567890"),

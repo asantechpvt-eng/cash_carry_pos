@@ -151,8 +151,8 @@ test("classic submit: the typed code reaches addByCode unchanged", () => {
     "utf8",
   );
   assert.ok(
-    view.includes("findExactEntryProduct(products, search)") &&
-      view.includes("if (entryMatch) {"),
+    view.includes("findExactEntryMatch(products, search)") &&
+      view.includes("if (entryMatch && entryMatchInfo) {"),
     "an entry Enter must check the exact product first (scale fallthrough + error text)",
   );
   assert.ok(

@@ -16,6 +16,14 @@
 // another word sits between them, e.g. "Sultan Banaspati Ghee").
 // Code fields match by prefix on text queries so an alphanumeric
 // code can still be found from its start.
+//
+// (Owner Jan 2, 2027) A letter-prefixed scan code (a company
+// prefix printed on the box, e.g. "FN368463427505") is a code
+// query too: the full code matches EXACTLY first, and only when
+// nothing carries it does the digits tail (368463427505) match
+// exactly. See scanCodeDigits / codeLookupCandidates below —
+// every surface (till, purchase, search; client and SQL) shares
+// this one rule.
 
 export interface RetailProductSearchLike {
   name: string;
@@ -32,6 +40,33 @@ export interface RetailProductSearchLike {
 
 export function isNumericProductQuery(queryRaw: string): boolean {
   return /^\d+$/.test(queryRaw.trim());
+}
+
+/** (Owner Jan 2, 2027) Some company barcodes print a letter
+ *  prefix on the box — "FN368463427505" — while this catalog's
+ *  codes are digits only, so the scan misses the product that
+ *  carries code 368463427505. The digits tail of a
+ *  letters-then-digits code is the FALLBACK lookup key: the full
+ *  code is always tried EXACTLY first (a real alphanumeric
+ *  barcode is never broken), and only a full-code miss falls
+ *  back to the digits. Returns null for anything that is not
+ *  exactly letters followed by digits (a trailing-letter code
+ *  like "3684AB" and a name like "rice" get no fallback). */
+export function scanCodeDigits(queryRaw: string): string | null {
+  const m = /^[A-Za-z]+(\d+)$/.exec(queryRaw.trim());
+  return m ? m[1] : null;
+}
+
+/** Ordered lookup keys for one scanned/typed code: the code
+ *  itself first, then its digits-only fallback when it carries
+ *  a letter prefix. Every code surface (till add, purchase add,
+ *  product search) resolves through these candidates, so the
+ *  same scan lands on the same product everywhere. */
+export function codeLookupCandidates(queryRaw: string): string[] {
+  const code = queryRaw.trim();
+  if (!code) return [];
+  const digits = scanCodeDigits(code);
+  return digits !== null && digits !== code ? [code, digits] : [code];
 }
 
 export function escapeProductSearchLike(queryRaw: string): string {
@@ -64,19 +99,32 @@ export function productSearchNameWords(queryRaw: string): string[] {
  *  items even when the words are not side by side in the name. */
 export function retailProductSearchPatterns(queryRaw: string): {
   numeric: boolean;
+  prefixedCode: boolean;
   contains: string | null;
   codePrefix: string;
   codeExact: string;
+  codeExactAlt: string | null;
   nameWords: string[];
 } {
   const q = escapeProductSearchLike(queryRaw);
   const numeric = isNumericProductQuery(queryRaw);
+  // (Owner Jan 2, 2027) A letter-prefixed scan code is a CODE
+  // query just like a digits-only one: exact matches only, the
+  // full code first and the digits tail as the fallback
+  // (codeExactAlt — retail_product_search_ids tries it only
+  // when the full code matched nothing). Name/substring arms
+  // stay off, exactly as for digits.
+  const codeExactAlt = scanCodeDigits(queryRaw);
+  const prefixedCode = codeExactAlt !== null;
+  const codeQuery = numeric || prefixedCode;
   return {
     numeric,
-    contains: numeric ? null : `%${q}%`,
-    codePrefix: numeric ? q : `${q}%`,
+    prefixedCode,
+    contains: codeQuery ? null : `%${q}%`,
+    codePrefix: codeQuery ? q : `${q}%`,
     codeExact: queryRaw.trim(),
-    nameWords: numeric
+    codeExactAlt,
+    nameWords: codeQuery
       ? []
       : productSearchNameWords(queryRaw).map(
           (w) => `%${escapeProductSearchLike(w)}%`,
@@ -124,8 +172,13 @@ export function matchesRetailProductSearch(
   const q = queryRaw.trim().toLowerCase();
   if (!q) return true;
 
-  if (isNumericProductQuery(q)) {
-    return isExactRetailProductCode(product, q);
+  if (isNumericProductQuery(q) || scanCodeDigits(q) !== null) {
+    // A code query — digits-only, or a letter-prefixed scan
+    // code: exact code matches only, the full code first and
+    // the digits tail as the fallback (codeLookupCandidates).
+    return codeLookupCandidates(q).some((candidate) =>
+      isExactRetailProductCode(product, candidate),
+    );
   }
 
   const codeMatches =
@@ -191,8 +244,17 @@ export function filterRetailProductSearch<T extends RetailProductSearchLike>(
 ): T[] {
   const q = queryRaw.trim();
   if (!q) return [...products];
-  if (isNumericProductQuery(q)) {
-    return products.filter((p) => isExactRetailProductCode(p, q));
+  if (isNumericProductQuery(q) || scanCodeDigits(q) !== null) {
+    // Code query: exact matches only, candidates in order — a
+    // full-code hit wins over the digits fallback, so a real
+    // alphanumeric barcode is never shadowed by a digits code.
+    for (const candidate of codeLookupCandidates(q)) {
+      const hits = products.filter((p) =>
+        isExactRetailProductCode(p, candidate),
+      );
+      if (hits.length > 0) return hits;
+    }
+    return [];
   }
   const exact = products.filter((p) => isExactRetailProductCode(p, q));
   if (exact.length > 0) return exact;

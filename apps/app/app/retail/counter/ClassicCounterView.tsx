@@ -155,7 +155,7 @@ import {
 } from "@/lib/retail-sale";
 import {
   entryCodeFor,
-  findExactEntryProduct,
+  findExactEntryMatch,
   findNameEntryProducts,
 } from "@/lib/retail-classic-entry";
 import {
@@ -1546,13 +1546,18 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
   // The typed code's lookup — EXACT code first (product barcode,
   // pack-unit barcode, or SKU as the Item ID; the same rule the
   // counter's addByCode uses, so the preview and the add can never
-  // disagree). Failing that, a NAME lookup (≥2 chars) offers
-  // matches in a dropdown under the entry row — the grid itself
-  // still starts empty and no catalog pane ever appears.
-  const entryMatch = useMemo(
-    () => findExactEntryProduct(products, search),
+  // disagree). (Jan 2, 2027) A letter-prefixed scan resolves on
+  // its digits tail too — the match carries the code that
+  // actually resolved, so the pick adds by THAT code (a pack-unit
+  // digits hit adds the pack). Failing that, a NAME lookup
+  // (≥2 chars) offers matches in a dropdown under the entry
+  // row — the grid itself still starts empty and no catalog
+  // pane ever appears.
+  const entryMatchInfo = useMemo(
+    () => findExactEntryMatch(products, search),
     [search, products],
   );
+  const entryMatch = entryMatchInfo?.product ?? null;
   const nameMatches = useMemo(
     () => (entryMatch ? [] : findNameEntryProducts(products, search)),
     [entryMatch, search, products],
@@ -1806,16 +1811,21 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     const code = search.trim();
     if (!code) return;
     setEntryError(null);
-    // Exact typed code first — keep the TYPED code for the add,
-    // not the product's barcode: only then do pack-unit
+    // Exact typed code first — keep the code that RESOLVED for
+    // the add, not the product's barcode: only then do pack-unit
     // barcodes add the pack (at the pack price) and scale
     // barcodes parse their weight. Re-coding to the product
-    // barcode broke both.
-    if (entryMatch) {
+    // barcode broke both. (Jan 2, 2027) For a letter-prefixed
+    // scan the resolved code is the digits tail — the same code
+    // addByCode resolves the typed scan to, so the preview and
+    // the add still cannot disagree.
+    if (entryMatch && entryMatchInfo) {
       const pick = {
-        code,
+        code: entryMatchInfo.code,
         product: entryMatch,
-        unit: entryMatch.units.find((u) => u.barcode === code) ?? null,
+        unit:
+          entryMatch.units.find((u) => u.barcode === entryMatchInfo.code) ??
+          null,
       };
       if (rateMode === "wholesale") {
         pickEntry(pick.product, pick.unit, pick.code);
@@ -3817,8 +3827,9 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
           entryMatch &&
           (() => {
             const unit =
-              entryMatch.units.find((u) => u.barcode === search.trim()) ??
-              null;
+              entryMatch.units.find(
+                (u) => u.barcode === (entryMatchInfo?.code ?? search.trim()),
+              ) ?? null;
             const grossPrice = priceFor(entryMatch, unit, 1).unitPricePaisa;
             const saving =
               rateMode === "wholesale"

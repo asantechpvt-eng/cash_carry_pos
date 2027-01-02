@@ -28,6 +28,10 @@ import { grnLineTotalPaisa, parseQty } from "@/lib/retail-stock";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
 import { fetchProductsByCodes } from "../components/usePagedProducts";
 import {
+  codeLookupCandidates,
+  isExactRetailProductCode,
+} from "@/lib/retail-product-search";
+import {
   DialogCloseButton,
   ErrorBox,
   Field,
@@ -369,10 +373,22 @@ export default function DirectPurchasePopup({
                       const code = search.trim();
                       if (!code) return;
                       try {
-                        const exact = await fetchProductsByCodes<ProductRow>([code], {
+                        // (owner Jan 2, 2027) The shared scan
+                        // candidates: full code first, digits
+                        // tail for a letter-prefixed box barcode
+                        // (FN368463427505 -> 368463427505).
+                        const candidates = codeLookupCandidates(code);
+                        const exact = await fetchProductsByCodes<ProductRow>(candidates, {
                           active: "1",
                         });
-                        const hit = exact.find((x) => x.barcode === code) ?? exact[0];
+                        const hit =
+                          candidates
+                            .map((c) =>
+                              exact.find((x) => isExactRetailProductCode(x, c)),
+                            )
+                            .find((x) => x !== undefined) ??
+                          exact.find((x) => x.barcode === code) ??
+                          exact[0];
                         if (hit) {
                           addProduct(hit);
                           setSearch("");

@@ -34,18 +34,18 @@ test("counter catalog search uses the fast id-set path", () => {
   const store = read("apps/app/lib/retail-sale-store.ts");
   assert.match(
     store,
-    /retail_product_search_ids\(\$1, 'counter', NULL, NULL, \$2, NULL\)/,
+    /retail_product_search_ids\(\$1, 'counter', NULL, NULL, \$2, NULL, \$3\)/,
   );
   assert.match(
     store,
-    /retail_product_search_ids\(\$1, 'counter', \$2, \$3, NULL, \$4\)/,
+    /retail_product_search_ids\(\$1, 'counter', \$2, \$3, NULL, \$4, NULL\)/,
   );
 });
 
 test("counter route passes tenantId and picker uses the fast path", () => {
   const route = read("apps/app/app/api/retail/counter/route.ts");
   assert.match(route, /tenantId: session\.tenantId/);
-  assert.match(route, /retail_product_search_ids\(\$1, 'picker', \$2, \$3, \$4, \$5\)/);
+  assert.match(route, /retail_product_search_ids\(\$1, 'picker', \$2, \$3, \$4, \$5, \$6\)/);
 });
 
 test("products route search uses the catalog fast path", () => {
@@ -59,6 +59,28 @@ test("stock + returns searches use the fast path", () => {
   const returns = read("apps/app/lib/retail-returns-store.ts");
   assert.match(
     returns,
-    /retail_product_search_ids\(\$1, 'counter', \$2, \$3, \$4, \$5\)/,
+    /retail_product_search_ids\(\$1, 'counter', \$2, \$3, \$4, \$5, \$6\)/,
+  );
+});
+
+test("migration 270 adds the scan-prefix alt with full-code precedence", () => {
+  const sql = read("infra/db/init/270_retail_search_ids_scan_prefix.sql");
+  // The old 6-argument signature is dropped and the new one
+  // carries the digits-tail alt as a defaulted trailing param.
+  assert.match(
+    sql,
+    /DROP FUNCTION IF EXISTS retail_product_search_ids\(uuid, text, text, text, text, text\[\]\);/,
+  );
+  assert.match(sql, /p_code_exact_alt text DEFAULT NULL/);
+  // Full-code precedence lives inside the function: the alt set
+  // is gated on the primary set being empty.
+  assert.match(sql, /primary_hits/);
+  assert.match(
+    sql,
+    /SELECT id FROM alt_hits\s+WHERE NOT EXISTS \(SELECT 1 FROM primary_hits\)/,
+  );
+  assert.match(
+    sql,
+    /GRANT EXECUTE ON FUNCTION retail_product_search_ids\(uuid, text, text, text, text, text\[\], text\) TO pos_app/,
   );
 });

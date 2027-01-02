@@ -12,7 +12,10 @@ import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { nestedDisplayName } from "./retail-barcodes.ts";
 import { belowCostViolation } from "./retail-below-cost.ts";
-import { retailProductSearchPatterns } from "./retail-product-search.ts";
+import {
+  retailProductSearchPatterns,
+  scanCodeDigits,
+} from "./retail-product-search.ts";
 import {
   allocateFefoWithShortfall,
   computeSaleTotals,
@@ -276,17 +279,21 @@ export async function fetchCounterCatalog(
       const patterns = retailProductSearchPatterns(opts.q);
       const exact = await client.query(
         `SELECT ${COLS} FROM products ${BASE_WHERE}
-           AND id = ANY(ARRAY(SELECT retail_product_search_ids($1, 'counter', NULL, NULL, $2, NULL)))
+           AND id = ANY(ARRAY(SELECT retail_product_search_ids($1, 'counter', NULL, NULL, $2, NULL, $3)))
           ORDER BY name LIMIT ${n}`,
-        [opts.tenantId, opts.q],
+        [opts.tenantId, opts.q, scanCodeDigits(opts.q)],
       );
       productRows = exact.rows;
       // Owner Dec 23 (100000): exact barcode typed -> ONLY that
       // item — the rest search runs only when no exact code hit.
+      // (Jan 2 2027) A letter-prefixed scan code is exact-only
+      // too: its rest arms are all inert (contains NULL, the
+      // codePrefix carries no wildcard), so a prefixed miss
+      // returns nothing here, never name rows.
       if (productRows.length === 0) {
         const rest = await client.query(
           `SELECT ${COLS} FROM products ${BASE_WHERE}
-             AND id = ANY(ARRAY(SELECT retail_product_search_ids($1, 'counter', $2, $3, NULL, $4)))
+             AND id = ANY(ARRAY(SELECT retail_product_search_ids($1, 'counter', $2, $3, NULL, $4, NULL)))
             ORDER BY name LIMIT ${n}`,
           [
             opts.tenantId,
@@ -298,7 +305,7 @@ export async function fetchCounterCatalog(
         productRows = [...productRows, ...rest.rows];
       }
     } else {
-    const exact = await client.query(
+    let exact = await client.query(
       `SELECT ${COLS} FROM products ${BASE_WHERE}
         AND (barcode = $1 OR sku = $1
              OR id IN (SELECT product_id FROM product_barcodes WHERE barcode = $1)
@@ -306,6 +313,22 @@ export async function fetchCounterCatalog(
        ORDER BY name LIMIT ${n}`,
       [opts.q],
     );
+    // (Jan 2 2027) Letter-prefixed scan code: the same exact
+    // lookup on the digits tail, only when the full code matched
+    // nothing — the shared scan rule (codeLookupCandidates).
+    if (exact.rows.length === 0) {
+      const digits = scanCodeDigits(opts.q);
+      if (digits) {
+        exact = await client.query(
+          `SELECT ${COLS} FROM products ${BASE_WHERE}
+            AND (barcode = $1 OR sku = $1
+                 OR id IN (SELECT product_id FROM product_barcodes WHERE barcode = $1)
+                 OR id IN (SELECT product_id FROM product_units WHERE barcode = $1))
+           ORDER BY name LIMIT ${n}`,
+          [digits],
+        );
+      }
+    }
     productRows = exact.rows;
     // Owner Dec 23 (100000): exact barcode typed -> ONLY that item,
     // prefix suggestions (100000xxx) must not fill the list.
@@ -362,12 +385,28 @@ export async function fetchCounterCatalog(
       if (opts.tenantId) {
         // (speed Dec 26, migration 264) Same exact-code match set
         // via retail_product_search_ids() — see the q path above.
-        values.push(opts.tenantId, opts.barcode);
-        where += ` AND id = ANY(ARRAY(SELECT retail_product_search_ids($1, 'counter', NULL, NULL, $2, NULL)))`;
+        // (270) The digits tail of a letter-prefixed scan rides
+        // as the alt: the function only uses it when the full
+        // code matched nothing.
+        values.push(opts.tenantId, opts.barcode, scanCodeDigits(opts.barcode));
+        where += ` AND id = ANY(ARRAY(SELECT retail_product_search_ids($1, 'counter', NULL, NULL, $2, NULL, $3)))`;
       } else {
         values.push(opts.barcode);
         const p = `$${values.length}`;
-        where += ` AND (barcode = ${p} OR sku = ${p} OR id IN (SELECT product_id FROM product_barcodes WHERE barcode = ${p}) OR id IN (SELECT product_id FROM product_units WHERE barcode = ${p}))`;
+        let cond = `(barcode = ${p} OR sku = ${p} OR id IN (SELECT product_id FROM product_barcodes WHERE barcode = ${p}) OR id IN (SELECT product_id FROM product_units WHERE barcode = ${p}))`;
+        // (Jan 2 2027) Same digits fallback inline: the digits
+        // group is gated on the full code matching NOTHING in
+        // any code field, so full-code precedence holds here too.
+        const digits = scanCodeDigits(opts.barcode);
+        if (digits) {
+          values.push(digits);
+          const a = `$${values.length}`;
+          cond = `(${cond} OR ((barcode = ${a} OR sku = ${a} OR id IN (SELECT product_id FROM product_barcodes WHERE barcode = ${a}) OR id IN (SELECT product_id FROM product_units WHERE barcode = ${a}))
+            AND NOT EXISTS (SELECT 1 FROM products px WHERE px.barcode = ${p} OR px.sku = ${p})
+            AND NOT EXISTS (SELECT 1 FROM product_barcodes pbx WHERE pbx.barcode = ${p})
+            AND NOT EXISTS (SELECT 1 FROM product_units pux WHERE pux.barcode = ${p})))`;
+        }
+        where += ` AND ${cond}`;
       }
       limitSql = ` LIMIT 1`;
     } else if (opts?.limit) {

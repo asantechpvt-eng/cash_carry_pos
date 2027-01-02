@@ -11,14 +11,25 @@
 //
 // Only an exact CODE lookup earns the popup: digits only, at
 // least 4 of them (barcodes are 8–13 digits; Item IDs / SKUs in
-// this catalog run 4+). A name typed in the search box is a
+// this catalog run 4+) — or a letter-prefixed scan code whose
+// digits tail runs 4+ (Jan 2, 2027). A name typed in the search box is a
 // search, not an add attempt — the dropdown already answers it
 // ("No products match this search"), so names never popup.
 // No quick-add: the popup only informs (owner has not approved
 // a quick-add path).
 
+import { scanCodeDigits } from "./retail-product-search.ts";
+
 export function isExactCodeLookup(text: string): boolean {
-  return /^\d{4,}$/.test(text.trim());
+  const t = text.trim();
+  if (/^\d{4,}$/.test(t)) return true;
+  // (Owner Jan 2, 2027) A letter-prefixed scan code earns the
+  // popup on its digits tail (4+ digits). This check is only
+  // reached AFTER the digits-fallback lookup has also missed —
+  // a real FN-prefixed product resolves first and never sees
+  // the popup.
+  const digits = scanCodeDigits(t);
+  return digits !== null && digits.length >= 4;
 }
 
 export function productNotFoundMessage(code: string): string {

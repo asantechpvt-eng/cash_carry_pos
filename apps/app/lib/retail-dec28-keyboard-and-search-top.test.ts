@@ -74,9 +74,12 @@ test("GRN picker: Enter adds — exact code for digits, highlighted for names", 
   // The Enter branch: digits → the exact-code product from
   // the visible list; otherwise the highlighted suggestion;
   // the pick goes through the same addProduct as a click.
+  // (Jan 2, 2027) A letter-prefixed scan code joins the digits
+  // rule: the exact product is resolved through the shared
+  // candidates (full code first, digits tail second).
   assert.match(
     receive,
-    /const exact = isNumericProductQuery\(q\)\s*\n?\s*\? visibleProducts\.find\(\(p\) => isExactRetailProductCode\(p, q\)\)/,
+    /const exact =\s*\n?\s*isNumericProductQuery\(q\) \|\| scanCodeDigits\(q\) !== null\s*\n?\s*\? codeLookupCandidates\(q\)/,
   );
   assert.match(receive, /const pick = exact \?\? \(pickerOpen \? visibleProducts\[Math\.min\(pickerHighlight, visibleProducts\.length - 1\)\] : undefined\);/);
   assert.match(receive, /if \(pick && !alreadyAdded\) \{\s*\n\s*addProduct\(pick\);/);
