@@ -1,0 +1,9 @@
+version: 1.5.0
+files:
+  - url: CashCarry-Offline-POS-Setup-1.5.0.exe
+    sha512: XPj52PPCcSPZ0Md7vQOFkCXjWmApKprkhjVAlxZpKkJoq7VPDdd9kfEacWxkUijKTGTh7AGBR0pW1MoE34AHrQ==
+    size: 138562400
+    blockMapSize: 146333
+path: CashCarry-Offline-POS-Setup-1.5.0.exe
+sha512: XPj52PPCcSPZ0Md7vQOFkCXjWmApKprkhjVAlxZpKkJoq7VPDdd9kfEacWxkUijKTGTh7AGBR0pW1MoE34AHrQ==
+releaseDate: '2027-01-02T16:52:59.309Z'
