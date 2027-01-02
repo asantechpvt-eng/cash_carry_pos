@@ -13,15 +13,31 @@ import { requireRetailModule } from "@/lib/retail-roles";
 import { requirePermission } from "@/lib/retail-permissions";
 import { parseBulkPriceBody } from "@/lib/retail-prices";
 import { retailPgErrorResponse } from "@/lib/retail-product-store";
+import {
+  defaultDiscountValueOf,
+  type DefaultDiscountValue,
+} from "@/lib/retail-schemes";
+import {
+  fetchProductDefaultDiscountScheme,
+  syncProductDefaultDiscount,
+} from "@/lib/retail-schemes-store";
 
 // POST /api/retail/prices/bulk — central price control (Retail POS
 // C3). Owner ONLY, gated on retail_catalog (035 business-type gate
 // first).
 //
 // Body: { updates: [{ productId, retailPrice?, wholesalePrice?,
-//         costPrice? }] } — rupees or integer-paisa spellings exactly
-// as the product payload (retailPricePaisa / wholesalePricePaisa /
-// costPaisa), parsed by lib/retail-prices.
+//         costPrice?, defaultDiscount? }] } — rupees or integer-paisa
+// spellings exactly as the product payload (retailPricePaisa /
+// wholesalePricePaisa / costPaisa), parsed by lib/retail-prices.
+//
+// (owner Jan 2, 2027) An update may also SET the product's standing
+// Default Discount (defaultDiscount, scheme units). The write is
+// the Product form's own syncProductDefaultDiscount — the same one
+// dedicated scheme, adopted in place, never a second storage. An
+// update WITHOUT the key leaves the discount exactly as it stands
+// (the Price Control screen's field is blank-to-keep; clearing a
+// discount stays a Product-form act).
 //
 // The catalog is ONE per tenant (036 products have no branch
 // column): an update writes the tenant's product row and therefore
@@ -38,6 +54,17 @@ const ROLES = ["owner"] as const;
 
 function num(value: unknown): number {
   return typeof value === "string" ? Number(value) : (value as number);
+}
+
+/** The product-detail wire shape for a standing discount — the
+ *  same spelling the catalog payload carries. */
+function discountPayload(
+  value: DefaultDiscountValue | null,
+): { type: "flat_off"; amount_paisa: number } | { type: "percent_off"; percent: number } | null {
+  if (value === null) return null;
+  return value.type === "flat_off"
+    ? { type: "flat_off", amount_paisa: value.amountPaisa }
+    : { type: "percent_off", percent: value.percent };
 }
 
 export async function POST(req: Request) {
@@ -99,6 +126,36 @@ export async function POST(req: Request) {
             update.wholesale_price_paisa ?? num(before.wholesale_price_paisa),
           cost_paisa: update.cost_paisa ?? num(before.cost_paisa),
         };
+        // (owner Jan 2, 2027) The standing Default Discount, when
+        // the update carries one: read the standing value for the
+        // audit, then the Product form's own scheme sync applies
+        // the new one inside this same transaction.
+        let discountAudit: Record<string, unknown> | null = null;
+        let discountAfter: DefaultDiscountValue | null = null;
+        if (update.default_discount !== null) {
+          const beforeScheme = await fetchProductDefaultDiscountScheme(
+            client,
+            update.product_id,
+          );
+          const beforeValue =
+            beforeScheme && beforeScheme.is_active
+              ? defaultDiscountValueOf(beforeScheme)
+              : null;
+          const sync = await syncProductDefaultDiscount(
+            client,
+            session.tenantId,
+            update.product_id,
+            before.name as string,
+            update.default_discount,
+          );
+          discountAfter = update.default_discount;
+          discountAudit = {
+            before: discountPayload(beforeValue),
+            after: discountPayload(update.default_discount),
+            action: sync.action,
+            scheme_id: sync.schemeId,
+          };
+        }
         await audit(
           client,
           session,
@@ -114,6 +171,7 @@ export async function POST(req: Request) {
               cost_paisa: num(before.cost_paisa),
             },
             after,
+            ...(discountAudit ? { default_discount: discountAudit } : {}),
             applies_to: "all_branches",
           },
         );
@@ -125,6 +183,9 @@ export async function POST(req: Request) {
             name: before.name as string,
             sku: before.sku as string,
             ...after,
+            ...(discountAfter
+              ? { default_discount: discountPayload(discountAfter) }
+              : {}),
           },
         });
       }

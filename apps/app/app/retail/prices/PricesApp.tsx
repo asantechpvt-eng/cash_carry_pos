@@ -1,15 +1,26 @@
 "use client";
 
 // Central Price Control screen (Retail POS C3) — /retail/prices.
-// Select products, set a new retail and/or wholesale price, review
-// the old → new preview table, then Confirm applies the update via
-// POST /api/retail/prices/bulk. Nothing is written before Confirm.
+// (owner Jan 2, 2027, page made easy + fast) One click does the
+// work: the top form's Update button applies the chosen prices to
+// every selected product at once, and each product row also edits
+// its own retail / wholesale / Default Discount inline — Enter or
+// the row's Save button writes that product straight away. There
+// is no review step: the rows themselves show the new values.
 //
-// The catalog is one per tenant, shared by every branch: the copy on
-// this screen states plainly that prices apply to all branches
+// Three ways to work out the prices, chosen in the form:
+//   Set price      — type the new retail and/or wholesale price.
+//   Cost + margin % — price = each product's own cost + margin.
+//   Raise / lower % — move the current prices by a signed percent.
+// Calculated prices can be rounded to the nearest Rs 5 or Rs 10.
+// A row priced under its cost is marked in red — a warning only,
+// never a block.
+//
+// The catalog is one per tenant, shared by every branch: the copy
+// on this screen states plainly that prices apply to all branches
 // immediately — there is no per-branch price to promise instead.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { apiPost } from "@/lib/client";
 import { useRetailRefresh } from "@/lib/retail-refresh";
@@ -19,11 +30,26 @@ import {
   usePagedProducts,
 } from "../components/usePagedProducts";
 import { handleEnterToNextField } from "@/lib/enter-next-field";
-import { formatPaisa, rupeesToPaisa } from "@/lib/money";
+import { formatPaisa, paisaToRupeesInput, rupeesToPaisa } from "@/lib/money";
 import {
   defaultDiscountUnitSavingPaisa,
   defaultDiscountValueFromPayload,
 } from "@/lib/retail-schemes";
+import {
+  buildBulkUpdates,
+  buildRowUpdate,
+  chunkUpdates,
+  discountFieldState,
+  formatDefaultDiscount,
+  isBelowCost,
+  parseChangeField,
+  parseDiscountField,
+  parseMarginField,
+  plannedRetailPaisa,
+  type BulkPlan,
+  type PriceMethod,
+  type RoundingStep,
+} from "@/lib/retail-prices-ui";
 import {
   Card,
   EmptyNote,
@@ -34,6 +60,7 @@ import {
   btnCls,
   btnGhostCls,
   inputCls,
+  selectCls,
   tableWrapCls,
   tdCls,
   tdNumCls,
@@ -86,24 +113,45 @@ interface BulkResponse {
   note: string;
 }
 
+const METHODS: { id: PriceMethod; label: string }[] = [
+  { id: "fixed", label: "Set price" },
+  { id: "margin", label: "Cost + margin %" },
+  { id: "percent", label: "Raise / lower by %" },
+];
+
 export default function PricesApp() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // (owner Jan 2, 2027) "Price not set (Rs 0)" quick filter — the
+  // list loads with price_not_set=1 pinned on every fetch, so the
+  // filter covers the whole catalog, not just the visible page.
+  const [priceNotSet, setPriceNotSet] = useState(false);
+  const filterParams = useMemo(
+    () => (priceNotSet ? { price_not_set: "1" } : undefined),
+    [priceNotSet],
+  );
   // (speed round 3) Server page (100 rows) + server search — the
   // whole 46,817-row catalog no longer downloads to open this
   // screen. The selection keeps the full row per product id, so
-  // paging/searching never loses a ticked product and the preview
-  // still shows every chosen product.
-  const paged = usePagedProducts<ProductRow>(undefined, setError);
+  // paging/searching never loses a ticked product.
+  const paged = usePagedProducts<ProductRow>(filterParams, setError);
   const products = paged.rows;
   const loaded = paged.loaded;
   const search = paged.search;
   const setSearch = paged.setSearch;
   const [selected, setSelected] = useState<ReadonlyMap<string, ProductRow>>(new Map());
   const [selectingAll, setSelectingAll] = useState(false);
+  const [method, setMethod] = useState<PriceMethod>("fixed");
   const [retailPrice, setRetailPrice] = useState("");
   const [wholesalePrice, setWholesalePrice] = useState("");
-  const [step, setStep] = useState<"select" | "preview">("select");
+  const [retailMargin, setRetailMargin] = useState("");
+  const [wholesaleMargin, setWholesaleMargin] = useState("");
+  const [changePercent, setChangePercent] = useState("");
+  const [changeRetail, setChangeRetail] = useState(true);
+  const [changeWholesale, setChangeWholesale] = useState(true);
+  const [rounding, setRounding] = useState<RoundingStep>(0);
+  const [discountType, setDiscountType] = useState<"flat" | "percent">("flat");
+  const [discountValue, setDiscountValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<BulkResult[] | null>(null);
 
@@ -111,20 +159,81 @@ export default function PricesApp() {
   useRetailRefresh(() => paged.reload());
 
   const visible = products;
-  const shownVisible = visible;
+
+  // The selection stores the row as it was when ticked; a product
+  // still on screen resolves to its freshest row, so an inline
+  // edit is never undone by a bulk update worked out from the
+  // stale copy.
+  const chosen = useMemo(() => {
+    const fresh = new Map(products.map((p) => [p.id, p]));
+    return [...selected.values()].map((p) => fresh.get(p.id) ?? p);
+  }, [selected, products]);
+  const single = chosen.length === 1 ? chosen[0] : null;
+
+  // ---- The plan the Update click would apply -------------------
+  const discountParsed = parseDiscountField(discountType, discountValue);
+  const discountError = "error" in discountParsed ? discountParsed.error : null;
+  const discount = "error" in discountParsed ? null : discountParsed.value;
 
   const retailPaisa = retailPrice.trim() === "" ? null : rupeesToPaisa(retailPrice.trim());
   const wholesalePaisa =
     wholesalePrice.trim() === "" ? null : rupeesToPaisa(wholesalePrice.trim());
-  const priceError =
-    (retailPrice.trim() !== "" && retailPaisa === null) ||
-    (wholesalePrice.trim() !== "" && wholesalePaisa === null)
-      ? "Prices must be valid amounts with at most 2 decimal places."
-      : retailPaisa === null && wholesalePaisa === null
-        ? "Enter a new retail price, a new wholesale price, or both."
-        : null;
+  const retailMarginParsed = parseMarginField(retailMargin);
+  const wholesaleMarginParsed = parseMarginField(wholesaleMargin);
+  const changeParsed = parseChangeField(changePercent);
 
-  const chosen = useMemo(() => [...selected.values()], [selected]);
+  let formError: string | null = null;
+  if (method === "fixed") {
+    if (
+      (retailPrice.trim() !== "" && retailPaisa === null) ||
+      (wholesalePrice.trim() !== "" && wholesalePaisa === null)
+    ) {
+      formError = "Prices must be valid amounts with at most 2 decimal places.";
+    } else if (retailPaisa === null && wholesalePaisa === null && discount === null) {
+      formError =
+        "Enter a new retail price, a new wholesale price, a new default discount, or any combination.";
+    }
+  } else if (method === "margin") {
+    if ("error" in retailMarginParsed) formError = retailMarginParsed.error;
+    else if ("error" in wholesaleMarginParsed) formError = wholesaleMarginParsed.error;
+    else if (
+      retailMarginParsed.value === null &&
+      wholesaleMarginParsed.value === null &&
+      discount === null
+    ) {
+      formError =
+        "Enter a retail margin, a wholesale margin, a new default discount, or any combination.";
+    }
+  } else {
+    if ("error" in changeParsed) formError = changeParsed.error;
+    else if (changeParsed.value !== null && !changeRetail && !changeWholesale) {
+      formError = "Tick Retail, Wholesale, or both for the percent change.";
+    } else if (changeParsed.value === null && discount === null) {
+      formError = "Enter a percent change, a new default discount, or both.";
+    }
+  }
+  if (formError === null && discountError !== null) formError = discountError;
+
+  const plan: BulkPlan = {
+    method,
+    retailPricePaisa: retailPaisa,
+    wholesalePricePaisa: wholesalePaisa,
+    retailMarginPercent:
+      "error" in retailMarginParsed ? null : retailMarginParsed.value,
+    wholesaleMarginPercent:
+      "error" in wholesaleMarginParsed ? null : wholesaleMarginParsed.value,
+    changePercent: "error" in changeParsed ? null : changeParsed.value,
+    changeRetail,
+    changeWholesale,
+    rounding,
+    discount,
+  };
+
+  const belowCostCount =
+    formError === null
+      ? chosen.filter((p) => isBelowCost(plannedRetailPaisa(p, plan), p.cost_paisa))
+          .length
+      : 0;
 
   function toggle(p: ProductRow, on: boolean) {
     setSelected((prev) => {
@@ -145,7 +254,9 @@ export default function PricesApp() {
       const ids = new Set(
         paged.total <= visible.length
           ? visible.map((p) => p.id)
-          : (await fetchAllMatchingProducts<ProductRow>(search)).map((p) => p.id),
+          : (await fetchAllMatchingProducts<ProductRow>(search, filterParams)).map(
+              (p) => p.id,
+            ),
       );
       setSelected((prev) => {
         const next = new Map(prev);
@@ -159,7 +270,7 @@ export default function PricesApp() {
       const all =
         paged.total <= visible.length
           ? visible
-          : await fetchAllMatchingProducts<ProductRow>(search);
+          : await fetchAllMatchingProducts<ProductRow>(search, filterParams);
       setSelected((prev) => {
         const next = new Map(prev);
         for (const p of all) next.set(p.id, p);
@@ -172,26 +283,37 @@ export default function PricesApp() {
     }
   }
 
-  async function onConfirm() {
+  // One click: the plan applies to every selected product at once
+  // (in API-sized chunks), and the reloaded rows show the new
+  // values. The form keeps its values for the next batch; the
+  // selection clears — applied is done.
+  async function onUpdate() {
+    const updates = buildBulkUpdates(chosen, plan);
+    if (updates.length === 0) return;
     setBusy(true);
     setError(null);
     try {
-      const updates = chosen.map((p) => {
-        const u: Record<string, unknown> = { productId: p.id };
-        if (retailPaisa !== null) u.retailPricePaisa = retailPaisa;
-        if (wholesalePaisa !== null) u.wholesalePricePaisa = wholesalePaisa;
-        return u;
-      });
-      const res = await apiPost<BulkResponse>("/api/retail/prices/bulk", { updates });
-      setResults(res.results);
+      const all: BulkResult[] = [];
+      let succeeded = 0;
+      let failed = 0;
+      let note = "";
+      for (const chunk of chunkUpdates(updates)) {
+        const res = await apiPost<BulkResponse>("/api/retail/prices/bulk", {
+          updates: chunk,
+        });
+        all.push(...res.results);
+        succeeded += res.succeeded;
+        failed += res.failed;
+        note = res.note;
+      }
+      setResults(all);
       setNotice(
-        `${res.succeeded} price update${res.succeeded === 1 ? "" : "s"} applied. ${res.note}.` +
-          (res.failed > 0 ? ` ${res.failed} update${res.failed === 1 ? "" : "s"} failed — see below.` : ""),
+        `${succeeded} product update${succeeded === 1 ? "" : "s"} applied. ${note}.` +
+          (failed > 0
+            ? ` ${failed} update${failed === 1 ? "" : "s"} failed — see below.`
+            : ""),
       );
-      setStep("select");
       setSelected(new Map());
-      setRetailPrice("");
-      setWholesalePrice("");
       paged.reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Bulk price update failed");
@@ -199,18 +321,6 @@ export default function PricesApp() {
       setBusy(false);
     }
   }
-
-  const priceCell = (oldPaisa: number, newPaisa: number | null) =>
-    newPaisa === null ? (
-      <span className="text-faint">{formatPaisa(oldPaisa)} (unchanged)</span>
-    ) : newPaisa === oldPaisa ? (
-      formatPaisa(oldPaisa)
-    ) : (
-      <>
-        <span className="text-faint line-through">{formatPaisa(oldPaisa)}</span>{" "}
-        <span className="font-semibold text-ink">{formatPaisa(newPaisa)}</span>
-      </>
-    );
 
   return (
     <div className="retail-neat retail-fit space-y-4">
@@ -247,78 +357,27 @@ export default function PricesApp() {
         </div>
       )}
 
-      {step === "preview" ? (
-        <Card title="Preview — Bulk Price Update">
-          <div className="space-y-5">
-            <p className="text-sm text-muted">
-              Check the new prices before they go live.{" "}
-              <span className="text-ink2">Nothing is saved yet.</span> On confirm, the
-              new prices apply to all branches immediately.
-            </p>
-            <div className={tableWrapCls}>
-              <table className="w-full text-sm">
-                <thead className={theadCls}>
-                  <tr>
-                    <th className={thCls}>Product</th>
-                    <th className={thCls}>SKU</th>
-                    <th className={thNumCls}>Retail price</th>
-                    <th className={thNumCls}>Wholesale price</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {chosen.slice(0, 300).map((p) => (
-                    <tr key={p.id} className={trCls}>
-                      <td className={`${tdCls} font-medium`}>{p.name}</td>
-                      <td className={tdCls}>{p.sku}</td>
-                      <td className={tdNumCls}>
-                        {priceCell(p.retail_price_paisa, retailPaisa)}
-                        {(() => {
-                          // (owner Dec 6) The standing Default
-                          // Discount still applies on top of the
-                          // (new) base price — say so, with the
-                          // customer-paid figure.
-                          const effective = retailPaisa ?? p.retail_price_paisa;
-                          const saving = defaultDiscountSaving(p, effective);
-                          return saving > 0 ? (
-                            <span className="block text-[11px] font-semibold text-emerald-400">
-                              −{formatPaisa(saving)} default discount →{" "}
-                              {formatPaisa(effective - saving)}
-                            </span>
-                          ) : null;
-                        })()}
-                      </td>
-                      <td className={tdNumCls}>{priceCell(p.wholesale_price_paisa, wholesalePaisa)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {chosen.length > 300 && (
-              <p className="text-center text-xs text-muted">
-                Showing first 300 of {chosen.length} selected — Confirm applies to all {chosen.length}
-              </p>
-            )}
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className={btnGhostCls} disabled={busy} onClick={() => setStep("select")}>
-                ← Back to edit
-              </button>
-              <button type="button" className={btnCls} disabled={busy} onClick={() => void onConfirm()}>
-                {busy ? "Applying…" : `Confirm — apply to ${chosen.length} product${chosen.length === 1 ? "" : "s"}`}
-              </button>
-            </div>
-          </div>
-        </Card>
-      ) : (
-        <>
-          <Card title="New Prices">
-            <div
-              className="grid gap-5 sm:grid-cols-2"
-              onKeyDown={(e) =>
-                handleEnterToNextField(e, () => {
-                  if (selected.size > 0 && priceError === null) setStep("preview");
-                })
-              }
+      <Card title="Update Prices">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="How to work out the prices">
+          {METHODS.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              aria-pressed={method === m.id}
+              className={method === m.id ? btnCls : btnGhostCls}
+              onClick={() => setMethod(m.id)}
             >
+              {m.label}
+            </button>
+          ))}
+        </div>
+
+        <div
+          className="mt-5 grid gap-5 sm:grid-cols-2"
+          onKeyDown={(e) => handleEnterToNextField(e, () => {})}
+        >
+          {method === "fixed" && (
+            <>
               <Field label="New retail price (Rs)" hint="Applied to every selected product. Leave blank to keep the current retail price.">
                 <input
                   inputMode="decimal"
@@ -337,122 +396,436 @@ export default function PricesApp() {
                   placeholder="72.00"
                 />
               </Field>
-            </div>
-            {priceError && selected.size > 0 && (
-              <p className="mt-3 text-sm text-amber-300">{priceError}</p>
-            )}
-            <div className="mt-5 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                className={btnCls}
-                disabled={selected.size === 0 || priceError !== null}
-                onClick={() => setStep("preview")}
-              >
-                Preview updates →
-              </button>
-              <span className="text-sm text-muted">
-                {selected.size} product{selected.size === 1 ? "" : "s"} selected
-              </span>
-            </div>
-          </Card>
-
-          <Card
-            title="Select Products"
-            action={
-              <label className="flex items-center gap-2 text-sm text-muted">
+            </>
+          )}
+          {method === "margin" && (
+            <>
+              <Field label="Retail margin %" hint="Retail price = each product's own cost + this margin. Leave blank to keep the retail price.">
                 <input
-                  type="checkbox"
-                  checked={visible.length > 0 && visible.every((p) => selected.has(p.id))}
-                  onChange={(e) => void toggleAllVisible(e.target.checked)}
+                  inputMode="decimal"
+                  value={retailMargin}
+                  onChange={(e) => setRetailMargin(e.target.value)}
+                  className={inputCls}
+                  placeholder="e.g. 20"
                 />
-                Select all shown
-              </label>
-            }
-          >
-            <div className="mb-4">
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className={inputCls}
-                placeholder="Search by name, SKU or category"
-                aria-label="Search products"
-              />
-            </div>
-            {!loaded ? (
-              <p className="text-sm text-muted">Loading products…</p>
-            ) : paged.total === 0 && !search.trim() ? (
-              <EmptyNote>
-                No products yet. Add products in the{" "}
-                <Link href="/retail/products" className="underline underline-offset-2">
-                  catalog
-                </Link>{" "}
-                first.
-              </EmptyNote>
-            ) : visible.length === 0 ? (
-              <EmptyNote>No products match &ldquo;{search}&rdquo;.</EmptyNote>
-            ) : (
-              <div className={tableWrapCls}>
-                <table className="w-full text-sm">
-                  <thead className={theadCls}>
-                    <tr>
-                      <th className={thCls}>Select</th>
-                      <th className={thCls}>Product</th>
-                      <th className={thCls}>SKU</th>
-                      <th className={thCls}>Category</th>
-                      <th className={thNumCls}>Cost</th>
-                      <th className={thNumCls}>Retail</th>
-                      <th className={thNumCls}>Wholesale</th>
-                      <th className={thCls}>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {shownVisible.map((p) => (
-                      <tr key={p.id} className={trCls}>
-                        <td className={tdCls}>
-                          <input
-                            type="checkbox"
-                            checked={selected.has(p.id)}
-                            onChange={(e) => toggle(p, e.target.checked)}
-                            aria-label={`Select ${p.name}`}
-                          />
-                        </td>
-                        <td className={`${tdCls} font-medium`}>{p.name}</td>
-                        <td className={tdCls}>{p.sku}</td>
-                        <td className={tdCls}>{p.category ?? "—"}</td>
-                        <td className={tdNumCls}>{formatPaisa(p.cost_paisa)}</td>
-                        <td className={tdNumCls}>
-                          {formatPaisa(p.retail_price_paisa)}
-                          {(() => {
-                            const saving = defaultDiscountSaving(
-                              p,
-                              p.retail_price_paisa,
-                            );
-                            return saving > 0 ? (
-                              <span className="block text-[11px] font-semibold text-emerald-400">
-                                −{formatPaisa(saving)} default discount →{" "}
-                                {formatPaisa(p.retail_price_paisa - saving)}
-                              </span>
-                            ) : null;
-                          })()}
-                        </td>
-                        <td className={tdNumCls}>{formatPaisa(p.wholesale_price_paisa)}</td>
-                        <td className={tdCls}>
-                          {p.is_active ? <Pill tone="green">Active</Pill> : <Pill tone="red">Inactive</Pill>}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              </Field>
+              <Field label="Wholesale margin %" hint="Wholesale price = each product's own cost + this margin. Leave blank to keep the wholesale price.">
+                <input
+                  inputMode="decimal"
+                  value={wholesaleMargin}
+                  onChange={(e) => setWholesaleMargin(e.target.value)}
+                  className={inputCls}
+                  placeholder="e.g. 10"
+                />
+              </Field>
+            </>
+          )}
+          {method === "percent" && (
+            <>
+              <Field label="Price change %" hint="Moves the current prices by this percent — use a minus for a reduction, e.g. −10 takes 10% off.">
+                <input
+                  inputMode="decimal"
+                  value={changePercent}
+                  onChange={(e) => setChangePercent(e.target.value)}
+                  className={inputCls}
+                  placeholder="e.g. 5 or −10"
+                />
+              </Field>
+              <div className="block text-sm font-medium text-ink2">
+                Apply the change to
+                <span className="flex flex-wrap gap-4 pt-2">
+                  <label className="flex cursor-pointer items-center gap-2 text-sm font-normal text-ink2">
+                    <input
+                      type="checkbox"
+                      checked={changeRetail}
+                      onChange={(e) => setChangeRetail(e.target.checked)}
+                    />
+                    Retail
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2 text-sm font-normal text-ink2">
+                    <input
+                      type="checkbox"
+                      checked={changeWholesale}
+                      onChange={(e) => setChangeWholesale(e.target.checked)}
+                    />
+                    Wholesale
+                  </label>
+                </span>
+                <span className="mt-1 block text-xs font-normal text-faint">
+                  Tick the prices the percent change moves.
+                </span>
               </div>
-            )}
-            <ProductPager page={paged.page} total={paged.total} onPage={paged.setPage} />
-            {selectingAll && (
-              <p className="mt-3 text-center text-xs text-muted">Selecting matching products…</p>
-            )}
-          </Card>
-        </>
-      )}
+            </>
+          )}
+          {method !== "fixed" && (
+            <Field label="Round calculated prices" hint="Rounds the prices the margin / percent methods work out. Typed prices are never rounded.">
+              <select
+                className={selectCls}
+                value={String(rounding)}
+                onChange={(e) => setRounding(Number(e.target.value) as RoundingStep)}
+                aria-label="Round calculated prices"
+              >
+                <option value="0">No rounding</option>
+                <option value="5">Nearest Rs 5</option>
+                <option value="10">Nearest Rs 10</option>
+              </select>
+            </Field>
+          )}
+          <Field label="New default discount" hint="Applied to every selected product. Leave blank to keep each product's current default discount.">
+            <span className="flex gap-2">
+              <span className="w-[62px] shrink-0">
+                <select
+                  className={selectCls}
+                  value={discountType}
+                  onChange={(e) => setDiscountType(e.target.value as "flat" | "percent")}
+                  aria-label="Default Discount type"
+                >
+                  <option value="flat">Rs</option>
+                  <option value="percent">%</option>
+                </select>
+              </span>
+              <input
+                inputMode="decimal"
+                value={discountValue}
+                onChange={(e) => setDiscountValue(e.target.value)}
+                className={inputCls}
+                placeholder={discountType === "percent" ? "e.g. 10" : "e.g. 5.00"}
+                aria-label="Default Discount"
+              />
+            </span>
+          </Field>
+        </div>
+
+        {single && (
+          <p className="mt-4 rounded-xl border border-line bg-white/[0.03] px-3.5 py-2.5 text-sm text-muted">
+            <span className="font-medium text-ink2">{single.name}</span> — current
+            retail <span className="font-medium text-ink2">{formatPaisa(single.retail_price_paisa)}</span>
+            {" · "}wholesale{" "}
+            <span className="font-medium text-ink2">{formatPaisa(single.wholesale_price_paisa)}</span>
+            {" · "}default discount{" "}
+            <span className="font-medium text-ink2">
+              {formatDefaultDiscount(defaultDiscountValueFromPayload(single.default_discount))}
+            </span>
+          </p>
+        )}
+        {formError && selected.size > 0 && (
+          <p className="mt-3 text-sm text-amber-300">{formError}</p>
+        )}
+        {selected.size > 0 && formError === null && belowCostCount > 0 && (
+          <p className="mt-3 text-sm text-red-300">
+            Warning: {belowCostCount} of {selected.size} selected product
+            {selected.size === 1 ? "" : "s"} will be priced below cost — those rows
+            are marked in red in the list. This is a warning only; the update still
+            applies.
+          </p>
+        )}
+        <div className="mt-5 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            className={btnCls}
+            disabled={selected.size === 0 || formError !== null || busy}
+            onClick={() => void onUpdate()}
+          >
+            {busy ? "Updating…" : "Update prices"}
+          </button>
+          <span className="text-sm text-muted">
+            {selected.size} product{selected.size === 1 ? "" : "s"} selected
+          </span>
+        </div>
+      </Card>
+
+      <Card
+        title="Select Products"
+        action={
+          <label className="flex items-center gap-2 text-sm text-muted">
+            <input
+              type="checkbox"
+              checked={visible.length > 0 && visible.every((p) => selected.has(p.id))}
+              onChange={(e) => void toggleAllVisible(e.target.checked)}
+            />
+            Select all shown
+          </label>
+        }
+      >
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <div className="min-w-56 flex-1">
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className={inputCls}
+              placeholder="Search by name, SKU or category"
+              aria-label="Search products"
+            />
+          </div>
+          <label
+            className={`flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-sm ${
+              priceNotSet
+                ? "border-amber-400/50 bg-amber-400/10 font-medium text-amber-200"
+                : "border-line text-muted"
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={priceNotSet}
+              onChange={(e) => setPriceNotSet(e.target.checked)}
+            />
+            Price not set (Rs 0)
+          </label>
+        </div>
+        {!loaded ? (
+          <p className="text-sm text-muted">Loading products…</p>
+        ) : paged.total === 0 && !search.trim() && !priceNotSet ? (
+          <EmptyNote>
+            No products yet. Add products in the{" "}
+            <Link href="/retail/products" className="underline underline-offset-2">
+              catalog
+            </Link>{" "}
+            first.
+          </EmptyNote>
+        ) : visible.length === 0 ? (
+          <EmptyNote>
+            {priceNotSet && !search.trim()
+              ? "Every product has a price set."
+              : `No products match “${search}”.`}
+          </EmptyNote>
+        ) : (
+          <div className={tableWrapCls}>
+            <table className="w-full text-sm">
+              <thead className={theadCls}>
+                <tr>
+                  <th className={thCls}>Select</th>
+                  <th className={thCls}>Product</th>
+                  <th className={thCls}>SKU</th>
+                  <th className={thCls}>Category</th>
+                  <th className={thNumCls}>Cost</th>
+                  <th className={thNumCls}>Retail</th>
+                  <th className={thNumCls}>Wholesale</th>
+                  <th className={thCls}>Default Discount</th>
+                  <th className={thCls}>Status</th>
+                  <th className={thCls}>Save</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {visible.map((p) => (
+                  <ProductRowEditor
+                    key={p.id}
+                    p={p}
+                    checked={selected.has(p.id)}
+                    onToggle={(on) => toggle(p, on)}
+                    onSaved={() => paged.reload()}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <ProductPager page={paged.page} total={paged.total} onPage={paged.setPage} />
+        {selectingAll && (
+          <p className="mt-3 text-center text-xs text-muted">Selecting matching products…</p>
+        )}
+      </Card>
       </div>
     </div>
+  );
+}
+
+/** One product row with its prices editable in place. Typing a new
+ *  retail / wholesale / Default Discount and pressing Enter (or
+ *  the row's Save button) writes THIS product at once through the
+ *  bulk endpoint — no other product is touched. The discount field
+ *  opens with the standing discount; clearing it keeps that
+ *  discount (this screen never clears one). A retail price under
+ *  the cost marks the row in red — a warning only. */
+function ProductRowEditor({
+  p,
+  checked,
+  onToggle,
+  onSaved,
+}: {
+  p: ProductRow;
+  checked: boolean;
+  onToggle: (on: boolean) => void;
+  onSaved: () => void;
+}) {
+  const opening = discountFieldState(p.default_discount);
+  const [retailRaw, setRetailRaw] = useState(paisaToRupeesInput(p.retail_price_paisa));
+  const [wholesaleRaw, setWholesaleRaw] = useState(
+    paisaToRupeesInput(p.wholesale_price_paisa),
+  );
+  const [discountType, setDiscountType] = useState<"flat" | "percent">(opening.type);
+  const [discountRaw, setDiscountRaw] = useState(opening.raw);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [rowError, setRowError] = useState<string | null>(null);
+
+  // Fresh server values (after any save / reload) re-open the
+  // editor with what is actually stored.
+  const sig = `${p.retail_price_paisa}|${p.wholesale_price_paisa}|${JSON.stringify(p.default_discount ?? null)}`;
+  const [seenSig, setSeenSig] = useState(sig);
+  useEffect(() => {
+    if (sig === seenSig) return;
+    setSeenSig(sig);
+    setRetailRaw(paisaToRupeesInput(p.retail_price_paisa));
+    setWholesaleRaw(paisaToRupeesInput(p.wholesale_price_paisa));
+    const next = discountFieldState(p.default_discount);
+    setDiscountType(next.type);
+    setDiscountRaw(next.raw);
+    setRowError(null);
+  }, [sig, seenSig, p]);
+
+  const typedRetail = rupeesToPaisa(retailRaw.trim());
+  const belowCost = isBelowCost(
+    typedRetail ?? p.retail_price_paisa,
+    p.cost_paisa,
+  );
+  const dirty =
+    retailRaw !== paisaToRupeesInput(p.retail_price_paisa) ||
+    wholesaleRaw !== paisaToRupeesInput(p.wholesale_price_paisa) ||
+    discountType !== opening.type ||
+    discountRaw !== opening.raw;
+
+  async function save() {
+    if (saving) return;
+    const built = buildRowUpdate(p, {
+      retailRaw,
+      wholesaleRaw,
+      discountType,
+      discountRaw,
+    });
+    if ("error" in built) {
+      setRowError(built.error);
+      return;
+    }
+    setSaving(true);
+    setRowError(null);
+    try {
+      const res = await apiPost<BulkResponse>("/api/retail/prices/bulk", {
+        updates: [built.update],
+      });
+      const mine = res.results[0];
+      if (!mine || !mine.success) {
+        setRowError(mine?.error ?? "This product's update failed");
+        return;
+      }
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+      onSaved();
+    } catch (e) {
+      setRowError(e instanceof Error ? e.message : "This product's update failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const cellInputCls = `${inputCls} w-24 px-2 py-1 text-right`;
+  return (
+    <tr className={`${trCls} ${belowCost ? "bg-red-500/[0.05]" : ""}`}>
+      <td className={tdCls}>
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={(e) => onToggle(e.target.checked)}
+          aria-label={`Select ${p.name}`}
+        />
+      </td>
+      <td className={`${tdCls} font-medium`}>{p.name}</td>
+      <td className={tdCls}>{p.sku}</td>
+      <td className={tdCls}>{p.category ?? "—"}</td>
+      <td className={tdNumCls}>{formatPaisa(p.cost_paisa)}</td>
+      <td className={tdNumCls}>
+        <input
+          inputMode="decimal"
+          value={retailRaw}
+          onChange={(e) => setRetailRaw(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void save();
+            }
+          }}
+          className={`${cellInputCls} ${belowCost ? "border-red-400/60" : ""}`}
+          aria-label={`Retail price for ${p.name}`}
+        />
+        {belowCost && (
+          <span className="mt-1 block text-[11px] font-semibold text-red-300">
+            Below cost
+          </span>
+        )}
+        {(() => {
+          const savingNow = defaultDiscountSaving(p, p.retail_price_paisa);
+          return savingNow > 0 ? (
+            <span className="block text-[11px] font-semibold text-emerald-400">
+              −{formatPaisa(savingNow)} default discount →{" "}
+              {formatPaisa(p.retail_price_paisa - savingNow)}
+            </span>
+          ) : null;
+        })()}
+      </td>
+      <td className={tdNumCls}>
+        <input
+          inputMode="decimal"
+          value={wholesaleRaw}
+          onChange={(e) => setWholesaleRaw(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void save();
+            }
+          }}
+          className={`${cellInputCls}`}
+          aria-label={`Wholesale price for ${p.name}`}
+        />
+      </td>
+      <td className={tdCls}>
+        <span className="flex gap-1.5">
+          <select
+            className={`${selectCls} w-[62px] px-1.5 py-1`}
+            value={discountType}
+            onChange={(e) => setDiscountType(e.target.value as "flat" | "percent")}
+            aria-label={`Default Discount type for ${p.name}`}
+          >
+            <option value="flat">Rs</option>
+            <option value="percent">%</option>
+          </select>
+          <input
+            inputMode="decimal"
+            value={discountRaw}
+            onChange={(e) => setDiscountRaw(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void save();
+              }
+            }}
+            className={`${inputCls} w-20 px-2 py-1 text-right`}
+            placeholder={discountType === "percent" ? "e.g. 10" : "e.g. 5.00"}
+            aria-label={`Default Discount for ${p.name}`}
+          />
+        </span>
+      </td>
+      <td className={tdCls}>
+        {p.is_active ? <Pill tone="green">Active</Pill> : <Pill tone="red">Inactive</Pill>}
+      </td>
+      <td className={tdCls}>
+        <button
+          type="button"
+          className={btnGhostCls}
+          disabled={saving || !dirty}
+          onClick={() => void save()}
+        >
+          {saving ? "Saving…" : "Save"}
+        </button>
+        {saved && (
+          <span className="mt-1 block text-[11px] font-semibold text-emerald-400">
+            Saved ✓
+          </span>
+        )}
+        {rowError && (
+          <span className="mt-1 block max-w-44 text-[11px] font-medium text-red-300">
+            {rowError}
+          </span>
+        )}
+      </td>
+    </tr>
   );
 }

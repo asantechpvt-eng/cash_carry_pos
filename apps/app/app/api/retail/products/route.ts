@@ -156,6 +156,10 @@ export async function GET(req: Request) {
     (!includeInactive && (query !== "" || codesParam !== null));
   const withBins = sp.get("bins") === "1";
   const skipTotals = sp.get("totals") === "0";
+  // (owner Jan 2, 2027) The Price Control screen's "Price not set
+  // (Rs 0)" quick filter: only products whose retail (selling)
+  // price was never set.
+  const priceNotSet = sp.get("price_not_set") === "1";
 
   const { products, total, activeCount, unitCount, categoryCount, categories } =
     await withTenant(session.tenantId, async (client) => {
@@ -222,6 +226,7 @@ export async function GET(req: Request) {
         values.push(productType);
         conds.push(`product_type = $${values.length}`);
       }
+      if (priceNotSet) conds.push(`retail_price_paisa = 0`);
       if (activeOnly) conds.push(`is_active = true`);
       const where = conds.length > 0 ? `WHERE ${conds.join(" AND ")}` : "";
       const totalRes = await client.query(
