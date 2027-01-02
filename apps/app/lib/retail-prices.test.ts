@@ -22,7 +22,7 @@ test("rupees spellings convert to integer paisa", () => {
     retail_price_paisa: 8000,
     wholesale_price_paisa: 7250,
     cost_paisa: 6000,
-    default_discount: null,
+    default_discount: { state: "absent" },
   });
 });
 
@@ -36,7 +36,7 @@ test("paisa spellings pass through; unprovided prices stay null", () => {
     retail_price_paisa: 9500,
     wholesale_price_paisa: null,
     cost_paisa: null,
-    default_discount: null,
+    default_discount: { state: "absent" },
   });
 });
 
@@ -47,7 +47,7 @@ test("cost uses the product payload pair: costPrice / costPaisa", () => {
     retail_price_paisa: null,
     wholesale_price_paisa: null,
     cost_paisa: 4500,
-    default_discount: null,
+    default_discount: { state: "absent" },
   });
 });
 
@@ -82,7 +82,7 @@ test("an invalid amount is an error, zero is a valid price", () => {
     retail_price_paisa: 0,
     wholesale_price_paisa: null,
     cost_paisa: null,
-    default_discount: null,
+    default_discount: { state: "absent" },
   });
 });
 
@@ -96,7 +96,7 @@ test("a default discount alone is a valid update (flat and percent)", () => {
     retail_price_paisa: null,
     wholesale_price_paisa: null,
     cost_paisa: null,
-    default_discount: { type: "flat_off", amountPaisa: 500 },
+    default_discount: { state: "value", value: { type: "flat_off", amountPaisa: 500 } },
   });
   const pct = parseBulkPriceUpdate(
     {
@@ -111,7 +111,7 @@ test("a default discount alone is a valid update (flat and percent)", () => {
     retail_price_paisa: 10000,
     wholesale_price_paisa: null,
     cost_paisa: null,
-    default_discount: { type: "percent_off", percent: 12.5 },
+    default_discount: { state: "value", value: { type: "percent_off", percent: 12.5 } },
   });
   // The snake_case amount spelling is accepted too.
   const snake = parseBulkPriceUpdate(
@@ -121,21 +121,42 @@ test("a default discount alone is a valid update (flat and percent)", () => {
   assert.ok(!("error" in snake));
   if (!("error" in snake)) {
     assert.deepEqual(snake.default_discount, {
-      type: "flat_off",
-      amountPaisa: 250,
+      state: "value",
+      value: { type: "flat_off", amountPaisa: 250 },
     });
   }
 });
 
-test("an absent default discount keeps the standing one (null in the parse)", () => {
+test("an absent default discount keeps the standing one (absent in the parse)", () => {
   const parsed = parseBulkPriceUpdate({ productId: P1, retailPrice: 10 }, 0);
   assert.ok(!("error" in parsed));
-  if (!("error" in parsed)) assert.equal(parsed.default_discount, null);
+  if (!("error" in parsed)) assert.deepEqual(parsed.default_discount, { state: "absent" });
 });
 
-test("a null / zero / invalid default discount is a per-item error, never a silent clear", () => {
+test("an explicit null default discount removes the standing one (the field's 0)", () => {
+  // Clear alone is a complete update.
+  const alone = parseBulkPriceUpdate({ productId: P1, defaultDiscount: null }, 0);
+  assert.deepEqual(alone, {
+    product_id: P1,
+    retail_price_paisa: null,
+    wholesale_price_paisa: null,
+    cost_paisa: null,
+    default_discount: { state: "clear" },
+  });
+  // And it rides alongside a price.
+  const withPrice = parseBulkPriceUpdate(
+    { productId: P1, retailPrice: 10, default_discount: null },
+    0,
+  );
+  assert.ok(!("error" in withPrice));
+  if (!("error" in withPrice)) {
+    assert.deepEqual(withPrice.default_discount, { state: "clear" });
+    assert.equal(withPrice.retail_price_paisa, 1000);
+  }
+});
+
+test("a zero inside the object / an invalid default discount is a per-item error", () => {
   const bad: unknown[] = [
-    { productId: P1, retailPrice: 10, defaultDiscount: null },
     { productId: P1, retailPrice: 10, defaultDiscount: { type: "flat_off", amountPaisa: 0 } },
     { productId: P1, retailPrice: 10, defaultDiscount: { type: "flat_off", amountPaisa: -5 } },
     { productId: P1, retailPrice: 10, defaultDiscount: { type: "flat_off", amountPaisa: 5.5 } },

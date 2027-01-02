@@ -12,11 +12,13 @@
 // Default Discount (`defaultDiscount`, in the product payload's
 // scheme units: { type: "flat_off", amountPaisa } |
 // { type: "percent_off", percent }). The Price Control screen's
-// discount field is blank-to-keep, so an ABSENT key is the only
-// "keep" spelling: a present key must be a real discount above
-// zero. An explicit null / zero is an error, never a silent clear —
-// clearing a standing discount stays a Product-form act, where the
-// field always states the discount on save.
+// discount field is blank-to-keep, so an ABSENT key is the "keep"
+// spelling. (owner Jan 2, 2027, later the same day) The field's 0
+// must also REMOVE the discount from this screen, so an explicit
+// null is the "clear" spelling — the same null the product payload
+// itself uses for "no discount". A zero inside a discount object
+// stays an error: the object spelling always carries a real
+// discount above zero.
 //
 // Scope note: the catalog is ONE per tenant (036 products carry no
 // branch column) — a bulk update applies to every branch at once.
@@ -38,22 +40,28 @@ export interface BulkPriceUpdate {
   retail_price_paisa: number | null;
   wholesale_price_paisa: number | null;
   cost_paisa: number | null;
-  /** The standing Default Discount to set, in scheme units — only
-   *  when the caller provided one. Null = not provided (the Price
-   *  Control screen's blank field): the product's discount scheme
-   *  is left exactly as it stands. */
-  default_discount: DefaultDiscountValue | null;
+  /** The standing Default Discount write, only when the caller
+   *  provided one: a "value" sets it (scheme units), "clear"
+   *  removes it. An absent write (the Price Control screen's blank
+   *  field) leaves the product's discount scheme exactly as it
+   *  stands. */
+  default_discount: BulkDiscountWrite;
 }
 
-type ParsedDefaultDiscount =
+/** A parsed Default Discount write: absent = keep, clear = remove
+ *  the standing discount, value = set this discount. */
+export type BulkDiscountWrite =
   | { state: "absent" }
-  | { state: "value"; value: DefaultDiscountValue }
-  | { state: "error"; error: string };
+  | { state: "clear" }
+  | { state: "value"; value: DefaultDiscountValue };
+
+type ParsedDefaultDiscount = BulkDiscountWrite | { state: "error"; error: string };
 
 /** The bulk update's optional Default Discount, in the product
  *  payload's scheme units. Absent = keep the standing discount;
- *  a present value must be a real discount above zero (a null or
- *  zero here is an error, not a clear — see the header note). */
+ *  an explicit null = remove it; a present object must be a real
+ *  discount above zero (a zero inside the object is an error —
+ *  see the header note). */
 export function parseBulkDefaultDiscount(
   body: Record<string, unknown>,
 ): ParsedDefaultDiscount {
@@ -64,11 +72,12 @@ export function parseBulkDefaultDiscount(
       ? body.defaultDiscount
       : body.default_discount;
   if (raw === undefined) return { state: "absent" };
-  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+  if (raw === null) return { state: "clear" };
+  if (typeof raw !== "object" || Array.isArray(raw)) {
     return {
       state: "error",
       error:
-        "defaultDiscount must be a discount object — omit it to keep the current default discount",
+        "defaultDiscount must be a discount object, or null to remove the current default discount — omit it to keep the current default discount",
     };
   }
   const dd = raw as Record<string, unknown>;
@@ -83,7 +92,7 @@ export function parseBulkDefaultDiscount(
       return {
         state: "error",
         error:
-          "Default discount amount must be a valid amount above zero — omit defaultDiscount to keep the current default discount",
+          "Default discount amount must be a valid amount above zero — send defaultDiscount as null to remove the discount, or omit it to keep the current default discount",
       };
     }
     return { state: "value", value: { type: "flat_off", amountPaisa: amt } };
@@ -100,7 +109,7 @@ export function parseBulkDefaultDiscount(
       return {
         state: "error",
         error:
-          "Default discount percent must be a number above 0 and at most 100 (up to 3 decimal places) — omit defaultDiscount to keep the current default discount",
+          "Default discount percent must be a number above 0 and at most 100 (up to 3 decimal places) — send defaultDiscount as null to remove the discount, or omit it to keep the current default discount",
       };
     }
     return { state: "value", value: { type: "percent_off", percent: pct } };
@@ -162,7 +171,12 @@ export function parseBulkPriceUpdate(
     wholesale_price_paisa:
       wholesale.state === "value" ? wholesale.paisa : null,
     cost_paisa: cost.state === "value" ? cost.paisa : null,
-    default_discount: discount.state === "value" ? discount.value : null,
+    default_discount:
+      discount.state === "value"
+        ? { state: "value", value: discount.value }
+        : discount.state === "clear"
+          ? { state: "clear" }
+          : { state: "absent" },
   };
 }
 

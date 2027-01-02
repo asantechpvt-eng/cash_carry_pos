@@ -28,6 +28,10 @@ import {
   type BulkPlan,
   type BulkPlanProduct,
 } from "./retail-prices-ui.ts";
+import {
+  defaultDiscountValueFromPayload,
+  netUnitPriceAfterDefaultDiscount,
+} from "./retail-schemes.ts";
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
 
@@ -58,36 +62,55 @@ const EMPTY_PLAN: BulkPlan = {
 };
 
 // ---------------------------------------------------------------------------
-// Default Discount field — blank keeps, a typed value sets.
+// Default Discount field — blank keeps, a typed value sets, 0 removes.
 // ---------------------------------------------------------------------------
 
 test("discount field: blank keeps the standing discount", () => {
-  assert.deepEqual(parseDiscountField("flat", ""), { value: null });
-  assert.deepEqual(parseDiscountField("percent", "   "), { value: null });
+  assert.deepEqual(parseDiscountField("flat", ""), { value: null, clear: false });
+  assert.deepEqual(parseDiscountField("percent", "   "), {
+    value: null,
+    clear: false,
+  });
 });
 
 test("discount field: flat rupees and percent parse to scheme units", () => {
   assert.deepEqual(parseDiscountField("flat", "5"), {
     value: { type: "flat_off", amountPaisa: 500 },
+    clear: false,
   });
   assert.deepEqual(parseDiscountField("flat", "5.50"), {
     value: { type: "flat_off", amountPaisa: 550 },
+    clear: false,
   });
   assert.deepEqual(parseDiscountField("percent", "10"), {
     value: { type: "percent_off", percent: 10 },
+    clear: false,
   });
   assert.deepEqual(parseDiscountField("percent", "10.125"), {
     value: { type: "percent_off", percent: 10.125 },
+    clear: false,
   });
 });
 
-test("discount field: zero, junk and over-100 percent are errors", () => {
+test("discount field: zero removes the standing discount (owner Jan 2, 2027)", () => {
   for (const [type, raw] of [
     ["flat", "0"],
     ["flat", "0.00"],
+    ["percent", "0"],
+    ["percent", "0.00"],
+  ] as const) {
+    assert.deepEqual(parseDiscountField(type, raw), {
+      value: null,
+      clear: true,
+    });
+  }
+});
+
+test("discount field: junk, negatives and over-100 percent are errors", () => {
+  for (const [type, raw] of [
     ["flat", "abc"],
     ["flat", "-5"],
-    ["percent", "0"],
+    ["percent", "-5"],
     ["percent", "150"],
     ["percent", "100.0001"],
     ["percent", "abc"],
@@ -201,6 +224,24 @@ test("plan: fixed prices ride only when typed; a discount-only plan is valid", (
   });
   assert.equal(buildBulkUpdate(P1, EMPTY_PLAN), null);
   assert.deepEqual(buildBulkUpdates([P1, P2], EMPTY_PLAN), []);
+});
+
+test("plan: a 0 in the discount field clears — the body carries an explicit null", () => {
+  const clearOnly: BulkPlan = { ...EMPTY_PLAN, discount: "clear" };
+  const body = buildBulkUpdate(P1, clearOnly);
+  assert.ok(body !== null, "a clear-only plan is a real update");
+  assert.ok("defaultDiscount" in body, "the clear key rides the body");
+  assert.equal(body.defaultDiscount, null);
+  const clearWithPrice: BulkPlan = {
+    ...EMPTY_PLAN,
+    retailPricePaisa: 18000,
+    discount: "clear",
+  };
+  assert.deepEqual(buildBulkUpdate(P1, clearWithPrice), {
+    productId: P1.id,
+    retailPricePaisa: 18000,
+    defaultDiscount: null,
+  });
 });
 
 test("plan: one margin works out from each product's own cost", () => {
@@ -319,6 +360,56 @@ test("row edit: a changed discount rides; a cleared field keeps the standing one
   });
 });
 
+test("row edit: 0 in the discount field removes the standing discount", () => {
+  for (const [discountType, discountRaw] of [
+    ["percent", "0"],
+    ["flat", "0"],
+    ["flat", "0.00"],
+  ] as const) {
+    const built = buildRowUpdate(ROW, {
+      retailRaw: "170.00",
+      wholesaleRaw: "160.00",
+      discountType,
+      discountRaw,
+    });
+    assert.deepEqual(built, {
+      update: {
+        productId: P1.id,
+        retailPricePaisa: 17000,
+        wholesalePricePaisa: 16000,
+        defaultDiscount: null,
+      },
+    });
+  }
+  // No standing discount + 0: nothing to remove, the key stays out.
+  const bare = buildRowUpdate(
+    { ...P1, default_discount: null },
+    {
+      retailRaw: "170.00",
+      wholesaleRaw: "160.00",
+      discountType: "flat",
+      discountRaw: "0",
+    },
+  );
+  assert.deepEqual(bare, {
+    update: {
+      productId: P1.id,
+      retailPricePaisa: 17000,
+      wholesalePricePaisa: 16000,
+    },
+  });
+});
+
+test("cleared discount: the bill net is the full retail again", () => {
+  // ROW stands at retail Rs 170 with a 10% default discount: the
+  // unit net is Rs 153 while the discount stands, and the full
+  // Rs 170 once the field's 0 has removed it (the till reads the
+  // same resolved value the catalog payload carries).
+  const standing = defaultDiscountValueFromPayload(ROW.default_discount);
+  assert.equal(netUnitPriceAfterDefaultDiscount(17000, standing), 15300);
+  assert.equal(netUnitPriceAfterDefaultDiscount(17000, null), 17000);
+});
+
 test("row edit: invalid prices and discounts are errors, nothing is built", () => {
   for (const input of [
     { retailRaw: "abc", wholesaleRaw: "160", discountType: "flat", discountRaw: "" },
@@ -345,6 +436,10 @@ test("page pins: one-click Update, no review step, every new control present", (
   assert.ok(src.includes('onClick={() => void onUpdate()}'));
   assert.ok(src.includes("Cost + margin %") && src.includes("Raise / lower by %"));
   assert.ok(src.includes("New default discount"));
+  assert.ok(
+    src.includes("enter 0 to remove the discount"),
+    "the discount field's hint states the 0-removes rule",
+  );
   assert.ok(src.includes("Nearest Rs 5") && src.includes("Nearest Rs 10"));
   assert.ok(src.includes("Price not set (Rs 0)"), "the Rs 0 quick filter chip");
   assert.ok(src.includes('price_not_set: "1"'), "the filter rides every list fetch");
@@ -387,4 +482,8 @@ test("server pins: the Rs 0 filter and the discount write use the standing paths
     "the discount write is the Product form's own scheme sync — no second storage",
   );
   assert.ok(bulk.includes("fetchProductDefaultDiscountScheme"));
+  assert.ok(
+    bulk.includes("discountTouched"),
+    "a clear write still reports default_discount (null) in the result",
+  );
 });

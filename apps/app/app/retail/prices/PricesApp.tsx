@@ -176,6 +176,7 @@ export default function PricesApp() {
   const discountParsed = parseDiscountField(discountType, discountValue);
   const discountError = "error" in discountParsed ? discountParsed.error : null;
   const discount = "error" in discountParsed ? null : discountParsed.value;
+  const discountClear = "error" in discountParsed ? false : discountParsed.clear;
 
   const retailPaisa = retailPrice.trim() === "" ? null : rupeesToPaisa(retailPrice.trim());
   const wholesalePaisa =
@@ -191,7 +192,12 @@ export default function PricesApp() {
       (wholesalePrice.trim() !== "" && wholesalePaisa === null)
     ) {
       formError = "Prices must be valid amounts with at most 2 decimal places.";
-    } else if (retailPaisa === null && wholesalePaisa === null && discount === null) {
+    } else if (
+      retailPaisa === null &&
+      wholesalePaisa === null &&
+      discount === null &&
+      !discountClear
+    ) {
       formError =
         "Enter a new retail price, a new wholesale price, a new default discount, or any combination.";
     }
@@ -201,7 +207,8 @@ export default function PricesApp() {
     else if (
       retailMarginParsed.value === null &&
       wholesaleMarginParsed.value === null &&
-      discount === null
+      discount === null &&
+      !discountClear
     ) {
       formError =
         "Enter a retail margin, a wholesale margin, a new default discount, or any combination.";
@@ -210,7 +217,7 @@ export default function PricesApp() {
     if ("error" in changeParsed) formError = changeParsed.error;
     else if (changeParsed.value !== null && !changeRetail && !changeWholesale) {
       formError = "Tick Retail, Wholesale, or both for the percent change.";
-    } else if (changeParsed.value === null && discount === null) {
+    } else if (changeParsed.value === null && discount === null && !discountClear) {
       formError = "Enter a percent change, a new default discount, or both.";
     }
   }
@@ -228,7 +235,7 @@ export default function PricesApp() {
     changeRetail,
     changeWholesale,
     rounding,
-    discount,
+    discount: discountClear ? "clear" : discount,
   };
 
   const belowCostCount =
@@ -473,7 +480,7 @@ export default function PricesApp() {
               </select>
             </Field>
           )}
-          <Field label="New default discount" hint="Applied to every selected product. Leave blank to keep each product's current default discount.">
+          <Field label="New default discount" hint="Applied to every selected product. Leave blank to keep each product's current default discount, or enter 0 to remove the discount.">
             <span className="flex gap-2">
               <span className="w-[62px] shrink-0">
                 <select
@@ -638,8 +645,8 @@ export default function PricesApp() {
  *  no other product is touched. (Jan 2, 2027, owner: Enter must
  *  move to the next field, save only at the end — Enter on Retail
  *  was saving the half-typed row.) The discount field opens with
- *  the standing discount; clearing it keeps that discount (this
- *  screen never clears one). A retail price under the cost marks
+ *  the standing discount; blanking it keeps that discount, and
+ *  typing 0 removes it. A retail price under the cost marks
  *  the row in red — a warning only. */
 function ProductRowEditor({
   p,

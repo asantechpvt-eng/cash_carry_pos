@@ -36,8 +36,10 @@ import {
 // the Product form's own syncProductDefaultDiscount — the same one
 // dedicated scheme, adopted in place, never a second storage. An
 // update WITHOUT the key leaves the discount exactly as it stands
-// (the Price Control screen's field is blank-to-keep; clearing a
-// discount stays a Product-form act).
+// (the Price Control screen's field is blank-to-keep).
+// (owner Jan 2, 2027, later the same day) An explicit null REMOVES
+// the standing discount — the Price screen's 0 — through the same
+// sync (a clear deactivates the scheme, never deletes it).
 //
 // The catalog is ONE per tenant (036 products have no branch
 // column): an update writes the tenant's product row and therefore
@@ -127,12 +129,19 @@ export async function POST(req: Request) {
           cost_paisa: update.cost_paisa ?? num(before.cost_paisa),
         };
         // (owner Jan 2, 2027) The standing Default Discount, when
-        // the update carries one: read the standing value for the
-        // audit, then the Product form's own scheme sync applies
-        // the new one inside this same transaction.
+        // the update carries a write: read the standing value for
+        // the audit, then the Product form's own scheme sync
+        // applies the new one inside this same transaction — a
+        // "clear" write syncs null, which deactivates the scheme.
         let discountAudit: Record<string, unknown> | null = null;
         let discountAfter: DefaultDiscountValue | null = null;
-        if (update.default_discount !== null) {
+        let discountTouched = false;
+        if (update.default_discount.state !== "absent") {
+          discountTouched = true;
+          const newValue =
+            update.default_discount.state === "value"
+              ? update.default_discount.value
+              : null;
           const beforeScheme = await fetchProductDefaultDiscountScheme(
             client,
             update.product_id,
@@ -146,12 +155,12 @@ export async function POST(req: Request) {
             session.tenantId,
             update.product_id,
             before.name as string,
-            update.default_discount,
+            newValue,
           );
-          discountAfter = update.default_discount;
+          discountAfter = newValue;
           discountAudit = {
             before: discountPayload(beforeValue),
-            after: discountPayload(update.default_discount),
+            after: discountPayload(newValue),
             action: sync.action,
             scheme_id: sync.schemeId,
           };
@@ -183,7 +192,7 @@ export async function POST(req: Request) {
             name: before.name as string,
             sku: before.sku as string,
             ...after,
-            ...(discountAfter
+            ...(discountTouched
               ? { default_discount: discountPayload(discountAfter) }
               : {}),
           },

@@ -32,41 +32,50 @@ function percentNumber(raw: string): number | null {
 // ---------------------------------------------------------------------------
 // Default Discount field — the same field the Products form carries
 // (type Rs / % + value, backed by the product's discount scheme).
-// On THIS screen blank means KEEP the standing discount: the field
-// only ever sets a new one, it never clears (clearing stays a
-// Product-form act, where a save always states the discount).
+// On THIS screen the field states one of three things (owner
+// Jan 2, 2027): blank KEEPS the standing discount, a value above
+// zero SETS it, and 0 REMOVES it (the product ends with no default
+// discount at all). Before this, 0 was an error here and clearing
+// was only possible from the Product form.
 // ---------------------------------------------------------------------------
 
 export function parseDiscountField(
   type: "flat" | "percent",
   raw: string,
-): { value: DefaultDiscountValue | null } | { error: string } {
+): { value: DefaultDiscountValue | null; clear: boolean } | { error: string } {
   const t = raw.trim();
-  if (t === "") return { value: null };
+  if (t === "") return { value: null, clear: false };
   if (type === "flat") {
     const paisa = rupeesToPaisa(t);
-    if (paisa === null || paisa === 0) {
+    if (paisa === null) {
       return {
         error:
-          "Default discount must be an amount above zero, or blank to keep the current discount.",
+          "Default discount must be a valid amount — above zero to set it, 0 to remove the discount, or blank to keep the current discount.",
       };
     }
-    return { value: { type: "flat_off", amountPaisa: paisa } };
+    if (paisa === 0) return { value: null, clear: true };
+    return { value: { type: "flat_off", amountPaisa: paisa }, clear: false };
   }
   const n = Number(t);
+  if (Number.isFinite(n) && n === 0) return { value: null, clear: true };
   if (
     !Number.isFinite(n) ||
-    n <= 0 ||
+    n < 0 ||
     n > 100 ||
     Math.abs(n * 1000 - Math.round(n * 1000)) > 1e-6
   ) {
     return {
       error:
-        "Default discount must be a percent above 0 and at most 100 (up to 3 decimals), or blank to keep the current discount.",
+        "Default discount must be a percent above 0 and at most 100 (up to 3 decimals) — 0 removes the discount, or blank keeps the current discount.",
     };
   }
-  return { value: { type: "percent_off", percent: n } };
+  return { value: { type: "percent_off", percent: n }, clear: false };
 }
+
+/** What the bulk form's discount field asks for: null = keep the
+ *  standing discount (blank field), "clear" = remove it (the
+ *  field's 0), a value = set that discount. */
+export type DiscountPlanValue = DefaultDiscountValue | null | "clear";
 
 /** "Rs 5 off" / "10% off" / "None" — how a standing discount reads
  *  next to a price, on the form's current-values line and in the
@@ -201,8 +210,9 @@ export interface BulkPlan {
   changeWholesale: boolean;
   /** Round calculated prices (margin / percent methods only). */
   rounding: RoundingStep;
-  /** The standing Default Discount to set (null = keep). */
-  discount: DefaultDiscountValue | null;
+  /** The standing Default Discount write (null = keep the field's
+   *  blank, "clear" = remove it, a value = set it). */
+  discount: DiscountPlanValue;
 }
 
 export interface BulkPlanProduct {
@@ -213,12 +223,15 @@ export interface BulkPlanProduct {
 }
 
 /** One update body for POST /api/retail/prices/bulk — only the
- *  fields the plan sets ride along; the rest keep their values. */
+ *  fields the plan sets ride along; the rest keep their values.
+ *  defaultDiscount absent = keep the standing discount; an object
+ *  = set it; an explicit null = remove it (the wire spelling the
+ *  bulk endpoint shares with the product payload). */
 export interface BulkUpdateBody {
   productId: string;
   retailPricePaisa?: number;
   wholesalePricePaisa?: number;
-  defaultDiscount?: DefaultDiscountValue;
+  defaultDiscount?: DefaultDiscountValue | null;
 }
 
 function applyRounding(paisa: number, rounding: RoundingStep): number {
@@ -266,7 +279,8 @@ export function buildBulkUpdate(
       }
     }
   }
-  if (plan.discount !== null) u.defaultDiscount = plan.discount;
+  if (plan.discount === "clear") u.defaultDiscount = null;
+  else if (plan.discount !== null) u.defaultDiscount = plan.discount;
   return u.retailPricePaisa === undefined &&
     u.wholesalePricePaisa === undefined &&
     u.defaultDiscount === undefined
@@ -328,8 +342,9 @@ export interface RowEditInput {
 
 /** Build the single-product update from a row's fields. Retail and
  *  wholesale ride as typed (both are the product's prices); the
- *  discount rides only when the field sets a NEW one — blank keeps
- *  the standing discount, and re-typing the same value is a no-op. */
+ *  discount rides only when the field states a change — blank keeps
+ *  the standing discount, re-typing the same value is a no-op, a
+ *  new value sets it, and 0 removes it (only when one stands). */
 export function buildRowUpdate(
   p: RowEditProduct,
   input: RowEditInput,
@@ -350,7 +365,9 @@ export function buildRowUpdate(
     retailPricePaisa: retail,
     wholesalePricePaisa: wholesale,
   };
-  if (discount.value !== null && !sameDiscount(discount.value, current)) {
+  if (discount.clear) {
+    if (current !== null) u.defaultDiscount = null;
+  } else if (discount.value !== null && !sameDiscount(discount.value, current)) {
     u.defaultDiscount = discount.value;
   }
   return { update: u };
