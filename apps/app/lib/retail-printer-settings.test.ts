@@ -317,7 +317,7 @@ test("wiring: popup, per-PC save, sync exclusion, all print paths", () => {
   assert.match(route, /requireRole\(session, \["owner"\]\)/, "shop defaults owner-only");
 });
 
-test("owner Dec 25: logo/spacing/header lines pinned fixed — font family/weight aur margins owner ke options se adjustable", () => {
+test("owner Dec 25: logo/spacing/header lines pinned fixed — font weight aur margins adjustable, family pinned (Jan 2, 2027)", () => {
   const s = normalizePrinterSettings({
     fontWeight: "extrabold", fontFamily: "serif", fontSizePt: 17,
     logoWidthMm: 42, lineSpacingValue: 1.9,
@@ -325,12 +325,13 @@ test("owner Dec 25: logo/spacing/header lines pinned fixed — font family/weigh
     headerLines: ["Timing 9-11", "0300-1234567", "Home delivery"],
     headerLayout: "inline", headerAlign: "left",
   });
-  // Font family + weight + margins: owner ne Dec 25 ko hi in
-  // ke options maange thay — ye adjustable hain, baaki design
-  // pinned fixed hai.
+  // Font weight + margins: owner ne Dec 25 ko hi in ke
+  // options maange thay — ye adjustable hain, baaki design
+  // pinned fixed hai. Font family Jan 2, 2027 se pinned hai
+  // (saved serif override khatam — purani slip wali face).
   assert.equal(s.fontWeight, "extrabold");
   assert.equal(s.fontWeightValue, 800);
-  assert.equal(s.fontFamily, "serif");
+  assert.equal(s.fontFamily, "typewriter");
   assert.equal(s.fontSize, "normal");
   assert.equal(s.fontSizePt, 13);
   assert.equal(s.logoWidthMm, 20);
@@ -390,17 +391,19 @@ test("owner Dec 25: minus margins owner ke clamp par barkarar, feeds pinned fixe
   assert.match(card, /draft \?\? String\(value\)/);
 });
 
-test("owner Dec 25: font weight/family adjustable (validated + clamped), spacing pinned fixed", () => {
+test("owner Dec 25: font weight adjustable (validated + clamped), family pinned fixed (Jan 2, 2027), spacing pinned fixed", () => {
   const s = normalizePrinterSettings({ fontWeightValue: 650, fontFamily: "geometric", lineSpacingValue: 1.4500000000000002 });
   assert.equal(s.fontWeightValue, 650);
   assert.equal(s.fontWeight, "semibold");
-  assert.equal(s.fontFamily, "geometric");
+  // Jo family bhi saved ho, slip ki face hamesha purani slip
+  // wali typewriter (Courier New) hai — Jan 2, 2027 ka pin.
+  assert.equal(s.fontFamily, "typewriter");
   assert.equal(String(s.lineSpacingValue), "1.5");
   assert.equal(normalizePrinterSettings({ fontWeightValue: 50 }).fontWeightValue, 100);
   assert.equal(normalizePrinterSettings({ fontWeightValue: 1200 }).fontWeightValue, 900);
   assert.equal(normalizePrinterSettings({ fontWeight: "bold" }).fontWeightValue, 700);
   for (const f of ["modern", "clean", "narrow", "geometric", "classic-serif", "slab", "typewriter"] as const) {
-    assert.equal(normalizePrinterSettings({ fontFamily: f }).fontFamily, f);
+    assert.equal(normalizePrinterSettings({ fontFamily: f }).fontFamily, "typewriter");
     assert.ok(fontFamilyCss(f).length > 5);
   }
   const card = read("../app/retail/settings/PrintersCard.tsx");

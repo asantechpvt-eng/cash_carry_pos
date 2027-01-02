@@ -14,6 +14,7 @@ import { sampleReceiptData } from "./retail-direct-print.ts";
 import {
   bytesToBase64,
   packEscPosRasterBands,
+  rasterDownsampledRowsFromPixels,
   rasterRowsFromPixels,
   slipLineFields,
   spreadInkRowRight,
@@ -119,6 +120,82 @@ test("ink spread — dark readable text without bold (owner Dec 26, 2026)", asyn
     data[0] = data[1] = data[2] = 160;
     const rows = rasterRowsFromPixels(data, width, 1, 0);
     assert.deepEqual([...rows[0]], [0b11000000]);
+  });
+});
+
+test("downsampled raster — coverage decides, no grey survives (owner Jan 2, 2027, Invoice 175 photo)", async (t) => {
+  // Build a 2x pixel block grid: width2x x height2x greys.
+  const make = (w2: number, h2: number, fill = 255) =>
+    new Uint8ClampedArray(w2 * h2 * 4).fill(fill);
+  const setGrey = (
+    data: Uint8ClampedArray,
+    w2: number,
+    x: number,
+    y: number,
+    v: number,
+  ) => {
+    const p = (y * w2 + x) * 4;
+    data[p] = data[p + 1] = data[p + 2] = v;
+  };
+
+  await t.test("solid black block is ink, white block is empty", () => {
+    const data = make(4, 2);
+    setGrey(data, 4, 0, 0, 0); setGrey(data, 4, 1, 0, 0);
+    setGrey(data, 4, 0, 1, 0); setGrey(data, 4, 1, 1, 0);
+    const rows = rasterDownsampledRowsFromPixels(data, 4, 2, 99);
+    assert.deepEqual([...rows[0]], [0b10000000]);
+  });
+
+  await t.test("half-covered dot (2 of 4 dark) is ink — a thin stroke survives whole", () => {
+    const data = make(4, 2);
+    // Left half of the first output dot dark (a 1-subpixel-wide
+    // vertical stroke at 2x = the old 1-dot stroke at 1x).
+    setGrey(data, 4, 0, 0, 0); setGrey(data, 4, 0, 1, 0);
+    const rows = rasterDownsampledRowsFromPixels(data, 4, 2, 99);
+    assert.deepEqual([...rows[0]], [0b10000000]);
+  });
+
+  await t.test("a lone dark subpixel is NOT ink — no speckle dots", () => {
+    const data = make(4, 2);
+    setGrey(data, 4, 0, 0, 0);
+    const rows = rasterDownsampledRowsFromPixels(data, 4, 2, 99);
+    assert.deepEqual([...rows[0]], [0b00000000]);
+  });
+
+  await t.test("a solid mid-grey stroke (all four at lum 180) is ink via the mean rule", () => {
+    const data = make(4, 2);
+    setGrey(data, 4, 0, 0, 180); setGrey(data, 4, 1, 0, 180);
+    setGrey(data, 4, 0, 1, 180); setGrey(data, 4, 1, 1, 180);
+    const rows = rasterDownsampledRowsFromPixels(data, 4, 2, 99);
+    assert.deepEqual([...rows[0]], [0b10000000]);
+  });
+
+  await t.test("light grey wash (all four at lum 220) stays paper", () => {
+    const data = make(4, 2);
+    setGrey(data, 4, 0, 0, 220); setGrey(data, 4, 1, 0, 220);
+    setGrey(data, 4, 0, 1, 220); setGrey(data, 4, 1, 1, 220);
+    const rows = rasterDownsampledRowsFromPixels(data, 4, 2, 99);
+    assert.deepEqual([...rows[0]], [0b00000000]);
+  });
+
+  await t.test("text rows get the spread, rows above spreadFromY stay exact", () => {
+    // 2 output dots wide, 2 output rows tall (4x4 at 2x).
+    const data = make(4, 4);
+    for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1], [0, 2], [1, 2], [0, 3], [1, 3]] as const) {
+      setGrey(data, 4, x, y, 0);
+    }
+    const rows = rasterDownsampledRowsFromPixels(data, 4, 4, 1);
+    assert.deepEqual([...rows[0]], [0b10000000]); // logo row: exact
+    assert.deepEqual([...rows[1]], [0b11000000]); // text row: spread right
+  });
+
+  await t.test("the builder draws at 2x and downsamples (wiring pin)", () => {
+    const src = readFileSync(
+      new URL("./retail-slip-raster.ts", import.meta.url),
+      "utf8",
+    );
+    assert.match(src, /const SCALE = 2;/);
+    assert.match(src, /rasterDownsampledRowsFromPixels\(/);
   });
 });
 

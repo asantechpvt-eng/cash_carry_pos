@@ -44,25 +44,10 @@ import {
   readLocalPrinterSettings,
   resolvePrinterSettings,
   writeLocalPrinterSettings,
-  type PrinterFontFamily,
   type PrinterFontWeight,
   type PrinterNameDefaults,
   type RetailPrinterSettings,
 } from "@/lib/retail-printer-settings";
-
-const FONT_FAMILY_OPTIONS: { key: PrinterFontFamily; label: string }[] = [
-  { key: "sans", label: "Sans (standard)" },
-  { key: "modern", label: "Modern" },
-  { key: "clean", label: "Clean" },
-  { key: "narrow", label: "Narrow" },
-  { key: "geometric", label: "Geometric" },
-  { key: "rounded", label: "Rounded" },
-  { key: "serif", label: "Serif" },
-  { key: "classic-serif", label: "Classic serif" },
-  { key: "slab", label: "Slab" },
-  { key: "mono", label: "Mono" },
-  { key: "typewriter", label: "Typewriter" },
-];
 
 const FONT_WEIGHT_OPTIONS: { key: PrinterFontWeight; label: string }[] = [
   { key: "light", label: "Light" },
@@ -639,26 +624,17 @@ export default function PrintersCard() {
               <p className="mt-1.5 text-xs text-muted">
                 The slip design itself is fixed: standard spacing, logo
                 on — the same layout on every bill, so it always prints
-                clean. Only the font and margins can be adjusted below.
+                clean. Only the font weight and margins can be adjusted below.
               </p>
             </section>
 
             <section>
               <h3 className="mb-2 text-sm font-semibold text-ink">Slip font</h3>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Font family" hint="The letter style of the whole slip. The layout never changes, only the letters.">
-                  <select
-                    value={settings.fontFamily}
-                    onChange={(e) =>
-                      update({ fontFamily: e.target.value as PrinterFontFamily })
-                    }
-                    className={selectCls}
-                    aria-label="Slip font family"
-                  >
-                    {FONT_FAMILY_OPTIONS.map((o) => (
-                      <option key={o.key} value={o.key}>{o.label}</option>
-                    ))}
-                  </select>
+                <Field label="Font family" hint="Fixed to the classic slip face — the old software's printer-style letters, dark and clear. It cannot change, so the slip always prints the same.">
+                  <div className={selectCls} aria-label="Slip font family">
+                    Typewriter (Courier New)
+                  </div>
                 </Field>
                 <Field label="Font weight" hint="How dark the slip text prints. Normal is the standard slip.">
                   <select

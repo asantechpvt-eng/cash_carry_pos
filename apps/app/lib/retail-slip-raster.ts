@@ -148,6 +148,60 @@ export function rasterRowsFromPixels(
   return rows;
 }
 
+/** Downsample a TWICE-SIZE canvas render into packed 1-bit
+ *  rows (owner Jan 2, 2027, Invoice 175 paper photo: the slip
+ *  printed pale and broken — "kuch b clear nzr e ni araha").
+ *  Root cause: at 1x, a text stroke is 1–2 dots wide and its
+ *  anti-aliased core pixels land mid-grey; the 170 threshold
+ *  in rasterRowsFromPixels drops the lighter half, so thin
+ *  strokes (a serif family's horizontals above all) reach the
+ *  paper full of holes. Drawing the same slip at 2x and
+ *  deciding each output dot by COVERAGE removes the grey from
+ *  the decision: a dot is ink when at least half of its 2x2
+ *  subpixels are dark (< 170) or the block as a whole is
+ *  clearly ink (mean < 188 — a solid mid-grey stroke covering
+ *  the whole dot; a single dark subpixel in a white block
+ *  averages 191 and stays paper, so no speckle prints). Every output dot is then pure black or
+ *  pure white, strokes come out solid at any family/weight,
+ *  and a lone stray subpixel (dust in the render) still
+ *  cannot print. Rows at or below `spreadFromY` (output-dot
+ *  units) get the same right ink spread as the 1x path. Pure
+ *  and unit tested; the canvas shell feeds it getImageData
+ *  of the 2x canvas. */
+export function rasterDownsampledRowsFromPixels(
+  data: Uint8ClampedArray,
+  width2x: number,
+  height2x: number,
+  spreadFromY: number,
+): Uint8Array[] {
+  const widthDots = Math.floor(width2x / 2);
+  const height = Math.floor(height2x / 2);
+  const widthBytes = Math.ceil(widthDots / 8);
+  const lumAt = (x: number, y: number): number => {
+    const p = (y * width2x + x) * 4;
+    return data[p] * 0.299 + data[p + 1] * 0.587 + data[p + 2] * 0.114;
+  };
+  const rows: Uint8Array[] = [];
+  for (let rowY = 0; rowY < height; rowY++) {
+    const row = new Uint8Array(widthBytes);
+    for (let x = 0; x < widthDots; x++) {
+      const l00 = lumAt(x * 2, rowY * 2);
+      const l10 = lumAt(x * 2 + 1, rowY * 2);
+      const l01 = lumAt(x * 2, rowY * 2 + 1);
+      const l11 = lumAt(x * 2 + 1, rowY * 2 + 1);
+      const dark =
+        (l00 < 170 ? 1 : 0) +
+        (l10 < 170 ? 1 : 0) +
+        (l01 < 170 ? 1 : 0) +
+        (l11 < 170 ? 1 : 0);
+      const mean = (l00 + l10 + l01 + l11) / 4;
+      if (dark >= 2 || mean < 188) row[x >> 3] |= 1 << (7 - (x & 7));
+    }
+    rows.push(rowY >= spreadFromY ? spreadInkRowRight(row, widthBytes) : row);
+  }
+  return rows;
+}
+
 /** One visual field of a slip line: a run of text separated
  *  from the next field by 2+ spaces (the builder pads columns
  *  and right-aligned values with multi-space gaps; single
@@ -288,11 +342,19 @@ export async function retailSlipRasterBase64(input: {
       ) +
       8 +
       bottomMarginDots;
+    // (Owner Jan 2, 2027) The slip is drawn on a TWICE-SIZE
+    // canvas and downsampled by coverage
+    // (rasterDownsampledRowsFromPixels): at 1x the threshold
+    // ate the anti-aliased halves of thin strokes and the
+    // paper came out pale and broken. All drawing below stays
+    // in 1x units — the context transform scales it.
+    const SCALE = 2;
     const canvas = document.createElement("canvas");
-    canvas.width = widthDots;
-    canvas.height = height;
+    canvas.width = widthDots * SCALE;
+    canvas.height = height * SCALE;
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
+    ctx.scale(SCALE, SCALE);
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, widthDots, height);
     ctx.fillStyle = "#000000";
@@ -472,16 +534,16 @@ export async function retailSlipRasterBase64(input: {
       }
     });
 
-    const image = ctx.getImageData(0, 0, widthDots, height);
+    const image = ctx.getImageData(0, 0, widthDots * SCALE, height * SCALE);
     const widthBytes = Math.ceil(widthDots / 8);
     // Ink spread starts where the text starts (under the
     // logo): text strokes print solid dark at any font weight,
     // logo rows stay exactly as drawn.
     const spreadFromY = topMarginDots + (input.logo ? logoH : 0);
-    const rows = rasterRowsFromPixels(
+    const rows = rasterDownsampledRowsFromPixels(
       image.data,
-      widthDots,
-      height,
+      widthDots * SCALE,
+      height * SCALE,
       spreadFromY,
     );
     return bytesToBase64(packEscPosRasterBands(rows, widthBytes));

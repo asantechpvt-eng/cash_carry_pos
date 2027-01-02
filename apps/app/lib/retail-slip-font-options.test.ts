@@ -5,14 +5,18 @@
 // choose karne ka option bhi slip settings mein add karna hai."
 //
 // Fixed design waisa hi rehta hai (templates khatam, layout /
-// pitch / spacing / logo sab pinned) — sirf ye teen cheezein
-// owner-adjustable hain: font family, font weight, headings
-// bold ya normal. Ye pins lock karte hain ke (1) teeno options
-// normalize mein survive karte hain aur validate/clamp hote
-// hain, (2) HTML slip asal mein inhe apply karti hai, (3)
-// default (sans / normal / headings bold) par standard slip
-// bilkul waisi hi rehti hai, (4) baaki design fields ab bhi
-// pinned hain.
+// pitch / spacing / logo sab pinned) — font weight aur
+// headings bold ya normal owner-adjustable hain. Font family
+// Dec 25 ko adjustable hui thi lekin Jan 2, 2027 ko owner ne
+// use purani slip wali face par PIN kar diya (Invoice 175
+// photo: shop PC par saved serif family thin aur pale print
+// ho rahi thi) — ab family hamesha typewriter (Courier New)
+// hai, saved value kabhi override nahi karti. Ye pins lock
+// karte hain ke (1) weight/headings normalize mein survive
+// karte hain aur validate/clamp hote hain, family hamesha
+// pinned rehti hai, (2) HTML slip asal mein inhe apply karti
+// hai, (3) default par standard slip bilkul waisi hi rehti
+// hai, (4) baaki design fields ab bhi pinned hain.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -32,13 +36,14 @@ const receipt = sampleReceiptData("Alkareem Cash and Carry", {
   phone: "03218852041, 03014862590",
 });
 
-test("font options: family, weight aur headings choice normalize mein survive karte hain", () => {
+test("font options: weight aur headings choice normalize mein survive karte hain, family pinned", () => {
   const s = normalizePrinterSettings({
     fontFamily: "serif",
     fontWeightValue: 700,
     headingsBold: false,
   });
-  assert.equal(s.fontFamily, "serif");
+  // Family saved serif ke bawajood pinned typewriter hai.
+  assert.equal(s.fontFamily, "typewriter");
   assert.equal(s.fontWeightValue, 700);
   assert.equal(s.fontWeight, "bold");
   assert.equal(s.headingsBold, false);
@@ -79,12 +84,13 @@ test("font options: baaki design ab bhi pinned fixed hai", () => {
   assert.equal(s.fontSizePt, 13);
   assert.equal(s.logoWidthMm, 20);
   assert.equal(s.bottomFeedLines, 5);
-  // Aur adjustable teenon phir bhi apni jagah par hain.
-  assert.equal(s.fontFamily, "mono");
+  // Aur adjustable dono phir bhi apni jagah par hain; family
+  // pinned typewriter hai (saved "mono" override nahi karta).
+  assert.equal(s.fontFamily, "typewriter");
   assert.equal(s.fontWeightValue, 800);
   assert.equal(s.headingsBold, false);
   const design = slipDesignOf(s);
-  assert.equal(design.fontFamily, "mono");
+  assert.equal(design.fontFamily, "typewriter");
   assert.equal(design.headingsBold, false);
 });
 
@@ -106,7 +112,7 @@ test("font options: headingWeightCss bold par >=700, normal par body weight", ()
   );
 });
 
-test("font options: HTML slip family + weight asal mein apply karti hai", () => {
+test("font options: HTML slip pinned family + weight asal mein apply karti hai", () => {
   const html = retailReceiptHtml(receipt, {
     bill: false,
     settings: normalizePrinterSettings({
@@ -114,7 +120,9 @@ test("font options: HTML slip family + weight asal mein apply karti hai", () => 
       fontWeightValue: 300,
     }),
   });
-  assert.ok(html.includes(`font-family: ${fontFamilyCss("serif")}`), "serif family missing");
+  // Saved serif ke bawajood HTML hamesha pinned typewriter
+  // face par banti hai (Jan 2, 2027 ka pin).
+  assert.ok(html.includes(`font-family: ${fontFamilyCss("typewriter")}`), "pinned typewriter family missing");
   assert.ok(html.includes("font-weight: 300"), "body weight 300 missing");
 });
 
@@ -133,7 +141,7 @@ test("font options: headings normal par column headings + saved box body weight 
   assert.ok(bold.includes("font-weight:700;padding:4px 2px;\">ITEM NAME"), "default ITEM NAME heading changed");
 });
 
-test("font options: Printers page par teeno controls mojood hain", () => {
+test("font options: Printers page par family fixed display + weight/headings controls mojood hain", () => {
   const card = readFileSync(
     new URL("../app/retail/settings/PrintersCard.tsx", import.meta.url),
     "utf8",

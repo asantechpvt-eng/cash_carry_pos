@@ -225,9 +225,9 @@ export function fontWeightPresetValue(w: PrinterFontWeight): number {
  *  stretched by a setting. Only machine facts stay per-PC:
  *  printer names, paper width (58/80), copies and auto cut.
  *  OWNER-ADJUSTABLE exceptions (Dec 25, 2026, later the same
- *  day): the slip FONT FAMILY, the FONT WEIGHT and whether
+ *  day): the FONT WEIGHT and whether
  *  HEADINGS print bold or normal — the owner asked for these
- *  three by name ("font family bhi aur font weight bhi",
+ *  by name ("font weight bhi",
  *  "headings ke liye bold normal choose karne ka option").
  *  They change only which face / how dark the letters are —
  *  never the layout, pitch or width — so they cannot bring
@@ -250,6 +250,9 @@ export const FIXED_SLIP_DESIGN: SlipDesign = {
   // the slip (Dec 26: bold se slip atakti hai). Only the
   // family changed — the design, layout and every other field
   // stay exactly the fixed design.
+  // (Owner Jan 2, 2027) This family is now PINNED in
+  // normalizePrinterSettings: a family saved on a PC earlier
+  // (a thin serif on the shop PC) no longer overrides it.
   fontFamily: "typewriter",
   headingsBold: true,
   fontSizePt: 13,
@@ -277,10 +280,16 @@ export const FIXED_SLIP_DESIGN: SlipDesign = {
  *  a damaged slot can never break printing. Design fields are
  *  pinned to the one fixed slip design (FIXED_SLIP_DESIGN) —
  *  saved templates/spacings are ignored on purpose (owner
- *  Dec 25, 2026: templates khatam). Only font family, font
- *  weight, headings bold/normal and the four slip margins
- *  survive, because the owner asked for those options by
- *  name the same day. */
+ *  Dec 25, 2026: templates khatam). Font weight, headings
+ *  bold/normal and the four slip margins survive, because the
+ *  owner asked for those options by name the same day. The
+ *  FONT FAMILY exception ended Jan 2, 2027 (owner, Invoice 175
+ *  paper photo: "font family abe b ni thkk" — a serif family
+ *  saved on the shop PC in December kept overriding the fixed
+ *  face, and its thin strokes printed pale and broken): the
+ *  family is now pinned to the fixed design's old-slip face
+ *  like every other design field, so no saved setting can
+ *  bring a thin family back. */
 export function normalizePrinterSettings(
   raw: unknown,
 ): RetailPrinterSettings {
@@ -325,14 +334,15 @@ export function normalizePrinterSettings(
   // One fixed slip design (owner Dec 25, 2026): every design
   // field is pinned to FIXED_SLIP_DESIGN. Paper width stays
   // this PC's own (58mm is a hardware fact, not a design).
-  // The owner-adjustable exceptions (font family, font weight,
-  // headings bold/normal, and the four slip margins — owner
-  // Dec 25, 2026) keep this PC's validated choice.
+  // The owner-adjustable exceptions (font weight, headings
+  // bold/normal, and the four slip margins — owner Dec 25,
+  // 2026) keep this PC's validated choice. Font family is
+  // NOT an exception any more (owner Jan 2, 2027 — see the
+  // note above): fixedDesign's old-slip face always wins.
   const { paperWidthMm: _fixedPaper, ...fixedDesign } = FIXED_SLIP_DESIGN;
   return {
     ...parsed,
     ...fixedDesign,
-    fontFamily: parsed.fontFamily,
     fontWeight: parsed.fontWeight,
     fontWeightValue: parsed.fontWeightValue,
     headingsBold: parsed.headingsBold,
