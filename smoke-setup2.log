@@ -1,0 +1,7 @@
+[offline-pos] Local database already running on port 55432; fast start.
+[offline-pos] Startup phase database: 85ms (total 89ms)
+[offline-pos] Database already checked for this version; opening without repeating database load.
+[offline-pos] Startup phase cached-ready: 138ms (total 227ms)
+[offline-pos] Shop account and settings already checked for this version.
+[offline-pos] [cash-extra-correction] the 27 Dec Rs 155 Cash Extra record is not present on this computer — nothing to correct.
+[offline-pos] Setup complete. Database is running on this PC.
