@@ -2496,10 +2496,10 @@ export default function ClassicCounterView(props: ClassicCounterViewProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slashSignal]);
   // Minus cycle (Nov 30): Barcode -> Cash Paid -> Barcode. From
-  // anywhere else it lands on Barcode first. The resolver only
-  // fires this from an EMPTY barcode field, from Cash Paid, or
-  // from outside text entry — hyphen typing in codes (SUGAR-1KG)
-  // is never hijacked. Ignored while a popup/panel owns the
+  // anywhere else it lands on Barcode first. The resolver fires
+  // this from the barcode field (empty OR with text — Jan 2,
+  // 2027, owner: "-" never types in the entry field anymore),
+  // from Cash Paid, or from outside text entry. Ignored while a popup/panel owns the
   // screen. (Dec 2, owner order: the barcode and search-name
   // fields merged into ONE field — entryRef now sits on that
   // merged field, so Minus focuses it: "minus sy focus usi par

@@ -327,8 +327,10 @@ export function resolveClassicKey(input: {
   adjustmentFieldFocused?: boolean;
   /** Focus is in the Barcode entry field (Nov 30, minus cycle). */
   barcodeFieldFocused?: boolean;
-  /** The Barcode field is empty — only then may "-" jump
-   *  instead of typing a hyphen into a code (Nov 30). */
+  /** The Barcode field is empty — only then may "/" jump
+   *  instead of typing into the field (Nov 30). ("-" read this
+   *  too until Jan 2, 2027, when the owner ordered the entry
+   *  field to cycle to Cash Paid even with text in it.) */
   barcodeEmpty?: boolean;
   /** (Dec 2, shortcut audit) Focus is in one of the counter's
    *  WORKING fields — the entry row (barcode / name / qty /
@@ -552,22 +554,26 @@ export function resolveClassicKey(input: {
       return "slash-cycle";
     case "-":
       // Minus cycle (Nov 30): Barcode <-> Cash Paid. Codes carry
-      // hyphens (SUGAR-1KG), so "-" types normally whenever the
-      // barcode field has text; the jump fires from an EMPTY
-      // barcode field, from Cash Paid, or from outside text
-      // entry. (Dec 2 ~19:37, owner bug report: "minus wala
+      // hyphens (SUGAR-1KG), so "-" originally typed normally
+      // whenever the barcode field had text; the jump fired from
+      // an EMPTY barcode field, from Cash Paid, or from outside
+      // text entry. (Dec 2 ~19:37, owner bug report: "minus wala
       // shortcut key kam ni kr raha") The Candela entry flow
       // parks focus on QTY after every scan/select, and grid /
       // rail edits park it in line inputs — Minus was dead in
       // all of them. It now fires from every counter WORKING
       // field (the consumer lands on the entry field from
       // anywhere else; from the entry field it goes to Cash
-      // Paid). The entry field WITH text keeps hyphen typing
-      // (codes + scanners); popup inputs and the customer
-      // search are not working fields, so "-" still types
-      // there. (Dec 6, owner) The rail Adjustment field is a
-      // signed amount — "-" types the minus there too, so -10
-      // lowers the bill (adjustmentFieldFocused guard below).
+      // Paid). Popup inputs and the customer search are not
+      // working fields, so "-" still types there. (Dec 6, owner)
+      // The rail Adjustment field is a signed amount — "-" types
+      // the minus there too, so -10 lowers the bill
+      // (adjustmentFieldFocused guard below). (Jan 2, 2027,
+      // owner — supersedes the Nov 30 entry-field hyphen clause,
+      // exactly like today's Plus fix) In the entry (barcode /
+      // name) field Minus now cycles EVEN WITH text in it: the
+      // cashier types a code or a name (221), presses -, and
+      // lands on Cash Paid — "-" never types in the entry field.
       if (!parity) return null;
       if (input.typingInField) {
         // (Dec 6, owner) The Adjustment field is signed — "-"
@@ -576,9 +582,16 @@ export function resolveClassicKey(input: {
         // -10 can be entered to lower the bill.
         if (input.adjustmentFieldFocused) return null;
         if (input.cashPaidFieldFocused) return "minus-cycle";
-        if (input.barcodeFieldFocused && input.barcodeEmpty) {
-          return "minus-cycle";
-        }
+        // (Jan 2, 2027, owner) The entry field (barcode / name —
+        // one field in both views) cycles EVEN WITH text in it:
+        // the cashier types a code or a name, presses -, and
+        // lands on Cash Paid — "-" never types there. This
+        // supersedes the Nov 30 hyphen-typing clause for the
+        // entry field only; the Adjustment field and text fields
+        // that are not counter working fields (customer search,
+        // popup inputs) still type "-", and "/" keeps its
+        // empty-field rule untouched.
+        if (input.barcodeFieldFocused) return "minus-cycle";
         if (input.counterFieldFocused && !input.barcodeFieldFocused) {
           return "minus-cycle";
         }

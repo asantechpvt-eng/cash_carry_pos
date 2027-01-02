@@ -794,7 +794,7 @@ test("Slash cycles Receipt Disc <-> Cash Paid — types normally elsewhere (Nov 
   );
 });
 
-test("Minus cycles Barcode <-> Cash Paid — hyphen typing in codes never breaks (Nov 30)", () => {
+test("Minus cycles Barcode <-> Cash Paid — entry field cycles even with text (Nov 30, Jan 2 2027)", () => {
   // Empty barcode field -> jump to Cash Paid.
   assert.equal(
     resolveClassicKey({
@@ -806,7 +806,10 @@ test("Minus cycles Barcode <-> Cash Paid — hyphen typing in codes never breaks
     }),
     "minus-cycle",
   );
-  // Barcode field WITH text (typing SUGAR-1KG) -> hyphen types.
+  // (Jan 2, 2027, owner — bilkul Plus fix jaisa) Barcode field
+  // WITH text (221 likha ho) -> "-" STILL cycles to Cash Paid;
+  // it never types in the entry field. (Before this, the Nov 30
+  // hyphen-typing clause made "-" type into the text instead.)
   assert.equal(
     resolveClassicKey({
       ...KEY_BASE,
@@ -815,7 +818,7 @@ test("Minus cycles Barcode <-> Cash Paid — hyphen typing in codes never breaks
       barcodeFieldFocused: true,
       barcodeEmpty: false,
     }),
-    null,
+    "minus-cycle",
   );
   // From Cash Paid -> back to Barcode.
   assert.equal(
@@ -827,7 +830,9 @@ test("Minus cycles Barcode <-> Cash Paid — hyphen typing in codes never breaks
     }),
     "minus-cycle",
   );
-  // Any other text field -> hyphen types normally.
+  // Any other text field (customer search, popup inputs — not
+  // counter working fields) -> hyphen types normally (Jan 2,
+  // 2027: the entry-field change touches nothing here).
   assert.equal(
     resolveClassicKey({ ...KEY_BASE, key: "-", typingInField: true }),
     null,
@@ -884,7 +889,9 @@ test("Minus cycles Barcode <-> Cash Paid — hyphen typing in codes never breaks
     "minus-cycle",
   );
   // Working field that IS the barcode field WITH text ->
-  // hyphen still types (codes + scanners never break).
+  // cycles too (Jan 2, 2027, owner: the entry field never
+  // types "-"; the working-field route lands on Cash Paid
+  // exactly like the direct entry-field route above).
   assert.equal(
     resolveClassicKey({
       ...KEY_BASE,
@@ -894,7 +901,7 @@ test("Minus cycles Barcode <-> Cash Paid — hyphen typing in codes never breaks
       barcodeFieldFocused: true,
       barcodeEmpty: false,
     }),
-    null,
+    "minus-cycle",
   );
   // Cards parity: working fields cycle there too.
   assert.equal(
@@ -1445,7 +1452,10 @@ test("parity: typing guards still hold in Cards", () => {
     resolveClassicKey({ ...CARDS_BASE, key: "g", typingInField: true }),
     null,
   );
-  // "-" types a hyphen when the barcode field has text.
+  // (Jan 2, 2027, owner) "-" in the Cards search box WITH text
+  // cycles too (Search -> Discount) — it never types there,
+  // exactly like Classic's entry field. (Before this, the
+  // Nov 30 hyphen clause made "-" type into the text.)
   assert.equal(
     resolveClassicKey({
       ...CARDS_BASE,
@@ -1454,7 +1464,7 @@ test("parity: typing guards still hold in Cards", () => {
       barcodeFieldFocused: true,
       barcodeEmpty: false,
     }),
-    null,
+    "minus-cycle",
   );
   // (Jan 2, 2027, owner) But "+" in the Cards search box WITH
   // text toggles (focuses the search bar / quantity flow) —

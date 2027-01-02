@@ -3220,8 +3220,9 @@ export default function CounterApp() {
       }
       if (action === "minus-cycle") {
         // - (Nov 30): ClassicCounterView cycles focus Barcode
-        // <-> Cash Paid on this signal (hyphen typing in codes
-        // is preserved by the resolver's empty-field rule).
+        // <-> Cash Paid on this signal. (Jan 2, 2027, owner:
+        // the entry field cycles even with text in it — "-"
+        // never types there anymore.)
         setMinusSignal((s) => s + 1);
         return;
       }
